@@ -628,7 +628,7 @@ test('monthly payroll stores salary-charged company and project cost center inde
  assert.match(backend,/if\(!costProject\)throw Error/);
  assert.match(backend,/canonicalCompany\(costProject\.company\)!==cost_company/);
  assert.match(backend,/managerEditing&&cost_project_id!==String\(old\.cost_project_id\|\|old\.project_id\|\|''\)/);
- assert.match(backend,/const data=\{\.\.\.old,cost_company,cost_project_id,cost_allocations,basic/);
+ assert.match(backend,/const data=\{\.\.\.old,cost_company,cost_project_id,cost_allocations,cost_project_override:cost_project_id!==assignedProjectId,basic/);
  assert.doesNotMatch(backend,/UPDATE records SET company=\?/);
 });
 
