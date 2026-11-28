@@ -596,7 +596,8 @@ test('payroll card metadata, four approval stages and action buttons stay in one
 
 test('payroll Excel bank-transfer column is explicit and remaining cash is calculated automatically',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- assert.match(ui,/const bank=n\('bank_amount'\),cash=round\(net-bank\)/);
+ assert.match(ui,/const requestedBank=n\('bank_amount'\),bank=round\(Math.min\(Math.max\(0,net\),Math.max\(0,requestedBank\)\)\)/);
+ assert.match(ui,/cash=round\(Math.max\(0,net-bank\)\)/);
  assert.match(ui,/cash_amount:summary.cash,bank_amount:summary.bank/);
  assert.match(ui,/الكاش المستحق/);
  assert.match(ui,/التحويل البنكي \(المبلغ المدخل\)/);
@@ -2808,3 +2809,5 @@ test('iqama dashboard and register agree on expiry today, the 30-day boundary an
 });
 
 test('payroll cost search and payment amounts are visible before salary details',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.match(ui,/aria-label="بحث مراكز التكلفة"/);assert.match(ui,/aria-label="مبلغ التحويل البنكي في المسير"/);assert.match(ui,/aria-label="مبلغ الكاش في المسير"/);assert.match(ui,/bank=apportionCost\(d.bank_amount,parts\)/);});
+
+test('payroll payment split caps bank to net after absence and loan deductions',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');const start=ui.indexOf('function cycleSalarySummary(d)');const end=ui.indexOf('function cyclePreviewNet',start);assert.ok(start>=0&&end>start);const summarize=new Function('salaryAbsenceDeduction',ui.slice(start,end)+'return cycleSalarySummary')((gross,days)=>Math.round(gross/30*days*100)/100);const d={basic:3900,housing:1500,transport:600,absence_days:10,advance_deduction:500,bank_amount:5500};const result=summarize(d);assert.equal(result.net,3500);assert.equal(result.bank,3500);assert.equal(result.cash,0);assert.equal(result.valid,true);assert.equal(summarize({...d,bank_amount:2000}).cash,1500);assert.equal(summarize({...d,bank_amount:-1}).valid,false);});
