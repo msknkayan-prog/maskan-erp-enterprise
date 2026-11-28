@@ -234,7 +234,8 @@ export async function POST(req){
     if(row.data.excluded)continue;
     const d=row.data;
     const employeeProject=employeeProjectById.get(String(d.employee_id));
-    const costProjectId=employeeProject!==undefined?employeeProject:String(d.project_id||'');
+    const employeeProjectId=employeeProject!==undefined?employeeProject:String(d.project_id||'');
+    const costProjectId=d.cost_project_override?String(d.cost_project_id||employeeProjectId):employeeProjectId;
     const wage=rounded(Number(d.basic||0)+Number(d.housing||0)+Number(d.transport||0));
     const attendance=payrollAttendanceForSalary(attendanceRecords,d.employee_id,batch.data.month,wage);
     const oldReturnDays=Number.isFinite(Number(d.return_absence_days))?Number(d.return_absence_days):d.return_to_work_at?Number(d.absence_days||0):0;
@@ -253,7 +254,7 @@ export async function POST(req){
     const splitChanged=defaults&&(cents(defaults.bank_amount)!==cents(d.bank_amount)||cents(defaults.cash_amount)!==cents(d.cash_amount)||defaults.method!==d.method);
     if(!splitChanged&&cents(d.advance_deduction)===cents(advance_deduction)&&cents(d.absence_deduction)===cents(absence_deduction)&&Number(d.absence_days||0)===absence_days&&current===upcoming&&String(d.cost_project_id||'')===costProjectId)continue;
     const bank=defaults?defaults.bank_amount:d.method==='bank'?net:d.method==='cash'?0:Math.min(Math.max(0,Number(d.bank_amount||0)),net);
-    const updated={...d,cost_project_id:costProjectId,project_id:costProjectId,advance_deduction,advance_allocations:scheduled,absence_days,absence_deduction,return_absence_days:attendance.absence_days,
+    const updated={...d,cost_project_id:costProjectId,project_id:employeeProjectId,advance_deduction,advance_allocations:scheduled,absence_days,absence_deduction,return_absence_days:attendance.absence_days,
       return_payable_days:30-absence_days,return_parts:attendance.return_parts,return_to_work_at:attendance.return_to_work_at||d.return_to_work_at||null,
       net,bank_amount:bank,cash_amount:rounded(net-bank),method:bank===0&&net>0?'cash':bank<net?'mixed':'bank',split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,
       reviewed_by:null,reviewed_at:null,review_reason:[d.review_reason,'مزامنة آلية لخصم السلف والغياب بعد المباشرة؛ يلزم إعادة مراجعة توزيع الراتب'].filter(Boolean).join('؛ '),
@@ -359,8 +360,8 @@ export async function POST(req){
    const employeeMaster=linkedEmployee?JSON.parse(linkedEmployee.data||'{}'):null;
    if(!employeeMaster||canonicalCompany(employeeMaster.working_company||linkedEmployee.company)!==cost_company)throw Error('راجع شركة العمل الحالية في سجل الموظف قبل مراجعة المسير');
    const assignedProjectId=String(employeeMaster.project_id||'').trim();
-   const cost_project_id=assignedProjectId;
-   if(String(input.cost_project_id||assignedProjectId).trim()!==assignedProjectId)throw Error('مركز التكلفة مرتبط بمشروع الموظف؛ صحّح المشروع في سجل الموظفين أولًا');
+   const cost_project_id=String(input.cost_project_id||old.cost_project_id||assignedProjectId).trim();
+   if(cost_project_id!==String(old.cost_project_id||assignedProjectId)&&(!prepAllowed||managerEditing))return err('تغيير مركز التكلفة من صلاحيات إعداد المسير فقط',403);
    if(!cost_project_id)throw Error('حدد مركز تكلفة المشروع الذي سيتحمل الراتب');
    const costProject=await db.prepare("SELECT company,data FROM records WHERE id=? AND module='projects'").bind(cost_project_id).first();
    if(!costProject)throw Error('مركز تكلفة المشروع غير موجود في سجل المشاريع');
@@ -391,7 +392,7 @@ export async function POST(req){
    if(cents(cash_amount)+cents(bank_amount)!==cents(net))throw Error('إجمالي الكاش والتحويل يجب أن يساوي صافي الراتب');
    const exception_note=String(input.exception_note||'').trim().slice(0,1000);
    if(old.needs_review&&!exception_note)throw Error('الموظف غير النشط يحتاج توضيح قرار إدراجه في مسير الرواتب');
-   const data={...old,cost_company,cost_project_id,cost_allocations,basic,housing,transport,salary,bonus,extra_allowance,overtime_hours,absence_days,overtime,absence_deduction,advance_deduction,advance_allocations,deductions,net,cash_amount,bank_amount,split_confirmed:true,exception_note,notes:String(input.notes||'').slice(0,2000),method:cash_amount&&bank_amount?'mixed':cash_amount?'cash':'bank',reviewed_by:u.email,reviewed_at:now,manager_reviewed:managerEditing?true:false,manager_notes:managerEditing?String(input.manager_notes||'').trim().slice(0,2000):old.manager_notes||'',manager_reviewed_by:managerEditing?u.email:null,manager_reviewed_at:managerEditing?now:null};
+   const data={...old,cost_company,cost_project_id,cost_allocations,cost_project_override:cost_project_id!==assignedProjectId,basic,housing,transport,salary,bonus,extra_allowance,overtime_hours,absence_days,overtime,absence_deduction,advance_deduction,advance_allocations,deductions,net,cash_amount,bank_amount,split_confirmed:true,exception_note,notes:String(input.notes||'').slice(0,2000),method:cash_amount&&bank_amount?'mixed':cash_amount?'cash':'bank',reviewed_by:u.email,reviewed_at:now,manager_reviewed:managerEditing?true:false,manager_notes:managerEditing?String(input.manager_notes||'').trim().slice(0,2000):old.manager_notes||'',manager_reviewed_by:managerEditing?u.email:null,manager_reviewed_at:managerEditing?now:null};
    const res=await db.batch([db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND module='payroll' AND EXISTS(SELECT 1 FROM records b WHERE b.id=? AND b.status=?)")
     .bind(JSON.stringify(data),now,mutation,employee.id,employee.revision,batch.id,batch.status),
     db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),u.email,employee.id,'payroll_employee_edit',now,JSON.stringify({batch_id:batch.id,month:batch.data.month,cost_company,cost_project_id,previous_cost_company:old.cost_company||batch.company,previous_cost_project_id:old.cost_project_id||old.project_id||''}))]);
