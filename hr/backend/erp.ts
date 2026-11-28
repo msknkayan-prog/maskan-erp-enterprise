@@ -787,8 +787,9 @@ if(body.action==='record_opening_advance_repayment'){
  const source=JSON.parse(old.data||'{}');
  const reference='ADV-'+String(old.code||old.id).replace(/[^\p{L}\p{N}-]/gu,'').slice(0,40);
  if(!(Number(source.amount)>0)||!Number.isFinite(Number(source.amount)))throw Error('مبلغ السلفة غير صالح للاعتماد');
- const employee=await db.prepare("SELECT id,data,revision FROM records WHERE id=? AND module='employees' AND company=?").bind(String(source.employee_id||''),old.company).first<any>();
- if(!employee)throw Error('سجل الموظف المستفيد غير موجود في الشركة');
+ const employee=await db.prepare("SELECT id,company,data,revision FROM records WHERE id=? AND module='employees'").bind(String(source.employee_id||'')).first<any>();
+ if(!employee)throw Error('سجل الموظف المستفيد غير موجود');
+ if(!visible(u,parse({...employee,module:'employees'}),[]))throw Error('سجل الموظف خارج نطاق صلاحياتك');
  const employeeData=JSON.parse(employee.data||'{}');
  if(employeeData._archived||employeeData._deleted)throw Error('لا يجوز اعتماد سلفة لموظف مؤرشف أو محذوف');
  const existingLedger=Array.isArray(employeeData.advance_disbursement_ledger)?employeeData.advance_disbursement_ledger:[];
@@ -810,7 +811,7 @@ if(body.action==='record_opening_advance_repayment'){
   db.prepare("UPDATE records SET data=?,status='paid',revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND status IN ('approved','finance_approved')")
     .bind(JSON.stringify(data),now,mutation,old.id,old.revision),
   db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='employees' AND company=? AND revision=?")
-    .bind(JSON.stringify(updatedEmployee),now,mutation,employee.id,old.company,employee.revision)
+    .bind(JSON.stringify(updatedEmployee),now,mutation,employee.id,employee.company,employee.revision)
  ];
  for(const row of payrollRows){
   const current=JSON.parse(row.data||'{}');
@@ -900,15 +901,17 @@ if(body.action==='transition'){if(mod==='leave_dues')throw Error('مستحقات
 if(routedRequest&&!details.employee_id)throw Error('لا يمكن توجيه طلب دون موظف مرتبط بمشروع');
 
 if(routedRequest&&details.employee_id&&(current==='draft'||current==='project_manager')){
- const employeeRecord=await db.prepare("SELECT id,company,data FROM records WHERE id=? AND module='employees' AND company=?").bind(String(details.employee_id),old.company).first<any>();
- if(!employeeRecord)throw Error('الموظف المرتبط بالطلب غير موجود في الشركة');
+ const employeeRecord=mod==='advances'?await db.prepare("SELECT id,company,data FROM records WHERE id=? AND module='employees'").bind(String(details.employee_id)).first<any>():await db.prepare("SELECT id,company,data FROM records WHERE id=? AND module='employees' AND company=?").bind(String(details.employee_id),old.company).first<any>();
+ if(!employeeRecord)throw Error('الموظف المرتبط بالطلب غير موجود');
+ if(mod==='advances'&&!visible(u,parse({...employeeRecord,module:'employees'}),[]))throw Error('سجل الموظف خارج نطاق صلاحياتك');
  const employeeData=JSON.parse(employeeRecord.data||'{}');
  if(employeeData._archived||employeeData._deleted)throw Error('الموظف مؤرشف أو محذوف');
  const projectId=String(employeeData.project_id||details.project_id||'');
  if(!projectId)throw Error('يجب تحديد مشروع الموظف ومركز تكلفته');
- const projectRecord=await db.prepare("SELECT id,company,data FROM records WHERE id=? AND module='projects' AND company=?").bind(projectId,old.company).first<any>();
+ const projectRecord=mod==='advances'?await db.prepare("SELECT id,company,data FROM records WHERE id=? AND module='projects'").bind(projectId).first<any>():await db.prepare("SELECT id,company,data FROM records WHERE id=? AND module='projects' AND company=?").bind(projectId,old.company).first<any>();
  if(!projectRecord)throw Error('مشروع الموظف غير موجود');
  const projectData=JSON.parse(projectRecord.data||'{}');
+ if(mod==='advances'&&(projectData._deleted||projectData._archived||!visible(u,parse({...projectRecord,module:'projects'}),[])))throw Error('المشروع غير نشط أو خارج نطاق صلاحياتك');
  // Approval follows the employee's explicitly assigned direct manager, independently of the project manager.
  const managerEmail=String(employeeData.manager_email||details.direct_manager?.email||'').trim().toLowerCase();
  const managerName=String(employeeData.manager||details.direct_manager?.name||'').trim();
@@ -918,7 +921,7 @@ if(routedRequest&&details.employee_id&&(current==='draft'||current==='project_ma
  if(!adminOverride&&(!manager||manager.is_active===false||!['project_manager','hr','admin','projects_director'].includes(manager.role)))throw Error('المدير المباشر لا يملك حساب اعتماد نشطاً');
  if(!adminOverride&&manager?.companies&&manager.companies!=='*'){
   let scope:any=[];try{scope=JSON.parse(manager.companies)}catch{}
-  if(!Array.isArray(scope)||!scope.includes(old.company))throw Error('المدير المباشر لا يملك صلاحية شركة الموظف');
+  if(!Array.isArray(scope)||!scope.includes(mod==='advances'?employeeRecord.company:old.company))throw Error('المدير المباشر لا يملك صلاحية شركة الموظف');
  }
  if(!adminOverride&&manager?.role==='project_manager'&&manager.projects&&manager.projects!=='*'){
   let scope:any=[];try{scope=JSON.parse(manager.projects)}catch{}
