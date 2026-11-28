@@ -35,7 +35,7 @@ const amount=(v,label)=>{const n=Number(v);if(!Number.isFinite(n)||n<0||n>100000
 function payrollPaymentDefaults(employee,netValue){
  const net=Math.max(0,cents(netValue)),method=String(employee?.payment_method||'').trim().toLowerCase();
  const configured=Number(employee?.bank_amount);
- const bank=method==='cash'?0:method==='bank'?net:Number.isFinite(configured)&&employee?.bank_amount!==''&&employee?.bank_amount!=null?Math.min(net,Math.max(0,cents(configured))):net;
+ const bank=Number.isFinite(configured)&&employee?.bank_amount!==''&&employee?.bank_amount!=null?Math.min(net,Math.max(0,cents(configured))):method==='cash'?0:net;
  return {bank_amount:bank/100,cash_amount:(net-bank)/100,method:bank===0&&net>0?'cash':bank<net?'mixed':'bank'};
 }
 const monthKsa=()=>new Date(Date.now()+3*3600000).toISOString().slice(0,7);
@@ -249,9 +249,9 @@ export async function POST(req){
     const current=JSON.stringify((Array.isArray(d.advance_allocations)?d.advance_allocations:[]).map(x=>({advance_id:x.advance_id,amount:Number(x.amount)})));
     const upcoming=JSON.stringify(scheduled);
     const master=employeeMasterById.get(String(d.employee_id));
-    const uninitialized=!d.split_confirmed&&cents(d.bank_amount)===0&&cents(d.cash_amount)===0&&net>0;
-    const defaults=uninitialized&&master?payrollPaymentDefaults(master,net):null;
-    if(!defaults&&cents(d.advance_deduction)===cents(advance_deduction)&&cents(d.absence_deduction)===cents(absence_deduction)&&Number(d.absence_days||0)===absence_days&&current===upcoming&&String(d.cost_project_id||'')===costProjectId)continue;
+    const defaults=!d.split_confirmed&&master?payrollPaymentDefaults(master,net):null;
+    const splitChanged=defaults&&(cents(defaults.bank_amount)!==cents(d.bank_amount)||cents(defaults.cash_amount)!==cents(d.cash_amount)||defaults.method!==d.method);
+    if(!splitChanged&&cents(d.advance_deduction)===cents(advance_deduction)&&cents(d.absence_deduction)===cents(absence_deduction)&&Number(d.absence_days||0)===absence_days&&current===upcoming&&String(d.cost_project_id||'')===costProjectId)continue;
     const bank=defaults?defaults.bank_amount:d.method==='bank'?net:d.method==='cash'?0:Math.min(Math.max(0,Number(d.bank_amount||0)),net);
     const updated={...d,cost_project_id:costProjectId,project_id:costProjectId,advance_deduction,advance_allocations:scheduled,absence_days,absence_deduction,return_absence_days:attendance.absence_days,
       return_payable_days:30-absence_days,return_parts:attendance.return_parts,return_to_work_at:attendance.return_to_work_at||d.return_to_work_at||null,
