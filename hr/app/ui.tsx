@@ -812,10 +812,10 @@ function cycleSalarySummary(d){
  const additions=round(n('bonus')+n('extra_allowance')+overtime);
  const deductions=round(salaryAbsenceDeduction(gross,n('absence_days'))+n('advance_deduction')+n('deductions'));
  const net=round(gross+additions-deductions);
- const bank=n('bank_amount'),cash=round(net-bank),allocated=round(cash+bank);
+ const requestedBank=n('bank_amount'),bank=round(Math.min(Math.max(0,net),Math.max(0,requestedBank))),cash=round(Math.max(0,net-bank)),allocated=round(cash+bank);
  const values=[gross,overtime,additions,deductions,net,cash,bank];
- const valid=values.every(Number.isFinite)&&values.every(v=>v>=0)&&round(net-allocated)===0;
- return {gross,overtime,additions,deductions,net,cash,bank,allocated,difference:round(net-allocated),valid};
+ const valid=Number.isFinite(requestedBank)&&requestedBank>=0&&values.every(Number.isFinite)&&values.every(v=>v>=0)&&round(net-allocated)===0;
+ return {gross,overtime,additions,deductions,net,cash,bank,requestedBank,bankAdjusted:requestedBank>net&&net>=0,allocated,difference:round(net-allocated),valid};
 }
 function cyclePreviewNet(d){return cycleSalarySummary(d).net;}
 async function cycleSave(ev){
@@ -1392,7 +1392,7 @@ return <div className="app"><aside><a className="brand" href="/"><div className=
  </div>;
 })()}
  <form onSubmit={cycleSave}>
- <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))',gap:10,padding:12,marginBottom:12,background:'#f5f8f2',border:'1px solid #cfdfc7',borderRadius:10}}><label>صافي الراتب (ر.س)<input readOnly value={money(cycleSalarySummary(cycleEdit.data).net)}/></label><label>التحويل البنكي (ر.س)<input aria-label="مبلغ التحويل البنكي في المسير" type="number" min="0" step="0.01" required value={cycleEdit.data.bank_amount??0} onChange={e=>setCycleEdit(p=>({...p,data:{...p.data,bank_amount:e.target.value}}))}/></label><label>الكاش المستحق (ر.س)<input aria-label="مبلغ الكاش في المسير" readOnly value={money(cycleSalarySummary(cycleEdit.data).cash)}/></label><small style={{gridColumn:'1 / -1'}}>مجموع الكاش والتحويل يساوي صافي الراتب بعد الخصومات؛ هذه مبالغ مقترحة حتى اعتماد المسير.</small></div>
+ <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))',gap:10,padding:12,marginBottom:12,background:'#f5f8f2',border:'1px solid #cfdfc7',borderRadius:10}}><label>صافي الراتب (ر.س)<input readOnly value={money(cycleSalarySummary(cycleEdit.data).net)}/></label><label>التحويل البنكي (ر.س)<input aria-label="مبلغ التحويل البنكي في المسير" type="number" min="0" step="0.01" required value={cycleEdit.data.bank_amount===""?"":cycleSalarySummary(cycleEdit.data).bank} onChange={e=>setCycleEdit(p=>({...p,data:{...p.data,bank_amount:e.target.value}}))}/></label><label>الكاش المستحق (ر.س)<input aria-label="مبلغ الكاش في المسير" readOnly value={money(cycleSalarySummary(cycleEdit.data).cash)}/></label><small style={{gridColumn:'1 / -1'}}>مجموع الكاش والتحويل يساوي صافي الراتب بعد الخصومات؛ هذه مبالغ مقترحة حتى اعتماد المسير.</small>{cycleSalarySummary(cycleEdit.data).bankAdjusted&&<small style={{gridColumn:"1 / -1",color:"#795511"}}>تم تخفيض التحويل البنكي تلقائياً إلى صافي الراتب بعد الخصومات.</small>}</div>
  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(250px,1fr))',gap:10,marginBottom:12,padding:12,background:'#f8f4e9',border:'1px solid #d9c6a0',borderRadius:10}}>
   <label>الشركة المحمّلة بتكلفة الراتب (شركة العمل فقط)
    <input aria-label="شركة تحميل الراتب في المسير" readOnly value={companyDisplayName(cycleEdit.data.working_company||cycleEdit.company)}/>
