@@ -598,7 +598,7 @@ test('payroll Excel bank-transfer column is explicit and remaining cash is calcu
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.match(ui,/const bank=n\('bank_amount'\),cash=round\(net-bank\)/);
  assert.match(ui,/cash_amount:summary.cash,bank_amount:summary.bank/);
- assert.match(ui,/المتبقي للصرف كاش \(محسوب تلقائيًا\)/);
+ assert.match(ui,/الكاش المستحق/);
  assert.match(ui,/التحويل البنكي \(المبلغ المدخل\)/);
  assert.match(ui,/المتبقي كاش \(محسوب\)/);
  assert.match(ui,/Number\(d.net\|\|0\)-Number\(d.bank_amount\|\|0\)/);
@@ -611,7 +611,7 @@ test('monthly payroll stores salary-charged company and project cost center inde
  assert.match(ui,/aria-label="مركز تكلفة المشروع في المسير"/);
  assert.match(ui,/cycleEdit\.data\.working_company/);
  assert.match(ui,/const cycleCostProjectName=\(id,fallback=''/);
- assert.match(ui,/aria-label="مركز تكلفة المشروع في المسير" type="text" readOnly/);
+ assert.match(ui,/<select aria-label="مركز تكلفة المشروع في المسير"/);
  assert.match(ui,/<th>أيام الاستحقاق<\/th>/);
  assert.match(ui,/<th>خصم الغياب<\/th>/);
  assert.match(ui,/استحقاق الحضور في المسير/);
@@ -1751,10 +1751,10 @@ test('project cost center displays staff project and payroll absence amount upda
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const backend=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
  const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
- assert.match(ui,/aria-label="مركز تكلفة المشروع في المسير" type="text" readOnly/);
- assert.match(ui,/cost_project_id:linked\?\.data\?\.project_id/);
+ assert.match(ui,/<select aria-label="مركز تكلفة المشروع في المسير"/);
+ assert.match(ui,/cost_project_id:row\.data\.cost_project_override/);
  assert.match(ui,/salaryAbsenceDeduction\(cycleSalarySummary\(cycleEdit.data\)\.gross/);
- assert.match(backend,/const cost_project_id=assignedProjectId/);
+ assert.match(backend,/const cost_project_id=String\(input\.cost_project_id/);
  assert.match(backend,/const absence_deduction=salaryAbsenceDeduction\(salary,absence_days\)/);
  assert.match(erp,/returnSyncUpdates/);
  assert.match(erp,/last_return_absence_days:returnAttendance.absence_days/);
@@ -1828,7 +1828,7 @@ test('payroll cost center follows employee project on synchronizing existing pay
  const api=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.match(api,/employeeProjectById=new Map/);
- assert.match(api,/cost_project_id:costProjectId,project_id:costProjectId/);
+ assert.match(api,/cost_project_id:costProjectId,project_id:employeeProjectId/);
  assert.match(ui,/const cycleCostProjectName=\(id,fallback=''/);
  assert.match(ui,/e\?\.data\?\.project_id\|\|row.data.cost_project_id/);
 });
@@ -2806,3 +2806,5 @@ test('iqama dashboard and register agree on expiry today, the 30-day boundary an
  }
  assert.equal(matchesIqamaFilter({data: {iqama_expiry: today, _deleted: true}}, 'due_soon', today), false);
 });
+
+test('payroll cost search and payment amounts are visible before salary details',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.match(ui,/aria-label="بحث مراكز التكلفة"/);assert.match(ui,/aria-label="مبلغ التحويل البنكي في المسير"/);assert.match(ui,/aria-label="مبلغ الكاش في المسير"/);assert.match(ui,/bank=apportionCost\(d.bank_amount,parts\)/);});
