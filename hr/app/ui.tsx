@@ -2005,8 +2005,8 @@ return <div className="app"><aside><a className="brand" href="/"><div className=
  return <select required aria-label="اختيار الإدارة والقسم من القائمة" value={edit.data.department||''} onChange={e=>setEdit({...edit,data:{...edit.data,department:e.target.value}})}><option value="">اختر الإدارة / القسم…</option>{departments.map(value=><option key={value} value={value}>{value}</option>)}</select>;
 })():module==='projects'&&f.key==='name'?<div style={{display:'grid',gap:8}}>
  <input type="search" list="project-name-suggestions" aria-label="فلتر اسم المشروع" placeholder="اكتب اسم المشروع أو اختره من الاقتراحات" required value={edit.data.name||''} onChange={e=>setEdit({...edit,data:{...edit.data,name:e.target.value}})}/>
- <datalist id="project-name-suggestions">{[...new Set(rows.filter(r=>r.module==='projects'&&r.company===edit.company).map(r=>r.data.name).filter(Boolean))].filter(v=>!edit.data.name||normalizeSearch(v).includes(normalizeSearch(edit.data.name))).slice(0,100).map(v=><option key={v} value={v}/>)}</datalist>
- <small>يمكن البحث في أسماء مشاريع الشركة أو كتابة اسم مشروع جديد.</small>
+ <datalist id="project-name-suggestions">{[...new Set(rows.filter(r=>r.module==='projects'&&!r.data?._deleted&&!r.data?._archived).map(r=>normalizeSearch(r.data?.name)==='دره الملك خالد'?'الملك خالد':String(r.data?.name||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ar')).map(v=><option key={v} value={v}/>)}</datalist>
+ <small>يمكن البحث في جميع المشاريع النشطة المتاحة ضمن صلاحياتك أو كتابة اسم مشروع جديد؛ الشركة المختارة تحدد تبعية السجل الجديد.</small>
  </div>:module==='appointments'&&['direct_manager','work_location','work_hours','form_status','contract_type','probation'].includes(f.key)?<div style={{display:'grid',gap:6}}>
  <input type="search" list={'appointment-options-'+f.key} aria-label={'فلتر '+f.label} placeholder={'ابحث أو اختر '+f.label} value={edit.data[f.key]||''} onChange={e=>setEdit({...edit,data:{...edit.data,[f.key]:e.target.value}})} autoComplete="off"/>
  <datalist id={'appointment-options-'+f.key}>{[...new Set([
