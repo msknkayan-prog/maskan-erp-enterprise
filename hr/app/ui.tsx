@@ -370,6 +370,7 @@ async function deleteProjectManager(row){
  if(!window.confirm('تأكيد إضافة الموظف إلى '+edit.company+' بسجل وظيفي وراتب مستقلين دون نقل أو حذف سجله من '+edit.dual_source_company+'؟'))return;
  }
  if(module==='employees'){
+ if(edit.data.probation_start&&edit.data.probation_end&&employeeProbationDays(edit.data.probation_start,edit.data.probation_end)===null){notify('راجع تاريخ بداية ونهاية فترة التجربة');return;}
  const salary=Number(edit.data.salary||0),bank=Number(edit.data.bank_amount||0);
  if(!Number.isFinite(salary)||salary<0||!Number.isFinite(bank)||bank<0||Math.round(bank*100)>Math.round(salary*100)){notify('مبلغ التحويل البنكي يجب ألا يتجاوز الراتب ولا يكون سالبًا');return;}
  }
@@ -385,6 +386,7 @@ async function deleteProjectManager(row){
  let assignmentSaved=false;
  try{
   const payload=edit.id?{...edit}:{company:edit.company,data:{...edit.data},salary_edit_source:edit.salary_edit_source};
+   if(module==='employees'){const days=employeeProbationDays(edit.data.probation_start,edit.data.probation_end);if(days!==null)payload.data={...payload.data,probation:String(days)+' يومًا'};}
    if(module==='leave'&&edit.data?.leave_type==='annual'){
     const split=automaticLeaveSplit(edit.data,edit.data.employee_id,edit.company);
     if(!split)throw Error('يتعذر احتساب رصيد الإجازات؛ أكمل بيانات الموظف قبل الحفظ');
@@ -561,6 +563,12 @@ async function gmApproveAllStages(row){
  }finally{await refresh();setSaving(false)}
 }
 
+function employeeProbationDays(start,end){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(String(start||''))||!/^\d{4}-\d{2}-\d{2}$/.test(String(end||'')))return null;
+ const a=Date.parse(start+'T00:00:00Z'),b=Date.parse(end+'T00:00:00Z');
+ if(!Number.isFinite(a)||!Number.isFinite(b)||new Date(a).toISOString().slice(0,10)!==start||new Date(b).toISOString().slice(0,10)!==end||b<a)return null;
+ return Math.round((b-a)/86400000)+1;
+}
 const normalizeSearch=value=>String(value??'').normalize('NFKC').toLocaleLowerCase('ar').replace(/[\u064B-\u065F\u0670]/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/ـ/g,'').replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/\s+/g,' ').trim();
 let scoped=rows.filter(r=>!company||r.company===company),spec=modules[module];
 const searchWords=normalizeSearch(search).split(' ').filter(Boolean);
@@ -2031,7 +2039,8 @@ return <div className="app"><aside><a className="brand" href="/"><div className=
 module==='leave'&&edit.data.leave_type==='annual'&&f.key==='leave_payment'?<div><input readOnly value="تقسيم تلقائي حسب الرصيد المتاح"/><small>يحسب النظام الأيام المدفوعة وغير المدفوعة تلقائيًا، ولا يسمح بتجاوز الرصيد المدفوع.</small></div>:
  module==='leave'&&edit.data.leave_type==='annual'&&f.key==='unpaid_days'?<div><input type="number" readOnly value={automaticLeaveSplit(edit.data,edit.data.employee_id,edit.company)?.unpaid_days??''}/><small>أيام غير مدفوعة لا تخصم من رصيد الإجازة السنوية ولا تدخل في مستحقاتها.</small></div>:
  module==='employees'&&f.key==='department'?<><input type="search" list="employee-department-choices" placeholder="ابحث أو اختر القسم" autoComplete="off" value={edit.data.department||''} onChange={e=>setEdit({...edit,data:{...edit.data,department:e.target.value}})}/><datalist id="employee-department-choices">{[...new Set([...rows.filter(r=>r.module==='employees'&&r.company===edit.company).map(r=>String(r.data.department||'').trim()),'قسم التكييف'].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ar')).map(value=><option key={value} value={value}/>)}</datalist></>:
-module==='employees'&&f.key==='leave_balance_mode'?<div style={{display:'grid',gap:5}}>
+module==='employees'&&f.key==='probation'?<div><input aria-label="مدة فترة التجربة المحسوبة" readOnly value={employeeProbationDays(edit.data.probation_start,edit.data.probation_end)!==null?employeeProbationDays(edit.data.probation_start,edit.data.probation_end)+' يومًا':edit.data.probation_start&&edit.data.probation_end?'راجع ترتيب التاريخين':edit.data.probation||''}/><small>تحسب تلقائيًا من تاريخ البداية والنهاية شاملًا اليومين.</small></div>:
+ module==='employees'&&f.key==='leave_balance_mode'?<div style={{display:'grid',gap:5}}>
  <select aria-label="طريقة احتساب الإجازة" value={edit.data.contract_expiry_mode==='manual'?'auto':edit.data.leave_balance_mode||'auto'} disabled={edit.data.contract_expiry_mode==='manual'} onChange={e=>{const mode=e.target.value;setEdit({...edit,data:{...edit.data,leave_balance_mode:edit.data.contract_expiry_mode==='manual'?'auto':mode,manual_leave_entitlement:mode==='manual'&&edit.data.leave_balance_mode!=='manual'?String(Math.round(((annualLeave(edit.data.hire_date,leaveAccrualAsOf(edit.data,today))?.accrued||0)+(edit.data.opening_leave_confirmed==='yes'?Number(edit.data.opening_leave||0):0))*100)/100):edit.data.manual_leave_entitlement}})}}><option value="auto">تلقائي يوميًا حسب تاريخ التعيين</option><option value="manual">تحديد إجمالي الاستحقاق يدويًا</option></select>
  <small>{edit.data.contract_expiry_mode==='manual'?'يُحسب الاستحقاق تلقائيًا من تاريخ التعيين حتى تاريخ انتهاء العقد اليدوي، ولا تُستخدم قيمة إجمالي الاستحقاق اليدوي السابقة.':edit.data.leave_balance_mode==='manual'?'الرصيد اليدوي هو إجمالي الأيام المستحقة قبل خصم الإجازات المعتمدة، ولا يضاف الرصيد المرحّل مرة ثانية.':'يحسب الاستحقاق حتى تاريخ انتهاء العقد المحدد يدويًا عند اختياره، وإلا فحتى تاريخ اليوم؛ مع إضافة الرصيد المرحّل المعتمد فقط.'}</small>
  </div>:
