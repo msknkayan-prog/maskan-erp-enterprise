@@ -1566,7 +1566,7 @@ test('advance installment amount is exact to halalas and invalid plans are rejec
  assert.equal(out.installment_amount,333.33);
  assert.equal(out.final_installment,333.34);
  assert.equal(Math.round((out.installment_amount*2+out.final_installment)*100),100000);
- assert.throws(()=>normalize('advances',{...payload,data:{...payload.data,installments:61}}),/عدد أقساط/);
+ assert.throws(()=>normalize('advances',{...payload,data:{...payload.data,installments:121}}),/عدد أقساط/);
  assert.throws(()=>normalize('advances',{...payload,data:{...payload.data,first_month:'2026-10'}}),/شهر أول قسط/);
  assert.throws(()=>normalize('advances',{...payload,data:{...payload.data,installments:3,first_month:''}}),/حدد شهر/);
 });
