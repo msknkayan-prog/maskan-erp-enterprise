@@ -833,6 +833,12 @@ async function cycleSave(ev){
  if(!summary.valid){notify('تحقق من المبالغ: يجب أن يساوي مجموع الكاش والتحويل صافي الراتب وألا توجد مبالغ سالبة');return;}
  setSaving(true);try{await cyclePost({action:'update',batch_id:cycleEdit.batch_id,row_id:cycleEdit.row_id,revision:cycleEdit.revision,data:{...cycleEdit.data,absence_deduction:salaryAbsenceDeduction(summary.gross,Number(cycleEdit.data.absence_days||0)),cash_amount:summary.cash,bank_amount:summary.bank}});setCycleEdit(null);notify('تم حفظ تعديل الموظف في مسير الشهر فقط');await refresh();}catch(e){notify(e.message)}finally{setSaving(false)}
 }
+async function cycleReviewMatching(){
+ const batch=payrollManagedBatch;if(!batch)return;
+ if(!window.confirm('تأكيد مراجعة جماعية للسجلات المطابقة لسجل الموظفين والحسابات ومراكز التكلفة؟ لن يتم اعتماد المسير أو صرفه، وستبقى الاستثناءات للمراجعة الفردية.'))return;
+ setSaving(true);
+ try{const result=await cyclePost({action:'review_matching',batch_id:batch.id,batch_revision:batch.revision,confirm_review:true});await refresh();notify('تمت مراجعة '+result.reviewed+' موظف؛ متبقي '+result.blocked.length+' استثناء');if(result.blocked.length)window.alert('السجلات التي تحتاج مراجعة:\n'+result.blocked.map(x=>x.code+' — '+x.name+': '+x.reasons.join('، ')).join('\n'));}catch(e){notify(e.message)}finally{setSaving(false)}
+}
 async function cycleSyncDeductions(){
  const batch=payrollManagedBatch;
  if(!batch||!['draft','manager_review'].includes(batch.status)||!['admin','administrative_assistant'].includes(user?.role))return notify('مزامنة الخصومات متاحة في المسيرات المفتوحة بصلاحية إعداد المسير');
@@ -1356,7 +1362,7 @@ return <div className="app"><aside><a className="brand" href="/"><div className=
   <div className="panel-head"><h2>إدارة مسير الرواتب — {payrollManagedBatch.company}</h2><button type="button" onClick={()=>setPayrollManageBatchId(null)} disabled={saving}>إغلاق</button></div>
   <p>شهر المسير: <b>{payrollManagedBatch.data.month}</b> · المرحلة: <b>{cycleStatus[payrollManagedBatch.status]}</b> · تمت مراجعة <b>{payrollManagedReviewed}</b> من <b>{payrollManagedIncluded.length}</b> موظف مدرج</p>
   <div className="payroll-approval-flow">{payrollStageLabels.map((v,i)=><span className="payroll-flow-step" key={i}>{i+1}. {v}</span>)}</div>
-  {['draft','manager_review'].includes(payrollManagedBatch.status)&&['admin','administrative_assistant'].includes(user?.role)&&<div style={{padding:'8px 10px',background:'#fff8e9',border:'1px solid #d4bb83',borderRadius:8,margin:'12px 0',display:'flex',alignItems:'center',gap:12,flexWrap:'wrap'}}><span>الخصومات المجدولة والغياب من محاضر المباشرة تُحسب عند توليد المسير أو إضافة الموظف. يمكن مزامنة المسير الحالي دون إعادة توليده.</span><button type="button" disabled={saving} onClick={cycleSyncDeductions}>تحديث أقساط السلف والغياب لجميع الموظفين</button></div>}
+  {['draft','manager_review'].includes(payrollManagedBatch.status)&&['admin','administrative_assistant'].includes(user?.role)&&<div style={{padding:'8px 10px',background:'#fff8e9',border:'1px solid #d4bb83',borderRadius:8,margin:'12px 0',display:'flex',alignItems:'center',gap:12,flexWrap:'wrap'}}><span>الخصومات المجدولة والغياب من محاضر المباشرة تُحسب عند توليد المسير أو إضافة الموظف. يمكن مزامنة المسير الحالي دون إعادة توليده.</span><button type="button" disabled={saving} onClick={cycleSyncDeductions}>تحديث أقساط السلف والغياب لجميع الموظفين</button><button type="button" disabled={saving} onClick={cycleReviewMatching}>مراجعة جماعية للسجلات المطابقة</button></div>}
   {payrollManagedBatch.status==='draft'&&['admin','administrative_assistant'].includes(user?.role)&&<div className="payroll-management-add">
    <label>إضافة موظف إلى المسير بعد مراجعة ملفه الوظيفي
     <input type="search" aria-label="بحث الموظف المراد إضافته للمسير" placeholder="ابحث باسم الموظف أو رقمه الوظيفي" value={payrollEmployeeSearch} onChange={e=>{setPayrollEmployeeSearch(e.target.value);setPayrollAddEmployeeId('');}} autoComplete="off"/>
