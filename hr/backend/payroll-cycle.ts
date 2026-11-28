@@ -236,7 +236,11 @@ export async function POST(req){
     if(!m||m.data._archived||m.data._deleted||!['active','نشط','على رأس العمل','علي راس العمل'].includes(String(m.data.employment_status||m.data.employee_status||'').trim()))reasons.push('سجل الموظف غير نشط أو غير موجود');
     if(m&&canonicalCompany(m.data.working_company||m.company)!==company)reasons.push('شركة العمل مختلفة');
     if(m&&['salary','basic','housing','transport'].some(k=>!Number.isFinite(Number(m.data[k]))||cents(m.data[k])!==cents(d[k])))reasons.push('اختلاف الراتب عن السجل');
-    if(d.needs_review&&!d.exception_note)reasons.push('استثناء يحتاج مراجعة فردية');
+    // Only known synchronization notices can be resolved by the full matching checks below.
+    const syncNotices=new Set(['تحديث تلقائي لقسط السلفة بعد توثيق صرفها','تجب مراجعة توزيع الراتب','مزامنة توزيع الكاش والتحويل من سجل الموظفين','تغير الراتب أو توزيع الصرف من سجل الموظفين','يلزم إعادة المراجعة','مزامنة آلية لخصم السلف والغياب بعد المباشرة','يلزم إعادة مراجعة توزيع الراتب','مطابقة الراتب مع سجل الموظف','مطابقة الراتب وتوزيع الصرف مع سجل الموظف','استكمال مركز التكلفة من سجل الموظف','نقل المسير لشركة العمل حسب سجل الموظف']);
+    const notices=String(d.review_reason||'').split('؛').map(x=>x.trim()).filter(Boolean);
+    const syncOnly=notices.length>0&&notices.every(x=>syncNotices.has(x));
+    if(d.needs_review&&!d.exception_note&&!syncOnly)reasons.push('استثناء يحتاج مراجعة فردية');
     const gross=cents(d.salary),net=cents(d.net),addition=cents(d.bonus)+cents(d.extra_allowance)+cents(d.overtime),deduction=cents(d.absence_deduction)+cents(d.advance_deduction)+cents(d.deductions);
     if(!['salary','net','bank_amount','cash_amount'].every(k=>Number.isFinite(Number(d[k]))&&Number(d[k])>=0)||gross!==cents(d.basic)+cents(d.housing)+cents(d.transport)||net!==gross+addition-deduction||net!==cents(d.bank_amount)+cents(d.cash_amount))reasons.push('عدم تطابق الحساب');
     if(m){const split=payrollPaymentDefaults(m.data,d.net);if(cents(split.bank_amount)!==cents(d.bank_amount)||cents(split.cash_amount)!==cents(d.cash_amount))reasons.push('توزيع الصرف مختلف عن السجل');}
@@ -251,7 +255,7 @@ export async function POST(req){
     if(Number(d.absence_days||0)<attendance.absence_days||cents(d.absence_deduction)!==cents(salaryAbsenceDeduction(Number(d.salary||0),Number(d.absence_days||0))))reasons.push('الغياب يحتاج مراجعة');
     if(reasons.length){blocked.push({code:d.employee_number,name:d.employee_name,reasons});continue;}
     eligible.push(row.id);
-    const updated={...d,cost_company:company,cost_project_id:primary,cost_allocations:parts,split_confirmed:true,reviewed_by:u.email,reviewed_at:now,review_method:'bulk_matching'};
+    const updated={...d,cost_company:company,cost_project_id:primary,cost_allocations:parts,split_confirmed:true,reviewed_by:u.email,reviewed_at:now,review_method:'bulk_matching',needs_review:syncOnly?false:d.needs_review,review_notice_resolved_at:syncOnly?now:d.review_notice_resolved_at};
     statements.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND EXISTS(SELECT 1 FROM records WHERE id=? AND revision=? AND status IN ('draft','manager_review'))").bind(JSON.stringify(updated),now,mutation,row.id,row.revision,batch.id,batch.revision));
    }
    if(statements.length){statements.push(db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),u.email,batch.id,'payroll_bulk_matching_review',now,JSON.stringify({eligible,blocked:blocked.length})));const result=await db.batch(statements);if(result.slice(0,-1).some(x=>!x.meta.changes))throw Error('تغيرت بعض السجلات؛ أعد تحميل المسير ومراجعة النتائج');}
