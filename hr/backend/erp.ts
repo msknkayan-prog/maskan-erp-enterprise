@@ -906,12 +906,17 @@ if(routedRequest&&details.employee_id&&(current==='draft'||current==='project_ma
  if(mod==='advances'&&!visible(u,parse({...employeeRecord,module:'employees'}),[]))throw Error('سجل الموظف خارج نطاق صلاحياتك');
  const employeeData=JSON.parse(employeeRecord.data||'{}');
  if(employeeData._archived||employeeData._deleted)throw Error('الموظف مؤرشف أو محذوف');
- const projectId=String(employeeData.project_id||details.project_id||'');
- if(!projectId)throw Error('يجب تحديد مشروع الموظف ومركز تكلفته');
- const projectRecord=mod==='advances'?await db.prepare("SELECT id,company,data FROM records WHERE id=? AND module='projects'").bind(projectId).first<any>():await db.prepare("SELECT id,company,data FROM records WHERE id=? AND module='projects' AND company=?").bind(projectId,old.company).first<any>();
- if(!projectRecord)throw Error('مشروع الموظف غير موجود');
- const projectData=JSON.parse(projectRecord.data||'{}');
- if(mod==='advances'&&(projectData._deleted||projectData._archived||!visible(u,parse({...projectRecord,module:'projects'}),[])))throw Error('المشروع غير نشط أو خارج نطاق صلاحياتك');
+ const projectId=String(employeeData.project_id||details.project_id||'').trim();
+ const allowUnassignedAdvance=mod==='advances'&&u.role==='admin'&&u.is_active!==false&&decision==='approve';
+ if(!projectId&&!allowUnassignedAdvance)throw Error('يجب تحديد مشروع الموظف ومركز تكلفته');
+ const projectRecord=projectId?(mod==='advances'?await db.prepare("SELECT id,company,data FROM records WHERE id=? AND module='projects'").bind(projectId).first<any>():await db.prepare("SELECT id,company,data FROM records WHERE id=? AND module='projects' AND company=?").bind(projectId,old.company).first<any>()):null;
+ if(!projectRecord&&!allowUnassignedAdvance)throw Error('مشروع الموظف غير موجود');
+ const projectData=projectRecord?JSON.parse(projectRecord.data||'{}'):{};
+ if(mod==='advances'&&projectRecord&&(projectData._deleted||projectData._archived||!visible(u,parse({...projectRecord,module:'projects'}),[])))throw Error('المشروع غير نشط أو خارج نطاق صلاحياتك');
+ if(mod==='advances'&&decision==='approve'){
+  if(!projectRecord)details.project_assignment_exception={reason:projectId?'missing_project_reference':'unassigned_project',original_project_id:projectId,actor:u.email,at:now,requires_cost_center_review:true};
+  else delete details.project_assignment_exception;
+ }
  // Approval follows the employee's explicitly assigned direct manager, independently of the project manager.
  const managerEmail=String(employeeData.manager_email||details.direct_manager?.email||'').trim().toLowerCase();
  const managerName=String(employeeData.manager||details.direct_manager?.name||'').trim();
@@ -981,7 +986,7 @@ if(mod==='leave'&&current==='hr'&&JSON.parse(old.data).leave_type==='sick'&&next
  balanceCondition=` AND (COALESCE((SELECT SUM(GREATEST(0,COALESCE(CAST(json_extract(data,'$.paid_days') AS NUMERIC),COALESCE(CAST(json_extract(data,'$.days') AS NUMERIC),0)-COALESCE(CAST(json_extract(data,'$.unpaid_days') AS NUMERIC),0)))) FROM records WHERE module='leave' AND status='approved' AND company=? AND json_extract(data,'$.employee_id')=? AND COALESCE(json_extract(data,'$._deleted'),'false') NOT IN ('true','1') AND COALESCE(json_extract(data,'$.balance_deducted'),CASE WHEN COALESCE(json_extract(data,'$.leave_type'),'annual')='annual' THEN 1 ELSE 0 END)=1 AND COALESCE(NULLIF(json_extract(data,'$.end'),''),?)>=?),0)+?<=?)`;
  balanceArgs=[old.company,details.employee_id,restart,restart,charge,available];
 }}
-const result=await db.batch([db.prepare('UPDATE records SET status=?,data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=?'+balanceCondition).bind(next,JSON.stringify(details),now,mutation,old.id,old.revision,...balanceArgs),db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,old.id,'transition',now,JSON.stringify({from:current,to:next,note:String(body.note||'').slice(0,2000)}),old.id,mutation)]);if(!result[0].meta.changes)throw Error('تغير السجل أو الرصيد؛ حدّث الصفحة وأعد المحاولة');return json({ok:true});}
+const result=await db.batch([db.prepare('UPDATE records SET status=?,data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=?'+balanceCondition).bind(next,JSON.stringify(details),now,mutation,old.id,old.revision,...balanceArgs),db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,old.id,'transition',now,JSON.stringify({from:current,to:next,note:String(body.note||'').slice(0,2000),...(mod==='advances'&&details.project_assignment_exception?{project_assignment_exception:details.project_assignment_exception}:{})}),old.id,mutation)]);if(!result[0].meta.changes)throw Error('تغير السجل أو الرصيد؛ حدّث الصفحة وأعد المحاولة');return json({ok:true});}
 if(mod==='employees'&&['archive_employee','restore_employee'].includes(body.action)){
  if(!permittedWrite(u,'employees')||!permission(u,'employees','edit')||!['admin','hr'].includes(u.role))throw Error('403');
  if(!old)throw Error('الموظف غير موجود');
