@@ -997,7 +997,9 @@ test('employee project selection filters names and references and clearly handle
  assert.match(ui,/نتائج البحث عن المشاريع/);
  assert.match(ui,/r\.module==='projects'&&\(r\.company===edit\.company/);
  assert.match(ui,/r.data.project_number,r.data.code,r.data.address/);
- assert.match(ui,/لا توجد مشاريع لهذه الشركة/);
+ assert.match(ui,/لا توجد مشاريع متاحة ضمن صلاحياتك/);
+ assert.match(ui,/const projects=rows\.filter\(r=>r\.module==='projects'&&!r\.data\?\._deleted&&!r\.data\?\._archived\)/);
+ assert.match(ui,/project-name-suggestions/);
  assert.match(ui,/لا توجد نتائج مطابقة/);
  assert.match(ui,/المشاريع المطابقة:/);
  assert.match(ui,/مسح بحث المشاريع/);
