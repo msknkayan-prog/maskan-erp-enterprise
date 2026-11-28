@@ -19,7 +19,8 @@ import {canSelectManagerProject,managerReassignmentConflicts} from '../lib/manag
 const icons={users:Users,building:Building2,file:FileText,wallet:Wallet,cart:ShoppingCart,calendar:CalendarDays,alert:TriangleAlert,chart:ChartNoAxesCombined};
 const money=n=>Number(n||0).toLocaleString('ar-SA',{maximumFractionDigits:2});
 // Build metadata reflects the actually deployed commit; no manually maintained V counter.
-const buildVersion=process.env.NEXT_PUBLIC_MASKAN_BUILD_VERSION||'V-LOCAL';
+import {releaseVersion} from '../lib/release-version.mjs';
+const buildVersion=releaseVersion;
 const buildCommit=(process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA||'').slice(0,8);
 const payrollSearchNormalize=value=>String(value??'').normalize('NFKC').toLocaleLowerCase('ar').replace(/[\u064b-\u065f\u0670]/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632)).replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)).replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const payrollEmployeeMatches=(row,term)=>{const needle=payrollSearchNormalize(term);if(!needle)return true;const d=row?.data||{};const haystack=payrollSearchNormalize([d.name,d.employee_name,d.code,d.employee_number,row?.code,d.identity,d.project_name].filter(Boolean).join(' '));return needle.split(/\s+/).every(part=>haystack.includes(part));};
