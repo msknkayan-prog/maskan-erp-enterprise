@@ -171,7 +171,7 @@ if(module==='leave'){
   if(out.schedule_mode==='auto'&&!out.installments)throw Error('حدد عدد الأقساط للجدولة التلقائية');
   if(out.schedule_mode==='auto'&&!out.first_month)throw Error('حدد شهر بداية أقساط السلفة');
   if(out.installments){
-   if(!Number.isInteger(out.installments)||out.installments<1||out.installments>60)throw Error('عدد أقساط السلفة يجب أن يكون بين 1 و60');
+   if(!Number.isInteger(out.installments)||out.installments<1||out.installments>120)throw Error('عدد أقساط السلفة يجب أن يكون بين 1 و120');
    if(!out.first_month)throw Error('حدد شهر بداية استقطاع أقساط السلفة');
    if(out.first_month<out.date.slice(0,7))throw Error('شهر أول قسط لا يمكن أن يسبق شهر طلب السلفة');
   }else if(out.first_month)throw Error('حدد عدد الأقساط قبل شهر أول قسط');
