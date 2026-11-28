@@ -1310,7 +1310,7 @@ const centsOf=(value:any)=>Math.round(Number(value||0)*100);
 const salaryFieldsChanged=mod==='employees'&&Boolean(old)&&(['basic','housing','transport','salary','bank_amount','cash_amount'].some(k=>centsOf(previous?.[k])!==centsOf(data[k]))||String(previous?.payment_method||'')!==String(data.payment_method||''));
 const linkedPayrollUpdates:any[]=[];
 const synchronizedMonths:string[]=[];
-if(salaryFieldsChanged){
+if(mod==='employees'&&old){
  const active=(await db.prepare("SELECT * FROM records WHERE module='payroll_batches'").all()).results;
  const batches=new Map(active.map((r:any)=>[r.id,r]));
  const rows=(await db.prepare("SELECT * FROM records WHERE module='payroll'").all()).results;
@@ -1318,13 +1318,17 @@ if(salaryFieldsChanged){
   const d=JSON.parse(r.data||'{}');
   if(d.employee_id!==old.id||d.excluded)continue;
   const batch:any=batches.get(d.batch_id);
-  if(!batch)throw Error('تعذر تحديد مسير الرواتب المرتبط بالموظف، يرجى مراجعة المالية');
-  if(batch.status==='paid')continue;
+  if(!batch){if(!salaryFieldsChanged)continue;throw Error('تعذر تحديد مسير الرواتب المرتبط بالموظف، يرجى مراجعة المالية');}
+  if(batch.status==='paid'||(!salaryFieldsChanged&&(!['draft','manager_review'].includes(batch.status)||d.split_confirmed)))continue;
   if(!['draft','manager_review'].includes(batch.status))throw Error('تغيير الراتب يتطلب إعادة مسير '+(JSON.parse(batch.data||'{}').month||'')+' إلى مرحلة التجهيز أو مراجعة مدراء المشاريع قبل حفظه');
-  const base=Number(data.basic),housing=Number(data.housing),transport=Number(data.transport),salary=Number(data.salary);
+  if(!salaryFieldsChanged){
+   const net=Number(d.net),bank=Math.min(Math.max(0,Number(data.bank_amount||0)),net);
+   if(!Number.isFinite(net)||net<0||!Number.isFinite(bank)||centsOf(bank)===centsOf(d.bank_amount)&&centsOf(net)-centsOf(bank)===centsOf(d.cash_amount))continue;
+  }
+  const base=salaryFieldsChanged?Number(data.basic):Number(d.basic),housing=salaryFieldsChanged?Number(data.housing):Number(d.housing),transport=salaryFieldsChanged?Number(data.transport):Number(d.transport),salary=salaryFieldsChanged?Number(data.salary):Number(d.salary);
   const hours=Number(d.overtime_hours||0),bonus=Number(d.bonus||0),additional=Number(d.extra_allowance||0);
-  const overtime=Math.round(hours*(salary/30/8+0.5*base/30/8)*100)/100;
-  const net=Math.round((salary+bonus+additional+overtime-Number(d.absence_deduction||0)-Number(d.advance_deduction||0)-Number(d.deductions||0))*100)/100;
+  const overtime=salaryFieldsChanged?Math.round(hours*(salary/30/8+0.5*base/30/8)*100)/100:Number(d.overtime||0);
+  const net=salaryFieldsChanged?Math.round((salary+bonus+additional+overtime-Number(d.absence_deduction||0)-Number(d.advance_deduction||0)-Number(d.deductions||0))*100)/100:Number(d.net);
   const bank=Math.min(Math.max(0,Number(data.bank_amount||0)),Math.max(0,net));
   if(!Number.isFinite(net)||!Number.isFinite(bank)||net<0||centsOf(bank)>centsOf(net))throw Error('الراتب الجديد أقل من التحويل البنكي أو الخصومات في مسير '+(JSON.parse(batch.data||'{}').month||'')+'؛ عدّل توزيع الصرف أو الخصومات أولًا');
   const cash=(centsOf(net)-centsOf(bank))/100;
@@ -1339,7 +1343,7 @@ if(salaryFieldsChanged){
     .bind(crypto.randomUUID(),u.email,r.id,'payroll_salary_sync',now,JSON.stringify({employee_id:old.id,month:d.month,old_basic:d.basic,new_basic:base,old_salary:d.salary,new_salary:salary,old_net:d.net,new_net:net,old_bank:d.bank_amount,new_bank:bank,old_cash:d.cash_amount,new_cash:cash,requires_review:true}),r.id,mutation));
   synchronizedMonths.push(d.month||JSON.parse(batch.data||'{}').month||'');
  }
- data._last_salary_change={at:now,by:u.email,from_basic:previous?.basic,to_basic:data.basic,from_salary:previous?.salary,to_salary:data.salary,synchronized_payroll_months:synchronizedMonths};
+ if(salaryFieldsChanged)data._last_salary_change={at:now,by:u.email,from_basic:previous?.basic,to_basic:data.basic,from_salary:previous?.salary,to_salary:data.salary,synchronized_payroll_months:synchronizedMonths};
 }
 if(mod==='projects'&&!old){
  const serial=await db.prepare("SELECT nextval('hr.project_code_seq')::text AS code").first<any>();
