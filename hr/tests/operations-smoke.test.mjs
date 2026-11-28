@@ -2768,7 +2768,7 @@ test('document serial validators accept real numeric sequence values',()=>{
 test('advance amount and installment count immediately populate monthly deduction',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.match(ui,/module==='advances'&&\['amount','installments'\]\.includes\(f.key\)/);
- assert.match(ui,/data\.monthly_deduction=cents>0&&Number\.isInteger\(count\)&&count>=1&&count<=60\?String\(Math\.floor\(cents\/count\)\/100\):''/);
+ assert.match(ui,/data\.monthly_deduction=cents>0&&Number\.isInteger\(count\)&&count>=1&&count<=120\?String\(Math\.floor\(cents\/count\)\/100\):''/);
  assert.equal(Math.floor(Math.round(7500*100)/10)/100,750);
  assert.equal(Math.floor(Math.round(9000*100)/9)/100,1000);
  assert.equal(Math.floor(Math.round(100*100)/3)/100,33.33);
@@ -2811,3 +2811,5 @@ test('iqama dashboard and register agree on expiry today, the 30-day boundary an
 test('payroll cost search and payment amounts are visible before salary details',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.match(ui,/aria-label="بحث مراكز التكلفة"/);assert.match(ui,/aria-label="مبلغ التحويل البنكي في المسير"/);assert.match(ui,/aria-label="مبلغ الكاش في المسير"/);assert.match(ui,/bank=apportionCost\(d.bank_amount,parts\)/);});
 
 test('payroll payment split caps bank to net after absence and loan deductions',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');const start=ui.indexOf('function cycleSalarySummary(d)');const end=ui.indexOf('function cyclePreviewNet',start);assert.ok(start>=0&&end>start);const summarize=new Function('salaryAbsenceDeduction',ui.slice(start,end)+'return cycleSalarySummary')((gross,days)=>Math.round(gross/30*days*100)/100);const d={basic:3900,housing:1500,transport:600,absence_days:10,advance_deduction:500,bank_amount:5500};const result=summarize(d);assert.equal(result.net,3500);assert.equal(result.bank,3500);assert.equal(result.cash,0);assert.equal(result.valid,true);assert.equal(summarize({...d,bank_amount:2000}).cash,1500);assert.equal(summarize({...d,bank_amount:-1}).valid,false);});
+
+test('advance installment limits permit 111 and 120 months but reject 121',()=>{const data={employee_id:'e1',amount:111000,date:'2025-01-27',first_month:'2026-11',schedule_mode:'auto',monthly_deduction:1000,reason:'اختبار',installments:111};const make=count=>normalize('advances',{company:companies[0],data:{...data,installments:count}});assert.equal(make(111).monthly_deduction,1000);assert.equal(make(111).final_installment,1000);assert.equal(make(120).installments,120);assert.throws(()=>make(121),/120/);});
