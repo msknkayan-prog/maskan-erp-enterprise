@@ -220,6 +220,43 @@ export async function POST(req){
   const batch=await batchOf(String(body.batch_id||''));
   if(!allowed(u,batch.company)||!permission(u,'payroll','view'))return err('ليس ضمن نطاق صلاحياتك',403);
   const monthly=(await db.prepare("SELECT * FROM records WHERE module='payroll' AND company=?").bind(batch.company).all()).results.map(parse).filter(r=>r.data.batch_id===batch.id);
+  if(action==='review_matching'){
+   if(!prepAllowed||!permission(u,'payroll','edit')||!['draft','manager_review'].includes(batch.status))return err('المراجعة الجماعية للمسير المفتوح فقط',403);
+   if(Number(body.batch_revision)!==batch.revision)throw Error('تغير المسير؛ حدّث الصفحة');
+   if(body.confirm_review!==true)throw Error('يلزم تأكيد المراجعة الجماعية');
+   const masters=new Map((await db.prepare("SELECT * FROM records WHERE module='employees'").all()).results.map(parse).map(r=>[r.id,r]));
+   const projects=new Map((await db.prepare("SELECT * FROM records WHERE module='projects'").all()).results.map(parse).map(r=>[r.id,r]));
+   const loans=await paidLoanContext(),attendanceRecords=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns')").all()).results.map(parse);
+   const statements=[],blocked=[],eligible=[];
+   const company=canonicalCompany(batch.company);
+   const validProject=id=>{const p=projects.get(id);return p&&!p.data._deleted&&!p.data._archived&&(canonicalCompany(p.company)===company||(p.data._shared_companies||[]).some(c=>canonicalCompany(c)===company));};
+   for(const row of monthly){
+    const d=row.data;if(d.excluded||d.split_confirmed)continue;
+    const m=masters.get(d.employee_id),reasons=[];
+    if(!m||m.data._archived||m.data._deleted||!['active','نشط','على رأس العمل','علي راس العمل'].includes(String(m.data.employment_status||m.data.employee_status||'').trim()))reasons.push('سجل الموظف غير نشط أو غير موجود');
+    if(m&&canonicalCompany(m.data.working_company||m.company)!==company)reasons.push('شركة العمل مختلفة');
+    if(m&&['salary','basic','housing','transport'].some(k=>!Number.isFinite(Number(m.data[k]))||cents(m.data[k])!==cents(d[k])))reasons.push('اختلاف الراتب عن السجل');
+    if(d.needs_review&&!d.exception_note)reasons.push('استثناء يحتاج مراجعة فردية');
+    const gross=cents(d.salary),net=cents(d.net),addition=cents(d.bonus)+cents(d.extra_allowance)+cents(d.overtime),deduction=cents(d.absence_deduction)+cents(d.advance_deduction)+cents(d.deductions);
+    if(!['salary','net','bank_amount','cash_amount'].every(k=>Number.isFinite(Number(d[k]))&&Number(d[k])>=0)||gross!==cents(d.basic)+cents(d.housing)+cents(d.transport)||net!==gross+addition-deduction||net!==cents(d.bank_amount)+cents(d.cash_amount))reasons.push('عدم تطابق الحساب');
+    if(m){const split=payrollPaymentDefaults(m.data,d.net);if(cents(split.bank_amount)!==cents(d.bank_amount)||cents(split.cash_amount)!==cents(d.cash_amount))reasons.push('توزيع الصرف مختلف عن السجل');}
+    const primary=String(d.cost_project_id||m?.data.project_id||'');
+    const parts=d.cost_allocations?.length?d.cost_allocations:[{project_id:primary,percent:100}];
+    if(!validProject(primary)||!Array.isArray(parts)||new Set(parts.map(a=>a.project_id)).size!==parts.length||parts.some(a=>!validProject(a.project_id)||!Number.isFinite(Number(a.percent))||Number(a.percent)<=0)||parts.reduce((n,a)=>n+cents(a.percent),0)!==10000)reasons.push('مركز التكلفة أو توزيع المشاريع غير صالح');
+    if(canonicalCompany(d.cost_company||batch.company)!==company)reasons.push('شركة تحميل التكلفة مختلفة');
+    const expected=autoAdvanceAllocations(loans,d.employee_id,batch.data.month,Math.max(0,gross+addition-cents(d.absence_deduction)-cents(d.deductions)));
+    const compare=a=>JSON.stringify(a.map(x=>[String(x.advance_id),cents(x.amount)]).sort((x,y)=>x[0].localeCompare(y[0])));
+    if(compare(expected)!==compare(Array.isArray(d.advance_allocations)?d.advance_allocations:[])||cents(d.advance_deduction)!==expected.reduce((n,x)=>n+cents(x.amount),0))reasons.push('أقساط السلف تحتاج مزامنة');
+    const attendance=payrollAttendanceForSalary(attendanceRecords,d.employee_id,batch.data.month,Number(d.salary||0));
+    if(Number(d.absence_days||0)<attendance.absence_days||cents(d.absence_deduction)!==cents(salaryAbsenceDeduction(Number(d.salary||0),Number(d.absence_days||0))))reasons.push('الغياب يحتاج مراجعة');
+    if(reasons.length){blocked.push({code:d.employee_number,name:d.employee_name,reasons});continue;}
+    eligible.push(row.id);
+    const updated={...d,cost_company:company,cost_project_id:primary,cost_allocations:parts,split_confirmed:true,reviewed_by:u.email,reviewed_at:now,review_method:'bulk_matching'};
+    statements.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND EXISTS(SELECT 1 FROM records WHERE id=? AND revision=? AND status IN ('draft','manager_review'))").bind(JSON.stringify(updated),now,mutation,row.id,row.revision,batch.id,batch.revision));
+   }
+   if(statements.length){statements.push(db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),u.email,batch.id,'payroll_bulk_matching_review',now,JSON.stringify({eligible,blocked:blocked.length})));const result=await db.batch(statements);if(result.slice(0,-1).some(x=>!x.meta.changes))throw Error('تغيرت بعض السجلات؛ أعد تحميل المسير ومراجعة النتائج');}
+   return response({ok:true,reviewed:eligible.length,blocked});
+  }
   if(action==='sync_deductions'){
    if(!prepAllowed||!permission(u,'payroll','edit')||!['draft','manager_review'].includes(batch.status))
     return err('مزامنة الخصومات متاحة للمسيرات المفتوحة فقط بصلاحية إعداد المسير',403);
