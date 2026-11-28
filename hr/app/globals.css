@@ -1039,3 +1039,8 @@ body{line-height:1.55}
  .app .table-wrap .employee-register .company-tag {line-height:1.35!important;}
  .app .table-wrap:not(:has(.employee-register)) tbody td {padding-block:5px!important;line-height:1.4!important;}
 }
+
+/* Compact payroll actions: size to the label, not the width of the row. */
+.app .payroll-stage-row > .row-actions {min-width:0!important;width:auto!important;flex:0 1 auto!important;flex-wrap:wrap!important;gap:6px!important;justify-content:flex-start!important;}
+.app .payroll-stage-row > .row-actions > button,.app .payroll-all-company > button {width:auto!important;min-width:0!important;max-width:100%!important;flex:0 0 auto!important;min-height:32px!important;padding:5px 11px!important;font-size:12px!important;line-height:1.5!important;white-space:nowrap!important;}
+.app .payroll-stage-row > .row-actions > button:first-child {width:fit-content!important;}
