@@ -603,20 +603,44 @@ if(old&&JSON.parse(old.data)?._deleted)throw Error('هذا الطلب محذوف
 
 
 if(body.action==='configure_advance_schedule'){
- if(mod!=='advances'||!old||!['admin','finance'].includes(u.role)||!permission(u,'advances','edit'))throw Error('ليس لديك صلاحية تعديل جدولة السلف');
+ if(mod!=='advances'||!old||!isRequestFinanceActor(u)||!permission(u,'advances','edit'))throw Error('ليس لديك صلاحية تعديل جدولة السلف');
  if(!['approved','finance_approved','paid'].includes(old.status))throw Error('تعديل الجدولة متاح للسلف المعتمدة أو المصروفة فقط');
  const data=JSON.parse(old.data||'{}'),kind=String(body.kind||''),month=String(body.month||'');
  const todayMonth=saudiDate().slice(0,7);
+ const syncStatements:any[]=[],syncedMonths:string[]=[],lockedMonths:string[]=[];
+ const previousAmount=data.monthly_deduction??data.installment_amount??0;
  if(!['set_mode','set_amount','defer_installment','defer_loan','resume'].includes(kind))throw Error('إجراء الجدولة غير صالح');
  if(kind==='set_amount'){
    const cents=advanceCents(body.monthly_deduction),original=advanceCents(data.amount);
    if(!Number.isFinite(Number(body.monthly_deduction))||cents<=0||cents>original||!Number.isSafeInteger(cents))throw Error('مبلغ الاستقطاع الشهري غير صالح');
-   const payrollRows=(await db.prepare("SELECT * FROM records WHERE module='payroll'").all()).results.map(parse).filter((r:any)=>r.data?.employee_id===data.employee_id&&Array.isArray(r.data?.advance_allocations)&&r.data.advance_allocations.some((item:any)=>item.advance_id===old.id));
-   const batches=(await db.prepare("SELECT id,status FROM records WHERE module='payroll_batches'").all()).results;
-   const paidBatches=new Set(batches.filter((b:any)=>b.status==='paid').map((b:any)=>b.id));
-   if(payrollRows.some((r:any)=>!paidBatches.has(r.data.batch_id)&&r.data.month>=todayMonth))throw Error('يوجد مسير مفتوح مرتبط بالسلفة؛ اعتمد أو صحح خصمه قبل تعديل القسط');
+   const repayments=(await db.prepare("SELECT * FROM records WHERE module='repayments'").all()).results.map(parse).filter((r:any)=>!r.data?._deleted);
+   const sums=new Map();
+   for(const r of repayments)sums.set(r.data.advance_id,(sums.get(r.data.advance_id)||0)+advanceCents(r.data.amount));
+   const balance=Math.max(0,original-(sums.get(old.id)||0));
+   if(!balance||cents>balance)throw Error('القسط الجديد يجب ألا يتجاوز الرصيد المتبقي من السلفة');
    data.monthly_deduction=cents/100;
    data.installment_amount=cents/100;
+   data.installment_amount_revised_at=now;
+   data.installment_amount_revised_by=u.email;
+   data.remaining_installments=Math.ceil(balance/cents);
+   if(old.status==='paid'){
+    const loans=(await db.prepare("SELECT * FROM records WHERE module='advances' AND status='paid'").all()).results.map(parse).filter((r:any)=>!r.data?._deleted).map((r:any)=>r.id===old.id?{...r,data}:r);
+    const context={loans,sums};
+    const payrollRows=(await db.prepare("SELECT * FROM records WHERE module='payroll'").all()).results.map(parse).filter((r:any)=>r.data?.employee_id===data.employee_id&&!r.data.excluded&&!r.data._deleted&&String(r.data.month||'')>=todayMonth);
+    const batches=(await db.prepare("SELECT id,status FROM records WHERE module='payroll_batches'").all()).results;
+    for(const row of payrollRows){
+     const d=row.data,batch=batches.find((b:any)=>b.id===d.batch_id);
+     if(!batch||!['draft','manager_review'].includes(batch.status)){if(batch&&batch.status!=='paid')lockedMonths.push(d.month);continue;}
+     const before=Math.max(0,advanceCents(Number(d.salary||0)+Number(d.bonus||0)+Number(d.extra_allowance||0)+Number(d.overtime||0)-Number(d.absence_deduction||0)-Number(d.deductions||0)));
+     const allocations=calculateScheduledAdvances(context,data.employee_id,d.month,before);
+     const discount=allocations.reduce((n:number,a:any)=>n+advanceCents(a.amount),0);
+     if(discount===advanceCents(d.advance_deduction)&&JSON.stringify(allocations)===JSON.stringify(d.advance_allocations||[]))continue;
+     const net=(before-discount)/100,bank=Math.min(net,Math.max(0,Number(d.bank_amount||0)));
+     const updated={...d,advance_deduction:discount/100,advance_allocations:allocations,net,bank_amount:bank,cash_amount:Math.round((net-bank)*100)/100,split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_by:null,reviewed_at:null,needs_review:true,review_reason:[d.review_reason,'تعديل القسط الشهري للسلفة؛ يلزم إعادة مراجعة الراتب'].filter(Boolean).join('؛ '),advance_schedule_synced_at:now};
+     syncStatements.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND module='payroll' AND EXISTS(SELECT 1 FROM records WHERE id=? AND status IN ('draft','manager_review')) AND EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(JSON.stringify(updated),now,mutation,row.id,row.revision,batch.id,old.id,mutation));
+     syncedMonths.push(d.month);
+    }
+   }
  }else if(kind==='set_mode'){
   if(!['auto','manual'].includes(body.schedule_mode))throw Error('اختر جدولة تلقائية أو سدادًا يدويًا');
   if(body.schedule_mode==='auto'&&(!Number(data.installments)||!data.first_month))throw Error('حدد عدد الأقساط وشهر أول قسط قبل تفعيل الجدولة');
@@ -642,10 +666,11 @@ if(body.action==='configure_advance_schedule'){
  }
  const res=await db.batch([
   db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='advances' AND revision=? AND status IN ('paid','approved','finance_approved')").bind(JSON.stringify(data),now,mutation,old.id,old.revision),
-  db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),u.email,old.id,'advance_schedule_change',now,JSON.stringify({kind,month:month||null,schedule_mode:data.schedule_mode,monthly_deduction:data.monthly_deduction,deferred_months:data.deferred_months||[]}))
+  ...syncStatements,
+  db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,old.id,'advance_schedule_change',now,JSON.stringify({kind,month:month||null,schedule_mode:data.schedule_mode,previous_monthly_deduction:previousAmount,monthly_deduction:data.monthly_deduction,deferred_months:data.deferred_months||[],synced_months:syncedMonths,locked_months:lockedMonths}),old.id,mutation)
  ]);
- if(!res[0].meta.changes)throw Error('تم تعديل السلفة من مستخدم آخر؛ حدث الصفحة');
- return json({ok:true,deferred_months:data.deferred_months||[],schedule_mode:data.schedule_mode||'auto',monthly_deduction:data.monthly_deduction||data.installment_amount||0});
+ if(!res[0].meta.changes||res.slice(1,-1).some((r:any)=>!r.meta.changes))throw Error('تم تعديل السلفة من مستخدم آخر؛ حدث الصفحة');
+ return json({ok:true,synced_months:syncedMonths,locked_months:lockedMonths,deferred_months:data.deferred_months||[],schedule_mode:data.schedule_mode||'auto',monthly_deduction:data.monthly_deduction||data.installment_amount||0});
 }
 
 if(body.action==='record_opening_advance_repayment'){
