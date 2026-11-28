@@ -476,9 +476,6 @@ async function gmConfirmReturn(leave,employee,expected){
  }catch(err){notify(err.message||'تعذر اعتماد مباشرة الموظف')}
  finally{setSaving(false)}
 }
-const advancePaymentEligible=module==='advances'&&isRequestFinanceActor(user)?list.filter(r=>['approved','finance_approved'].includes(r.status)&&!r.data?._deleted&&Number(r.data?.amount)>0&&rows.some(e=>e.module==='employees'&&e.id===r.data?.employee_id&&!e.data?._archived&&!e.data?._deleted)):[];
-const advancePaymentIds=new Set(advancePaymentEligible.map(r=>r.id));
-const advancePaymentChecked=advancePaymentEligible.filter(r=>advancePaymentSelected.includes(r.id));
 async function finalizeAdvanceBulk(){
  if(saving||!isRequestFinanceActor(user)||module!=='advances')return;
  const selected=advancePaymentChecked;
@@ -616,6 +613,9 @@ const list=scoped.filter(r=>{
  return searchWords.every(word=>haystack.includes(word));
 });
 if(module==='employees'&&iqamaFilter)list.sort((a,b)=>iqamaAlert(a.data?.iqama_expiry,iqamaDay).days-iqamaAlert(b.data?.iqama_expiry,iqamaDay).days);
+const advancePaymentEligible=module==='advances'&&isRequestFinanceActor(user)?list.filter(r=>['approved','finance_approved'].includes(r.status)&&!r.data?._deleted&&Number(r.data?.amount)>0&&rows.some(e=>e.module==='employees'&&e.id===r.data?.employee_id&&!e.data?._archived&&!e.data?._deleted)):[];
+const advancePaymentIds=new Set(advancePaymentEligible.map(r=>r.id));
+const advancePaymentChecked=advancePaymentEligible.filter(r=>advancePaymentSelected.includes(r.id));
 const advanceBulkCandidates=module==='advances'&&user?.role==='admin'?list.filter(r=>!r.data?._deleted&&['draft','project_manager','projects_director','hr','finance'].includes(r.status)):[];
 const advanceBulkEligible=advanceBulkCandidates.filter(r=>rows.some(e=>e.module==='employees'&&e.id===r.data?.employee_id&&!e.data?._archived&&!e.data?._deleted));
 const advanceBulkBlocked=advanceBulkCandidates.filter(r=>!advanceBulkEligible.some(e=>e.id===r.id));
