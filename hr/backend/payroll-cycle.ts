@@ -35,8 +35,8 @@ const amount=(v,label)=>{const n=Number(v);if(!Number.isFinite(n)||n<0||n>100000
 function payrollPaymentDefaults(employee,netValue){
  const net=Math.max(0,cents(netValue)),method=String(employee?.payment_method||'').trim().toLowerCase();
  const configured=Number(employee?.bank_amount);
- const bank=Number.isFinite(configured)&&employee?.bank_amount!==''&&employee?.bank_amount!=null?Math.min(net,Math.max(0,cents(configured))):method==='cash'?0:net;
- return {bank_amount:bank/100,cash_amount:(net-bank)/100,method:bank===0&&net>0?'cash':bank<net?'mixed':'bank'};
+ const bank=Number.isFinite(configured)&&employee?.bank_amount!==''&&employee?.bank_amount!=null?Math.max(0,cents(configured)):method==='cash'?0:net;
+ return {bank_amount:bank/100,cash_amount:Math.max(0,net-bank)/100,method:bank===0&&net>0?'cash':bank<net?'mixed':'bank'};
 }
 const monthKsa=()=>new Date(Date.now()+3*3600000).toISOString().slice(0,7);
 const allowed=(u,co)=>u.role==='admin'||u.companies==='*'||!u.companies||(()=>{try{return JSON.parse(u.companies).includes(co)}catch{return false}})();
@@ -291,13 +291,13 @@ export async function POST(req){
     const current=JSON.stringify((Array.isArray(d.advance_allocations)?d.advance_allocations:[]).map(x=>({advance_id:x.advance_id,amount:Number(x.amount)})));
     const upcoming=JSON.stringify(scheduled);
     const master=employeeMasterById.get(String(d.employee_id));
-    const defaults=!d.split_confirmed&&master?payrollPaymentDefaults(master,net):null;
+    const defaults=d.bank_amount==null&&master?payrollPaymentDefaults(master,net):null;
     const splitChanged=defaults&&(cents(defaults.bank_amount)!==cents(d.bank_amount)||cents(defaults.cash_amount)!==cents(d.cash_amount)||defaults.method!==d.method);
     if(!splitChanged&&cents(d.advance_deduction)===cents(advance_deduction)&&cents(d.absence_deduction)===cents(absence_deduction)&&Number(d.absence_days||0)===absence_days&&current===upcoming&&String(d.cost_project_id||'')===costProjectId)continue;
-    const bank=defaults?defaults.bank_amount:d.method==='bank'?net:d.method==='cash'?0:Math.min(Math.max(0,Number(d.bank_amount||0)),net);
+    const bank=defaults?defaults.bank_amount:Math.max(0,Number(d.bank_amount||0));
     const updated={...d,cost_project_id:costProjectId,project_id:employeeProjectId,advance_deduction,advance_allocations:scheduled,absence_days,absence_deduction,return_absence_days:attendance.absence_days,
       return_payable_days:30-absence_days,return_parts:attendance.return_parts,return_to_work_at:attendance.return_to_work_at||d.return_to_work_at||null,
-      net,bank_amount:bank,cash_amount:rounded(net-bank),method:bank===0&&net>0?'cash':bank<net?'mixed':'bank',split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,
+      net,bank_amount:bank,cash_amount:rounded(Math.max(0,net-bank)),method:bank===0&&net>0?'cash':bank<net?'mixed':'bank',split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,
       reviewed_by:null,reviewed_at:null,review_reason:[d.review_reason,'مزامنة آلية لخصم السلف والغياب بعد المباشرة؛ يلزم إعادة مراجعة توزيع الراتب'].filter(Boolean).join('؛ '),
       payroll_deductions_synced_at:now};
     statements.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND module='payroll' AND EXISTS(SELECT 1 FROM records WHERE id=? AND status IN ('draft','manager_review'))")
