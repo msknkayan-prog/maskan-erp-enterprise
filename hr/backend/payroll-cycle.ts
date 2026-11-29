@@ -107,7 +107,7 @@ const loanBalanceCents=(loan,context)=>Math.max(0,cents(loan.data.amount)-(conte
 const autoAdvanceAllocations=calculateScheduledAdvances;
 const allocateEditedAdvanceTotal=(context,employeeId,month,totalCents,existing=[])=>{
  if(totalCents<=0)return [];
- const pool=context.loans.filter(r=>r.data.employee_id===employeeId&&loanBalanceCents(r,context)>0).sort((a,b)=>String(a.data.first_month||a.data.date).localeCompare(String(b.data.first_month||b.data.date)));
+ const pool=context.loans.filter(r=>(r.data.payroll_deduction_employee_id||r.data.employee_id)===employeeId&&loanBalanceCents(r,context)>0).sort((a,b)=>String(a.data.first_month||a.data.date).localeCompare(String(b.data.first_month||b.data.date)));
  const original=new Map((Array.isArray(existing)?existing:[]).map(a=>[a.advance_id,cents(a.amount)]));
  let remaining=totalCents;const allocations=[];
  for(const loan of [...pool].sort((a,b)=>Number(original.has(b.id))-Number(original.has(a.id)))){
@@ -503,7 +503,7 @@ export async function POST(req){
     }
     if(d.advance_allocations.reduce((n,a)=>n+cents(a.amount),0)!==cents(d.advance_deduction))throw Error('مبالغ أقساط السلف غير متطابقة مع إجمالي خصم الموظف');
     for(const a of d.advance_allocations){
-     const loan=advanceContext.loans.find(l=>l.id===a.advance_id&&l.data.employee_id===d.employee_id);
+     const loan=advanceContext.loans.find(l=>l.id===a.advance_id&&(l.data.payroll_deduction_employee_id||l.data.employee_id)===d.employee_id);
      if(!loan)throw Error('السلفة المرتبطة بخصم الرواتب غير موجودة أو لم تُصرف');
      const due=cents(a.amount),already=pendingLoanSums.get(loan.id)||0;
      if(due<=0||due+already>loanBalanceCents(loan,advanceContext))throw Error('خصم السلف تجاوز الرصيد الفعلي أو تم تسجيل سداد آخر أثناء اعتماد المسير');
@@ -528,7 +528,7 @@ export async function POST(req){
   if(action==='finance_pay'){
    for(const allocation of financeAllocations){
     const reference='PAYROLL-'+batch.id+'-'+allocation.row.id+'-'+allocation.loan.id;
-    const repayment={advance_id:allocation.loan.id,employee_id:allocation.row.data.employee_id,amount:allocation.amount,date:now.slice(0,10),code:reference,payroll_month:batch.data.month,payroll_reference:String(body.reference).trim(),method:'payroll',notes:'استقطاع قسط سلفة من مسير الرواتب',_payroll_batch_id:batch.id,_payroll_row_id:allocation.row.id};
+    const repayment={advance_id:allocation.loan.id,employee_id:allocation.loan.data.employee_id,payroll_employee_id:allocation.row.data.employee_id,amount:allocation.amount,date:now.slice(0,10),code:reference,payroll_month:batch.data.month,payroll_reference:String(body.reference).trim(),method:'payroll',notes:'استقطاع قسط سلفة من مسير الرواتب',_payroll_batch_id:batch.id,_payroll_row_id:allocation.row.id};
     ledgerStatements.push(db.prepare("INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation) SELECT ?,'repayments',?,?,?,'draft',1,?,?,?,? WHERE EXISTS (SELECT 1 FROM records WHERE id=? AND module='payroll_batches' AND status='paid' AND mutation=?) AND NOT EXISTS(SELECT 1 FROM records WHERE module='repayments' AND code=?)")
      .bind(crypto.randomUUID(),allocation.loan.company,reference,JSON.stringify(repayment),u.email,now,now,mutation,batch.id,mutation,reference));
    }
