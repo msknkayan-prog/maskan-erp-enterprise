@@ -1059,3 +1059,7 @@ body{line-height:1.55}
 .app .payroll-stage-row .payroll-compact-stages{flex-wrap:wrap!important;}
 .app .payroll-stage-row>.row-actions{width:auto!important;flex:0 1 auto!important;justify-content:flex-start!important;}
 @media(min-width:1500px){.app .payroll-stage-row .payroll-batch-summary{flex:1 1 540px!important;}.app .payroll-stage-row>.row-actions{flex:0 1 auto!important;}}
+
+/* Completed payroll stages live beside actions, not duplicated in the company summary. */
+.app .payroll-stage-row .payroll-completed-action{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:5px 11px;border:1px solid #aed6ba;border-radius:8px;background:#e0f3e5;color:#25643d;font-size:12px;font-weight:700;white-space:nowrap;}
+.app .payroll-stage-row>.row-actions{align-items:center!important;}
