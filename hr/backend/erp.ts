@@ -626,13 +626,13 @@ if(body.action==='configure_advance_schedule'){
    if(old.status==='paid'){
     const loans=(await db.prepare("SELECT * FROM records WHERE module='advances' AND status='paid'").all()).results.map(parse).filter((r:any)=>!r.data?._deleted).map((r:any)=>r.id===old.id?{...r,data}:r);
     const context={loans,sums};
-    const payrollRows=(await db.prepare("SELECT * FROM records WHERE module='payroll'").all()).results.map(parse).filter((r:any)=>r.data?.employee_id===data.employee_id&&!r.data.excluded&&!r.data._deleted&&String(r.data.month||'')>=todayMonth);
+    const payrollRows=(await db.prepare("SELECT * FROM records WHERE module='payroll'").all()).results.map(parse).filter((r:any)=>r.data?.employee_id===(data.payroll_deduction_employee_id||data.employee_id)&&!r.data.excluded&&!r.data._deleted&&String(r.data.month||'')>=todayMonth);
     const batches=(await db.prepare("SELECT id,status FROM records WHERE module='payroll_batches'").all()).results;
     for(const row of payrollRows){
      const d=row.data,batch=batches.find((b:any)=>b.id===d.batch_id);
      if(!batch||!['draft','manager_review'].includes(batch.status)){if(batch&&batch.status!=='paid')lockedMonths.push(d.month);continue;}
      const before=Math.max(0,advanceCents(Number(d.salary||0)+Number(d.bonus||0)+Number(d.extra_allowance||0)+Number(d.overtime||0)-Number(d.absence_deduction||0)-Number(d.deductions||0)));
-     const allocations=calculateScheduledAdvances(context,data.employee_id,d.month,before);
+     const allocations=calculateScheduledAdvances(context,data.payroll_deduction_employee_id||data.employee_id,d.month,before);
      const discount=allocations.reduce((n:number,a:any)=>n+advanceCents(a.amount),0);
      if(discount===advanceCents(d.advance_deduction)&&JSON.stringify(allocations)===JSON.stringify(d.advance_allocations||[]))continue;
      const net=(before-discount)/100,bank=Math.min(net,Math.max(0,Number(d.bank_amount||0)));
