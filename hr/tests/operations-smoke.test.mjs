@@ -613,7 +613,8 @@ test('monthly payroll stores salary-charged company and project cost center inde
  assert.match(ui,/cycleEdit\.data\.working_company/);
  assert.match(ui,/const cycleCostProjectName=\(id,fallback=''/);
  assert.match(ui,/<select aria-label="مركز تكلفة المشروع في المسير"/);
- assert.match(ui,/<th>أيام الاستحقاق<\/th>/);
+ assert.doesNotMatch(ui,/<th>أيام الاستحقاق<\/th>/);
+ assert.doesNotMatch(ui,/<td>\{row\.data\.return_payable_days/);
  assert.match(ui,/<th>خصم الغياب<\/th>/);
  assert.match(ui,/استحقاق الحضور في المسير/);
  assert.match(ui,/const cost_company=canonicalCompany\(row\.data\.working_company\|\|row\.company\)/);
