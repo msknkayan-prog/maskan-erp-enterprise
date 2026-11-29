@@ -1050,3 +1050,12 @@ body{line-height:1.55}
 .app .payroll-stage-row .payroll-batch-summary{display:flex!important;flex-wrap:wrap!important;align-items:center!important;gap:8px!important;min-width:0!important;}
 .app .payroll-stage-row>.row-actions{display:flex!important;flex-direction:row!important;flex-wrap:wrap!important;align-items:center!important;justify-content:flex-start!important;width:100%!important;min-width:0!important;}
 .app .payroll-stage-row>.row-actions>button{width:auto!important;flex:0 0 auto!important;min-height:34px!important;}
+
+/* Payroll company cards: compact RTL horizontal layout, wrap only as needed. */
+.app .payroll-stage-row{display:flex!important;flex-direction:row!important;flex-wrap:wrap!important;align-items:center!important;justify-content:space-between!important;direction:rtl;gap:8px 14px!important;padding:10px 12px!important;}
+.app .payroll-stage-row .payroll-batch-summary{display:flex!important;flex:1 1 100%!important;flex-direction:row!important;flex-wrap:wrap!important;justify-content:flex-start!important;align-items:center!important;gap:6px 10px!important;text-align:right!important;}
+.app .payroll-stage-row .payroll-batch-summary>div:first-child{flex-wrap:wrap!important;}
+.app .payroll-stage-row .payroll-batch-summary>small{white-space:normal!important;flex:0 1 auto!important;}
+.app .payroll-stage-row .payroll-compact-stages{flex-wrap:wrap!important;}
+.app .payroll-stage-row>.row-actions{width:auto!important;flex:0 1 auto!important;justify-content:flex-start!important;}
+@media(min-width:1500px){.app .payroll-stage-row .payroll-batch-summary{flex:1 1 540px!important;}.app .payroll-stage-row>.row-actions{flex:0 1 auto!important;}}
