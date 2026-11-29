@@ -1063,3 +1063,8 @@ body{line-height:1.55}
 /* Completed payroll stages live beside actions, not duplicated in the company summary. */
 .app .payroll-stage-row .payroll-completed-action{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:5px 11px;border:1px solid #aed6ba;border-radius:8px;background:#e0f3e5;color:#25643d;font-size:12px;font-weight:700;white-space:nowrap;}
 .app .payroll-stage-row>.row-actions{align-items:center!important;}
+
+/* Keep employee-level payroll actions side by side without changing other modules. */
+.app .payroll-management-list td:last-child{width:1%;min-width:260px;white-space:nowrap;}
+.app .payroll-management-list td:last-child > .row-actions{display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;align-items:center!important;justify-content:flex-start!important;gap:6px!important;width:max-content!important;min-width:0!important;}
+.app .payroll-management-list td:last-child > .row-actions > button{width:auto!important;min-width:0!important;flex:0 0 auto!important;min-height:34px!important;padding:5px 10px!important;white-space:nowrap!important;font-size:12px!important;}
