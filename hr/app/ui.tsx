@@ -731,7 +731,7 @@ const payrollEntries=payrollEmployees.map(emp=>{
 const payrollSums=payrollEntries.reduce((x,e)=>({count:x.count+1,base:x.base+e.base,housing:x.housing+e.housing,transport:x.transport+e.transport,gross:x.gross+e.gross,bonus:x.bonus+e.bonus,deductions:x.deductions+e.deductions,net:x.net+e.net,existing:x.existing+(e.record?1:0),cash:x.cash+(e.cash||0),bank:x.bank+(e.bank||0),approved:x.approved+(e.record?.status==='approved'?1:0)}),{count:0,base:0,housing:0,transport:0,gross:0,bonus:0,deductions:0,net:0,existing:0,cash:0,bank:0,approved:0});
 
 function payrollNetDraft(d,gross,basic){
- const overtime=Math.round(Number(d.overtime_hours||0)*(gross/30/8+0.5*basic/30/8)*100)/100;
+ const overtime=Math.round(Number(d.overtime_hours||0)*(gross*0.65/30/8*1.5)*100)/100;
  return Math.round((gross+Number(d.bonus||0)+Number(d.extra_allowance||0)+overtime-Number(d.absence_deduction||0)-Number(d.advance_deduction||0)-Number(d.deductions||0))*100)/100;
 }
 function startPayrollReview(e){
@@ -817,7 +817,7 @@ function cycleSalarySummary(d){
  const round=v=>Math.round((v+Number.EPSILON)*100)/100;
  const basic=n('basic'),housing=n('housing'),transport=n('transport');
  const gross=round(basic+housing+transport);
- const overtime=round(n('overtime_hours')*(gross/30/8+0.5*basic/30/8));
+ const overtime=round(n('overtime_hours')*(gross*0.65/30/8*1.5));
  const additions=round(n('bonus')+n('extra_allowance')+overtime);
  const deductions=round(salaryAbsenceDeduction(gross,n('absence_days'))+n('advance_deduction')+n('deductions'));
  const net=round(gross+additions-deductions);
