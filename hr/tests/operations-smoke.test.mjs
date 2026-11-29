@@ -521,10 +521,10 @@ test('monthly payroll approvals use green completion and orange active states wi
  const modules=readFileSync(new URL('../lib/modules.mjs',import.meta.url),'utf8');
  assert.match(ui,/payrollStageLabels=\['اعتماد إدارة المشاريع','المالية أو المدير العام · صرف'\]/);
  assert.match(ui,/payrollStages=\['projects_review','finance_review','paid'\]/);
- assert.match(ui,/payroll-compact-stage/);
- assert.match(ui,/state==='done'\?'✓ '/);
+ assert.match(ui,/payroll-completed-action/);
+ assert.match(ui,/✓ تم اعتماد إدارة المشاريع/);
  assert.match(ui,/payroll-month-pill/);
- assert.match(css,/\.payroll-compact-stage\.done\{background:#e4f6e9/);
+ assert.match(css,/\.payroll-completed-action\{[^}]*background:#e0f3e5/);
  assert.match(css,/\.payroll-compact-stage\.current\{background:#fff0d8/);
  assert.match(ui,/payrollAllOpen&&module==='payroll'/);
  assert.match(ui,/action:'bulk_submit'/);
