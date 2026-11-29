@@ -1040,7 +1040,7 @@ test('inactive employees do not appear in current payroll preview or draft roste
  assert.match(ui,/const payrollEmployeeIsActive=id=>/);
  assert.match(ui,/const visibleCyclePayroll=cyclePayroll\.filter\(r=>visibleCycleIds\.has\(r\.data\?\.batch_id\)&&cycleRowShouldShow\(r\)\)/);
  assert.match(ui,/const payrollManagedRows=payrollManagedBatch\?cyclePayroll\.filter\(row=>row\.data\.batch_id===payrollManagedBatch\.id&&cycleRowShouldShow\(row\)\):\[\]/);
- assert.match(ui,/batch\?\.status==='paid'\|\|payrollEmployeeIsActive/);
+ assert.match(ui,/if\(!editable\)return !row\.data\?\.excluded;return payrollEmployeeIsActive/);
 });
 test('server blocks payroll approval and payment for inactive included employees',()=>{
  const server=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
