@@ -419,7 +419,7 @@ export async function POST(req){
    const overtime_hours=Number(input.overtime_hours||0);
    const absence_days=Number(input.absence_days||0);
    if(!Number.isFinite(overtime_hours)||overtime_hours<0||overtime_hours>300||!Number.isFinite(absence_days)||absence_days<0||absence_days>31)throw Error('ساعات إضافية أو أيام غياب غير صالحة');
-   const overtime=rounded(overtime_hours*(salary/30/8+0.5*basic/30/8));
+   const overtime=rounded(overtime_hours*(salary*0.65/30/8*1.5));
    const absence_deduction=salaryAbsenceDeduction(salary,absence_days);
    const deductions=amount(input.deductions??0,'خصومات أخرى');
    const advanceContext=await paidLoanContext();
