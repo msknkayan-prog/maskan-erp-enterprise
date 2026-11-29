@@ -635,8 +635,8 @@ if(body.action==='configure_advance_schedule'){
      const allocations=calculateScheduledAdvances(context,data.payroll_deduction_employee_id||data.employee_id,d.month,before);
      const discount=allocations.reduce((n:number,a:any)=>n+advanceCents(a.amount),0);
      if(discount===advanceCents(d.advance_deduction)&&JSON.stringify(allocations)===JSON.stringify(d.advance_allocations||[]))continue;
-     const net=(before-discount)/100,bank=Math.min(net,Math.max(0,Number(d.bank_amount||0)));
-     const updated={...d,advance_deduction:discount/100,advance_allocations:allocations,net,bank_amount:bank,cash_amount:Math.round((net-bank)*100)/100,split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_by:null,reviewed_at:null,needs_review:true,review_reason:[d.review_reason,'تعديل القسط الشهري للسلفة؛ يلزم إعادة مراجعة الراتب'].filter(Boolean).join('؛ '),advance_schedule_synced_at:now};
+     const net=(before-discount)/100,bank=Math.max(0,Number(d.bank_amount||0));
+     const updated={...d,advance_deduction:discount/100,advance_allocations:allocations,net,bank_amount:bank,cash_amount:Math.round(Math.max(0,net-bank)*100)/100,split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_by:null,reviewed_at:null,needs_review:true,review_reason:[d.review_reason,'تعديل القسط الشهري للسلفة؛ يلزم إعادة مراجعة الراتب'].filter(Boolean).join('؛ '),advance_schedule_synced_at:now};
      syncStatements.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND module='payroll' AND EXISTS(SELECT 1 FROM records WHERE id=? AND status IN ('draft','manager_review')) AND EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(JSON.stringify(updated),now,mutation,row.id,row.revision,batch.id,old.id,mutation));
      syncedMonths.push(d.month);
     }
@@ -849,9 +849,9 @@ if(body.action==='record_opening_advance_repayment'){
   const previousDiscount=advanceCents(current.advance_deduction);
   if(discount===previousDiscount&&JSON.stringify(allocations)===JSON.stringify(current.advance_allocations||[]))continue;
   const net=(beforeLoan-discount)/100;
-  const bank=Math.min(Number(current.bank_amount||0),net);
+  const bank=Math.max(0,Number(current.bank_amount||0));
   const updated={...current,advance_deduction:discount/100,advance_allocations:allocations,net,
-    bank_amount:bank,cash_amount:Math.round((net-bank)*100)/100,split_confirmed:false,
+    bank_amount:bank,cash_amount:Math.round(Math.max(0,net-bank)*100)/100,split_confirmed:false,
     manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,
     reviewed_by:null,reviewed_at:null,needs_review:true,
     review_reason:[current.review_reason,'تحديث تلقائي لقسط السلفة بعد توثيق صرفها؛ تجب مراجعة توزيع الراتب'].filter(Boolean).join('؛ '),
@@ -1284,12 +1284,12 @@ if(mod==='returns'){
    const newAbsenceDeduction=salaryAbsenceDeduction(monthlySalary,attendance.absence_days);
    const newNet=Math.round((monthlySalary+Number(prior.bonus||0)+Number(prior.extra_allowance||0)+Number(prior.overtime||0)-newAbsenceDeduction-Number(prior.advance_deduction||0)-Number(prior.deductions||0))*100)/100;
    if(newNet<0)throw Error('الخصومات تتجاوز المستحق بعد المباشرة؛ يلزم تصحيح المسير');
-   const bank=Math.min(Number(prior.bank_amount||0),newNet);
+   const bank=Math.max(0,Number(prior.bank_amount||0));
    const updated={...prior,employment_status:'active',return_to_work_at:data.actual_return,return_record_id:id,
     cost_project_id:employeeData.project_id||prior.project_id||'',
     absence_days:attendance.absence_days,absence_deduction:newAbsenceDeduction,
     return_payable_days:attendance.payable_days,return_unpaid_leave_days:attendance.unpaid_leave_days,
-    return_late_days:attendance.late_days,net:newNet,bank_amount:bank,cash_amount:Math.round((newNet-bank)*100)/100,
+    return_late_days:attendance.late_days,net:newNet,bank_amount:bank,cash_amount:Math.round(Math.max(0,newNet-bank)*100)/100,
     split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,
     reviewed_by:null,reviewed_at:null,
     review_reason:[prior.review_reason,'اعتماد مباشرة الموظف؛ يلزم مراجعة حضور الشهر وتوزيع الراتب'].filter(Boolean).join('؛ ')};
@@ -1347,14 +1347,14 @@ if(mod==='employees'&&old){
   if(batch.status==='paid'||(!salaryFieldsChanged&&(!['draft','manager_review'].includes(batch.status)||d.split_confirmed)))continue;
   if(!['draft','manager_review'].includes(batch.status))throw Error('تغيير الراتب يتطلب إعادة مسير '+(JSON.parse(batch.data||'{}').month||'')+' إلى مرحلة التجهيز أو مراجعة مدراء المشاريع قبل حفظه');
   if(!salaryFieldsChanged){
-   const net=Number(d.net),bank=Math.min(Math.max(0,Number(data.bank_amount||0)),net);
+   const net=Number(d.net),bank=Math.max(0,Number(d.bank_amount??data.bank_amount??0));
    if(!Number.isFinite(net)||net<0||!Number.isFinite(bank)||centsOf(bank)===centsOf(d.bank_amount)&&centsOf(net)-centsOf(bank)===centsOf(d.cash_amount))continue;
   }
   const base=salaryFieldsChanged?Number(data.basic):Number(d.basic),housing=salaryFieldsChanged?Number(data.housing):Number(d.housing),transport=salaryFieldsChanged?Number(data.transport):Number(d.transport),salary=salaryFieldsChanged?Number(data.salary):Number(d.salary);
   const hours=Number(d.overtime_hours||0),bonus=Number(d.bonus||0),additional=Number(d.extra_allowance||0);
   const overtime=salaryFieldsChanged?Math.round(hours*(salary/30/8+0.5*base/30/8)*100)/100:Number(d.overtime||0);
   const net=salaryFieldsChanged?Math.round((salary+bonus+additional+overtime-Number(d.absence_deduction||0)-Number(d.advance_deduction||0)-Number(d.deductions||0))*100)/100:Number(d.net);
-  const bank=Math.min(Math.max(0,Number(data.bank_amount||0)),Math.max(0,net));
+  const bank=Math.max(0,Number(salaryFieldsChanged?data.bank_amount||0:d.bank_amount??data.bank_amount??0));
   if(!Number.isFinite(net)||!Number.isFinite(bank)||net<0||centsOf(bank)>centsOf(net))throw Error('الراتب الجديد أقل من التحويل البنكي أو الخصومات في مسير '+(JSON.parse(batch.data||'{}').month||'')+'؛ عدّل توزيع الصرف أو الخصومات أولًا');
   const cash=(centsOf(net)-centsOf(bank))/100;
   const revised={...d,basic:base,housing,transport,salary,overtime,net,bank_amount:bank,cash_amount:cash,method:bank===0&&cash>0?'cash':cash>0?'mixed':'bank',
