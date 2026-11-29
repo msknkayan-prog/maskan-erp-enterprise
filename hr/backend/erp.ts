@@ -1352,15 +1352,17 @@ if(mod==='employees'&&old){
   }
   const base=salaryFieldsChanged?Number(data.basic):Number(d.basic),housing=salaryFieldsChanged?Number(data.housing):Number(d.housing),transport=salaryFieldsChanged?Number(data.transport):Number(d.transport),salary=salaryFieldsChanged?Number(data.salary):Number(d.salary);
   const hours=Number(d.overtime_hours||0),bonus=Number(d.bonus||0),additional=Number(d.extra_allowance||0);
-  const overtime=salaryFieldsChanged?Math.round(hours*(salary/30/8+0.5*base/30/8)*100)/100:Number(d.overtime||0);
-  const net=salaryFieldsChanged?Math.round((salary+bonus+additional+overtime-Number(d.absence_deduction||0)-Number(d.advance_deduction||0)-Number(d.deductions||0))*100)/100:Number(d.net);
-  const bank=Math.max(0,Number(salaryFieldsChanged?data.bank_amount||0:d.bank_amount??data.bank_amount??0));
-  if(!Number.isFinite(net)||!Number.isFinite(bank)||net<0||centsOf(bank)>centsOf(net))throw Error('الراتب الجديد أقل من التحويل البنكي أو الخصومات في مسير '+(JSON.parse(batch.data||'{}').month||'')+'؛ عدّل توزيع الصرف أو الخصومات أولًا');
-  const cash=(centsOf(net)-centsOf(bank))/100;
-  const revised={...d,basic:base,housing,transport,salary,overtime,net,bank_amount:bank,cash_amount:cash,method:bank===0&&cash>0?'cash':cash>0?'mixed':'bank',
+  const overtime=salaryFieldsChanged?Math.round(hours*(salary*0.65/30/8*1.5)*100)/100:Number(d.overtime||0);
+  const absence=salaryFieldsChanged?salaryAbsenceDeduction(salary,Number(d.absence_days||0)):Number(d.absence_deduction||0);
+  const net=salaryFieldsChanged?Math.round((salary+bonus+additional+overtime-absence-Number(d.advance_deduction||0)-Number(d.deductions||0))*100)/100:Number(d.net);
+  const bank=Math.max(0,Number(d.bank_amount??data.bank_amount??0));
+  if(!Number.isFinite(net)||!Number.isFinite(bank))throw Error('مبالغ المسير غير صالحة');
+  const paymentConflict=net<0||centsOf(bank)>centsOf(net);
+  const cash=Math.max(0,centsOf(net)-centsOf(bank))/100;
+  const revised={...d,basic:base,housing,transport,salary,overtime,absence_deduction:absence,net,bank_amount:bank,cash_amount:cash,method:bank===0&&cash>0?'cash':cash>0?'mixed':'bank',
     split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,
     reviewed_by:null,reviewed_at:null,needs_review:true,
-    review_reason:[d.review_reason,'تغير الراتب أو توزيع الصرف من سجل الموظفين؛ يلزم إعادة المراجعة'].filter(Boolean).join('؛ '),
+    review_reason:[d.review_reason,'تغير الراتب أو توزيع الصرف من سجل الموظفين؛ يلزم إعادة المراجعة',paymentConflict?'الكاش غير كافٍ أو الصافي سالب؛ يجب تصحيح توزيع الصرف قبل الاعتماد':''].filter(Boolean).join('؛ '),
     employee_salary_synced_at:now,employee_salary_synced_by:u.email,employee_salary_source_revision:old.revision+1};
   linkedPayrollUpdates.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll' AND revision=? AND EXISTS(SELECT 1 FROM records b WHERE b.id=? AND b.status IN ('draft','manager_review'))")
     .bind(JSON.stringify(revised),now,mutation,r.id,r.revision,batch.id));
