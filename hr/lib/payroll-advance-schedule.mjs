@@ -9,7 +9,7 @@ export function calculateScheduledAdvances(context,employeeId,month,capCents=Inf
  if(!validMonth(month))return [];
  let available=capCents;
  const allocations=[];
- const loans=context.loans.filter(loan=>loan?.status==='paid'&&loan.data?.paid_at&&loan.data.employee_id===employeeId&&loan.data.schedule_mode!=='manual'&&validMonth(loanFirstMonth(loan))&&loanFirstMonth(loan)<=month)
+ const loans=context.loans.filter(loan=>loan?.status==='paid'&&loan.data?.paid_at&&(loan.data.payroll_deduction_employee_id||loan.data.employee_id)===employeeId&&loan.data.schedule_mode!=='manual'&&validMonth(loanFirstMonth(loan))&&loanFirstMonth(loan)<=month)
   .sort((a,b)=>loanFirstMonth(a).localeCompare(loanFirstMonth(b))||String(a.data.date||'').localeCompare(String(b.data.date||'')));
  for(const loan of loans){
   if(available<=0)break;
