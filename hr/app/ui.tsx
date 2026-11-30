@@ -954,7 +954,14 @@ function applyEmployeeToForm(employeeId){
  const d=employee?.data||{};
  const changes={employee_id:employeeId};
  if(module==='settlements'&&employee){
-  Object.assign(changes,{monthly_salary:String(d.salary||0),beneficiary_name:d.name||'',beneficiary_identity:d.identity||'',bank_name:d.bank||'',iban:d.iban||''});
+  const salary=Number(d.salary||0), balance=employeeRegisterValue(employee,'current_leave',rows);
+  const leaveDays=typeof balance==='number'&&Number.isFinite(balance)?Math.max(0,balance):null;
+  const leaveAmount=leaveDays===null||!Number.isFinite(salary)?null:Math.round(leaveDays*salary/30*100)/100;
+  const termination=rows.filter(r=>r.module==='terminations'&&r.data?.employee_id===employeeId&&['approved','completed','paid'].includes(r.status)&&!r.data?._deleted).sort((a,b)=>String(b.updated_at||'').localeCompare(String(a.updated_at||'')))[0]?.data;
+  const last=termination?.last_work_date||termination?.last_day||'';
+  const hire=d.hire_date||'';
+  const elapsed=hire&&last?Math.floor((Date.parse(last)-Date.parse(hire))/86400000):NaN;
+  Object.assign(changes,{monthly_salary:String(d.salary??''),beneficiary_name:d.name||'',beneficiary_identity:d.identity||'',bank_name:d.bank||'',bank_code:d.bank_code||'',account_no:d.account_no||d.account_number||'',iban:d.iban||'',rejoining_date:hire,last_work_date:last,wages_from:'',wages_to:last,service_days:Number.isFinite(elapsed)&&elapsed>=0?String(elapsed):'',termination_reason:termination?.reason||termination?.termination_reason||'',leave_days:leaveDays===null?'':String(leaveDays),leave_amount:leaveAmount===null?'':String(leaveAmount),amount:leaveAmount===null?'':String(leaveAmount),wages_amount:'',ticket_amount:'',service_amount:'',other_amount:'',deductions:'',amount_words:'',ticket_note:'',other_note:'',deduction_note:''});
  }
  if(module==='leave'&&employee)changes.contact_phone=d.phone||'';
  if(module==='appointments'&&employee){
