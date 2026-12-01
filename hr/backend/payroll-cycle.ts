@@ -313,7 +313,12 @@ export async function POST(req){
   }
   if(action==='add_employee'){
    if(!prepAllowed||!permission(u,'payroll','edit')||batch.status!=='draft')return err('الإضافة متاحة لمسير قيد التجهيز وبصلاحية إعداد المسير فقط',403);
-   if(batch.data.month!==monthKsa())throw Error('لا يمكن إضافة موظف إلى شهر سابق أو لاحق');
+   const currentMonth=monthKsa();
+   if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(batch.data.month))||batch.data.month>currentMonth)throw Error('لا يمكن إضافة موظف إلى مسير شهر لاحق');
+   if(batch.data.month<currentMonth){
+    const newer=await db.prepare("SELECT id FROM records WHERE module='payroll_batches' AND company=? AND data::jsonb->>'month'>? AND COALESCE(data::jsonb->>'_deleted','false') NOT IN ('true','1') LIMIT 1").bind(batch.company,batch.data.month).first();
+    if(newer)throw Error('تم توليد مسير أحدث لهذه الشركة؛ لا يمكن إضافة موظف إلى المسير السابق');
+   }
    if(batch.revision!==Number(body.batch_revision))throw Error('تغيّر المسير؛ أعد تحميل الصفحة');
    const employeeId=String(body.employee_id||'');
    const employee=await db.prepare("SELECT * FROM records WHERE module='employees' AND id=?").bind(employeeId).first();
