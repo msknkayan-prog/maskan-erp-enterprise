@@ -1197,7 +1197,7 @@ for(const field of (modules as any)[mod].fields){if((relationModules as any)[fie
  data.net=Math.round((data.salary_basis/30*data.days+data.travel_amount+data.other_amount-data.deductions)*100)/100;
  if(data.net<0)throw Error('صافي مستحقات الإجازة سالب');
 }}if(field.type==='advance'){if(linked.status!=='paid')throw Error('يجب توثيق صرف السلفة قبل تسجيل السداد');data.employee_id=JSON.parse(linked.data).employee_id;data.project_id=JSON.parse(linked.data).project_id||'';const repayments=(await db.prepare("SELECT id,data FROM records WHERE module='repayments'").all()).results.map((r:any)=>({...JSON.parse(r.data),id:r.id})).filter((r:any)=>r.advance_id===linked.id&&r.id!==old?.id);if(data.amount+repayments.reduce((n:number,r:any)=>n+Number(r.amount||0),0)>Number(JSON.parse(linked.data).amount)+.001)throw Error('السداد يتجاوز الرصيد المتبقي');}if(field.type==='employee'&&mod==='payroll'){const e=JSON.parse(linked.data);data.salary=Number(e.salary??e.total_monthly_salary??0);data.basic=Number(e.basic??e.basic_salary??0);data.housing=Number(e.housing??e.housing_allowance??0);data.transport=Number(e.transport??e.transport_allowance??0);
-data.overtime=Math.round(Number(data.overtime_hours||0)*(data.salary/30/8+.5*data.basic/30/8)*100)/100;
+data.overtime=Math.round(Number(data.overtime_hours||0)*(data.salary*0.65/30/8*1.5)*100)/100;
 data.net=Math.round((data.salary+Number(data.bonus||0)+Number(data.extra_allowance||0)+data.overtime-Number(data.deductions||0)-Number(data.absence_deduction||0)-Number(data.advance_deduction||0))*100)/100;
 if(data.net<0)throw Error('صافي الراتب سالب');
 const cents=x=>Math.round(Number(x||0)*100);
