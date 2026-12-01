@@ -23,6 +23,15 @@ async function calculateAnnualLeaveSplit(db:any,employeeId:string,company:string
  const paid=Math.min(total,Math.floor(available+1e-8)),unpaid=total-paid;
  return {paid_days:paid,unpaid_days:unpaid,leave_payment:unpaid===0?'paid':paid===0?'unpaid':'mixed',balance_deducted:paid>0,available:entitled-used};
 }
+async function validateAdvanceRetroMonth(db,employeeId,month,referenceMonth){
+ if(!month||month>=referenceMonth)return false;
+ const employee=await db.prepare("SELECT company,data FROM records WHERE module='employees' AND id=?").bind(employeeId).first();
+ if(!employee)throw Error('سجل الموظف غير موجود');
+ const ed=JSON.parse(employee.data||'{}'),company=canonicalCompany(ed.working_company||employee.company);
+ const batches=(await db.prepare("SELECT status,data FROM records WHERE module='payroll_batches' AND company=?").bind(company).all()).results.map(b=>({...b,data:JSON.parse(b.data||'{}')})).filter(b=>!b.data._deleted);
+ if(!batches.some(b=>b.data.month===month&&['draft','manager_review'].includes(b.status))||batches.some(b=>b.data.month>month))throw Error('شهر أول قسط سابق ولا يوجد مسير مفتوح قابل للتعديل أو تم توليد مسير أحدث');
+ return true;
+}
 const json=(v:any,status=200)=>Response.json(v,{status,headers:{'Cache-Control':'no-store'}});
 const projectManagerContactEmail='mskn.kayan@gmail.com';
 async function resolveEmployeeDirectManager(db:any,company:string,emailValue:string,fallbackName='',requireActive=true){
@@ -822,7 +831,8 @@ if(body.action==='record_opening_advance_repayment'){
  const amount=Math.round(Number(source.amount)*100)/100;
  const entry={advance_id:old.id,amount,reference,approved_at:now,approved_by:u.email,company:old.company,project_id:source.project_id||employeeData.project_id||''};
  const updatedEmployee={...employeeData,advance_disbursement_ledger:[...existingLedger,entry],advance_total_received:Math.round((Number(employeeData.advance_total_received||0)+amount)*100)/100,last_advance_receipt_reference:reference,last_advance_receipt_at:now};
- const data={...source,payment_reference:reference,paid_at:now,paid_by:u.email,final_approved_at:now,final_approved_by:u.email,...(u.role==='admin'?{gm_approved_at:now,gm_approved_by:u.email}:{finance_approved_at:now,finance_approved_by:u.email}),advance_receipt_no:reference,advance_receipt_date:saudiDate(),advance_receipt_amount:amount,approval_accounting_type:u.role==='admin'?'general_manager_direct':'authorized_finance_direct',advance_recorded_in_employee_ledger:true};
+ const retroMonth=await validateAdvanceRetroMonth(db,String(source.payroll_deduction_employee_id||source.employee_id||''),String(source.first_month||''),saudiDate().slice(0,7));
+ const data={...source,retro_payroll_month:retroMonth?source.first_month:null,payment_reference:reference,paid_at:now,paid_by:u.email,final_approved_at:now,final_approved_by:u.email,...(u.role==='admin'?{gm_approved_at:now,gm_approved_by:u.email}:{finance_approved_at:now,finance_approved_by:u.email}),advance_receipt_no:reference,advance_receipt_date:saudiDate(),advance_receipt_amount:amount,approval_accounting_type:u.role==='admin'?'general_manager_direct':'authorized_finance_direct',advance_recorded_in_employee_ledger:true};
  const paidLoans=(await db.prepare("SELECT * FROM records WHERE module='advances' AND status='paid'").all()).results.map(parse).filter((r:any)=>!r.data?._deleted);
  const repayments=(await db.prepare("SELECT * FROM records WHERE module='repayments'").all()).results.map(parse).filter((r:any)=>!r.data?._deleted);
  const sums=new Map();
@@ -1042,7 +1052,9 @@ if(old&&mod==='repayments'&&JSON.parse(old.data||'{}')._payroll_batch_id)throw E
 if(!permittedWrite(u,mod)||!permission(u,mod,'edit'))throw Error('403');if(old&&old.status!=='draft'&&mod!=='employees'&&!(mod==='returns'&&u.role==='admin'&&old.status==='completed'))throw Error('التعديل متاح للمسودات فقط؛ ويجوز لمدير النظام تصحيح مباشرة مكتملة بسبب موثق');if(mod==='employees'&&old&&JSON.parse(old.data)._archived)throw Error('يجب استعادة الموظف من الأرشيف قبل تعديل بياناته');const previous=old?JSON.parse(old.data):null;
 if(mod==='employees'&&!old)body.data={...(body.data||{}),code:'AUTO'};
 if(mod==='projects'&&!old)body.data={...(body.data||{}),code:'AUTO'};
-const data={...(previous||{}),...normalize(mod,body)};
+const allowRetroAdvance=mod==='advances'&&await validateAdvanceRetroMonth(db,String(body.data?.employee_id||''),String(body.data?.first_month||''),String(body.data?.date||'').slice(0,7));
+const data={...(previous||{}),...normalize(mod,body,allowRetroAdvance)};
+if(mod==='advances')data.retro_payroll_month=allowRetroAdvance?data.first_month:null;
 if(mod==='employees'&&previous&&!Object.hasOwn(body.data||{},'leave_restart_date'))data.leave_restart_date=previous.leave_restart_date||'';
 if(mod==='employees' && (data.leave_restart_date||'')!==(previous?.leave_restart_date||'')){
  if(u.role!=='admin')throw Error('تعديل تاريخ تسوية الإجازة من صلاحيات المدير العام');
