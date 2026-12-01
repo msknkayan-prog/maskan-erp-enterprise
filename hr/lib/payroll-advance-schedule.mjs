@@ -3,7 +3,7 @@
 export const advanceCents=value=>Math.round(Number(value||0)*100);
 const validMonth=month=>/^\d{4}-(0[1-9]|1[0-2])$/.test(String(month||''));
 const monthNumber=month=>{const [year,n]=month.split('-').map(Number);return year*12+n;};
-export const loanFirstMonth=loan=>{const requested=String(loan?.data?.first_month||'');const paid=String(loan?.data?.paid_at||'').slice(0,7);if(!validMonth(paid))return '';return validMonth(requested)&&requested>paid?requested:paid;};
+export const loanFirstMonth=loan=>{const requested=String(loan?.data?.first_month||'');const paid=String(loan?.data?.paid_at||'').slice(0,7);if(!validMonth(paid))return '';if(validMonth(requested)&&loan.data.retro_payroll_month===requested&&requested<paid)return requested;return validMonth(requested)&&requested>paid?requested:paid;};
 export const advanceOutstanding=(loan,context)=>Math.max(0,advanceCents(loan.data.amount)-(context.sums.get(loan.id)||0));
 export function calculateScheduledAdvances(context,employeeId,month,capCents=Infinity){
  if(!validMonth(month))return [];
