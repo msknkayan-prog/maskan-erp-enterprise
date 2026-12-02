@@ -656,7 +656,7 @@ test('air conditioning department is selectable for employees and project manage
 test('payroll generation and manual enrollment use actual work company while preserving legal company',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const backend=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
- assert.match(backend,/all\.filter\(e=>canonicalCompany\(e\.data\.working_company\|\|e\.company\)===co/);
+ assert.match(backend,/all\.filter\(e=>!e\.data\._archived&&!e\.data\._deleted&&canonicalCompany\(e\.data\.working_company\|\|e\.company\)===co/);
  assert.match(backend,/source_company:e\.company,working_company:co/);
  assert.match(backend,/canonicalCompany\(d\.working_company\|\|original\.company\)!==batch\.company/);
  assert.match(backend,/source_company:original\.company,working_company:batch\.company/);
@@ -1042,15 +1042,15 @@ test('inactive employees do not appear in current payroll preview or draft roste
  assert.match(ui,/const payrollEmployees=rows\.filter\(r=>r\.module==='employees'.*\['active','نشط','على رأس العمل','علي راس العمل'\]/);
  assert.match(ui,/const payrollEmployeeIsActive=id=>/);
  assert.match(ui,/const visibleCyclePayroll=cyclePayroll\.filter\(r=>visibleCycleIds\.has\(r\.data\?\.batch_id\)&&cycleRowShouldShow\(r\)\)/);
- assert.match(ui,/const payrollManagedRows=payrollManagedBatch\?cyclePayroll\.filter\(row=>row\.data\.batch_id===payrollManagedBatch\.id&&cycleRowShouldShow\(row\)\):\[\]/);
- assert.match(ui,/if\(!editable\)return !row\.data\?\.excluded;return payrollEmployeeIsActive/);
+ assert.match(ui,/const payrollManagedRows=payrollManagedBatch\?cyclePayroll\.filter\(row=>row\.data\.batch_id===payrollManagedBatch\.id&&\(cycleRowShouldShow\(row\)\|\|\(/);
+ assert.match(ui,/const payrollManagedIncluded=payrollManagedRows\.filter\(cycleRowIncluded\)/);
 });
 test('server blocks payroll approval and payment for inactive included employees',()=>{
  const server=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
  assert.match(server,/\['submit','managers_approve','projects_approve','finance_pay','admin_approve','finance_approve'\]\.includes\(action\)/);
  assert.match(server,/SELECT id,company,data FROM records WHERE module='employees'/);
  assert.match(server,/if\(invalid\)throw Error\('يوجد موظف غير نشط في المسير/);
- assert.match(server,/if\(!\['active','نشط','على رأس العمل','علي راس العمل'\]\.includes\(status\)\)throw Error\('لا يمكن إدراج موظف غير نشط/);
+ assert.match(server,/if\(d\._archived\|\|d\._deleted\|\|!\['active','نشط','على رأس العمل','علي راس العمل'\]\.includes\(status\)\)throw Error\('لا يمكن إدراج موظف غير نشط/);
 });
 
 test('project manager directory appears as separate management module and requires active project manager account',async()=>{
@@ -2819,7 +2819,23 @@ test('advance installment limits permit 111 and 120 months but reject 121',()=>{
 
 test('login and dashboard share the public release version',async()=>{const {releaseVersion}=await import('../lib/release-version.mjs');assert.match(releaseVersion,/^V\d+$/);for(const path of ['../app/login/page.tsx','../app/ui.tsx']){const source=readFileSync(new URL(path,import.meta.url),'utf8');assert.match(source,/import \{releaseVersion\}/);assert.doesNotMatch(source,/الإصدار V57/);}});
 
-test('approved payroll hides exclusions while retaining included historical employees',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');const line=ui.split('\n').find(s=>s.startsWith('const cycleRowShouldShow='));assert.ok(line);const show=new Function('cycleBatches','payrollEmployeeIsActive',line+'return cycleRowShouldShow;');for(const status of ['finance_review','finance_approved','paid','projects_review']){const f=show([{id:'b',status}],()=>false);assert.equal(f({data:{batch_id:'b',excluded:true}}),false);assert.equal(f({data:{batch_id:'b',excluded:false}}),true);}const draft=show([{id:'b',status:'draft'}],()=>true);assert.equal(draft({data:{batch_id:'b',excluded:true}}),true);});
+test('payroll hides excluded and inactive rows while preserving paid history',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const line=ui.split('\n').find(s=>s.startsWith('const cycleRowShouldShow='));
+ assert.ok(line);
+ const isVisible=new Function('cycleBatches','payrollEmployeeIsActive',line+'return cycleRowShouldShow;');
+ const row=(overrides={})=>({data:{batch_id:'b',employee_id:'active',...overrides}});
+ for(const status of ['finance_review','finance_approved','projects_review','paid']){
+  const show=isVisible([{id:'b',status}],id=>id==='active');
+  assert.equal(show(row()),true);
+  assert.equal(show(row({excluded:true})),false);
+  assert.equal(show(row({_deleted:true})),false);
+  assert.equal(show(row({employee_id:'inactive'})),status==='paid');
+ }
+ const draft=isVisible([{id:'b',status:'draft'}],id=>id==='active');
+ assert.equal(draft(row({excluded:true})),true);
+ assert.equal(draft(row({employee_id:'inactive'})),false);
+});
 
 test('payroll deductions preserve bank amount and block insufficient cash',()=>{const server=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');const start=server.indexOf('function payrollPaymentDefaults('),end=server.indexOf('const monthKsa=',start);assert.ok(start>=0&&end>start);const fn=new Function('cents',server.slice(start,end)+'return payrollPaymentDefaults;')(x=>Math.round(Number(x||0)*100));const enough=fn({bank_amount:8200},9000);assert.equal(enough.bank_amount,8200);assert.equal(enough.cash_amount,800);const short=fn({bank_amount:8200},7000);assert.equal(short.bank_amount,8200);assert.equal(short.cash_amount,0);assert.notEqual(short.bank_amount+short.cash_amount,7000);assert.match(ui,/bank=round\(Math.max\(0,requestedBank\)\)/);assert.match(ui,/الكاش غير كافٍ/);});
 
