@@ -1071,3 +1071,14 @@ body{line-height:1.55}
 
 /* Full-width payroll management and accessible horizontal navigation. */
 @media screen{.app .modal-backdrop:has(>.payroll-management-modal){padding:8px!important;}.app .payroll-management-modal{width:calc(100vw - 24px)!important;max-width:none!important;max-height:95vh!important;min-width:0!important;overflow-x:hidden!important;}.app .payroll-management-list{width:100%;max-width:100%;overflow:auto!important;max-height:58vh!important;scrollbar-width:auto;overscroll-behavior:contain;}.app .payroll-management-list table{min-width:1550px;white-space:nowrap;}.app .payroll-management-list::-webkit-scrollbar{height:14px;width:12px;}.app .payroll-management-list::-webkit-scrollbar-thumb{background:#928970;border-radius:8px;border:2px solid #f2ede1;}.app .payroll-management-list::-webkit-scrollbar-track{background:#f2ede1;}.app .payroll-horizontal-controls{display:flex;align-items:center;justify-content:space-between;gap:8px;direction:rtl;position:sticky;top:0;z-index:4;background:#fffaf0;border:1px solid #e6d7bb;border-radius:8px;padding:5px 9px;}.app .payroll-horizontal-controls button{white-space:nowrap;padding:4px 12px;min-height:30px;}.app .payroll-horizontal-controls span{color:#796e5b;text-align:center;}.app .payroll-management-list thead th{position:sticky;top:0;z-index:2;}}
+
+/* Compact executive dashboard tables; scoped to the overview only. */
+.app .executive-dashboard table{border-collapse:collapse!important;border-spacing:0!important;font-size:12px!important;line-height:1.35!important}
+.app .executive-dashboard table thead th{padding:7px 10px!important;height:auto!important;min-height:0!important;line-height:1.35!important;vertical-align:middle!important;text-align:right!important;font-weight:700!important;background:#f0ebdd!important;white-space:nowrap}
+.app .executive-dashboard table tbody tr{height:auto!important;min-height:0!important;box-shadow:none!important}
+.app .executive-dashboard table tbody td{padding:5px 10px!important;height:auto!important;min-height:0!important;line-height:1.35!important;vertical-align:middle!important;text-align:right!important;border-bottom:1px solid #e9e1d1!important;font-variant-numeric:tabular-nums}
+.app .executive-dashboard table tbody tr:nth-child(even) td{background:#f8f6ef!important}
+.app .executive-dashboard table tbody tr:hover td{background:#f2ead8!important}
+.app .executive-dashboard table td button{min-height:0!important;height:auto!important;padding:3px 2px!important;line-height:1.35!important;font-size:12px!important}
+.app .executive-dashboard .dashboard-company-summary{padding:12px!important}
+.app .executive-dashboard .dashboard-company-summary .panel-head{margin-bottom:8px!important;padding-block:4px!important}
