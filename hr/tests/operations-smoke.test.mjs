@@ -1001,7 +1001,8 @@ test('employee project selection filters names and references and clearly handle
  assert.match(ui,/r.data.project_number,r.data.code,r.data.address/);
  assert.match(ui,/لا توجد مشاريع متاحة ضمن صلاحياتك/);
  assert.match(ui,/const projects=rows\.filter\(r=>r\.module==='projects'&&!r\.data\?\._deleted&&!r\.data\?\._archived\)/);
- assert.match(ui,/project-name-suggestions/);
+ assert.match(ui,/project-name-entry/);
+ assert.match(ui,/إضافة مشروع جديد/);
  assert.match(ui,/لا توجد نتائج مطابقة/);
  assert.match(ui,/المشاريع المطابقة:/);
  assert.match(ui,/مسح بحث المشاريع/);
@@ -1020,8 +1021,9 @@ test('project filter provides clickable immediate search results and retains cor
 test('project editor supports searchable company, name and account-scoped manager choices',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.match(ui,/aria-label="بحث الشركة"/);
- assert.match(ui,/aria-label="فلتر اسم المشروع"/);
- assert.match(ui,/project-name-suggestions/);
+ assert.match(ui,/aria-label="اسم المشروع الجديد"/);
+ assert.match(ui,/project-name-entry/);
+ assert.match(ui,/إضافة مشروع جديد/);
  assert.match(ui,/aria-label="فلتر مدير المشروع"/);
  assert.match(ui,/members\.filter\(m=>\(m\.role==='project_manager'\|\|isMagdiGeneralManagerAccount\(m\)\)/);
  assert.match(ui,/module==='projects'&&f\.key==='code'/);
@@ -2822,3 +2824,12 @@ test('approved payroll hides exclusions while retaining included historical empl
 test('payroll deductions preserve bank amount and block insufficient cash',()=>{const server=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');const start=server.indexOf('function payrollPaymentDefaults('),end=server.indexOf('const monthKsa=',start);assert.ok(start>=0&&end>start);const fn=new Function('cents',server.slice(start,end)+'return payrollPaymentDefaults;')(x=>Math.round(Number(x||0)*100));const enough=fn({bank_amount:8200},9000);assert.equal(enough.bank_amount,8200);assert.equal(enough.cash_amount,800);const short=fn({bank_amount:8200},7000);assert.equal(short.bank_amount,8200);assert.equal(short.cash_amount,0);assert.notEqual(short.bank_amount+short.cash_amount,7000);assert.match(ui,/bank=round\(Math.max\(0,requestedBank\)\)/);assert.match(ui,/الكاش غير كافٍ/);});
 
 test('management roster displays recorded overtime amount',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('<th>خصم السلف المجدولة</th><th>قيمة الساعات الإضافية</th><th>الصافي المستحق</th>'));assert.ok(ui.includes('<td>{money(row.data.advance_deduction||0)}</td><td>{money(row.data.overtime||0)}</td><td>{money(row.data.net)}</td>'));});
+
+ test('salary receipt uses compact A4 and keeps signature grid together',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const receipt=ui.slice(ui.indexOf('function cycleReceipt('),ui.indexOf('const approved=scoped',ui.indexOf('function cycleReceipt(')));
+ assert.ok(receipt.includes('@page{size:A4 portrait;margin:10mm 12mm}'));
+ assert.ok(receipt.includes('grid-template-columns:1fr 1fr'));
+ assert.ok(receipt.includes('break-inside:avoid'));
+ for(const label of ['الموظف المستلم','المسؤول المباشر / مدير المشروع','شؤون الموظفين','المدير المخوّل'])assert.ok(receipt.includes(label));
+ });
