@@ -148,7 +148,7 @@ export async function POST(req){
    const periodRows=(await db.prepare("SELECT company,data FROM records WHERE module='payroll'").all()).results.map(r=>({company:r.company,data:JSON.parse(r.data)}));
    const statements=[],results=[],batchIds=[];
    for(const co of requested){
-    const employees=all.filter(e=>canonicalCompany(e.data.working_company||e.company)===co&&['active','نشط','على رأس العمل','علي راس العمل'].includes(String(e.data.employment_status||e.data.employee_status||'').trim()));
+    const employees=all.filter(e=>!e.data._archived&&!e.data._deleted&&canonicalCompany(e.data.working_company||e.company)===co&&['active','نشط','على رأس العمل','علي راس العمل'].includes(String(e.data.employment_status||e.data.employee_status||'').trim()));
     if(!employees.length)continue;
     const activeConflict=employees.map(e=>({employee:e,existing:periodRows.find(p=>p.data.employee_id===e.id&&p.data.month===month&&!p.data.excluded)})).find(x=>x.existing);
     if(activeConflict)throw Error('يوجد قيد رواتب سابق غير مستبعد للموظف رقم '+(activeConflict.employee.data.code||activeConflict.employee.code||'')+' لدى شركة '+activeConflict.existing.company+' للشهر نفسه؛ راجع المسير السابق قبل التوليد.');
@@ -327,7 +327,7 @@ export async function POST(req){
    const original=parse(employee),d=original.data;
    if(canonicalCompany(d.working_company||original.company)!==batch.company)throw Error('الموظف يتبع شركة عمل مختلفة عن شركة المسير؛ عدّل الشركة التي يعمل بها في سجل الموظفين أولًا');
    const status=String(d.employment_status||d.employee_status||'').trim();
-   if(!['active','نشط','على رأس العمل','علي راس العمل'].includes(status))throw Error('لا يمكن إدراج موظف غير نشط في المسير دون مراجعة حالته بسجل الموظفين');
+   if(d._archived||d._deleted||!['active','نشط','على رأس العمل','علي راس العمل'].includes(status))throw Error('لا يمكن إدراج موظف غير نشط في المسير دون مراجعة حالته بسجل الموظفين');
    if(monthly.some(r=>r.data.employee_id===employeeId))throw Error('الموظف مدرج بالفعل في هذا المسير، يمكنك إعادته إذا كان مستبعدًا');
    // The same employment record may have an excluded old-company payroll
    // after a company transfer. Do not reuse its globally unique legacy code.
@@ -366,6 +366,7 @@ export async function POST(req){
    if(!employee)throw Error('هذا الموظف غير مرتبط بالمسير');
    if(employee.revision!==body.revision)throw Error('تغير سجل الموظف، حدّث الصفحة');
    const excluding=action==='exclude';
+   if(!excluding){const master=await db.prepare("SELECT data FROM records WHERE module='employees' AND id=?").bind(employee.data.employee_id).first();const d=master?JSON.parse(master.data):null;if(!d||d._archived||d._deleted||!['active','نشط','على رأس العمل','علي راس العمل'].includes(String(d.employment_status||d.employee_status||'').trim()))throw Error('لا يمكن إعادة موظف غير نشط إلى المسير');}
    const reason=String(body.reason||'').trim().slice(0,1000);
    if(excluding&&!reason)throw Error('يجب كتابة سبب استبعاد الموظف من مسير الشهر');
    if(excluding&&employee.data.excluded)return err('الموظف مستبعد بالفعل');
@@ -470,7 +471,7 @@ export async function POST(req){
    if(included.length){
     const employeeIds=included.map(r=>String(r.data.employee_id||''));
     const employeeRows=(await db.prepare("SELECT id,company,data FROM records WHERE module='employees'").all()).results.map(parse);
-    const activeIds=new Set(employeeRows.filter(r=>['active','نشط','على رأس العمل','علي راس العمل'].includes(String(r.data.employment_status||r.data.employee_status||'').trim())).map(r=>r.id));
+    const activeIds=new Set(employeeRows.filter(r=>!r.data._archived&&!r.data._deleted&&['active','نشط','على رأس العمل','علي راس العمل'].includes(String(r.data.employment_status||r.data.employee_status||'').trim())).map(r=>r.id));
     const invalid=employeeIds.find(id=>!activeIds.has(id));
     if(invalid)throw Error('يوجد موظف غير نشط في المسير؛ يجب استبعاده أو تعديل حالته إلى نشط في سجل الموظفين قبل الاعتماد أو الصرف');
    }
