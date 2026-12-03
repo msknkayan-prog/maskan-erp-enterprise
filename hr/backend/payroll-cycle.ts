@@ -306,11 +306,13 @@ export async function POST(req){
     const current=JSON.stringify((Array.isArray(d.advance_allocations)?d.advance_allocations:[]).map(x=>({advance_id:x.advance_id,amount:Number(x.amount)})));
     const upcoming=JSON.stringify(scheduled);
     const master=employeeMasterById.get(String(d.employee_id));
-    const defaults=d.bank_amount==null&&master?payrollPaymentDefaults(master,beforeScheduled):null;
+    const defaults=master?payrollPaymentDefaults(master,beforeScheduled):null;
     const bank=defaults?defaults.bank_amount:Math.max(0,Number(d.bank_amount||0));
     const approved=calculateScheduled(d.employee_id,batch.data.month,beforeScheduled,bank);
     const net=rounded(beforeScheduled-approved.scheduled_deduction);
-    const splitChanged=defaults&&(cents(defaults.bank_amount)!==cents(d.bank_amount)||cents(defaults.cash_amount)!==cents(d.cash_amount)||defaults.method!==d.method);
+    const expectedCash=rounded(Math.max(0,net-bank));
+    const expectedMethod=bank===0&&net>0?'cash':bank<net?'mixed':'bank';
+    const splitChanged=cents(bank)!==cents(d.bank_amount)||cents(expectedCash)!==cents(d.cash_amount)||expectedMethod!==d.method;
     if(!splitChanged&&scheduledMatches(approved,d)&&cents(d.overtime)===cents(overtime)&&cents(d.advance_deduction)===cents(advance_deduction)&&cents(d.absence_deduction)===cents(absence_deduction)&&Number(d.absence_days||0)===absence_days&&current===upcoming&&String(d.cost_project_id||'')===costProjectId)continue;
     const updated={...d,...approved,cost_project_id:costProjectId,project_id:employeeProjectId,advance_deduction,advance_allocations:scheduled,absence_days,absence_deduction,return_absence_days:attendance.absence_days,
       return_payable_days:30-absence_days,return_parts:attendance.return_parts,return_to_work_at:attendance.return_to_work_at||d.return_to_work_at||null,
