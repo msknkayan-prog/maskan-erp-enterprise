@@ -793,16 +793,14 @@ const cycleRowIncluded=row=>!row.data?.excluded&&!row.data?._deleted&&cycleRowSh
 const visibleCyclePayroll=cyclePayroll.filter(r=>visibleCycleIds.has(r.data?.batch_id)&&cycleRowShouldShow(r));
 const cycleBatchFor=row=>cycleBatches.find(b=>b.id===row.data?.batch_id);
 const payrollManagedBatch=cycleBatches.find(b=>b.id===payrollManageBatchId);
-const payrollManagedRows=payrollManagedBatch?cyclePayroll.filter(row=>row.data.batch_id===payrollManagedBatch.id&&(cycleRowShouldShow(row)||(
- payrollManagedBatch.status==='draft'&&!row.data.excluded&&!row.data._deleted
-))):[];
+const payrollManagedRows=payrollManagedBatch?cyclePayroll.filter(row=>row.data.batch_id===payrollManagedBatch.id&&cycleRowShouldShow(row)):[];
 const payrollManagedIncluded=payrollManagedRows.filter(cycleRowIncluded);
  const payrollManagedFilteredRows=payrollManagedRows.filter(row=>payrollEmployeeMatches(row,payrollListedSearch));
 const payrollManagedReviewed=payrollManagedIncluded.filter(row=>row.data.split_confirmed).length;
 const payrollStages=['projects_review','finance_review','paid'];
 const payrollStageIndex=status=>status==='paid'?2:['finance_review','finance_approved','finance'].includes(status)?1:0;
 const payrollStageLabels=['اعتماد إدارة المشاريع','المالية أو المدير العام · صرف'];
-const payrollBatchReady=b=>{const items=cyclePayroll.filter(r=>r.data.batch_id===b.id),inCount=items.filter(r=>!r.data.excluded);return !!inCount.length&&items.length===Number(b.data.employee_count)&&inCount.every(r=>r.data.split_confirmed&&Number.isFinite(Number(r.data.net))&&Math.round((Number(r.data.cash_amount||0)+Number(r.data.bank_amount||0))*100)===Math.round(Number(r.data.net)*100)&&(!r.data.needs_review||r.data.exception_note));};
+const payrollBatchReady=b=>{const items=cyclePayroll.filter(r=>r.data.batch_id===b.id),inCount=items.filter(r=>!r.data.excluded);return !!inCount.length&&items.length===Number(b.data.employee_count)&&inCount.every(r=>(b.status==='paid'||payrollEmployeeIsActive(r.data.employee_id))&&r.data.split_confirmed&&Number.isFinite(Number(r.data.net))&&Math.round((Number(r.data.cash_amount||0)+Number(r.data.bank_amount||0))*100)===Math.round(Number(r.data.net)*100)&&(!r.data.needs_review||r.data.exception_note));};
 const payrollAvailableEmployees=payrollManagedBatch?rows.filter(row=>row.module==='employees'&&canonicalCompany(row.data?.working_company||row.company)===payrollManagedBatch.company
  &&payrollEmployeeIsActive(row.id)
  &&!payrollManagedRows.some(item=>item.data.employee_id===row.id)):[];
