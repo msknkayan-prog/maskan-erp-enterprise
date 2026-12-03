@@ -1274,7 +1274,7 @@ if(mod!=='employees'&&['leave','advances','warnings','resignations','returns','t
   if(!data.iban)data.iban=snapshot.iban;
  }
 }
-if(mod==='projects'&&(Number(data.radius)<20||Number(data.radius)>5000))throw Error('نطاق الحضور من 20 إلى 5000 متر');if(mod==='payroll'&&(Number(data.absence_days)>31||Number(data.overtime_hours)>300))throw Error('الغياب أو ساعات الإضافي تتجاوز الحدود');if(mod==='settlements'){data.net=Math.round((Number(data.amount)-Number(data.deductions))*100)/100;if(data.net<0)throw Error('الخصم يتجاوز المستحقات');}if(mod==='payroll'&&!old){
+if(mod==='projects'&&Number(data.radius)!==0&&Number(data.radius)!==Number(previous?.radius||0)&&(Number(data.radius)<20||Number(data.radius)>5000))throw Error('عند تعديل نطاق الحضور يجب أن يكون من 20 إلى 5000 متر، أو تركه فارغاً');if(mod==='payroll'&&(Number(data.absence_days)>31||Number(data.overtime_hours)>300))throw Error('الغياب أو ساعات الإضافي تتجاوز الحدود');if(mod==='settlements'){data.net=Math.round((Number(data.amount)-Number(data.deductions))*100)/100;if(data.net<0)throw Error('الخصم يتجاوز المستحقات');}if(mod==='payroll'&&!old){
  const duplicate=await db.prepare("SELECT id FROM records WHERE module='payroll' AND company=? AND code=?").bind(body.company,`${data.employee_id}:${data.month}`).first();
  if(duplicate)throw Error('مسير الموظف لهذا الشهر موجود بالفعل؛ افتحه للتعديل بدل إنشاء سجل مكرر');
 }
