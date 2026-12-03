@@ -12,7 +12,7 @@ export const modules={
  payroll:{label:'الرواتب',singular:'مسير موظف',icon:'chart',group:'المالية',fields:[f('employee_id','الموظف','employee',true),f('month','شهر الراتب','month',true),f('bonus','المكافآت','number'),f('extra_allowance','بدلات إضافية','number'),f('overtime_hours','الساعات الإضافية','number'),f('absence_days','أيام الغياب','number'),f('absence_deduction','خصم الغياب','number'),f('advance_deduction','خصم السلف','number'),f('deductions','الخصميات المعتمدة','number'),f('method','طريقة الصرف','method',true),f('cash_amount','صرف كاش','number'),f('bank_amount','تحويل بنكي','number'),f('notes','بيان الخصميات','textarea')]},
  settlements:{label:'المخالصات',singular:'مخالصة',icon:'file',group:'المالية',fields:[f('employee_id','الموظف','employee',true),f('date','التاريخ','date',true),f('amount','المستحقات قبل الخصم','number',true),f('deductions','الخصميات','number'),f('monthly_salary','الأجر الشهري المرجعي','number'),f('rejoining_date','تاريخ المباشرة','date'),f('wages_from','بداية فترة الأجور','date'),f('wages_to','نهاية فترة الأجور','date'),f('wages_amount','أجور مستحقة','number'),f('leave_days','أيام الإجازة المتبقية','number'),f('leave_amount','تعويض الإجازة','number'),f('ticket_amount','قيمة التذكرة','number'),f('service_amount','نهاية الخدمة المدخلة','number'),f('other_amount','مستحقات أخرى','number'),f('last_work_date','آخر يوم عمل','date'),f('termination_reason','سبب انتهاء العلاقة'),f('ticket_note','بيان التذكرة'),f('service_days','مدة نهاية الخدمة بالأيام','number'),f('other_note','بيان المستحقات الأخرى'),f('deduction_note','سبب الخصميات'),f('amount_words','المبلغ كتابة'),f('beneficiary_name','اسم المستفيد'),f('beneficiary_identity','هوية المستفيد'),f('bank_name','اسم البنك'),f('bank_code','رمز البنك'),f('account_no','رقم الحساب'),f('iban','الآيبان'),f('notes','تفاصيل التسوية','textarea',true)]},
  project_managers:{label:'دليل مدراء المشاريع',singular:'بيانات مدير مشروع',icon:'users',group:'الإدارة والإعدادات',fields:[f('name','اسم مدير المشروع','text',true),f('email','بريد حساب مدير المشروع','email',true),f('phone','رقم الجوال'),f('job','المسمى الوظيفي'),f('department','الإدارة / القسم'),f('notes','ملاحظات','textarea')]},
- projects:{label:'المشاريع والتكليفات',singular:'مشروع موظفين',icon:'building',group:'الإدارة والإعدادات',fields:[f('name','اسم المشروع','text',true),f('code','رمز المشروع','text',true),f('manager_email','بريد مدير المشروع','email'),f('director_email','بريد مدير المشاريع','email'),f('latitude','خط العرض','coordinate'),f('longitude','خط الطول','coordinate'),f('radius','نطاق الحضور بالمتر','number'),f('address','عنوان الموقع')]},
+ projects:{label:'المشاريع والتكليفات',singular:'مشروع موظفين',icon:'building',group:'الإدارة والإعدادات',fields:[f('name','اسم المشروع','text',true),f('code','رمز المشروع','text',true),f('main_customer','اسم العميل الرئيسي','text'),f('manager_email','بريد مدير المشروع','email'),f('director_email','بريد مدير المشاريع','email'),f('latitude','خط العرض','coordinate'),f('longitude','خط الطول','coordinate'),f('radius','نطاق الحضور بالمتر','number'),f('address','عنوان الموقع')]},
  appointments:{label:'التعيين والمباشرة',singular:'نموذج تعيين ومباشرة',icon:'file',group:'شؤون الموظفين',fields:[f('employee_id','الموظف','employee'),f('date','تاريخ النموذج','date',true),f('actual_start','تاريخ المباشرة','date',true),f('document_no','رقم نموذج التعيين'),f('direct_manager','المسؤول المباشر'),f('work_location','مقر العمل'),f('contract_end','نهاية التعاقد','date'),f('work_hours','ساعات العمل حسب الاتفاق'),f('form_status','حالة تجهيز النموذج'),f('contract_type','نوع العقد'),f('probation','فترة التجربة'),f('notes','شروط وملاحظات','textarea')]},
  resignations:{label:'الاستقالات',singular:'طلب استقالة',icon:'file',group:'شؤون الموظفين',fields:[f('employee_id','الموظف','employee',true),f('date','تاريخ الطلب','date',true),f('last_day','آخر يوم عمل مقترح','date',true),f('notes','سبب الاستقالة','textarea',true),f('handover','تسليم العهد والأعمال','textarea')]},
  returns:{label:'المباشرة بعد الإجازة',singular:'مباشرة بعد إجازة',icon:'calendar',group:'شؤون الموظفين',fields:[f('employee_id','الموظف','internal'),f('leave_id','طلب الإجازة المعتمد','leave',true),f('leave_start','بداية الإجازة','internal'),f('leave_end','نهاية الإجازة','internal'),f('expected_return','تاريخ المباشرة المتوقع','internal'),f('actual_return','تاريخ المباشرة الفعلي','date',true),f('notes','ملاحظة / سبب التصحيح','textarea')]},
@@ -36,7 +36,7 @@ export const isRequestFinanceActor=user=>Boolean(user?.is_active!==false&&(user?
 export function isRequestStageActor(user,stage){
  if(!user||user.is_active===false)return false;
  const email=String(user.email||'').trim().toLowerCase();
- if(stage==='project_manager')return user.role==='project_manager'||user.role==='admin'&&email===requestApprovalOwners.projects_director.email||user.role==='hr'&&email===requestApprovalOwners.hr.email; // The backend additionally matches the request's specific direct supervisor.
+ if(stage==='project_manager')return user.role==='project_manager'||user.role==='admin'&&email===requestApprovalOwners.projects_director.email||user.role==='hr'&&email===requestApprovalOwners.hr.email; // Backend additionally verifies the assigned project and manager email.
  if(stage==='projects_director')return user.role==='admin'&&email===requestApprovalOwners.projects_director.email;
  if(stage==='hr')return user.role==='hr'&&email===requestApprovalOwners.hr.email||user.role==='admin'&&email===requestApprovalOwners.projects_director.email;
  if(stage==='finance')return isRequestFinanceActor(user);
@@ -44,6 +44,10 @@ export function isRequestStageActor(user,stage){
 }
 export const states={draft:'مسودة',project_manager:'المدير المباشر',projects_director:'إدارة المشاريع',hr:'شؤون الموظفين',finance:'الإدارة المالية',finance_approved:'معتمد للصرف من المالية',approved:'معتمد',paid:'تم الصرف',returned:'معاد للمراجعة',rejected:'مرفوض',active:'نشط',inactive:'غير نشط',cancelled:'ملغي'};
 export const saudiDate=()=>new Date(Date.now()+3*3600000).toISOString().slice(0,10);
+export function leaveAccrualAsOf(data,at=saudiDate()){
+ const manual=data?.contract_expiry_mode==='manual'&&/^\d{4}-\d{2}-\d{2}$/.test(String(data?.contract_expiry||''));
+ return manual?data.contract_expiry:at;
+}
 export function annualLeave(hire,at=saudiDate()){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(hire||''))return null;
  if(isNaN(Date.parse(hire))||new Date(hire).toISOString().slice(0,10)!==hire)return null;
@@ -64,6 +68,42 @@ export function annualLeave(hire,at=saudiDate()){
  const accrued=Math.min(years,4)*21+Math.max(years-4,0)*30+annual*(months+monthFraction)/12;
  return {years,annual,accrued:Math.round(accrued*100)/100};
 }
+// A settlement date starts a new balance without changing original service.
+export function leaveEntitlement(data,at=leaveAccrualAsOf(data)){
+ const service=annualLeave(data.hire_date,at);
+ if(data.leave_restart_date){
+  if(!service)return null;
+  const baseline=annualLeave(data.hire_date,data.leave_restart_date);
+  if(!baseline)return null;
+  return Math.max(0,Math.round((service.accrued-baseline.accrued)*100)/100);
+ }
+ if(data.contract_expiry_mode!=='manual'&&data.leave_balance_mode==='manual')return Number(data.manual_leave_entitlement||0);
+ if(!service&&data.opening_leave_confirmed!=='yes')return null;
+ return (service?.accrued||0)+(data.opening_leave_confirmed==='yes'?Number(data.opening_leave||0):0);
+}
+export function leaveBalanceCharge(data,restart=''){
+ if(data._deleted||!(data.balance_deducted??(!data.leave_type||data.leave_type==='annual')))return 0;
+ const paid=Math.max(0,Number(data.paid_days??Math.max(0,Number(data.days||0)-Number(data.unpaid_days||0))));
+ if(!restart)return paid;
+ if(data.end&&data.end<restart)return 0;
+ // Crossing or undated historical records are conservatively charged in full until reconciled.
+ return paid;
+}
+export function serviceDuration(hire,at=saudiDate()){
+ const service=annualLeave(hire,at);
+ if(!service)return null;
+ const start=new Date(hire+'T00:00:00Z'),today=new Date(at+'T00:00:00Z');
+ if(isNaN(+today)||today<start)return {years:0,months:0,days:0,totalDays:0};
+ const [y,m,d]=hire.split('-').map(Number);
+ const year=service.years;
+ const yy=y+year,dd=Math.min(d,new Date(Date.UTC(yy,m,0)).getUTCDate());
+ const yearStart=new Date(Date.UTC(yy,m-1,dd));
+ const monthly=n=>{const month=yearStart.getUTCMonth()+n;const last=new Date(Date.UTC(yy,month+1,0)).getUTCDate();return new Date(Date.UTC(yy,month,Math.min(dd,last)))};
+ let months=(today.getUTCFullYear()-yy)*12+today.getUTCMonth()-yearStart.getUTCMonth();
+ if(monthly(months)>today)months--;
+ const days=Math.round((+today-+monthly(months))/86400000);
+ return {years:year,months,days,totalDays:Math.round((+today-+start)/86400000)};
+}
 export function nextContractExpiry(hire,at=saudiDate()){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(hire||'')||!/^\d{4}-\d{2}-\d{2}$/.test(at||''))return '';
  const start=new Date(hire+'T00:00:00Z'),today=new Date(at+'T00:00:00Z');
@@ -75,20 +115,9 @@ export function nextContractExpiry(hire,at=saudiDate()){
  return anniversary(n).toISOString().slice(0,10);
 }
 const numValue=v=>Number(v||0);
-function employeeProbationDays(start,end){
- if(!/^\d{4}-\d{2}-\d{2}$/.test(String(start||''))||!/^\d{4}-\d{2}-\d{2}$/.test(String(end||'')))return null;
- const a=Date.parse(start+'T00:00:00Z'),b=Date.parse(end+'T00:00:00Z');
- if(!Number.isFinite(a)||!Number.isFinite(b)||new Date(a).toISOString().slice(0,10)!==start||new Date(b).toISOString().slice(0,10)!==end||b<a)return null;
- return Math.round((b-a)/86400000)+1;
-}
-export function normalize(module,input){const spec=modules[module];if(!spec)throw Error('نافذة غير معروفة');if(!companies.includes(input.company))throw Error('حدد الشركة');const out={};for(const field of spec.fields){let v=String(input.data?.[field.key]??'').trim();if(module==='leave'&&field.key==='ticket'){if(v==='نعم')v='yes';if(v==='لا')v='no';}if(v.length>4000)throw Error('بيانات طويلة');if(enumOptions[field.type]&&v&&!enumOptions[field.type].some(o=>o[0]===v))throw Error('اختيار غير صالح: '+field.label);if(field.required&&!v)throw Error('أكمل '+field.label);if(field.type==='number'){let n=Number(v||0);if(!Number.isFinite(n)||Math.abs(n)>1e9||(n<0&&field.key!=='opening_leave'))throw Error('قيمة غير صالحة: '+field.label);out[field.key]=n;}else{if(field.type==='email'&&v&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v))throw Error('بريد إلكتروني غير صحيح');if(field.type==='coordinate'&&v){let n=Number(v),limit=field.key==='latitude'?90:180;if(!Number.isFinite(n)||Math.abs(n)>limit)throw Error('إحداثيات غير صحيحة');}if(['date','month'].includes(field.type)&&v){const re=field.type==='month'?/^\d{4}-(0[1-9]|1[0-2])$/:/^\d{4}-(0[1-9]|1[0-2])-\d{2}$/;if(!re.test(v)||(field.type==='date'&&(isNaN(Date.parse(v))||new Date(v).toISOString().slice(0,10)!==v)))throw Error('تاريخ غير صالح');}out[field.key]=v;}}
+export function normalize(module,input,allowRetroAdvance=false){const spec=modules[module];if(!spec)throw Error('نافذة غير معروفة');if(!companies.includes(input.company))throw Error('حدد الشركة');const out={};for(const field of spec.fields){let v=String(input.data?.[field.key]??'').trim();if(module==='leave'&&field.key==='ticket'){if(v==='نعم')v='yes';if(v==='لا')v='no';}if(v.length>4000)throw Error('بيانات طويلة');if(enumOptions[field.type]&&v&&!enumOptions[field.type].some(o=>o[0]===v))throw Error('اختيار غير صالح: '+field.label);if(field.required&&!v)throw Error('أكمل '+field.label);if(field.type==='number'){let n=Number(v||0);if(!Number.isFinite(n)||Math.abs(n)>1e9||(n<0&&field.key!=='opening_leave'))throw Error('قيمة غير صالحة: '+field.label);out[field.key]=n;}else{if(field.type==='email'&&v&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v))throw Error('بريد إلكتروني غير صحيح');if(field.type==='coordinate'&&v){let n=Number(v),limit=field.key==='latitude'?90:180;if(!Number.isFinite(n)||Math.abs(n)>limit)throw Error('إحداثيات غير صحيحة');}if(['date','month'].includes(field.type)&&v){const re=field.type==='month'?/^\d{4}-(0[1-9]|1[0-2])$/:/^\d{4}-(0[1-9]|1[0-2])-\d{2}$/;if(!re.test(v)||(field.type==='date'&&(isNaN(Date.parse(v))||new Date(v).toISOString().slice(0,10)!==v)))throw Error('تاريخ غير صالح');}out[field.key]=v;}}
 if(module==='employees'&&/^(?:مراقب|مشرف)(?:\s*[-–/]\s*(?:مراقب|مشرف))?$/.test(String(out.job||'').trim()))out.job='مشرف';
 if(module==='employees'){
- if(out.probation_start&&out.probation_end){
-  const days=employeeProbationDays(out.probation_start,out.probation_end);
-  if(days===null)throw Error('نهاية فترة التجربة يجب ألا تسبق بدايتها');
-  out.probation=String(days)+' يومًا';
- }
  out.leave_balance_mode=out.leave_balance_mode||'auto';
  out.contract_expiry_mode=out.contract_expiry_mode||'auto';
   // Contract-end based accrual must never be overridden by a stale manual entitlement.
@@ -97,8 +126,9 @@ if(module==='employees'){
  if(out.leave_balance_mode==='manual'&&(String(input.data?.manual_leave_entitlement??'').trim()===''||!Number.isFinite(out.manual_leave_entitlement)||out.manual_leave_entitlement<0))throw Error('أدخل إجمالي رصيد الإجازات المستحق يدويًا');
  if(out.contract_expiry_mode==='manual'){
   if(!out.contract_expiry)throw Error('حدد تاريخ انتهاء العقد اليدوي');
+  if(out.contract_start&&out.contract_expiry<=out.contract_start)throw Error('انتهاء العقد يجب أن يكون بعد بداية العقد');
   if(out.hire_date&&out.contract_expiry<=out.hire_date)throw Error('تاريخ انتهاء العقد يجب أن يكون بعد تاريخ التعيين');
- }else out.contract_expiry=nextContractExpiry(out.hire_date);
+ }else out.contract_expiry=nextContractExpiry(out.contract_start||out.hire_date);
  out.working_company=canonicalCompany(String(out.working_company||input.company));
  out.sponsor_company=String(out.sponsor_company||'').trim();
  if(out.sponsor_company)out.sponsor_company=canonicalCompany(out.sponsor_company);
@@ -148,7 +178,7 @@ if(module==='leave'){
   if(out.installments){
    if(!Number.isInteger(out.installments)||out.installments<1||out.installments>120)throw Error('عدد أقساط السلفة يجب أن يكون بين 1 و120');
    if(!out.first_month)throw Error('حدد شهر بداية استقطاع أقساط السلفة');
-   if(out.first_month<out.date.slice(0,7))throw Error('شهر أول قسط لا يمكن أن يسبق شهر طلب السلفة');
+   if(!allowRetroAdvance&&out.first_month<out.date.slice(0,7))throw Error('شهر أول قسط لا يمكن أن يسبق شهر طلب السلفة');
   }else if(out.first_month)throw Error('حدد عدد الأقساط قبل شهر أول قسط');
   const cents=Math.round(out.amount*100);
   const calculatedCents=out.installments?Math.floor(cents/out.installments):0;
@@ -219,69 +249,70 @@ export function leaveChargedDays(start,end,holidayDates='',policy='include'){
 }
 export const relationModules={employee:'employees',project:'projects',leave:'leave',advance:'advances'};
 export const canWrite=(role,module)=>role==='admin'||role==='hr'&&module==='scheduled_deductions'||(['administrative_assistant','projects_director'].includes(role)&&['payroll','payroll_batches'].includes(module))||role==='hr'&&['project_managers','employees','appointments','leave','advances','warnings','resignations','returns','terminations','leave_dues','settlements'].includes(module)||role==='finance'&&['payroll','leave_dues','settlements','repayments'].includes(module)||role==='project_manager'&&['leave','advances','resignations','returns'].includes(module);
-export const canRead=(role,module)=>role==='admin'||role==='finance'&&module==='scheduled_deductions'||(role==='procurement'&&['projects','company_profiles'].includes(module))||(role==='administrative_assistant'&&['employees','projects','payroll','payroll_batches'].includes(module))||(['project_manager'].includes(role)&&['payroll','payroll_batches'].includes(module))||(['hr','finance','project_manager','projects_director'].includes(role)&&module==='company_profiles')||role==='hr'||role==='administrative_manager'&&['employees','projects','project_managers','payroll','payroll_batches'].includes(module)||role==='finance'&&['employees','projects','leave','advances','resignations','payroll','payroll_batches','settlements','repayments','leave_dues','returns','terminations'].includes(module)||['project_manager','projects_director'].includes(role)&&['employees','projects','project_managers','leave','advances','resignations','returns','terminations',...(role==='projects_director'?['payroll','payroll_batches']:[])].includes(module);
+export const canRead=(role,module)=>role==='admin'||['finance','projects_director'].includes(role)&&module==='scheduled_deductions'||(role==='procurement'&&['projects','company_profiles'].includes(module))||(role==='administrative_assistant'&&['employees','projects','payroll','payroll_batches'].includes(module))||(['project_manager'].includes(role)&&['payroll','payroll_batches'].includes(module))||(['hr','finance','project_manager','projects_director'].includes(role)&&module==='company_profiles')||role==='hr'||role==='administrative_manager'&&['employees','projects','project_managers','payroll','payroll_batches'].includes(module)||role==='finance'&&['employees','projects','leave','advances','resignations','payroll','payroll_batches','settlements','repayments','leave_dues','returns','terminations'].includes(module)||['project_manager','projects_director'].includes(role)&&['employees','projects','project_managers','leave','advances','resignations','returns','terminations',...(role==='projects_director'?['payroll','payroll_batches']:[])].includes(module);
 export function distanceMeters(a,b,c,d){const rad=v=>v*Math.PI/180;const q=Math.sin(rad(c-a)/2)**2+Math.cos(rad(a))*Math.cos(rad(c))*Math.sin(rad(d-b)/2)**2;return 6371000*2*Math.atan2(Math.sqrt(q),Math.sqrt(Math.max(0,1-q)));}
+const safeScope=(raw)=>{
+ if(raw==='*'||raw===null||raw===undefined||raw==='')return null;
+ try{const parsed=typeof raw==='string'?JSON.parse(raw):raw;return Array.isArray(parsed)&&parsed.every(id=>typeof id==='string')?parsed:[];}catch{return []}
+};
 export function visible(user,row,all=[]){
  if(user.role==='admin')return true;
- if(row.module==='project_managers'&&user.role==='project_manager')return String(row.data?.email||'').trim().toLowerCase()===String(user.email||'').trim().toLowerCase();
- if(user.role==='employee')return row.module==='employees'&&row.id===user.employee_id||row.data?.employee_id===user.employee_id;
- if(user.companies&&user.companies!=='*'&&!JSON.parse(user.companies).includes(row.company))return false;
+ if(user.role==='employee')return (row.module==='employees'&&row.id===user.employee_id)||row.data?.employee_id===user.employee_id;
+ const companyScope=safeScope(user.companies);
+ if(companyScope&&!companyScope.includes(row.company))return false;
  if(isRequestFinanceActor(user)&&['leave','advances'].includes(row.module)&&['finance','approved','finance_approved','paid'].includes(row.status))return true;
  if(isRequestFinanceActor(user)&&row.module==='employees'&&all.some(r=>['leave','advances'].includes(r.module)&&['finance','approved','finance_approved','paid'].includes(r.status)&&r.company===row.company&&r.data?.employee_id===row.id))return true;
  if(user.role==='project_manager'&&user.employee_id&&(row.module==='employees'&&row.id===user.employee_id||['leave','advances','resignations','returns'].includes(row.module)&&row.data?.employee_id===user.employee_id))return true;
+ if(row.module==='project_managers'&&user.role==='project_manager')return String(row.data?.email||'').trim().toLowerCase()===String(user.email||'').trim().toLowerCase();
+ const projectScope=safeScope(user.projects);
  const isPayroll=['payroll','payroll_batches'].includes(row.module);
  const project=isPayroll?null:row.module==='projects'?row.id:row.data?.project_id||all.find(r=>r.id===row.data?.employee_id)?.data?.project_id;
- if(user.role==='project_manager'){
   const accountEmail=String(user.email||'').trim().toLowerCase();
-  const worker=row.module==='employees'?row:all.find(e=>e.module==='employees'&&e.id===row.data?.employee_id);
-  const delegated=String(worker?.data?.delegated_manager_email||'').trim().toLowerCase();
-  if(['leave','advances','resignations'].includes(row.module)&&row.data?.employee_id){
-   const direct=String(worker?.data?.manager_email||worker?.data?.supervisor_account||row.data?.direct_manager?.email||'').trim().toLowerCase();
-   // Company scope was checked above. A supervisor can review only requests of their own employees.
-   return Boolean(direct&&direct===accountEmail);
-  }
-  if(row.module==='employees'&&user.role==='project_manager'){
-   const direct=String(row.data?.manager_email||row.data?.supervisor_account||'').trim().toLowerCase();
-   if(direct&&direct===accountEmail)return true;
-  }
-  if(['returns','terminations','warnings','appointments'].includes(row.module)&&row.data?.employee_id){
-   const direct=String(worker?.data?.manager_email||worker?.data?.supervisor_account||'').trim().toLowerCase();
-   if(direct&&user.role==='project_manager')return direct===accountEmail;
-  }
-  if(delegated&&(row.module==='employees'||!!row.data?.employee_id))return delegated===accountEmail;
-  if(row.module==='projects'&&all.some(e=>e.module==='employees'&&e.company===row.company&&e.data?.project_id===row.id&&String(e.data?.delegated_manager_email||'').trim().toLowerCase()===accountEmail))return true;
-  if(row.module==='payroll_batches')return all.some(pay=>{
-   if(pay.module!=='payroll'||pay.data?.batch_id!==row.id||pay.data?.excluded)return false;
-   const employee=all.find(e=>e.module==='employees'&&e.id===pay.data?.employee_id);
-   const reviewer=String(employee?.data?.delegated_manager_email||'').trim().toLowerCase();
-   if(reviewer)return reviewer===accountEmail&&pay.company===row.company;
-   const projectId=String(pay.data?.project_id||employee?.data?.project_id||'');
-   if(!projectId)return false;
-   if(user.projects&&user.projects!=='*'){
-    let scope=[];try{scope=JSON.parse(user.projects)}catch{return false}
-    if(!Array.isArray(scope)||!scope.includes(projectId))return false;
+  const employee=row.module==='employees'?row:all.find(e=>e.module==='employees'&&e.id===row.data?.employee_id);
+  const delegated=String(employee?.data?.delegated_manager_email||'').trim().toLowerCase();
+  if(user.role==='project_manager'&&['leave','advances','resignations'].includes(row.module)&&row.data?.employee_id){
+    const direct=String(employee?.data?.manager_email||employee?.data?.supervisor_account||row.data?.direct_manager?.email||'').trim().toLowerCase();
+    return Boolean(direct&&direct===accountEmail);
    }
-   const project=all.find(p=>p.module==='projects'&&p.id===projectId);
-   return !!project&&project.company===row.company&&String(project.data?.manager_email||'').trim().toLowerCase()===accountEmail;
-  });
+   if(row.module==='employees'&&user.role==='project_manager'){
+    const direct=String(row.data?.manager_email||row.data?.supervisor_account||'').trim().toLowerCase();
+    if(direct&&direct===accountEmail)return true;
+   }
+   if(['returns','terminations','warnings','appointments'].includes(row.module)&&row.data?.employee_id){
+    const direct=String(employee?.data?.manager_email||employee?.data?.supervisor_account||'').trim().toLowerCase();
+    if(direct&&user.role==='project_manager')return direct===accountEmail;
+   }
+   if(delegated&&(row.module==='employees'||!!row.data?.employee_id))return delegated===accountEmail;
+  if(row.module==='projects'&&all.some(e=>e.module==='employees'&&e.company===row.company&&e.data?.project_id===row.id&&String(e.data?.delegated_manager_email||'').trim().toLowerCase()===accountEmail))return true;
+ if(user.role==='project_manager'){
+  if(row.module==='payroll_batches'){
+   return all.some(pay=>{
+    if(pay.module!=='payroll'||pay.data?.batch_id!==row.id||pay.data?.excluded)return false;
+    const projectId=String(pay.data?.project_id||all.find(e=>e.module==='employees'&&e.id===pay.data?.employee_id)?.data?.project_id||'');
+    const worker=all.find(e=>e.module==='employees'&&e.id===pay.data?.employee_id);
+    const reviewer=String(worker?.data?.delegated_manager_email||'').trim().toLowerCase();
+    if(reviewer)return reviewer===accountEmail&&pay.company===row.company;
+    if(!projectId)return false;
+    if(projectScope&&!projectScope.includes(projectId))return false;
+    const assigned=all.find(p=>p.module==='projects'&&p.id===projectId);
+    return !!assigned&&String(assigned.data?.manager_email||'').trim().toLowerCase()===String(user.email||'').trim().toLowerCase()&&(assigned.company===row.company||Array.isArray(assigned.data?._shared_companies)&&assigned.data._shared_companies.includes(row.company));
+   });
+  }
   if(row.module==='payroll'){
    const projectId=String(row.data?.project_id||all.find(r=>r.id===row.data?.employee_id&&r.module==='employees')?.data?.project_id||'');
    if(!projectId)return false;
-   if(user.projects&&user.projects!=='*'){
-    let scoped=[];try{scoped=JSON.parse(user.projects)}catch{return false}
-    if(!Array.isArray(scoped)||!scoped.includes(projectId))return false;
-   }
+   if(projectScope&&!projectScope.includes(projectId))return false;
    const assigned=all.find(r=>r.module==='projects'&&r.id===projectId);
    if(!assigned||String(assigned.data?.manager_email||'').toLowerCase()!==String(user.email||'').toLowerCase())return false;
    return assigned.company===row.company||Array.isArray(assigned.data?._shared_companies)&&assigned.data._shared_companies.includes(row.company);
   }
   if(!project)return false;
   // A manager must be both assigned to the project and inside the explicit access scope.
-  if(user.projects&&user.projects!=='*'&&(!Array.isArray(JSON.parse(user.projects))||!JSON.parse(user.projects).includes(project)))return false;
+  if(projectScope&&!projectScope.includes(project))return false;
   const assigned=all.find(r=>r.module==='projects'&&r.id===project);
-  return Boolean(assigned&&String(assigned.data?.manager_email||'').trim().toLowerCase()===String(user.email||'').trim().toLowerCase());
+  return Boolean(assigned&&String(assigned.data?.manager_email||'').trim().toLowerCase()===String(user.email||'').trim().toLowerCase()&&(assigned.company===row.company||Array.isArray(assigned.data?._shared_companies)&&assigned.data._shared_companies.includes(row.company)));
  }
- if(user.projects&&user.projects!=='*'&&!isPayroll&&(!project||!JSON.parse(user.projects).includes(project)))return false;
+ if(projectScope&&!isPayroll&&(!project||!projectScope.includes(project)))return false;
  return true;
 }
 export function permissionChoices(raw){try{const p=typeof raw==='string'?JSON.parse(raw||'{}'):raw||{};return p&&typeof p==='object'&&!Array.isArray(p)?p:{}}catch{return {}}}
