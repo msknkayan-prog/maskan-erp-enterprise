@@ -1410,22 +1410,23 @@ if(mod==='employees'&&old){
   if(d.employee_id!==old.id||d.excluded)continue;
   const batch:any=batches.get(d.batch_id);
   if(!batch){if(!salaryFieldsChanged)continue;throw Error('تعذر تحديد مسير الرواتب المرتبط بالموظف، يرجى مراجعة المالية');}
-  if(batch.status==='paid'||(!salaryFieldsChanged&&(!['draft','manager_review'].includes(batch.status)||d.split_confirmed)))continue;
+  if(batch.status==='paid'||(!salaryFieldsChanged&&!['draft','manager_review'].includes(batch.status)))continue;
   if(!['draft','manager_review'].includes(batch.status))throw Error('تغيير الراتب يتطلب إعادة مسير '+(JSON.parse(batch.data||'{}').month||'')+' إلى مرحلة التجهيز أو مراجعة مدراء المشاريع قبل حفظه');
   if(!salaryFieldsChanged){
-   const net=Number(d.net),bank=Math.max(0,Number(d.bank_amount??data.bank_amount??0));
-   if(!Number.isFinite(net)||net<0||!Number.isFinite(bank)||centsOf(bank)===centsOf(d.bank_amount)&&centsOf(net)-centsOf(bank)===centsOf(d.cash_amount))continue;
+   const net=Number(d.net),bank=Math.max(0,Number(data.bank_amount??d.bank_amount??0));
+   if(!Number.isFinite(net)||!Number.isFinite(bank))throw Error('مبالغ المسير غير صالحة');
+   if(centsOf(bank)===centsOf(d.bank_amount)&&Math.max(0,centsOf(net)-centsOf(bank))===centsOf(d.cash_amount)&&String(data.name||'')===String(d.employee_name||'')&&String(data.code||'')===String(d.employee_number||''))continue;
   }
   const base=salaryFieldsChanged?Number(data.basic):Number(d.basic),housing=salaryFieldsChanged?Number(data.housing):Number(d.housing),transport=salaryFieldsChanged?Number(data.transport):Number(d.transport),salary=salaryFieldsChanged?Number(data.salary):Number(d.salary);
   const hours=Number(d.overtime_hours||0),bonus=Number(d.bonus||0),additional=Number(d.extra_allowance||0);
   const overtime=salaryFieldsChanged?Math.round(hours*(salary*0.65/30/8*1.5)*100)/100:Number(d.overtime||0);
   const absence=salaryFieldsChanged?salaryAbsenceDeduction(salary,Number(d.absence_days||0)):Number(d.absence_deduction||0);
-  const net=salaryFieldsChanged?Math.round((salary+bonus+additional+overtime-absence-Number(d.advance_deduction||0)-Number(d.deductions||0))*100)/100:Number(d.net);
-  const bank=Math.max(0,Number(d.bank_amount??data.bank_amount??0));
+  const net=salaryFieldsChanged?Math.round((salary+bonus+additional+overtime-absence-Number(d.advance_deduction||0)-Number(d.deductions||0)-Number(d.scheduled_deduction||0))*100)/100:Number(d.net);
+  const bank=Math.max(0,Number(data.bank_amount??d.bank_amount??0));
   if(!Number.isFinite(net)||!Number.isFinite(bank))throw Error('مبالغ المسير غير صالحة');
   const paymentConflict=net<0||centsOf(bank)>centsOf(net);
   const cash=Math.max(0,centsOf(net)-centsOf(bank))/100;
-  const revised={...d,basic:base,housing,transport,salary,overtime,absence_deduction:absence,net,bank_amount:bank,cash_amount:cash,method:bank===0&&cash>0?'cash':cash>0?'mixed':'bank',
+  const revised={...d,employee_name:data.name||d.employee_name,employee_number:data.code||d.employee_number,basic:base,housing,transport,salary,overtime,absence_deduction:absence,net,bank_amount:bank,cash_amount:cash,method:bank===0&&cash>0?'cash':cash>0?'mixed':'bank',
     split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,
     reviewed_by:null,reviewed_at:null,needs_review:true,
     review_reason:[d.review_reason,'تغير الراتب أو توزيع الصرف من سجل الموظفين؛ يلزم إعادة المراجعة',paymentConflict?'الكاش غير كافٍ أو الصافي سالب؛ يجب تصحيح توزيع الصرف قبل الاعتماد':''].filter(Boolean).join('؛ '),
