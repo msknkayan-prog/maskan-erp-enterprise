@@ -1,0 +1,23 @@
+import {scheduledPayrollDeductions} from '../lib/payroll-scheduled-deductions.mjs';
+import {advanceCents as cents} from '../lib/payroll-advance-schedule.mjs';
+
+const parse=row=>({...row,data:JSON.parse(row.data)});
+
+export async function scheduledDeductionContext(db, newlyApproved=[]){
+ const requests=(await db.prepare("SELECT * FROM records WHERE module='scheduled_deductions' AND status='approved' ").all()).results.map(parse)
+  .filter(r=>!r.data._deleted&&!r.data._archived&&r.data.projects_approval_decision==='approve');
+ requests.push(...newlyApproved);
+ requests.sort((a,b)=>a.id.localeCompare(b.id));
+ const paid=new Map();
+ if(requests.length){
+  const rows=(await db.prepare("SELECT p.data FROM records p JOIN records b ON b.id=p.data::jsonb->>'batch_id' AND b.module='payroll_batches' AND b.status='paid' WHERE p.module='payroll' AND jsonb_typeof(p.data::jsonb->'scheduled_deduction_allocations')='array'").all()).results;
+  for(const row of rows.map(parse)){
+   if(row.data.excluded)continue;
+   for(const item of row.data.scheduled_deduction_allocations){
+    const previous=paid.get(item.deduction_id)||{total:0,latest:''};
+    paid.set(item.deduction_id,{total:previous.total+cents(item.amount),latest:previous.latest>row.data.month?previous.latest:row.data.month});
+   }
+  }
+ }
+ return (employee,month,net,bank)=>scheduledPayrollDeductions(requests,paid,employee,month,(cents(net)-cents(bank))/100);
+}

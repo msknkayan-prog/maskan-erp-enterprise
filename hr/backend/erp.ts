@@ -1,4 +1,5 @@
 // @ts-nocheck
+import {scheduledDeductionContext} from './scheduled-deductions.mjs';
 import {leaveEntitlement,leaveBalanceCharge} from '../lib/modules.mjs';
 import {env} from './runtime.ts';
 import {currentUser} from './runtime.ts';
@@ -648,7 +649,7 @@ if(body.action==='configure_advance_schedule'){
      const allocations=calculateScheduledAdvances(context,data.payroll_deduction_employee_id||data.employee_id,d.month,before);
      const discount=allocations.reduce((n:number,a:any)=>n+advanceCents(a.amount),0);
      if(discount===advanceCents(d.advance_deduction)&&JSON.stringify(allocations)===JSON.stringify(d.advance_allocations||[]))continue;
-     const net=(before-discount)/100,bank=Math.max(0,Number(d.bank_amount||0));
+     const net=(before-discount-advanceCents(d.scheduled_deduction))/100,bank=Math.max(0,Number(d.bank_amount||0));
      const updated={...d,advance_deduction:discount/100,advance_allocations:allocations,net,bank_amount:bank,cash_amount:Math.round(Math.max(0,net-bank)*100)/100,split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_by:null,reviewed_at:null,needs_review:true,review_reason:[d.review_reason,'تعديل القسط الشهري للسلفة؛ يلزم إعادة مراجعة الراتب'].filter(Boolean).join('؛ '),advance_schedule_synced_at:now};
      syncStatements.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND module='payroll' AND EXISTS(SELECT 1 FROM records WHERE id=? AND status IN ('draft','manager_review')) AND EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(JSON.stringify(updated),now,mutation,row.id,row.revision,batch.id,old.id,mutation));
      syncedMonths.push(d.month);
@@ -957,8 +958,28 @@ if(body.action==='transition'&&mod==='scheduled_deductions'){
  const details=JSON.parse(old.data||'{}');
  if(details._archived||details._deleted||!(Number(details.amount)>0)||!Number.isInteger(Number(details.installments))||Number(details.installments)<1||Number(details.installments)>120)throw Error('بيانات الخصم غير صالحة');
  const next=decision==='approve'?'approved':'rejected';
- const updated={...details,projects_approval_by:u.email,projects_approval_at:now,projects_approval_decision:decision,projects_approval_note:note,payroll_link_pending:true};
- const result=await db.batch([db.prepare("UPDATE records SET status=?,data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND status='draft'").bind(next,JSON.stringify(updated),now,mutation,old.id,old.revision),db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,old.id,'scheduled_deduction_'+decision,now,JSON.stringify({from:old.status,to:next,note,amount:details.amount}),old.id,mutation)]);
+ const updated={...details,projects_approval_by:u.email,projects_approval_at:now,projects_approval_decision:decision,projects_approval_note:note};
+ const payrollUpdates=[];
+ if(decision==='approve'){
+  const calculate=await scheduledDeductionContext(db,[{id:old.id,data:updated}]);
+  const payroll=(await db.prepare("SELECT p.* FROM records p JOIN records b ON b.id=p.data::jsonb->>'batch_id' AND b.module='payroll_batches' AND b.status IN ('draft','manager_review') WHERE p.module='payroll' AND p.data::jsonb->>'employee_id'=?").bind(details.employee_id).all()).results.map(parse);
+  for(const row of payroll){
+   const d=row.data;
+   if(d.excluded||d._deleted)continue;
+   const bank=Number(d.bank_amount||0);
+   const gross=Number(d.net)+Number(d.scheduled_deduction||0);
+   if(!Number.isFinite(gross)||gross<bank)continue;
+   const approved=calculate(d.employee_id,d.month,gross,bank);
+   if(JSON.stringify(approved.scheduled_deduction_allocations)===JSON.stringify(d.scheduled_deduction_allocations||[]))continue;
+   const net=(advanceCents(gross)-advanceCents(approved.scheduled_deduction))/100;
+   const data={...d,...approved,net,cash_amount:(advanceCents(net)-advanceCents(bank))/100,
+    method:bank===0&&net>0?'cash':bank<net?'mixed':'bank',split_confirmed:false,
+    manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_by:null,reviewed_at:null};
+   payrollUpdates.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND EXISTS(SELECT 1 FROM records WHERE id=? AND status IN ('draft','manager_review')) AND EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)")
+    .bind(JSON.stringify(data),now,mutation,row.id,row.revision,d.batch_id,old.id,mutation));
+  }
+ }
+ const result=await db.batch([db.prepare("UPDATE records SET status=?,data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND status='draft'").bind(next,JSON.stringify(updated),now,mutation,old.id,old.revision),db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,old.id,'scheduled_deduction_'+decision,now,JSON.stringify({from:old.status,to:next,note,amount:details.amount}),old.id,mutation),...payrollUpdates]);
  if(!result[0]?.meta?.changes)throw Error('تغير السجل؛ حدّث الصفحة');
  return json({ok:true,status:next});
 }

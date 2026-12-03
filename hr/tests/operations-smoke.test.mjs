@@ -1804,7 +1804,7 @@ test('open payroll can re-sync loan installments and return attendance without r
  assert.match(backend,/split_confirmed:false,manager_reviewed:false/);
  assert.match(backend,/updates.length/);
  assert.match(ui,/function cycleSyncDeductions/);
- assert.match(ui,/تحديث أقساط السلف والغياب لجميع الموظفين/);
+ assert.match(ui,/مزامنة الخصومات والسلف والغياب/);
  assert.match(ui,/<th>خصم السلف المجدولة<\/th>/);
  assert.match(backend,/تغيرت أقساط سلف الموظف/);
  assert.match(backend,/const manualAbsence=Math.max\(0,Number\(d.absence_days\|\|0\)-oldReturnDays\)/);
@@ -2849,3 +2849,19 @@ test('management roster displays recorded overtime amount',()=>{const ui=readFil
  assert.ok(receipt.includes('break-inside:avoid'));
  for(const label of ['الموظف المستلم','المسؤول المباشر / مدير المشروع','شؤون الموظفين','المدير المخوّل'])assert.ok(receipt.includes(label));
  });
+
+test('approved project deductions use cash and carry forward unpaid installments without charging twice', async ()=>{
+ const {scheduledPayrollDeductions}=await import('../lib/payroll-scheduled-deductions.mjs');
+ const request={id:'deduction',data:{employee_id:'employee',projects_approval_at:'2026-12-03T12:00:00Z',
+  first_month:'2026-12',amount:100,installments:3,monthly_deduction:33.33}};
+ const none=new Map();
+ const calculate=(month,cash,paid=none)=>scheduledPayrollDeductions([request],paid,'employee',month,cash);
+ assert.equal(calculate('2026-11',500).scheduled_deduction,0);
+ assert.equal(calculate('2026-12',0).scheduled_deduction,0);
+ assert.deepEqual(calculate('2026-12',20),{
+  scheduled_deduction_allocations:[{deduction_id:'deduction',amount:20}],scheduled_deduction:20
+ });
+ assert.equal(calculate('2026-12',500,new Map([['deduction',{total:2000,latest:'2026-12'}]])).scheduled_deduction,0);
+ assert.equal(calculate('2027-01',500,new Map([['deduction',{total:2000,latest:'2026-12'}]])).scheduled_deduction,33.33);
+ assert.equal(calculate('2027-02',500,new Map([['deduction',{total:6666,latest:'2027-01'}]])).scheduled_deduction,33.34);
+});
