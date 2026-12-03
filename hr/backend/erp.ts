@@ -932,6 +932,19 @@ if(body.action==='leave_dues_workflow'){
  if(!result[0]?.meta?.changes||(employeeLedgerStatement&&!result[1]?.meta?.changes))throw Error('لم يكتمل حفظ مستحقات الإجازة ورصيد الموظف؛ أعد تحديث السجلات وتحقق من مرجع الصرف');
  return json({ok:true,status:next,employee_id:decision==='pay'?employeeId:undefined,employee_ledger_updated:decision==='pay'});
 }
+if(body.action==='transition'&&mod==='scheduled_deductions'){
+ if(!old||!permittedRead(u,mod)||!permission(u,mod,'approve')||!(u.role==='admin'||u.role==='projects_director'))throw Error('اعتماد الخصم من صلاحية إدارة المشاريع فقط');
+ if(old.status!=='draft')throw Error('تم اتخاذ قرار بشأن هذا الخصم مسبقاً');
+ const decision=String(body.decision||'approve'),note=String(body.note||'').trim();
+ if(!['approve','reject'].includes(decision)||decision==='reject'&&!note)throw Error('حدد القرار وسبب الرفض');
+ const details=JSON.parse(old.data||'{}');
+ if(details._archived||details._deleted||!(Number(details.amount)>0)||!Number.isInteger(Number(details.installments))||Number(details.installments)<1||Number(details.installments)>120)throw Error('بيانات الخصم غير صالحة');
+ const next=decision==='approve'?'approved':'rejected';
+ const updated={...details,projects_approval_by:u.email,projects_approval_at:now,projects_approval_decision:decision,projects_approval_note:note,payroll_link_pending:true};
+ const result=await db.batch([db.prepare("UPDATE records SET status=?,data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND status='draft'").bind(next,JSON.stringify(updated),now,mutation,old.id,old.revision),db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,old.id,'scheduled_deduction_'+decision,now,JSON.stringify({from:old.status,to:next,note,amount:details.amount}),old.id,mutation)]);
+ if(!result[0]?.meta?.changes)throw Error('تغير السجل؛ حدّث الصفحة');
+ return json({ok:true,status:next});
+}
 if(body.action==='transition'){if(mod==='leave_dues')throw Error('مستحقات الإجازة تعتمد حصريًا من المدير العام قبل المالية');if(['payroll','payroll_batches'].includes(mod))throw Error('اعتماد المسيرات الشهرية يتم حصريًا من نافذة المسير الشهري');if(!permission(u,mod,'approve'))throw Error('403');if(!old)throw Error('السجل غير موجود');if(operationalModules.includes(mod)||['repayments'].includes(mod))throw Error('هذا السجل لا يتطلب مسار اعتماد');const current=old.status;const routedRequest=['leave','advances','resignations'].includes(mod);let next=mod==='payroll'?(current==='draft'?'hr':current==='hr'?'finance':current==='finance'?'approved':null):(routedRequest&&current==='finance'?'approved':current==='draft'?workflow[1]:workflow[workflow.indexOf(current)+1]);const decision=body.decision||'approve';if(decision==='return')next='draft';if(decision==='reject')next='rejected';if(!['approve','return','reject'].includes(decision))throw Error('قرار غير صالح');if(decision!=='approve'&&!String(body.note||'').trim())throw Error('سبب الإعادة أو الرفض مطلوب');if(!next)throw Error('السجل مغلق');if(current==='draft'&&decision!=='approve')throw Error('القرار غير متاح للمسودة');if(current==='draft'){if(!permittedWrite(u,mod))throw Error('403');}else if(current==='finance'&&routedRequest&&!['admin','hr'].includes(u.role))throw Error('هذه مرحلة قديمة؛ ترحيل الطلب متاح لشؤون الموظفين أو المدير العام فقط');else if(current==='finance'&&!routedRequest&&!isRequestFinanceActor(u))throw Error('403');else if(routedRequest?(u.role!=='admin'&&!isRequestStageActor(u,current)):(u.role!=='admin'&&u.role!==current))throw Error('403');const details=JSON.parse(old.data);
 if(routedRequest&&!details.employee_id)throw Error('لا يمكن توجيه طلب دون موظف مرتبط بمشروع');
 
