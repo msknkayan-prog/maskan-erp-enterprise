@@ -160,7 +160,7 @@ test('employee register separates numeric project code, project manager, and wor
  assert.equal(employeeRegisterValue(employee,'working_company',[project]),'رياح الاعمار');
  assert.equal(employeeRegisterValue({company:'مسكن الكيان',data:{}},'working_company',[]),'مسكن الكيان');
  assert.equal(employeeRegisterValue({company:'مسكن الكيان',data:{project_number:'اسم غير رقمي'}},'project_code',[]),'');
- assert.deepEqual(employeeRegisterFields.slice(0,6).map(f=>f.key),['working_company','code','name','manager','project_code','project_manager_name']);
+ assert.deepEqual(employeeRegisterFields.slice(0,7).map(f=>f.key),['working_company','code','name','sponsorship','manager','project_code','project_manager_name']);
  const saved=normalize('employees',{company:'مسكن الكيان',data:{name:'موظف',code:'10001',salary:1000,sponsorship:'yes',working_company:'رياح الاعمار'}});
  assert.equal(saved.working_company,'رياح الاعمار');
  assert.equal(normalize('employees',{company:'مسكن الكيان',data:{name:'موظف',code:'10001',salary:1000,sponsorship:'yes'}}).working_company,'مسكن الكيان');
@@ -1982,7 +1982,7 @@ test('direct manager remains editable independently from project approval owners
 });
 
 test('direct manager is a prominent employee register column and remains in employee snapshots',()=>{
- assert.deepEqual(employeeRegisterFields.slice(1,4).map(f=>f.key),['code','name','manager']);
+ assert.deepEqual(employeeRegisterFields.slice(1,5).map(f=>f.key),['code','name','sponsorship','manager']);
  assert.equal(employeeRegisterValue({data:{manager:'المشرف المحدد'}},'manager',[]),'المشرف المحدد');
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
@@ -2865,3 +2865,13 @@ test('approved project deductions use cash and carry forward unpaid installments
  assert.equal(calculate('2027-01',500,new Map([['deduction',{total:2000,latest:'2026-12'}]])).scheduled_deduction,33.33);
  assert.equal(calculate('2027-02',500,new Map([['deduction',{total:6666,latest:'2027-01'}]])).scheduled_deduction,33.34);
 });
+
+ test('employee sponsorship is readable and frozen beside employee name in RTL register',()=>{
+ assert.equal(employeeRegisterFields.filter(f=>f.key==='sponsorship').length,1);
+ assert.equal(employeeRegisterValue({id:'e',data:{sponsorship:'yes'}},'sponsorship',[]),'على الكفالة');
+ assert.equal(employeeRegisterValue({id:'e',data:{sponsorship:'no'}},'sponsorship',[]),'خارج الكفالة');
+ assert.equal(employeeRegisterValue({id:'e',data:{sponsorship:'unknown'}},'sponsorship',[]),'غير محددة');
+ const css=readFileSync(new URL('../app/globals.css',import.meta.url),'utf8');
+ assert.match(css,/nth-child\(5\) \{position:sticky;right:550px/);
+ assert.match(css,/employee-register-limited :is\(th,td\):nth-child\(4\) \{right:420px/);
+ });
