@@ -12,6 +12,10 @@ async function usedAnnualLeave(db:any,employeeId:string,company:string,restart:s
  const approved=(await db.prepare("SELECT data FROM records WHERE module='leave' AND status='approved' AND company=? AND json_extract(data,'$.employee_id')=?").bind(company,employeeId).all()).results;
  return approved.reduce((sum:number,row:any)=>sum+leaveBalanceCharge(JSON.parse(row.data||'{}'),restart),0);
 }
+async function assertUmrahAvailable(db:any,employeeId:string,excludeId:string=''){
+ const records=(await db.prepare("SELECT id,status,data FROM records WHERE module='leave' AND status NOT IN ('rejected','cancelled')").all()).results;
+ if(records.some((r:any)=>{const d=JSON.parse(r.data||'{}');return r.id!==excludeId&&!d._deleted&&!d._archived&&d.employee_id===employeeId&&d.leave_type==='umrah'}))throw Error('إجازة العمرة متاحة مرة واحدة طوال الخدمة؛ يوجد طلب قائم أو معتمد لهذا الموظف');
+}
 async function calculateAnnualLeaveSplit(db:any,employeeId:string,company:string,total:number){
  const record=await db.prepare("SELECT data FROM records WHERE id=? AND module='employees' AND company=?").bind(employeeId,company).first<any>();
  if(!record)throw Error('الموظف المحدد غير موجود');
@@ -1032,6 +1036,7 @@ if(mod==='payroll'&&decision==='approve'){
  if(!Number.isFinite(Number(details.net))||rounded(details.cash_amount)+rounded(details.bank_amount)!==rounded(details.net))throw Error('لا يمكن اعتماد مسير غير موزع بالكامل بين الكاش والتحويل البنكي');
  if(next==='approved'&&u.role!=='admin'&&u.role!=='finance')throw Error('الاعتماد النهائي للمالية فقط');
 }
+if(mod==='leave'&&details.leave_type==='umrah'&&next!=='rejected'&&next!=='draft'){await assertUmrahAvailable(db,details.employee_id,old.id);details.leave_payment='paid';details.unpaid_days=0;details.balance_deducted=false;details.paid_days=0;}
 if(mod==='leave'&&next==='approved'&&details.leave_type==='annual'){
  const split=await calculateAnnualLeaveSplit(db,details.employee_id,old.company,Number(details.days||0));
  Object.assign(details,{paid_days:split.paid_days,unpaid_days:split.unpaid_days,leave_payment:split.leave_payment,balance_deducted:split.balance_deducted});
@@ -1080,6 +1085,7 @@ if(mod==='employees'&&!old)body.data={...(body.data||{}),code:'AUTO'};
 if(mod==='projects'&&!old)body.data={...(body.data||{}),code:'AUTO'};
 const allowRetroAdvance=mod==='advances'&&await validateAdvanceRetroMonth(db,String(body.data?.employee_id||''),String(body.data?.first_month||''),String(body.data?.date||'').slice(0,7));
 const data={...(previous||{}),...normalize(mod,body,allowRetroAdvance)};
+if(mod==='leave'&&data.leave_type==='umrah'){await assertUmrahAvailable(db,data.employee_id,old?.id||'');data.leave_payment='paid';data.unpaid_days=0;data.balance_deducted=false;data.paid_days=0;data.ticket='no';data.ticket_due_date='';}
 if(mod==='advances')data.retro_payroll_month=allowRetroAdvance?data.first_month:null;
 if(mod==='employees'&&previous&&!Object.hasOwn(body.data||{},'leave_restart_date'))data.leave_restart_date=previous.leave_restart_date||'';
 if(mod==='employees' && (data.leave_restart_date||'')!==(previous?.leave_restart_date||'')){
