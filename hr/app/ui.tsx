@@ -687,12 +687,26 @@ const leaveBalanceFor=(employeeId,companyName,request=null)=>{
  const d=employee.data||{},service=annualLeave(d.hire_date,leaveAccrualAsOf(d));
  if((d.contract_expiry_mode==='manual'||d.leave_balance_mode!=='manual')&&!service&&d.opening_leave_confirmed!=='yes')return {entitled:null,used:null,remaining:null,after:null,reason:'يجب استكمال تاريخ التعيين أو اعتماد رصيد مرحّل'};
  const entitled=leaveEntitlement(d);
- const used=rows.filter(x=>x.module==='leave'&&x.company===companyName&&x.status==='approved'&&x.data?.employee_id===employeeId).reduce((sum,x)=>sum+leaveBalanceCharge(x.data,d.leave_restart_date),0);
+ const used=rows.filter(x=>x.module==='leave'&&!x.data?._deleted&&x.status==='approved'&&x.data?.employee_id===employeeId).reduce((sum,x)=>sum+leaveBalanceCharge(x.data,d.leave_restart_date),0);
  const remaining=Math.round((entitled-used)*100)/100;
  const deductible=request&&(request.balance_deducted??(!request.leave_type||request.leave_type==='annual'));
  const alreadyApproved=request?.id&&rows.some(x=>x.id===request.id&&x.module==='leave'&&x.status==='approved');
+ if(alreadyApproved){
+  const approved=rows.filter(x=>x.module==='leave'&&x.status==='approved'&&!x.data?._deleted&&x.data?.employee_id===employeeId);
+  const order=x=>String(x.data?.leave_balance_approved_at||x.data?.approved_at||x.data?.request_date||x.data?.start||x.created_at||'')+'|'+x.id;
+  const target=approved.find(x=>x.id===request.id);
+  if(target){
+   const prior=approved.filter(x=>order(x)<order(target)).reduce((sum,x)=>sum+leaveBalanceCharge(x.data,d.leave_restart_date),0);
+   const charged=leaveBalanceCharge(target.data,d.leave_restart_date);
+   const before=Math.round((entitled-prior)*100)/100;
+   const after=Math.round((before-charged)*100)/100;
+   const snapshot=target.data?.leave_balance_snapshot;
+   if(snapshot&&Number.isFinite(snapshot.before)&&Number.isFinite(snapshot.after))return {entitled:Math.round(entitled*100)/100,used,remaining,before:snapshot.before,after:snapshot.after};
+   return {entitled:Math.round(entitled*100)/100,used,remaining,before,after,reason:'رصيد تاريخي معاد بناؤه من الاستحقاق الحالي وترتيب الطلبات'};
+  }
+ }
  const charge=request?.leave_type==='annual'?Math.max(0,Number(request.days||0)-Number(request.unpaid_days??(request.leave_payment==='unpaid'?request.days:0))):0;
- return {entitled:Math.round(entitled*100)/100,used,remaining,after:Math.round((remaining-(deductible&&!alreadyApproved?charge:0))*100)/100};
+ return {entitled:Math.round(entitled*100)/100,used,remaining,before:remaining,after:Math.round((remaining-(deductible&&!alreadyApproved?charge:0))*100)/100};
 };
 const automaticLeaveSplit=(data,employeeId,companyName)=>{
  const total=Math.max(0,Math.trunc(Number(data?.days||0)));
@@ -1803,7 +1817,7 @@ return <div className="app"><aside><a className="brand" href="/"><div className=
  const approvedLeave=row.status==='approved';
  const canPayout=(user?.role==='admin'||isRequestFinanceActor(user))&&permission(user||{},'leave_dues','approve');
  const paid=dues?.status==='paid'&&Boolean(dues.data?.paid_at)&&Boolean(dues.data?.payment_reference);
- return <><td>{row.data.days??'—'} يوم</td><td>{b.entitled===null?'غير متاح':b.entitled.toFixed(2)+' يوم'}</td><td>{b.after===null?'غير متاح':b.after.toFixed(2)+' يوم'}</td>
+ return <><td>{row.data.days??'—'} يوم</td><td>{b.before==null?'غير متاح':b.before.toFixed(2)+' يوم'}</td><td title={b.reason||''}>{b.after===null?'غير متاح':b.after.toFixed(2)+' يوم'}</td>
  <td>{dues?money(dues.data?.net)+' ر.س':approvedLeave?'لم يُعد بيان المستحقات':'—'}</td>
  
  <td><div style={{display:'flex',gap:6,alignItems:'center',flexWrap:'nowrap',whiteSpace:'nowrap'}}>
