@@ -4,6 +4,7 @@ import {employeeRegisterValue} from './employee-register.mjs';
 // not copied into the project record or confused with the numeric project code.
 export const projectRegisterFields=[
  {key:'name',label:'اسم المشروع'},
+ {key:'main_customer',label:'اسم العميل الرئيسي'},
  {key:'code',label:'رمز المشروع'},
  {key:'manager_name',label:'اسم مدير المشروع'},
  {key:'active_employee_count',label:'الموظفون النشطون'},
