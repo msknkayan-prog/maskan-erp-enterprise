@@ -1,11 +1,11 @@
 import {annualLeave,leaveAccrualAsOf,leaveEntitlement,leaveBalanceCharge,nextContractExpiry,serviceDuration,companyDisplayName} from './modules.mjs';
 export const employeeRegisterFields = [
- ['working_company','الشركة التي يعمل بها'],['code','الرقم الوظيفي'],['name','اسم الموظف'],['manager','المدير المباشر'],['project_code','رمز المشروع'],['project_manager_name','اسم مدير المشروع'],
+ ['working_company','الشركة التي يعمل بها'],['code','الرقم الوظيفي'],['name','اسم الموظف'],['sponsorship','حالة الكفالة'],['manager','المدير المباشر'],['project_code','رمز المشروع'],['project_manager_name','اسم مدير المشروع'],
  ['hire_date','تاريخ التعيين'],['contract_start','تاريخ بداية العقد الحالي'],['job','المسمى الوظيفي'],['department','القسم'],
  ['nationality','الجنسية'],['gender','الجنس'],['identity','الهوية أو الإقامة'],['phone','الجوال'],
  ['email','البريد الإلكتروني'],['basic','الراتب الأساسي'],['housing','بدل السكن'],
  ['transport','بدل النقل'],['salary','الراتب الشهري الإجمالي'],['bank_amount','تحويل بنكي'],['cash_amount','المتبقي كاش'],['payment_method','طريقة الصرف'],['bank','البنك'],
- ['iban','الآيبان'],['sponsorship','حالة الكفالة'],['opening_leave','رصيد افتتاحي للإجازات'],
+ ['iban','الآيبان'],['opening_leave','رصيد افتتاحي للإجازات'],
  ['supervisor_account','رقم حساب المدير المباشر'],
  ['home_phone','هاتف الموظف في البلد الأم'],['employment_status','حالة الموظف'],
  ['project_id','اسم المشروع'],
@@ -62,6 +62,7 @@ export function employeeRegisterValue(row,key,rows){
    if(key==='sponsorship'){
     if(value==='yes'||value==='على الكفالة'||value==='علي الكفالة')return 'على الكفالة';
     if(value==='no'||value==='خارج الكفالة')return 'خارج الكفالة';
+    return 'غير محددة';
    }
    return value;
   }
