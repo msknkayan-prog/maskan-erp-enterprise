@@ -932,6 +932,19 @@ if(body.action==='leave_dues_workflow'){
  if(!result[0]?.meta?.changes||(employeeLedgerStatement&&!result[1]?.meta?.changes))throw Error('لم يكتمل حفظ مستحقات الإجازة ورصيد الموظف؛ أعد تحديث السجلات وتحقق من مرجع الصرف');
  return json({ok:true,status:next,employee_id:decision==='pay'?employeeId:undefined,employee_ledger_updated:decision==='pay'});
 }
+if(body.action==='transition'&&mod==='work_suspensions'){
+ if(!old||!permittedRead(u,mod)||!permission(u,mod,'approve')||!['admin','projects_director'].includes(u.role))throw Error('اعتماد الإيقاف ورفعه من صلاحيات إدارة المشاريع');
+ const decision=String(body.decision||'approve'),note=String(body.note||'').trim();
+ if(!(old.status==='draft'&&['approve','reject'].includes(decision)||old.status==='approved'&&decision==='return'))throw Error('الإجراء غير متاح في الحالة الحالية');
+ if(decision!=='approve'&&!note)throw Error('السبب مطلوب');
+ const details=JSON.parse(old.data||'{}');
+ if(details._deleted||details._archived)throw Error('القرار غير متاح');
+ const next=decision==='approve'?'approved':decision==='reject'?'rejected':'completed';
+ const updated={...details,...(decision==='return'?{resumed_at:now,resumed_by:u.email,resume_note:note}:{projects_approval_at:now,projects_approval_by:u.email,projects_approval_note:note}),salary_review_required:true};
+ const result=await db.batch([db.prepare("UPDATE records SET status=?,data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND status=?").bind(next,JSON.stringify(updated),now,mutation,old.id,old.revision,old.status),db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,old.id,'work_suspension_'+decision,now,JSON.stringify({from:old.status,to:next,note}),old.id,mutation)]);
+ if(!result[0]?.meta?.changes)throw Error('تغير السجل؛ حدّث الصفحة');
+ return json({ok:true,status:next});
+}
 if(body.action==='transition'&&mod==='scheduled_deductions'){
  if(!old||!permittedRead(u,mod)||!permission(u,mod,'approve')||!(u.role==='admin'||u.role==='projects_director'))throw Error('اعتماد الخصم من صلاحية إدارة المشاريع فقط');
  if(old.status!=='draft')throw Error('تم اتخاذ قرار بشأن هذا الخصم مسبقاً');
@@ -1417,7 +1430,7 @@ if(old){
 }else{
  const serial=(await db.prepare("SELECT nextval('hr.project_code_seq')::text AS serial").first<any>())?.serial;
  if(!serial||!/^\d{4,12}$/.test(String(serial)))throw Error('تعذر توليد رقم النموذج؛ أعد المحاولة');
- const prefix=({appointments:'APT',leave:'LEV',advances:'ADV',warnings:'WRN',resignations:'RES',returns:'RTW',leave_dues:'LDU',settlements:'SET',terminations:'TER',repayments:'RPA',payroll:'PAY',payroll_batches:'PBA',employees:'EMP',projects:'PRJ',project_managers:'MGR',company_profiles:'CMP'} as Record<string,string>)[mod]||'HR';
+ const prefix=({work_suspensions:'SUS',appointments:'APT',leave:'LEV',advances:'ADV',warnings:'WRN',resignations:'RES',returns:'RTW',leave_dues:'LDU',settlements:'SET',terminations:'TER',repayments:'RPA',payroll:'PAY',payroll_batches:'PBA',employees:'EMP',projects:'PRJ',project_managers:'MGR',company_profiles:'CMP'} as Record<string,string>)[mod]||'HR';
  data.document_no=prefix+'-'+saudiDate().slice(0,4)+'-'+String(serial).padStart(6,'0');
 }
 const code=mod==='warnings'&&data.warning_type!=='notice'?data.employee_id+':'+data.sequence:['returns','leave_dues'].includes(mod)?data.leave_id:mod==='company_profiles'?body.company:mod==='payroll'?`${data.employee_id}:${data.month}`:data.code||null;
