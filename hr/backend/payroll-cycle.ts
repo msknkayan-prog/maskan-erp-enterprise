@@ -313,8 +313,11 @@ export async function POST(req){
     const expectedCash=rounded(Math.max(0,net-bank));
     const expectedMethod=bank===0&&net>0?'cash':bank<net?'mixed':'bank';
     const splitChanged=cents(bank)!==cents(d.bank_amount)||cents(expectedCash)!==cents(d.cash_amount)||expectedMethod!==d.method;
-    if(!splitChanged&&scheduledMatches(approved,d)&&cents(d.overtime)===cents(overtime)&&cents(d.advance_deduction)===cents(advance_deduction)&&cents(d.absence_deduction)===cents(absence_deduction)&&Number(d.absence_days||0)===absence_days&&current===upcoming&&String(d.cost_project_id||'')===costProjectId)continue;
-    const updated={...d,...approved,cost_project_id:costProjectId,project_id:employeeProjectId,advance_deduction,advance_allocations:scheduled,absence_days,absence_deduction,return_absence_days:attendance.absence_days,
+    const employee_name=String(master?.name||master?.employee_name||d.employee_name||'');
+    const employee_number=String(master?.code||master?.employee_number||d.employee_number||'');
+    const identityChanged=employee_name!==String(d.employee_name||'')||employee_number!==String(d.employee_number||'');
+    if(!splitChanged&&!identityChanged&&scheduledMatches(approved,d)&&cents(d.overtime)===cents(overtime)&&cents(d.advance_deduction)===cents(advance_deduction)&&cents(d.absence_deduction)===cents(absence_deduction)&&Number(d.absence_days||0)===absence_days&&current===upcoming&&String(d.cost_project_id||'')===costProjectId)continue;
+    const updated={...d,...approved,employee_name,employee_number,cost_project_id:costProjectId,project_id:employeeProjectId,advance_deduction,advance_allocations:scheduled,absence_days,absence_deduction,return_absence_days:attendance.absence_days,
       return_payable_days:30-absence_days,return_parts:attendance.return_parts,return_to_work_at:attendance.return_to_work_at||d.return_to_work_at||null,
       overtime,net,bank_amount:bank,cash_amount:rounded(Math.max(0,net-bank)),method:bank===0&&net>0?'cash':bank<net?'mixed':'bank',split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,
       reviewed_by:null,reviewed_at:null,review_reason:[d.review_reason,'مزامنة آلية للخصومات المعتمدة والإضافي والسلف والغياب؛ يلزم إعادة مراجعة توزيع الراتب'].filter(Boolean).join('؛ '),
