@@ -183,12 +183,20 @@ body{font-size:16px;color:#263c37}input,select,textarea{font-size:16px;line-heig
   .app .form-grid label { color: #233f31; font-weight: 600; }
 }
 @media screen and (min-width: 1280px) {
-  .employee-register :is(th, td):nth-child(1) { right: 0; min-width: 160px; width: 160px; max-width: 160px; }
-  .employee-register :is(th, td):nth-child(2) { right: 160px; min-width: 125px; width: 125px; max-width: 125px; }
-  .employee-register :is(th, td):nth-child(3) { right: 285px; min-width: 240px; width: 240px; max-width: 240px; }
-  .app .employee-register td:nth-child(-n+3) { position: sticky; z-index: 2; white-space: normal; overflow-wrap: anywhere; }
-  .app .employee-register th:nth-child(-n+3) { position: sticky; z-index: 3; white-space: normal; }
-  .employee-register :is(th, td):nth-child(3) { border-left: 2px solid #b6d6c5; }
+  /* RTL employee register: preserve employee identity and sponsorship during horizontal scrolling. */
+  .app .employee-register {border-collapse:separate!important;}
+  .app .employee-register :is(th,td):nth-child(1) {position:sticky;right:0;width:130px;min-width:130px;max-width:130px;}
+  .app .employee-register :is(th,td):nth-child(2) {position:sticky;right:130px;width:130px;min-width:130px;max-width:130px;}
+  .app .employee-register :is(th,td):nth-child(3) {position:sticky;right:260px;width:100px;min-width:100px;max-width:100px;border-left:0;}
+  .app .employee-register :is(th,td):nth-child(4) {position:sticky;right:360px;width:190px;min-width:190px;max-width:190px;}
+  .app .employee-register :is(th,td):nth-child(5) {position:sticky;right:550px;width:110px;min-width:110px;max-width:110px;border-left:2px solid #d5c291;}
+  .app .employee-register td:nth-child(-n+5) {z-index:4;white-space:normal;overflow-wrap:anywhere;}
+  .app .employee-register th:nth-child(-n+5) {z-index:5;white-space:normal;}
+  .app .employee-register.employee-register-limited :is(th,td):nth-child(2) {width:100px;min-width:100px;max-width:100px;}
+  .app .employee-register.employee-register-limited :is(th,td):nth-child(3) {right:230px;width:190px;min-width:190px;max-width:190px;}
+  .app .employee-register.employee-register-limited :is(th,td):nth-child(4) {right:420px;width:110px;min-width:110px;max-width:110px;border-left:2px solid #d5c291;}
+  .app .employee-register.employee-register-limited td:nth-child(5) {position:static;right:auto;width:auto;min-width:0;max-width:none;border-left:0;z-index:auto;}
+  .app .employee-register.employee-register-limited th:nth-child(5) {position:sticky;right:auto;width:auto;min-width:0;max-width:none;border-left:0;z-index:2;}
 }
 @media screen and (max-width: 720px) {
   .app main { padding: 16px 12px; }
@@ -273,7 +281,7 @@ body{font-size:16px;color:#263c37}input,select,textarea{font-size:16px;line-heig
   .app .table-wrap tbody tr:nth-child(even) td { background: #faf6ed; }
   .app .table-wrap tbody tr:hover td, .app .table-wrap tbody tr:focus-within td { background: #f5ebd2; }
   .app .company-tag { color: #71521a; }
-  .app .employee-register :is(th, td):nth-child(3) { border-left-color: #d5c291; }
+  .app .employee-register:not(.employee-register-limited) :is(th, td):nth-child(5) { border-left-color: #d5c291; }
   .app .stat strong { color: #9b711c; }
   .app .stat-icon, .app .company-monogram { background: #f5ecd4; color: #927023; }
   .app .avatar { background: #efe6d0; color: #725720; }
