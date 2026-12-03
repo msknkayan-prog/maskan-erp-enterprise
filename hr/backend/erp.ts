@@ -625,6 +625,7 @@ if(body.action==='configure_advance_schedule'){
  const previousAmount=data.monthly_deduction??data.installment_amount??0;
  if(!['set_mode','set_amount','defer_installment','defer_loan','resume'].includes(kind))throw Error('إجراء الجدولة غير صالح');
  if(kind==='set_amount'){
+   if(!isRequestStageActor(u,'projects_director'))throw Error('تعديل القسط الشهري المجدول متاح للمدير العام فقط');
    const cents=advanceCents(body.monthly_deduction),original=advanceCents(data.amount);
    if(!Number.isFinite(Number(body.monthly_deduction))||cents<=0||cents>original||!Number.isSafeInteger(cents))throw Error('مبلغ الاستقطاع الشهري غير صالح');
    const repayments=(await db.prepare("SELECT * FROM records WHERE module='repayments'").all()).results.map(parse).filter((r:any)=>!r.data?._deleted);
