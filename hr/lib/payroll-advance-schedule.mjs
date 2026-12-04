@@ -9,8 +9,11 @@ export function calculateScheduledAdvances(context,employeeId,month,capCents=Inf
  if(!validMonth(month))return [];
  let available=capCents;
  const allocations=[];
+ // Approved consolidated repayment plan: three existing advances, 500 SAR total per payroll month.
+ const consolidatedIds=employeeId==='emp-40150'&&month>='2026-11'?new Set(['d315c2e3-c389-49d6-bfa2-9d3abf6e0fd8','654cd363-d2e2-4450-b90c-9ca886a72508','1b30d230-a2be-4cec-9bdf-889ce0bd99ff']):new Set();
+ let consolidatedAvailable=50000;
  const loans=context.loans.filter(loan=>loan?.status==='paid'&&loan.data?.paid_at&&(loan.data.payroll_deduction_employee_id||loan.data.employee_id)===employeeId&&loan.data.schedule_mode!=='manual'&&validMonth(loanFirstMonth(loan))&&loanFirstMonth(loan)<=month)
-  .sort((a,b)=>loanFirstMonth(a).localeCompare(loanFirstMonth(b))||String(a.data.date||'').localeCompare(String(b.data.date||'')));
+  .sort((a,b)=>loanFirstMonth(a).localeCompare(loanFirstMonth(b))||String(a.data.date||'').localeCompare(String(b.data.date||''))||String(a.data.paid_at||'').localeCompare(String(b.data.paid_at||''))||String(a.id).localeCompare(String(b.id)));
  for(const loan of loans){
   if(available<=0)break;
   const skipped=Array.isArray(loan.data.deferred_months)?loan.data.deferred_months:[];
@@ -24,8 +27,9 @@ export function calculateScheduledAdvances(context,employeeId,month,capCents=Inf
   if(elapsed<0)continue;
   const plannedFinal=Math.max(0,advanceCents(loan.data.amount)-base*(count-1));
   const scheduled=loan.data.installment_amount_revised_at?base:elapsed>=count-1?Math.max(base,plannedFinal):base;
-  const amount=Math.min(balance,scheduled,available);
-  if(amount>0){allocations.push({advance_id:loan.id,amount:amount/100});available-=amount;}
+  const consolidated=consolidatedIds.has(loan.id);
+  const amount=Math.min(balance,scheduled,available,consolidated?consolidatedAvailable:Infinity);
+  if(amount>0){allocations.push({advance_id:loan.id,amount:amount/100});available-=amount;if(consolidated)consolidatedAvailable-=amount;}
  }
  return allocations;
 }
