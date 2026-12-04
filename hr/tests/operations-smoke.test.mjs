@@ -2879,3 +2879,16 @@ test('approved project deductions use cash and carry forward unpaid installments
  });
 
 test('all payroll loan caps protect the employee master bank amount',()=>{const server=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');assert.match(server,/const bank_amount=amount\(payrollPaymentDefaults\(employeeMaster,salary\).bank_amount/);assert.match(server,/const scheduledCap=Math.max\(0,cents\(salary\+bonus\+extra_allowance\+overtime-absence_deduction-deductions\)-cents\(bank_amount\)\)/);assert.match(server,/const scheduled=autoAdvanceAllocations\(loans,d.employee_id,batch.data.month,Math.max\(0,.*-cents\(bank\)\)\)/);assert.match(server,/const cash_amount=rounded\(Math.max\(0,net-bank_amount\)\)/);assert.match(server,/if\(cents\(cash_amount\)\+cents\(bank_amount\)!==cents\(net\)\)throw Error/);});
+
+test('approved consolidated advance plan limits three existing loans to 500 SAR per month',async()=>{
+ const {calculateScheduledAdvances}=await import('../lib/payroll-advance-schedule.mjs');
+ const ids=['d315c2e3-c389-49d6-bfa2-9d3abf6e0fd8','654cd363-d2e2-4450-b90c-9ca886a72508','1b30d230-a2be-4cec-9bdf-889ce0bd99ff'];
+ const loans=ids.map((id,i)=>({id,status:'paid',data:{employee_id:'emp-40150',paid_at:i===0?'2026-11-24T15:29:17Z':i===1?'2026-11-28T18:28:13Z':'2026-11-28T18:33:55Z',date:i===0?'2026-11-24':'2026-11-28',first_month:'2026-11',amount:[1500,2500,1500][i],monthly_deduction:500,installments:[3,5,3][i],schedule_mode:'auto'}}));
+ const calc=(sums,cap=Infinity)=>calculateScheduledAdvances({loans,sums},'emp-40150','2026-11',cap);
+ assert.deepEqual(calc(new Map()),[{advance_id:ids[0],amount:500}]);
+ assert.deepEqual(calc(new Map([[ids[0],130000]])),[{advance_id:ids[0],amount:200},{advance_id:ids[1],amount:300}]);
+ assert.deepEqual(calc(new Map([[ids[0],150000]])),[{advance_id:ids[1],amount:500}]);
+ assert.deepEqual(calc(new Map(),20000),[{advance_id:ids[0],amount:200}]);
+ const other=loans.map(l=>({...l,data:{...l.data,employee_id:'another-employee'}}));
+ assert.equal(calculateScheduledAdvances({loans:other,sums:new Map()},'another-employee','2026-11').reduce((n,a)=>n+a.amount,0),1500);
+});
