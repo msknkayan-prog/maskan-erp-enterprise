@@ -34,6 +34,31 @@ function ProjectCustomerPicker({rows,value,onChange,company,financeAllowed}){
  const filtered=options.filter(n=>n===value||payrollSearchNormalize(n).includes(payrollSearchNormalize(search)));
  return <div style={{display:'grid',gap:8}}><input type="search" aria-label="البحث في قائمة العملاء" placeholder="ابحث باسم العميل" value={search} onChange={e=>setSearch(e.target.value)}/><select aria-label="اختيار العميل الرئيسي" value={value||''} onChange={e=>onChange(e.target.value)}><option value="">اختر العميل الرئيسي…</option>{filtered.map(n=><option key={n} value={n}>{n}</option>)}</select><details><summary>إضافة اسم عميل جديد</summary><input type="text" aria-label="اسم عميل جديد" value={value||''} onChange={e=>onChange(e.target.value)} placeholder="اكتب اسم العميل الجديد"/></details><small>تظهر أسماء العملاء من القائمة المرجعية والمشاريع والعقود المتاحة وفق صلاحياتك. يحفظ الاختيار مع المشروع.</small></div>;
 }
+function UnifiedProjectList({rows,company,user,onSave,onDelete,onOpen,onAdd}){
+ const [query,setQuery]=useState(''),[selected,setSelected]=useState([]),[newName,setNewName]=useState(''),[customer,setCustomer]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
+ const canEdit=permittedWrite(user||{},'projects');
+ const projects=rows.filter(r=>r.module==='projects'&&!r.data?._deleted&&!r.data?._archived&&(!company||r.company===company));
+ const shown=projects.filter(p=>payrollSearchNormalize([p.data?.name,p.data?.code,p.code,p.data?.main_customer,p.company].join(' ')).includes(payrollSearchNormalize(query))).sort((a,b)=>String(a.data?.name||'').localeCompare(String(b.data?.name||''),'ar'));
+ const chosen=projects.filter(p=>selected.includes(p.id)&&p.status==='draft');
+ const names=[...new Set(projects.map(p=>String(p.data?.name||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ar'));
+ const clients=[...new Set([...referenceCustomerNames,...projects.map(p=>String(p.data?.main_customer||'').trim()).filter(Boolean)])].sort((a,b)=>a.localeCompare(b,'ar'));
+ const toggle=(id,on)=>setSelected(old=>on?[...new Set([...old,id])]:old.filter(x=>x!==id));
+ async function unify(){
+  if(!canEdit||busy||!newName.trim()||!chosen.length)return;
+  const existing=[...new Set(chosen.map(p=>String(p.data?.main_customer||'').trim()).filter(Boolean))];
+  if(!customer&&existing.length>1){setNotice('المشاريع المحددة مرتبطة بعملاء مختلفين. اختر العميل الموحد صراحةً قبل الحفظ.');return;}
+  if(!window.confirm('توحيد اسم '+chosen.length+' مشروع إلى «'+newName.trim()+'»؟ لن تتغير الرموز أو الارتباطات.'))return;
+  setBusy(true);setNotice('');let done=0;const errors=[];
+  try{for(const p of chosen){try{await onSave(p,newName.trim(),customer||existing[0]||'');done++}catch(e){errors.push((p.data?.name||p.code)+': '+e.message)}}setNotice('تم حفظ '+done+' من '+chosen.length+' مشروع.'+(errors.length?' تعذر: '+errors.join('؛ '):''));setSelected([])}finally{setBusy(false)}
+ }
+ function exportList(){const data=[['اسم المشروع','رمز المشروع','الشركة','العميل'],...shown.map(p=>[p.data?.name,p.data?.code||p.code,p.company,p.data?.main_customer||''])];const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([workbookBytes(data)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));a.download='projects-register.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+ return <section className="panel records" dir="rtl" style={{padding:12}}>
+ <div className="toolbar" style={{flexWrap:'wrap',gap:8}}><strong>قائمة المشاريع الموحدة · {projects.length} سجل</strong><input type="search" placeholder="بحث باسم المشروع أو رمزه أو العميل" value={query} onChange={e=>setQuery(e.target.value)}/>{canEdit&&<button type="button" className="primary" onClick={onAdd} disabled={busy}>+ إضافة مشروع</button>}<button type="button" onClick={exportList}>تصدير Excel</button><button type="button" onClick={()=>window.print()}>طباعة</button></div>
+ {canEdit&&<div className="toolbar" style={{flexWrap:'wrap',gap:8}}><button type="button" disabled={busy} onClick={()=>setSelected(old=>[...new Set([...old,...shown.filter(p=>p.status==='draft').map(p=>p.id)])])}>تحديد النتائج</button><button type="button" disabled={busy} onClick={()=>setSelected([])}>إلغاء التحديد</button><span>المحدد: {chosen.length}</span><label>الاسم الموحد<input list="unified-project-names" value={newName} onChange={e=>setNewName(e.target.value)} placeholder="اختر أو اكتب الاسم الموحد"/></label><datalist id="unified-project-names">{names.map(n=><option key={n} value={n}/>)}</datalist><label>العميل الموحد<select value={customer} onChange={e=>setCustomer(e.target.value)}><option value="">الإبقاء على العميل / استخدام العميل المشترك</option>{clients.map(n=><option key={n}>{n}</option>)}</select></label><button type="button" className="primary" disabled={busy||!chosen.length||!newName.trim()} onClick={unify}>{busy?'جارٍ الحفظ…':'توحيد المسميات'}</button></div>}
+ {notice&&<p role="status">{notice}</p>}
+ <div className="cf-table" style={{maxHeight:550,overflow:'auto'}}><table><thead><tr>{canEdit&&<th>اختيار</th>}<th>اسم المشروع</th><th>الرمز</th><th>الشركة</th><th>العميل الرئيسي</th><th>إدارة</th></tr></thead><tbody>{shown.map(p=><tr key={p.id}>{canEdit&&<td><input type="checkbox" aria-label={'اختيار '+p.data?.name} checked={selected.includes(p.id)} disabled={busy||p.status!=='draft'} onChange={e=>toggle(p.id,e.target.checked)}/></td>}<td>{p.data?.name}</td><td>{p.data?.code||p.code}</td><td>{p.company}</td><td>{p.data?.main_customer||'—'}</td><td><button type="button" disabled={busy} onClick={()=>onOpen(p)}>{canEdit?'فتح / تعديل':'عرض'}</button>{user?.role==='admin'&&<button type="button" className="danger-action" disabled={busy} onClick={()=>onDelete(p)}>حذف</button>}</td></tr>)}</tbody></table></div>
+ </section>
+}
 function CustomerProjectRegister({rows,company,user,onSave}){
  const [customer,setCustomer]=useState(''),[search,setSearch]=useState(''),[selected,setSelected]=useState([]),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const canEdit=permittedWrite(user||{},'projects');
@@ -1157,11 +1182,13 @@ return <div className="app"><aside><a className="brand" href="/"><div className=
  {(['leave','leave_dues'].includes(module)?[['leave','طلبات الإجازات'],['leave_dues','مستحقات الإجازة']]:[['appointments','التعيين والمباشرة'],['returns','المباشرة بعد الإجازة']]).filter(([key])=>allowed.includes(key)).map(([key,label])=><button key={key} type="button" className={module===key?'primary':''} aria-current={module===key?'page':undefined} onClick={()=>{setEdit(null);setLinkedFinance(null);setModule(key)}}>{label}</button>)}
  </nav>}
  {error&&<div className="error-box">{error}<button onClick={refresh}>إعادة المحاولة</button></div>}
-{['projects','project_managers','project_customers'].includes(module)&&<nav className="panel" dir="rtl" aria-label="تبويبات المشاريع ومدراء المشاريع" style={{display:'flex',flexWrap:'wrap',gap:8,padding:10,marginBottom:12}}>
+{['projects','project_managers','project_customers','project_directory'].includes(module)&&<nav className="panel" dir="rtl" aria-label="تبويبات المشاريع ومدراء المشاريع" style={{display:'flex',flexWrap:'wrap',gap:8,padding:10,marginBottom:12}}>
  {allowed.includes('projects')&&<button type="button" className={module==='projects'?'primary':''} aria-current={module==='projects'?'page':undefined} onClick={()=>setModule('projects')}>المشاريع والتكليفات</button>}
  {allowed.includes('project_managers')&&<button type="button" className={module==='project_managers'?'primary':''} aria-current={module==='project_managers'?'page':undefined} onClick={()=>setModule('project_managers')}>مدراء المشاريع وربط الموظفين</button>}
  {allowed.includes('projects')&&<button type="button" className={module==='project_customers'?'primary':''} aria-current={module==='project_customers'?'page':undefined} onClick={()=>setModule('project_customers')}>العملاء</button>}
+ {allowed.includes('projects')&&<button type="button" className={module==='project_directory'?'primary':''} onClick={()=>setModule('project_directory')}>قائمة المشاريع</button>}
  </nav>}
+{module==='project_directory'&&allowed.includes('projects')&&<UnifiedProjectList rows={rows} company={company} user={user} onSave={async(p,name,customer)=>{await post({action:'save',...p,module:'projects',data:{...p.data,name,main_customer:customer}});await refresh()}} onDelete={deleteProject} onOpen={p=>{setModule('projects');setFormError('');setEdit({...p,data:{...p.data}})}} onAdd={()=>{setModule('projects');setFormError('');setEdit({company:company||companies[0],data:Object.fromEntries(modules.projects.fields.map(f=>[f.key,f.type==='number'?'0':'']))})}}/>}
 {module==='project_customers'&&allowed.includes('projects')&&<CustomerProjectRegister rows={rows} company={company} user={user} onSave={async (project,customer)=>{await post({action:'save',...project,module:'projects',data:{...project.data,main_customer:customer}});await refresh()}}/>}
 {['leave','advances','resignations'].includes(module)&&<section className="panel request-approval-guide" aria-label="مسار اعتماد طلبات الموظفين" dir="rtl">
  <div className="request-approval-top"><strong>دورة الاعتماد والصلاحيات</strong><small>المدير المباشر ← مجدي محجوب، المدير العام / إدارة المشاريع ← م. محمد يوسف، شؤون الموظفين</small></div>
