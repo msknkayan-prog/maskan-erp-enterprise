@@ -465,7 +465,7 @@ export async function POST(req){
    const approved=calculateScheduled(old.employee_id,batch.data.month,beforeScheduled,bank_amount);
    if(approved.scheduled_deduction&&bank_amount!==Number(old.bank_amount||0))throw Error('زامن الخصومات المعتمدة مع تثبيت التحويل البنكي قبل تعديل توزيعه');
    const net=rounded(beforeScheduled-approved.scheduled_deduction);
-   const cash_amount=amount(input.cash_amount??0,'الكاش');
+   const cash_amount=rounded(Math.max(0,net-bank_amount));
    if(cents(cash_amount)+cents(bank_amount)!==cents(net))throw Error('إجمالي الكاش والتحويل يجب أن يساوي صافي الراتب');
    const exception_note=String(input.exception_note||'').trim().slice(0,1000);
    if(old.needs_review&&!exception_note)throw Error('الموظف غير النشط يحتاج توضيح قرار إدراجه في مسير الرواتب');
