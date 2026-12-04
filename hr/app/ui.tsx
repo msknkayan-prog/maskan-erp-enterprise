@@ -35,60 +35,27 @@ function ProjectCustomerPicker({rows,value,onChange,company,financeAllowed}){
  return <div style={{display:'grid',gap:8}}><input type="search" aria-label="البحث في قائمة العملاء" placeholder="ابحث باسم العميل" value={search} onChange={e=>setSearch(e.target.value)}/><select aria-label="اختيار العميل الرئيسي" value={value||''} onChange={e=>onChange(e.target.value)}><option value="">اختر العميل الرئيسي…</option>{filtered.map(n=><option key={n} value={n}>{n}</option>)}</select><details><summary>إضافة اسم عميل جديد</summary><input type="text" aria-label="اسم عميل جديد" value={value||''} onChange={e=>onChange(e.target.value)} placeholder="اكتب اسم العميل الجديد"/></details><small>تظهر أسماء العملاء من القائمة المرجعية والمشاريع والعقود المتاحة وفق صلاحياتك. يحفظ الاختيار مع المشروع.</small></div>;
 }
 function CustomerProjectRegister({rows,company,user,onSave}){
- const [search,setSearch]=useState('');
- const [projectId,setProjectId]=useState('');
- const [customer,setCustomer]=useState('');
- const [busy,setBusy]=useState(false);
- const [message,setMessage]=useState('');
- const [failed,setFailed]=useState(false);
+ const [customer,setCustomer]=useState(''),[search,setSearch]=useState(''),[selected,setSelected]=useState([]),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const canEdit=permittedWrite(user||{},'projects');
- const projects=rows.filter(row=>row.module==='projects'&&!row.data?._deleted&&!row.data?._archived&&(!company||row.company===company));
- const project=projects.find(row=>row.id===projectId&&row.status==='draft');
- const term=payrollSearchNormalize(search);
- const visible=projects.filter(row=>payrollSearchNormalize([row.data?.name,row.data?.code,row.code,row.company,row.data?.main_customer].join(' ')).includes(term));
- async function saveLink(event){
-  event.preventDefault();
-  const next=customer.trim();
-  const previous=String(project?.data?.main_customer||'').trim();
-  if(!canEdit||!project||!next||next===previous||busy)return;
-  if(previous&&!window.confirm('استبدال العميل الرئيسي «'+previous+'» بالعميل «'+next+'» لهذا المشروع؟'))return;
-  setBusy(true);
-  setMessage('');
-  setFailed(false);
-  try{
-   await onSave(project,next);
-   setProjectId('');
-   setMessage('تم حفظ العميل الرئيسي للمشروع.');
-  }catch(error){
-   setFailed(true);
-   setMessage(error.message||'تعذر حفظ الربط.');
-  }finally{
-   setBusy(false);
-  }
+ const projects=rows.filter(r=>r.module==='projects'&&!r.data?._deleted&&!r.data?._archived&&(!company||r.company===company));
+ const names=[...new Set([...referenceCustomerNames,...projects.map(r=>String(r.data?.main_customer||'').trim()).filter(Boolean)])].sort((a,b)=>a.localeCompare(b,'ar'));
+ const eligible=projects.filter(r=>r.status==='draft'&&(!String(r.data?.main_customer||'').trim()||r.data.main_customer===customer));
+ const visible=eligible.filter(r=>payrollSearchNormalize([r.data?.name,r.data?.code,r.code,r.company].join(' ')).includes(payrollSearchNormalize(search)));
+ const pending=eligible.filter(r=>selected.includes(r.id)&&r.data?.main_customer!==customer);
+ async function saveLinks(){
+  if(!canEdit||!customer||busy||!pending.length)return;
+  setBusy(true);setMessage('');let done=0;const errors=[];
+  try{for(const p of pending){try{await onSave(p,customer);done++}catch(e){errors.push((p.data?.name||p.code)+': '+e.message)}}setMessage('تم حفظ '+done+' من '+pending.length+' مشروع.'+(errors.length?' تعذر: '+errors.join('؛ '):''));setSelected([])}finally{setBusy(false)}
  }
- return <details className="panel records" dir="rtl" style={{padding:12,marginBottom:12}}>
-  <summary><strong>كشف المشاريع وربطها بالعملاء</strong> · {projects.length} مشروع</summary>
-  <label>البحث في المشاريع <input type="search" value={search} onChange={event=>setSearch(event.target.value)} placeholder="اسم المشروع أو رقمه أو العميل"/></label>
-  {message&&<p role={failed?'alert':'status'}>{message}</p>}
-  {canEdit&&project&&<form onSubmit={saveLink}>
-   <fieldset disabled={busy}>
-    <legend>العميل الرئيسي لمشروع {project.data?.name||project.code}</legend>
-    <ProjectCustomerPicker key={project.id} rows={rows} value={customer} onChange={setCustomer} financeAllowed/>
-    <button type="submit" disabled={!customer.trim()||customer.trim()===String(project.data?.main_customer||'').trim()}>حفظ الربط</button>
-    <button type="button" onClick={()=>setProjectId('')}>إلغاء</button>
-   </fieldset>
-  </form>}
-  <div className="cf-table" style={{maxHeight:360,overflow:'auto'}}>
-   <table><thead><tr><th>رقم المشروع</th><th>اسم المشروع</th><th>الشركة</th><th>العميل الرئيسي</th>{canEdit&&<th>الربط</th>}</tr></thead>
-    <tbody>{visible.map(row=><tr key={row.id}>
-     <td>{row.data?.code||row.code||'—'}</td><td>{row.data?.name||'—'}</td><td>{row.company}</td>
-     <td>{row.data?.main_customer||'غير مربوط'}</td>
-     {canEdit&&<td>{row.status==='draft'&&<button type="button" disabled={busy} onClick={()=>{setProjectId(row.id);setCustomer(String(row.data?.main_customer||''));setMessage('')}}>{row.data?.main_customer?'تغيير العميل':'ربط عميل'}</button>}</td>}
-    </tr>)}</tbody>
-   </table>
-   {!visible.length&&<p>لا توجد مشاريع مطابقة.</p>}
-  </div>
- </details>;
+ return <section className="panel" dir="rtl" style={{padding:12,marginBottom:12}}>
+ <strong>اختيار العميل وتحديد مشاريعه</strong>
+ <div className="toolbar" style={{flexWrap:'wrap',gap:8}}>
+ <label>اسم العميل<select value={customer} disabled={busy} onChange={e=>{setCustomer(e.target.value);setSelected([]);setMessage('')}}><option value="">اختر العميل أولاً</option>{names.map(n=><option key={n}>{n}</option>)}</select></label>
+ {customer&&<><label>بحث المشاريع<input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="اسم المشروع أو رقمه أو الشركة"/></label><span>المرتبط: {projects.filter(r=>r.data?.main_customer===customer).length}</span><span>المحدد للربط: {pending.length}</span></>}
+ </div>
+ {customer&&<><p>اختر المشاريع غير المرتبطة. المشاريع المرتبطة بعميل آخر لا تظهر هنا منعاً للازدواجية.</p><div className="cf-table" style={{maxHeight:360,overflow:'auto'}}><table><thead><tr><th>اختيار</th><th>المشروع</th><th>الشركة</th><th>العميل الحالي</th></tr></thead><tbody>{visible.map(p=><tr key={p.id}><td><input type="checkbox" aria-label={'اختيار '+p.data?.name} disabled={busy||!canEdit||p.data?.main_customer===customer} checked={p.data?.main_customer===customer||selected.includes(p.id)} onChange={e=>setSelected(old=>e.target.checked?[...new Set([...old,p.id])]:old.filter(id=>id!==p.id))}/></td><td>{p.data?.name} · {p.data?.code||p.code}</td><td>{p.company}</td><td>{p.data?.main_customer||'غير مرتبط'}</td></tr>)}</tbody></table>{!visible.length&&<p>لا توجد مشاريع مطابقة متاحة للربط.</p>}</div>{canEdit&&<button className="primary" type="button" disabled={busy||!pending.length} onClick={saveLinks}>{busy?'جارٍ الحفظ…':'حفظ ربط المشاريع المحددة'}</button>}</>}
+ {message&&<p role="status">{message}</p>}
+ </section>
 }
 function ApprovalStageCell({row,stage,managerName}){
  const state=requestStageView(row,stage.id);
@@ -1397,7 +1364,7 @@ return <div className="app"><aside><a className="brand" href="/"><div className=
  </div>;
 })()}
 
-{spec&&<>{module==='scheduled_deductions'&&<section className="panel" style={{padding:12,marginBottom:10}}><strong>سجل الخصومات — اعتماد إدارة المشاريع</strong><p>بعد اعتماد إدارة المشاريع، يُحتسب القسط المستحق ضمن خصومات الكاش في المسير المفتوح أو عند توليد المسير. ينتقل الرصيد المتبقي إلى الأشهر التالية.</p></section>}{module==='projects'&&<div className="toolbar"><label>فلتر العميل الرئيسي <select aria-label="فلتر العميل الرئيسي" value={projectCustomerFilter} onChange={e=>setProjectCustomerFilter(e.target.value)}><option value="">جميع العملاء</option>{[...new Set(scoped.filter(r=>r.module==='projects').map(r=>String(r.data?.main_customer||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ar')).map(v=><option key={v} value={v}>{v}</option>)}</select></label></div>}{module!=='payroll'&&<div className="toolbar"><div className="search"><Search size={17}/><input type="search" dir="rtl" aria-label="البحث في السجلات" autoComplete="off" placeholder={module==='projects'?'ابحث باسم المشروع أو رقمه أو العميل…':'ابحث بالاسم أو رقم الموظف أو نوع الإجازة…'} value={search} onChange={e=>setSearch(e.target.value)}/>{search&&<button type="button" className="search-clear" aria-label="مسح البحث" onClick={()=>setSearch('')}>×</button>}</div><div className="tools"><button onClick={exportRows}><Download size={16}/>تصدير Excel</button><button onClick={printModuleRegister}><FileText size={16}/>طباعة النموذج الرسمي</button>{(permittedWrite(user||{},module))&&<><button onClick={template}><Download size={16}/>قالب Excel شامل</button>{module==='employees'&&<label className="upload"><Upload size={16}/>استيراد Excel / CSV<input type="file" accept=".csv,.xlsx" onChange={e=>readImport(e.target.files?.[0])}/></label>}{module==='projects'&&<button type="button" onClick={()=>{if(!company)return notify('اختر الشركة أولًا لإضافة قسم الدفاع المدني');if(rows.some(r=>r.module==='projects'&&r.company===company&&!r.data?._deleted&&r.data?.name==='قسم الدفاع المدني'))return notify('قسم الدفاع المدني مسجل بالفعل لهذه الشركة');startEdit(null);setEdit(old=>old?{...old,data:{...old.data,name:'قسم الدفاع المدني',code:'CIVIL-DEFENSE'}}:old)}}><Plus size={16}/>إضافة قسم الدفاع المدني</button>}<button className="primary" onClick={()=>startEdit(null)}><Plus size={17}/>إضافة {spec.singular}</button></>}</div></div>}
+{spec&&<>{module==='scheduled_deductions'&&<section className="panel" style={{padding:12,marginBottom:10}}><strong>سجل الخصومات — اعتماد إدارة المشاريع</strong><p>بعد اعتماد إدارة المشاريع، يُحتسب القسط المستحق ضمن خصومات الكاش في المسير المفتوح أو عند توليد المسير. ينتقل الرصيد المتبقي إلى الأشهر التالية.</p></section>}{module==='projects'&&<div className="toolbar"><label>فلتر العميل الرئيسي <select aria-label="فلتر العميل الرئيسي" value={projectCustomerFilter} onChange={e=>setProjectCustomerFilter(e.target.value)}><option value="">جميع العملاء</option>{[...new Set([...referenceCustomerNames,...scoped.filter(r=>r.module==='projects').map(r=>String(r.data?.main_customer||'').trim()).filter(Boolean)])].sort((a,b)=>a.localeCompare(b,'ar')).map(v=><option key={v} value={v}>{v}</option>)}</select></label><button type="button" onClick={()=>setModule('project_customers')}>اختيار العميل وربط المشاريع</button></div>}{module!=='payroll'&&<div className="toolbar"><div className="search"><Search size={17}/><input type="search" dir="rtl" aria-label="البحث في السجلات" autoComplete="off" placeholder={module==='projects'?'ابحث باسم المشروع أو رقمه أو العميل…':'ابحث بالاسم أو رقم الموظف أو نوع الإجازة…'} value={search} onChange={e=>setSearch(e.target.value)}/>{search&&<button type="button" className="search-clear" aria-label="مسح البحث" onClick={()=>setSearch('')}>×</button>}</div><div className="tools"><button onClick={exportRows}><Download size={16}/>تصدير Excel</button><button onClick={printModuleRegister}><FileText size={16}/>طباعة النموذج الرسمي</button>{(permittedWrite(user||{},module))&&<><button onClick={template}><Download size={16}/>قالب Excel شامل</button>{module==='employees'&&<label className="upload"><Upload size={16}/>استيراد Excel / CSV<input type="file" accept=".csv,.xlsx" onChange={e=>readImport(e.target.files?.[0])}/></label>}{module==='projects'&&<button type="button" onClick={()=>{if(!company)return notify('اختر الشركة أولًا لإضافة قسم الدفاع المدني');if(rows.some(r=>r.module==='projects'&&r.company===company&&!r.data?._deleted&&r.data?.name==='قسم الدفاع المدني'))return notify('قسم الدفاع المدني مسجل بالفعل لهذه الشركة');startEdit(null);setEdit(old=>old?{...old,data:{...old.data,name:'قسم الدفاع المدني',code:'CIVIL-DEFENSE'}}:old)}}><Plus size={16}/>إضافة قسم الدفاع المدني</button>}<button className="primary" onClick={()=>startEdit(null)}><Plus size={17}/>إضافة {spec.singular}</button></>}</div></div>}
 {module==='appointments'&&user?.role==='admin'&&rows.some(r=>r.module==='appointments'&&!String(r.data?.document_no||'').trim())&&<section className="panel" dir="rtl" style={{display:'flex',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:10,padding:12,marginBottom:12,borderColor:'#d7b86b'}}><div><strong>استكمال أرقام نماذج التعيين السابقة</strong><small style={{display:'block'}}>يوجد {rows.filter(r=>r.module==='appointments'&&!String(r.data?.document_no||'').trim()).length} نموذج دون رقم. سيُولَّد الرقم تلقائيًا من قاعدة البيانات مع الحفاظ على الأرقام السابقة.</small></div><button type="button" className="primary" disabled={saving} onClick={async()=>{if(!window.confirm('توليد أرقام تلقائية للنماذج القديمة غير المرقمة فقط؟ لن يتم تغيير الأرقام المسجلة مسبقًا.'))return;setSaving(true);try{const result=await post({action:'backfill_appointment_numbers'});await refresh();notify('تم توليد أرقام '+result.updated+' نموذج تعيين قديم.')}catch(e){notify(e.message||'تعذر استكمال ترقيم النماذج')}finally{setSaving(false)}}}>استكمال الترقيم التلقائي</button></section>}
 {module==='employees'&&<div className="employee-register-actions" dir="rtl" style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
  <label style={{display:'flex',alignItems:'center',gap:5,fontSize:12}}>حالة الإقامة<select value={iqamaFilter} onChange={e=>setIqamaFilter(e.target.value)}><option value="">جميع الحالات</option>{[['due_soon','تنتهي اليوم أو خلال 30 يومًا'],['expired','منتهية'],['warning','قرب الانتهاء'],['watch','متابعة'],['valid','سارية'],['unknown','غير محددة']].map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
