@@ -1156,7 +1156,7 @@ if(mod==='employees'&&previous&&body.salary_edit_source!=='basic'&&Number(previo
  data.job=String(recordData?.job||matchingEmployee?.job||data.job||'مدير مشاريع');
  if(records.some((r:any)=>r.id!==old?.id&&String(JSON.parse(r.data).email||'').trim().toLowerCase()===data.email))throw Error('مدير المشروع مسجل مسبقًا لدى الشركة؛ عدّل سجله الموجود');
 }
-if(mod==='projects'&&String(data.manager_email||'').trim()){
+if(mod==='projects'&&String(data.manager_email||'').trim()&&(!old||old.company!==body.company||String(previous?.manager_email||'').trim().toLowerCase()!==String(data.manager_email||'').trim().toLowerCase())){
  const managerEmail=String(data.manager_email).trim().toLowerCase();
  const manager=await db.prepare('SELECT role,is_active,companies FROM members WHERE email=?').bind(managerEmail).first<any>();
  if(!isAuthorizedProjectManagerAccount(manager,data.manager_name||magdiProjectManagerName))throw Error('اختر مدير مشروع يمتلك حساب دخول نشط بصلاحية مدير مشروع');
