@@ -33,6 +33,62 @@ function ProjectCustomerPicker({rows,value,onChange,company,financeAllowed}){
  const filtered=options.filter(n=>n===value||payrollSearchNormalize(n).includes(payrollSearchNormalize(search)));
  return <div style={{display:'grid',gap:8}}><input type="search" aria-label="البحث في قائمة العملاء" placeholder="ابحث باسم العميل" value={search} onChange={e=>setSearch(e.target.value)}/><select aria-label="اختيار العميل الرئيسي" value={value||''} onChange={e=>onChange(e.target.value)}><option value="">اختر العميل الرئيسي…</option>{filtered.map(n=><option key={n} value={n}>{n}</option>)}</select><details><summary>إضافة اسم عميل جديد</summary><input type="text" aria-label="اسم عميل جديد" value={value||''} onChange={e=>onChange(e.target.value)} placeholder="اكتب اسم العميل الجديد"/></details><small>تظهر أسماء العملاء من المشاريع المسجلة والعقود المتاحة وفق صلاحياتك. يحفظ الاختيار مع المشروع.</small></div>;
 }
+function CustomerProjectRegister({rows,company,user,onSave}){
+ const [search,setSearch]=useState('');
+ const [projectId,setProjectId]=useState('');
+ const [customer,setCustomer]=useState('');
+ const [busy,setBusy]=useState(false);
+ const [message,setMessage]=useState('');
+ const [failed,setFailed]=useState(false);
+ const canEdit=permittedWrite(user||{},'projects');
+ const projects=rows.filter(row=>row.module==='projects'&&!row.data?._deleted&&!row.data?._archived&&(!company||row.company===company));
+ const project=projects.find(row=>row.id===projectId&&row.status==='draft');
+ const term=payrollSearchNormalize(search);
+ const visible=projects.filter(row=>payrollSearchNormalize([row.data?.name,row.data?.code,row.code,row.company,row.data?.main_customer].join(' ')).includes(term));
+ async function saveLink(event){
+  event.preventDefault();
+  const next=customer.trim();
+  const previous=String(project?.data?.main_customer||'').trim();
+  if(!canEdit||!project||!next||next===previous||busy)return;
+  if(previous&&!window.confirm('استبدال العميل الرئيسي «'+previous+'» بالعميل «'+next+'» لهذا المشروع؟'))return;
+  setBusy(true);
+  setMessage('');
+  setFailed(false);
+  try{
+   await onSave(project,next);
+   setProjectId('');
+   setMessage('تم حفظ العميل الرئيسي للمشروع.');
+  }catch(error){
+   setFailed(true);
+   setMessage(error.message||'تعذر حفظ الربط.');
+  }finally{
+   setBusy(false);
+  }
+ }
+ return <details className="panel records" dir="rtl" style={{padding:12,marginBottom:12}}>
+  <summary><strong>كشف المشاريع وربطها بالعملاء</strong> · {projects.length} مشروع</summary>
+  <label>البحث في المشاريع <input type="search" value={search} onChange={event=>setSearch(event.target.value)} placeholder="اسم المشروع أو رقمه أو العميل"/></label>
+  {message&&<p role={failed?'alert':'status'}>{message}</p>}
+  {canEdit&&project&&<form onSubmit={saveLink}>
+   <fieldset disabled={busy}>
+    <legend>العميل الرئيسي لمشروع {project.data?.name||project.code}</legend>
+    <ProjectCustomerPicker key={project.id} rows={rows} value={customer} onChange={setCustomer} financeAllowed/>
+    <button type="submit" disabled={!customer.trim()||customer.trim()===String(project.data?.main_customer||'').trim()}>حفظ الربط</button>
+    <button type="button" onClick={()=>setProjectId('')}>إلغاء</button>
+   </fieldset>
+  </form>}
+  <div className="cf-table" style={{maxHeight:360,overflow:'auto'}}>
+   <table><thead><tr><th>رقم المشروع</th><th>اسم المشروع</th><th>الشركة</th><th>العميل الرئيسي</th>{canEdit&&<th>الربط</th>}</tr></thead>
+    <tbody>{visible.map(row=><tr key={row.id}>
+     <td>{row.data?.code||row.code||'—'}</td><td>{row.data?.name||'—'}</td><td>{row.company}</td>
+     <td>{row.data?.main_customer||'غير مربوط'}</td>
+     {canEdit&&<td>{row.status==='draft'&&<button type="button" disabled={busy} onClick={()=>{setProjectId(row.id);setCustomer(String(row.data?.main_customer||''));setMessage('')}}>{row.data?.main_customer?'تغيير العميل':'ربط عميل'}</button>}</td>}
+    </tr>)}</tbody>
+   </table>
+   {!visible.length&&<p>لا توجد مشاريع مطابقة.</p>}
+  </div>
+ </details>;
+}
 function ApprovalStageCell({row,stage,managerName}){
  const state=requestStageView(row,stage.id);
  const name=stage.id==='project_manager'?(row.data?.direct_manager?.name||row.data?.project_manager?.name||managerName||'المدير المباشر'):stage.name;
@@ -1861,7 +1917,7 @@ return <div className="app"><aside><a className="brand" href="/"><div className=
 {module==='leave_dues'&&row.status==='projects_director'&&['admin','projects_director'].includes(user?.role)&&<><button type="button" disabled={saving} onClick={()=>decideLeaveDues(row,'approve')}>اعتماد المدير العام</button><button type="button" disabled={saving} onClick={()=>decideLeaveDues(row,'return')}>إعادة للمراجعة</button><button type="button" disabled={saving} onClick={()=>decideLeaveDues(row,'reject')}>رفض</button></>}
 {module==='leave_dues'&&row.status==='approved'&&['admin','finance'].includes(user?.role)&&<button type="button" disabled={saving} onClick={()=>{setModule('leave');setLinkedFinance({kind:'leave_dues',parentId:row.data?.leave_id,amount:'',date:saudiDate(),reference:'',method:'bank',travel_amount:String(row.data?.travel_amount??0),other_amount:String(row.data?.other_amount??0),deductions:String(row.data?.deductions??0),notes:row.data?.notes||'',ticket_description:row.data?.ticket_description||'',other_description:row.data?.other_description||'',deduction_reason:row.data?.deduction_reason||'',payment_note:row.data?.payment_note||''})}}>فتح اعتماد المالية والصرف</button>}
 {!['leave','advances','resignations'].includes(module)&&approvable&&<button disabled={saving} onClick={()=>transition(row)}>{row.status==='draft'?'إرسال للاعتماد':'اعتماد المرحلة'}</button>}{!['leave','advances','resignations'].includes(module)&&approvable&&row.status!=='draft'&&<button disabled={saving} onClick={()=>{const note=window.prompt('سبب الإعادة للمراجعة');if(note)transition(row,'return',note)}}>إعادة للمراجعة</button>}{!['leave','advances','resignations'].includes(module)&&approvable&&row.status!=='draft'&&<button disabled={saving} onClick={()=>{const note=window.prompt('سبب الرفض');if(note)transition(row,'reject',note)}}>رفض</button>}</>}</div></td></tr>})}</tbody></table></div>}</section>}{module!=='payroll'&&<div className="footnote">{module==='leave'?'المتبقي = المتراكم منذ التعيين + تسوية الرصيد الافتتاحي − الإجازات المعتمدة. راجع الافتتاحي لمنع تكرار الاستحقاق.':module==='payroll'?'صافي الراتب = الأجر الشهري + المكافآت − الخصميات المدخلة. هذا سجل مستحقات ولا ينفذ دفعًا بنكيًا.':module==='advances'?'حالة «قيد العمل» تعني اكتمال الاعتمادات الإدارية وانتظار توثيق صرف السلفة. يستطيع المدير العام أو مسؤول المالية المخوّل الضغط على «اعتماد مبلغ الصرف وتقييده». يمكن للمدير العام تعديل أو حذف السلفة قبل قيد الصرف حتى بعد الاعتماد، أما السلفة المصروفة فتتطلب تسوية مالية.':'التعديل متاح للمسودات. طلبات الموظفين: المدير المباشر ← إدارة المشاريع ← شؤون الموظفين. الصرف المالي منفصل عن الاعتماد. مستحقات الإجازة: المدير العام ← المالية.'}</div>}</>}
-{module==='client_finance'&&clientFinanceAuthorized&&<ClientFinance user={user} company={company} profiles={rows} companyList={companies} projectManagers={rows.filter(r=>r.module==='project_managers').map(r=>r.data?.name||r.data?.display_name).filter(Boolean)}/>}
+{module==='client_finance'&&clientFinanceAuthorized&&<><CustomerProjectRegister rows={rows} company={company} user={user} onSave={async (project,customer)=>{try{await post({action:'save',...project,module:'projects',data:{...project.data,main_customer:customer}})}finally{await refresh()}}}/><ClientFinance user={user} company={company} profiles={rows} companyList={companies} projectManagers={rows.filter(r=>r.module==='project_managers').map(r=>r.data?.name||r.data?.display_name).filter(Boolean)}/></>}
 {module==='attendance'&&<Attendance rows={rows} user={user} company={company} notify={notify}/>}
 {module==='migration'&&user?.role==='admin'&&<Migration notify={notify} onDone={refresh}/>}
 {module==='members'&&<section className="panel members-directory" dir="rtl">
