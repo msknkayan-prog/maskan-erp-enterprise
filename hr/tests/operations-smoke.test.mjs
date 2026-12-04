@@ -1918,7 +1918,9 @@ test('payroll approval no longer depends on project managers and retains directo
  assert.doesNotMatch(cycle,/await ensureAssignedPayrollManager\(/);
  assert.match(cycle,/!isProjectsDirector\(u\)\|\|!permission\(u,'payroll','approve'\)/);
  assert.match(cycle,/!e.data.split_confirmed/);
- assert.match(cycle,/const chargedProject=await db.prepare/);
+ assert.match(cycle,/const approvalProjects=new Map/);
+ assert.match(cycle,/const chargedProject=approvalProjects\.get\(chargedProjectId\)/);
+ assert.match(cycle,/await validatedProjectAllocation\(db,e.data.cost_allocations,chargedProjectId,chargedCompany,approvalProjects\)/);
  assert.match(ui,/اعتماد إدارة المشاريع وإرسال للصرف/);
 });
 
