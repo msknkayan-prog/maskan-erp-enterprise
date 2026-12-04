@@ -2264,7 +2264,7 @@ test('automatic advance installments skip deferred months and stop at actual rem
 test('payroll installment posting remains tied to confirmed finance payment and loan postponement is audited',()=>{
  const payroll=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
  const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
- assert.match(payroll,/autoAdvanceAllocations\(advanceContext,e.id,month,Math.max\(0,cents\(salary\)-cents\(attendance.absence_deduction\)\)\)/);
+ assert.match(payroll,/autoAdvanceAllocations\(advanceContext,e.id,month,Math.max\(0,cents\(salary\)-cents\(attendance.absence_deduction\)-cents\(payrollPaymentDefaults\(d,salary\).bank_amount\)\)\)/);
  assert.match(payroll,/autoAdvanceAllocations\(advanceContext,old.employee_id,batch.data.month,scheduledCap\)/);
  assert.match(payroll,/if\(action==='finance_pay'\)\{\s*for\(const allocation of financeAllocations\)/);
  assert.match(payroll,/payroll_reference:String\(body\.reference\)\.trim\(\)/);
@@ -2877,3 +2877,5 @@ test('approved project deductions use cash and carry forward unpaid installments
  assert.match(css,/nth-child\(5\) \{position:sticky;right:550px/);
  assert.match(css,/employee-register-limited :is\(th,td\):nth-child\(4\) \{right:420px/);
  });
+
+test('all payroll loan caps protect the employee master bank amount',()=>{const server=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');assert.match(server,/const bank_amount=amount\(payrollPaymentDefaults\(employeeMaster,salary\).bank_amount/);assert.match(server,/const scheduledCap=Math.max\(0,cents\(salary\+bonus\+extra_allowance\+overtime-absence_deduction-deductions\)-cents\(bank_amount\)\)/);assert.match(server,/const scheduled=autoAdvanceAllocations\(loans,d.employee_id,batch.data.month,Math.max\(0,.*-cents\(bank\)\)\)/);assert.match(server,/const cash_amount=rounded\(Math.max\(0,net-bank_amount\)\)/);assert.match(server,/if\(cents\(cash_amount\)\+cents\(bank_amount\)!==cents\(net\)\)throw Error/);});
