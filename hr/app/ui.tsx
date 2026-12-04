@@ -724,7 +724,7 @@ const projectManagerName=row=>{
  const manager=rows.find(r=>r.module==='project_managers'&&r.company===row.company&&String(r.data?.email||'').trim().toLowerCase()===email);
  return manager?.data?.name||row.data?.manager_name||(email?'بحاجة لمراجعة':'غير معيّن');
 };
-const projectRegisterFields=module==='projects'?projectRegisterBaseFields.filter(f=>f.key!=='monthly_salary_total'||['admin','hr','finance'].includes(user?.role)):fieldsFor;
+const projectRegisterFields=module==='projects'?projectRegisterBaseFields.filter(f=>!['latitude','longitude','radius'].includes(f.key)&&(f.key!=='monthly_salary_total'||['admin','hr','finance'].includes(user?.role))):fieldsFor;
 const tableFields=module==='employees'?[...employeeRegisterFields,...spec.fields.filter(f=>['iqama_expiry','contract_expiry','notes'].includes(f.key))].filter(f=>!['project_manager','projects_director'].includes(user?.role)||['name','code','job','department','project_id','employment_status'].includes(f.key)):projectRegisterFields.slice(0,module==='projects'?11:7);
 // Payroll previews use the imported employee source of truth. A preview is not a paid or approved payroll.
 const payrollCompanies=[...new Set(rows.filter(r=>r.module==='employees').map(r=>r.company).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ar'));
