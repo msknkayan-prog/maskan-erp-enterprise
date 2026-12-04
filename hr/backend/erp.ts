@@ -641,18 +641,24 @@ if(body.action==='configure_advance_schedule'){
    if(old.status==='paid'){
     const loans=(await db.prepare("SELECT * FROM records WHERE module='advances' AND status='paid'").all()).results.map(parse).filter((r:any)=>!r.data?._deleted).map((r:any)=>r.id===old.id?{...r,data}:r);
     const context={loans,sums};
-    const payrollRows=(await db.prepare("SELECT * FROM records WHERE module='payroll'").all()).results.map(parse).filter((r:any)=>r.data?.employee_id===(data.payroll_deduction_employee_id||data.employee_id)&&!r.data.excluded&&!r.data._deleted&&String(r.data.month||'')>=todayMonth);
-    const batches=(await db.prepare("SELECT id,status FROM records WHERE module='payroll_batches'").all()).results;
+    const payrollRows=(await db.prepare("SELECT * FROM records WHERE module='payroll'").all()).results.map(parse).filter((r:any)=>r.data?.employee_id===(data.payroll_deduction_employee_id||data.employee_id)&&!r.data.excluded&&!r.data._deleted);
+    const batches=(await db.prepare("SELECT id,status,data,revision FROM records WHERE module='payroll_batches'").all()).results;
     for(const row of payrollRows){
      const d=row.data,batch=batches.find((b:any)=>b.id===d.batch_id);
-     if(!batch||!['draft','manager_review'].includes(batch.status)){if(batch&&batch.status!=='paid')lockedMonths.push(d.month);continue;}
+     if(!batch||batch.status==='paid')continue;
+     if(!['draft','manager_review','projects_review','admin_review','finance_review','finance_approved','finance'].includes(batch.status)){lockedMonths.push(d.month);continue;}
      const before=Math.max(0,advanceCents(Number(d.salary||0)+Number(d.bonus||0)+Number(d.extra_allowance||0)+Number(d.overtime||0)-Number(d.absence_deduction||0)-Number(d.deductions||0)));
      const allocations=calculateScheduledAdvances(context,data.payroll_deduction_employee_id||data.employee_id,d.month,before);
      const discount=allocations.reduce((n:number,a:any)=>n+advanceCents(a.amount),0);
      if(discount===advanceCents(d.advance_deduction)&&JSON.stringify(allocations)===JSON.stringify(d.advance_allocations||[]))continue;
      const net=(before-discount-advanceCents(d.scheduled_deduction))/100,bank=Math.max(0,Number(d.bank_amount||0));
      const updated={...d,advance_deduction:discount/100,advance_allocations:allocations,net,bank_amount:bank,cash_amount:Math.round(Math.max(0,net-bank)*100)/100,split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_by:null,reviewed_at:null,needs_review:true,review_reason:[d.review_reason,'تعديل القسط الشهري للسلفة؛ يلزم إعادة مراجعة الراتب'].filter(Boolean).join('؛ '),advance_schedule_synced_at:now};
-     syncStatements.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND module='payroll' AND EXISTS(SELECT 1 FROM records WHERE id=? AND status IN ('draft','manager_review')) AND EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(JSON.stringify(updated),now,mutation,row.id,row.revision,batch.id,old.id,mutation));
+     syncStatements.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND module='payroll' AND EXISTS(SELECT 1 FROM records WHERE id=? AND status=? AND revision=?) AND EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(JSON.stringify(updated),now,mutation,row.id,row.revision,batch.id,batch.status,batch.revision,old.id,mutation));
+     if(!['draft','manager_review'].includes(batch.status)){
+      const bd=JSON.parse(batch.data||'{}');
+      const reopened={...bd,projects_approved_at:null,projects_approved_by:null,finance_approved_at:null,finance_approved_by:null,returned_at:now,return_note:'تعديل القسط الشهري للسلفة؛ إعادة المراجعة قبل الصرف'};
+      syncStatements.push(db.prepare("UPDATE records SET status='draft',data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND status=? AND EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(JSON.stringify(reopened),now,mutation,batch.id,batch.revision,batch.status,old.id,mutation));
+     }
      syncedMonths.push(d.month);
     }
    }
