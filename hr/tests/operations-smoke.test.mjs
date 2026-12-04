@@ -1796,6 +1796,19 @@ test('outstanding scheduled paid advances continue every month and never overdra
  assert.equal(calculateScheduledAdvances({...ctx,loans:[{...loan,data:{...loan.data,first_month:'',paid_at:'2026-11-23T10:20:00Z'}}]},'employee-1','2026-11',900000)[0].amount,500);
  assert.deepEqual(calculateScheduledAdvances({...ctx,loans:[{...loan,data:{...loan.data,schedule_mode:'manual'}}]},'employee-1','2026-11',900000),[]);
 });
+test('payroll sync detects a corrected return when total absence days stay the same',()=>{
+ const backend=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
+ const start=backend.indexOf('const returnDate=attendance.return_to_work_at');
+ const end=backend.indexOf('const projectChanged=',start);
+ assert.ok(start>=0&&end>start);
+ const changed=new Function('d','attendance','absence_days',backend.slice(start,end)+'return attendanceChanged;');
+ const row={absence_days:2,return_absence_days:2,return_payable_days:28,return_parts:[],return_to_work_at:'2026-11-10'};
+ const attendance={absence_days:2,return_parts:[],return_to_work_at:'2026-11-10'};
+ assert.equal(changed(row,attendance,2),false);
+ assert.equal(changed(row,{...attendance,return_to_work_at:'2026-11-11'},2),true);
+ assert.equal(changed(row,{...attendance,absence_days:1},2),true);
+});
+
 test('open payroll can re-sync loan installments and return attendance without replaying repayments',()=>{
  const backend=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
