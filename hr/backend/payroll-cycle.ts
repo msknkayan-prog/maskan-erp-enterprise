@@ -9,7 +9,7 @@ import {calculateScheduledAdvances} from '../lib/payroll-advance-schedule.mjs';
 import {scheduledDeductionContext} from './scheduled-deductions.mjs';
 import {salaryAbsenceDeduction} from '../lib/payroll-attendance.mjs';
 import {payrollAttendanceForSalary} from '../lib/payroll-month-bridges.mjs';
-async function validatedProjectAllocation(db,raw,primary,company){
+async function validatedProjectAllocation(db,raw,primary,company,projectMap=null){
  const items=raw==null?[{project_id:primary,percent:100}]:raw;
  if(!Array.isArray(items)||items.length<1||items.length>100)throw Error('حدد توزيع تكلفة الراتب على مشروع أو أكثر');
  let total=0;const seen=new Set(),result=[];
@@ -18,7 +18,7 @@ async function validatedProjectAllocation(db,raw,primary,company){
   const bp=Math.round(percent*100);
   if(!id||seen.has(id)||!Number.isFinite(percent)||bp<=0||bp>10000||Math.abs(percent*100-bp)>1e-6)throw Error('يجب اختيار مشاريع مختلفة ونسب موجبة بدقة منزلتين عشريتين');
   seen.add(id);total+=bp;
-  const project=await db.prepare("SELECT company,data FROM records WHERE id=? AND module='projects'").bind(id).first();
+  const project=projectMap?projectMap.get(id):await db.prepare("SELECT company,data FROM records WHERE id=? AND module='projects'").bind(id).first();
   if(!project)throw Error('أحد مشاريع توزيع التكلفة غير موجود');
   const d=JSON.parse(project.data||'{}');
   if(d._deleted||d._archived||!(canonicalCompany(project.company)===company||Array.isArray(d._shared_companies)&&d._shared_companies.some(c=>canonicalCompany(c)===company)))throw Error('جميع مشاريع توزيع التكلفة يجب أن تتبع شركة العمل');
@@ -517,6 +517,7 @@ export async function POST(req){
    if(action==='projects_approve'&&(!isProjectsDirector(u)||!permission(u,'payroll','approve')||!['draft','manager_review','projects_review'].includes(batch.status)))return err('اعتماد إدارة المشاريع ليس ضمن صلاحياتك أو المرحلة الحالية',403);
    if(monthly.length!==Number(batch.data.employee_count))throw Error('قائمة الموظفين غير مكتملة');
    if(monthly.every(r=>r.data.excluded))throw Error('لا يمكن إرسال مسير استُبعد منه جميع الموظفين');
+   const approvalProjects=new Map((await db.prepare("SELECT id,company,data FROM records WHERE module='projects'").all()).results.map(p=>[p.id,p]));
    for(const e of monthly.filter(r=>!r.data.excluded)){
     if(!e.data.split_confirmed||!Number.isFinite(Number(e.data.net))||cents(e.data.cash_amount)+cents(e.data.bank_amount)!==cents(e.data.net))throw Error('يجب مراجعة وتوزيع صافي راتب جميع الموظفين قبل الإرسال');
     if(e.data.needs_review&&!e.data.exception_note)throw Error('راجع استثناءات الموظفين غير النشطين أو اختلاف بيانات الرواتب');
@@ -524,11 +525,11 @@ export async function POST(req){
     if(chargedCompany!==canonicalCompany(batch.company)||canonicalCompany(e.data.cost_company||batch.company)!==chargedCompany)throw Error('راجع تحميل الراتب على شركة العمل قبل إرسال المسير');
     const chargedProjectId=String(e.data.cost_project_id||'');
     if(!companies.includes(chargedCompany)||!chargedProjectId)throw Error('يجب تحديد شركة تحميل الراتب ومركز تكلفة المشروع لكل موظف قبل إرسال المسير');
-    const chargedProject=await db.prepare("SELECT company,data FROM records WHERE id=? AND module='projects'").bind(chargedProjectId).first();
+    const chargedProject=approvalProjects.get(chargedProjectId);
     if(!chargedProject)throw Error('مركز تكلفة مشروع أحد الموظفين غير موجود');
     const chargedData=JSON.parse(chargedProject.data||'{}');
     if(chargedData._deleted||chargedData._archived||(canonicalCompany(chargedProject.company)!==chargedCompany&&!(Array.isArray(chargedData._shared_companies)&&chargedData._shared_companies.some(c=>canonicalCompany(c)===chargedCompany))))throw Error('مركز تكلفة مشروع أحد الموظفين لا يتبع شركة عمله');
-    await validatedProjectAllocation(db,e.data.cost_allocations,chargedProjectId,chargedCompany);
+    await validatedProjectAllocation(db,e.data.cost_allocations,chargedProjectId,chargedCompany,approvalProjects);
      // Director approval validates payroll and cost allocation without a manager approval.
    }
   }else if(action==='finance_pay'){
