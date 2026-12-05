@@ -1113,8 +1113,25 @@ if(['payroll','payroll_batches'].includes(mod))throw Error('إنشاء وتعد�
 if(old&&mod==='repayments'&&JSON.parse(old.data||'{}')._payroll_batch_id)throw Error('سداد السلفة المرتبط بمسير مدفوع مقفل؛ أي تصحيح يتم بسجل تسوية مالي مستقل');
 if(!permittedWrite(u,mod)||!permission(u,mod,'edit'))throw Error('403');if(old&&old.status!=='draft'&&mod!=='employees'&&!(mod==='returns'&&u.role==='admin'&&old.status==='completed'))throw Error('التعديل متاح للمسودات فقط؛ ويجوز لمدير النظام تصحيح مباشرة مكتملة بسبب موثق');if(mod==='employees'&&old&&JSON.parse(old.data)._archived)throw Error('يجب استعادة الموظف من الأرشيف قبل تعديل بياناته');const previous=old?JSON.parse(old.data):null;
 if(!permission(u,mod,old?'edit':'create'))throw Error('403');
-if(mod==='employees'&&!permission(u,'salary_data','view'))throw Error('403');
-if(mod==='employees'&&!permission(u,'cost_changes','edit'))throw Error('403');
+// Restricted employee editors may update only explicitly administrative fields.
+if(mod==='employees'&&(!permission(u,'salary_data','view')||!permission(u,'cost_changes','edit'))){
+ if(!old||!previous||body.company!==old.company)throw Error('403');
+ const editable=['name','job','department','nationality','gender','phone','home_phone','email','identity','iqama_expiry'];
+ const patch:any={};
+ for(const key of editable){
+  if(!Object.prototype.hasOwnProperty.call(body.data||{},key))continue;
+  const value=String(body.data[key]??'').trim();
+  if(value.length>4000||key==='name'&&!value||key==='iqama_expiry'&&value&&!/^\d{4}-\d{2}-\d{2}$/.test(value))throw Error('بيانات إدارية غير صالحة');
+  patch[key]=value;
+ }
+ // Keep all financial, assignment, legacy and internal values unchanged.
+ const next={...previous,...patch};
+ const commands=[db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND module='employees'").bind(JSON.stringify(next),now,mutation,old.id,old.revision),
+ db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,old.id,'employee_admin_update',now,JSON.stringify({fields:Object.keys(patch)}),old.id,mutation)];
+ const result=await db.batch(commands);
+ if(!result[0]?.meta?.changes)throw Error('تغير السجل؛ حدّث الصفحة');
+ return json({ok:true,id:old.id,administrative_only:true});
+}
 if(mod==='employees'&&!old)body.data={...(body.data||{}),code:'AUTO'};
 if(mod==='projects'&&!old)body.data={...(body.data||{}),code:'AUTO'};
 const allowRetroAdvance=mod==='advances'&&await validateAdvanceRetroMonth(db,String(body.data?.employee_id||''),String(body.data?.first_month||''),String(body.data?.date||'').slice(0,7));
