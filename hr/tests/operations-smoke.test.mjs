@@ -1324,8 +1324,9 @@ test('contract XLSX importer supports Excel namespace-prefixed worksheet XML',as
 test('finance navigation header uses the approved gold background and revised Arabic title',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const css=readFileSync(new URL('../app/globals.css',import.meta.url),'utf8');
- assert.match(ui,/nav-label nav-label-finance">العقود والمطالبات المالية/);
- assert.match(css,/\.app aside \.nav-label\.nav-label-finance/);
+ assert.match(ui,/clientFinanceAuthorized\?\[\{key:'client_finance',label:'العقود والمطالبات المالية'/);
+ assert.match(ui,/platform-finance-heading/);
+ assert.match(css,/\.app \.platform-group-toggle\.platform-finance-heading/);
  assert.match(css,/linear-gradient\(135deg,#a77f27,#d7bb62\)/);
 });
 
@@ -2597,7 +2598,10 @@ test('Dashboard navigation and compact executive layout do not expose recent act
  const start=ui.indexOf("{module==='overview'&&(()=>{");
  const end=ui.indexOf("\\n{spec&&<>",start);
  const dashboard=ui.slice(start,end);
- assert.match(ui,/<LayoutDashboard size=\{19\}\/>Dashboard<\/button>/);
+ assert.match(ui,/key:'overview',label:'لوحة التحكم',icon:LayoutDashboard,active:module==='overview',onClick:\(\)=>setModule\('overview'\)/);
+ assert.match(ui,/aria-current=\{i.active\?'page':undefined\}/);
+ assert.match(ui,/البحث في التبويبات المتاحة/);
+ assert.match(ui,/allowed\.filter\(k=>modules\[k\]\.group===g/);
  assert.match(ui,/overview:'Dashboard \| لوحة المؤشرات'/);
  assert.match(dashboard,/dashboard-company-summary/);
  assert.match(dashboard,/ملخص الشركات/);
