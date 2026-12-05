@@ -767,6 +767,7 @@ if(body.action==='record_opening_advance_repayment'){
   return json({ok:true,manager_name:resolved.name,manager_email:resolved.email,mode});
  }
  if(body.action==='delete_project'){
+ if(!permission(u,mod,body.action==='restore_employee'?'edit':'delete'))throw Error('403');
   if(mod!=='projects'||!old||u.role!=='admin')throw Error('403');
   const reason=String(body.reason||'').trim().slice(0,1000);
   if(!reason)throw Error('سبب حذف المشروع مطلوب');
@@ -793,6 +794,7 @@ if(body.action==='record_opening_advance_repayment'){
   return json({ok:true,deleted:true});
  }
  if(body.action==='delete_project_manager'){
+ if(!permission(u,mod,body.action==='restore_employee'?'edit':'delete'))throw Error('403');
   if(mod!=='project_managers'||!old||u.role!=='admin')throw Error('403');
   const reason=String(body.reason||'').trim().slice(0,1000);
   if(!reason)throw Error('سبب حذف سجل المدير مطلوب');
@@ -817,6 +819,7 @@ if(body.action==='record_opening_advance_repayment'){
   return json({ok:true,deleted:true});
  }
  if(body.action==='delete_draft_request'){
+ if(!permission(u,mod,body.action==='restore_employee'?'edit':'delete'))throw Error('403');
   if(!['leave','advances','resignations','warnings'].includes(mod))throw Error('حذف الطلب غير متاح لهذه النافذة');
   if(!old||old.status!=='draft')throw Error('يمكن حذف الطلبات المسودة فقط؛ الطلبات المعتمدة تتطلب إجراء إلغاء رسمي');
   if(!['admin','hr'].includes(u.role)||!permittedWrite(u,mod)||!permission(u,mod,'edit'))throw Error('403');
@@ -1085,6 +1088,7 @@ if(mod==='leave'&&current==='hr'&&JSON.parse(old.data).leave_type==='sick'&&next
 }}
 const result=await db.batch([db.prepare('UPDATE records SET status=?,data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=?'+balanceCondition).bind(next,JSON.stringify(details),now,mutation,old.id,old.revision,...balanceArgs),db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,old.id,'transition',now,JSON.stringify({from:current,to:next,note:String(body.note||'').slice(0,2000),...(mod==='advances'&&details.project_assignment_exception?{project_assignment_exception:details.project_assignment_exception}:{})}),old.id,mutation)]);if(!result[0].meta.changes)throw Error('تغير السجل أو الرصيد؛ حدّث الصفحة وأعد المحاولة');return json({ok:true});}
 if(mod==='employees'&&['archive_employee','restore_employee'].includes(body.action)){
+ if(!permission(u,mod,body.action==='restore_employee'?'edit':'delete'))throw Error('403');
  if(!permittedWrite(u,'employees')||!permission(u,'employees','edit')||!['admin','hr'].includes(u.role))throw Error('403');
  if(!old)throw Error('الموظف غير موجود');
  if(!visible(u,parse(old),(await db.prepare("SELECT * FROM records").all()).results.map(parse)))throw Error('403');
