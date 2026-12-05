@@ -127,14 +127,14 @@ if(body.action==='monthly_inputs_list'||body.action==='monthly_inputs_save'){
  const perms=typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{};
  const fields=[["overtime_hours","monthly_overtime:edit","الساعات الإضافية",300],["absence_days","monthly_absence:edit","أيام الغياب",31],["bonus","monthly_bonus:edit","المكافآت",1000000],["extra_allowance","monthly_allowance:edit","الاستحقاقات الإضافية",1000000],["deductions","monthly_deductions:edit","الخصومات الشهرية",1000000]];
  const enabled=fields.filter(f=>u.role==='admin'||perms[f[1]]===true);
- if(!enabled.length||!permittedRead(u,'employees')||!permittedRead(u,'payroll_batches'))throw Error('403');
+ if((!enabled.length&&!(body.action==='monthly_inputs_list'&&u.role==='administrative_assistant'&&perms['monthly_submit:approve']===true))||!permittedRead(u,'employees')||!permittedRead(u,'payroll_batches'))throw Error('403');
  const all=(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','payroll','payroll_batches')").all()).results.map(parse);
  const batches=new Map(all.filter(r=>r.module==='payroll_batches'&&['draft','manager_review'].includes(r.status)&&visible(u,r,all)).map(r=>[r.id,r]));
  const rows=all.filter(r=>r.module==='payroll'&&!r.data?.excluded&&!r.data?._deleted&&batches.has(r.data.batch_id)&&visible(u,r,all)).filter(r=>{
  const emp=all.find(e=>e.module==='employees'&&e.id===r.data.employee_id);
  return !!emp&&!emp.data?._deleted&&!emp.data?._archived&&visible(u,emp,all);
  });
- if(body.action==='monthly_inputs_list')return json({fields:enabled.map(f=>({key:f[0],label:f[2],max:f[3]})),rows:rows.map(r=>({id:r.id,revision:r.revision,company:r.company,month:batches.get(r.data.batch_id).data.month,name:all.find(e=>e.module==='employees'&&e.id===r.data.employee_id)?.data?.name||r.data.employee_name||'',data:Object.fromEntries(enabled.map(f=>[f[0],Number(r.data[f[0]]||0)]))}))});
+ if(body.action==='monthly_inputs_list')return json({batches:[...batches.values()].map(b=>{const scoped=rows.filter(r=>r.data.batch_id===b.id);const allIncluded=all.filter(r=>r.module==='payroll'&&r.data?.batch_id===b.id&&!r.data?.excluded&&!r.data?._deleted);return {id:b.id,revision:b.revision,company:b.company,month:b.data.month,status:b.status,reviewed:scoped.filter(r=>r.data.split_confirmed).length,total:scoped.length,can_submit:u.role==='administrative_assistant'&&perms['monthly_submit:approve']===true&&b.status==='draft'&&scoped.length>0&&scoped.length===allIncluded.length&&scoped.every(r=>r.data.split_confirmed)}}),fields:enabled.map(f=>({key:f[0],label:f[2],max:f[3]})),rows:rows.map(r=>({id:r.id,revision:r.revision,company:r.company,month:batches.get(r.data.batch_id).data.month,name:all.find(e=>e.module==='employees'&&e.id===r.data.employee_id)?.data?.name||r.data.employee_name||'',data:Object.fromEntries(enabled.map(f=>[f[0],Number(r.data[f[0]]||0)]))}))});
  const row=rows.find(r=>r.id===body.id);
  if(!row||row.revision!==body.revision)throw Error('السجل غير متاح أو تغير؛ حدّث البيانات');
  const input=body.data||{};
