@@ -432,27 +432,23 @@ test('administrator editing opens but protects admin role and existing password 
  assert.match(ui,/إرسال رابط الاستعادة عبر البريد/);
 });
 
-test('distinct login identities can share a contact email and receive a one-time temporary password',()=>{
+test('new accounts require username and matching passwords without a login email',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- assert.match(ui,/memberContactEmail/);
- assert.match(ui,/contact_email:memberRole==='project_manager'\?projectManagerContactEmail:\(memberContactEmail\|\|memberEmail\)/);
- assert.match(ui,/action:'generate_temporary_password',email:memberEmail/);
- assert.match(ui,/newMemberCredential&&module==='members'/);
- assert.match(ui,/نسخ كلمة المرور/);
- assert.match(ui,/إرسال رابط استعادة آمن/);
+ const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ const form=ui.split('{memberFormOpen&&')[1].split('<div className="members-table-scroll">')[0];
+ assert.ok(!form.includes('بريد الدخول الفريد'));
+ assert.ok(form.includes("action:'member',email:'',contact_email:memberContactEmail,password,password_confirmation:confirmation"));
+ assert.ok(form.includes('required name="new_account_password" type="password"'));
+ assert.ok(form.includes('required name="new_account_confirmation" type="password"'));
+ assert.ok(form.includes('password!==confirmation'));
+ assert.ok(!form.includes("action:'generate_temporary_password'"));
+ const member=erp.split("if(body.action==='member')")[1].split("if(body.action==='set_member_status')")[0];
+ for(const marker of ["if(u.role!=='admin')","@accounts.maskan.invalid","if(!username||","lower(username)=?","body.password!==body.password_confirmation","email_confirm:true","if(!authResponse.ok)","method:'DELETE'","if(contactEmail&&"])assert.ok(member.includes(marker),marker);
 });
-
-test('member directory shows active or inactive and provides a secure retry after password failure',()=>{
+test('member directory retains secure reset and account status controls',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- assert.match(ui,/memberStatusFilter==='inactive'/);
- assert.match(ui,/m.is_active!==false\?"نشط":"غير نشط"/);
- assert.match(ui,/action:'set_member_status'/);
- assert.match(ui,/إعادة محاولة إنشاء كلمة المرور/);
- assert.match(ui,/setNewMemberCredential\(\{email:memberEmail,username:memberUsername.trim\(\),password:null,error:err.message\}\)/);
- assert.match(ui,/newMemberCredential.password\?/);
+ for(const marker of ["memberStatusFilter==='inactive'","action:'set_member_status'","action:'generate_temporary_password'","نسخ كلمة المرور","newMemberCredential.password?"])assert.ok(ui.includes(marker),marker);
 });
-
-
 
 test('payroll management searches available and enrolled employees by normalized Arabic name and staff number',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
@@ -2111,7 +2107,9 @@ test('project manager contact email is shared while login identities remain uniq
  assert.match(erp,/body\.role==='project_manager'\?projectManagerContactEmail/);
  assert.match(erp,/username,projectManagerContactEmail\)\)/);
  assert.match(erp,/SET role='project_manager',employee_id=\?,companies=\?,projects=\?,username=\?,contact_email=\?/);
- assert.match(ui,/readOnly=\{memberRole==='project_manager'\}/);
+ const addForm=ui.split('{memberFormOpen&&')[1].split('<div className="members-table-scroll">')[0];
+ assert.ok(addForm.includes('value={memberContactEmail}'));
+ assert.ok(!addForm.includes("readOnly={memberRole==='project_manager'}"));
  assert.match(ui,/readOnly=\{memberEdit\.role==='project_manager'\}/);
  assert.match(ui,/بريد التواصل: <span dir="ltr">\{m\.contact_email\|\|'غير محدد'\}/);
 });
