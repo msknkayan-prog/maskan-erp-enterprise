@@ -136,6 +136,9 @@ export async function POST(req){
   const u=await identity();
   const body=await req.json();
   const action=String(body.action||'');
+  if(!permission(u,'salary_data','view')||!permission(u,'payroll','view'))return err('غير مخول بالوصول إلى الرواتب',403);
+  // Conservative restriction until non-cost payroll operations are individually classified.
+  if(!permission(u,'cost_changes','edit'))return err('تعديل المسير مقيد بصلاحيات التكاليف',403);
   const modern=true; // Enforce the current workflow for all clients.
   const prepAllowed=isPrep(u);
   const now=nowIso(),mutation=crypto.randomUUID();
