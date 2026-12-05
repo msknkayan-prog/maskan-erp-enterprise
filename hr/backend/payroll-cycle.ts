@@ -136,9 +136,11 @@ export async function POST(req){
   const u=await identity();
   const body=await req.json();
   const action=String(body.action||'');
-  if(!permission(u,'salary_data','view')||!permission(u,'payroll','view'))return err('غير مخول بالوصول إلى الرواتب',403);
+  const perms=typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{};
+  const restrictedSubmit=action==='submit'&&u.role==='administrative_assistant'&&perms['monthly_submit:approve']===true&&permission(u,'payroll_batches','view');
+  if(!restrictedSubmit&&(!permission(u,'salary_data','view')||!permission(u,'payroll','view')))return err('غير مخول بالوصول إلى الرواتب',403);
   // Conservative restriction until non-cost payroll operations are individually classified.
-  if(!permission(u,'cost_changes','edit'))return err('تعديل المسير مقيد بصلاحيات التكاليف',403);
+  if(!restrictedSubmit&&!permission(u,'cost_changes','edit'))return err('تعديل المسير مقيد بصلاحيات التكاليف',403);
   const modern=true; // Enforce the current workflow for all clients.
   const prepAllowed=isPrep(u);
   const now=nowIso(),mutation=crypto.randomUUID();
@@ -234,8 +236,13 @@ export async function POST(req){
    return response({ok:true,submitted:ids.length,status:'projects_review'});
   }
   const batch=await batchOf(String(body.batch_id||''));
-  if(!allowed(u,batch.company)||!permission(u,'payroll','view'))return err('ليس ضمن نطاق صلاحياتك',403);
+  if(!allowed(u,batch.company)||(!restrictedSubmit&&!permission(u,'payroll','view')))return err('ليس ضمن نطاق صلاحياتك',403);
   const monthly=(await db.prepare("SELECT * FROM records WHERE module='payroll' AND company=?").bind(batch.company).all()).results.map(parse).filter(r=>r.data.batch_id===batch.id);
+  if(restrictedSubmit){
+   if(Number(body.batch_revision)!==batch.revision||batch.status!=='draft'||body.confirm_submit!==true)return err('راجع المسير وأكد الإرسال',409);
+   if(u.projects&&u.projects!=='*'){let scope;try{scope=JSON.parse(u.projects)}catch{return err('نطاق غير صالح',403)};const masters=new Map((await db.prepare("SELECT * FROM records WHERE module='employees'").all()).results.map(parse).map(r=>[r.id,r]));if(!Array.isArray(scope)||monthly.some(r=>!r.data.excluded&&!scope.includes(String(masters.get(r.data.employee_id)?.data?.project_id||''))))return err('المسير يشمل مشاريع خارج نطاقك',403);}
+   if(monthly.some(r=>!r.data.excluded&&!r.data.split_confirmed))return err('المسير يحتاج استكمال المراجعة قبل الإرسال',409);
+  }
   if(action==='review_matching'){
    if(!prepAllowed||!permission(u,'payroll','edit')||!['draft','manager_review'].includes(batch.status))return err('المراجعة الجماعية للمسير المفتوح فقط',403);
    if(Number(body.batch_revision)!==batch.revision)throw Error('تغير المسير؛ حدّث الصفحة');
