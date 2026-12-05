@@ -1090,3 +1090,52 @@ body{line-height:1.55}
 .app .executive-dashboard table td button{min-height:0!important;height:auto!important;padding:3px 2px!important;line-height:1.35!important;font-size:12px!important}
 .app .executive-dashboard .dashboard-company-summary{padding:12px!important}
 .app .executive-dashboard .dashboard-company-summary .panel-head{margin-bottom:8px!important;padding-block:4px!important}
+
+/* Maskan HR V135.1: shared RTL workspace refinement, no permission changes. */
+@media screen {
+ .app {background:#f4f2ec;color:#322e25;}
+ .app .platform-sidebar {background:linear-gradient(160deg,#18170f,#292518);padding:16px 12px;scrollbar-width:thin;scrollbar-color:#8f7640 transparent}
+ .app .platform-brand-row .brand {margin:0 0 12px;padding:8px 5px 16px;}
+ .app .platform-navigation {min-width:0;}
+ .app .platform-nav-search {display:flex;align-items:center;gap:7px;background:#ffffff0d;border:1px solid #6e5c31;border-radius:9px;padding:3px 9px;margin:4px 0 14px;color:#e0c579;}
+ .app .platform-nav-search input {min-width:0;min-height:34px!important;height:34px;padding:4px 0!important;background:transparent!important;color:#fff4d6!important;border:0!important;box-shadow:none!important;font-size:12px;}
+ .app .platform-nav-search input::placeholder {color:#c4b79a;}
+ .app .platform-nav-search button {background:transparent!important;border:0!important;min-height:28px;padding:3px;color:#e0c579;}
+ .app .platform-nav-group {margin:0 0 9px;padding-bottom:6px;border-bottom:1px solid #ffffff13;}
+ .app .platform-group-toggle {display:flex;width:100%;min-height:32px;gap:6px;padding:5px 8px;background:transparent!important;color:#d8bb68!important;border:0!important;box-shadow:none!important;font-weight:700;font-size:12px;justify-content:flex-start;text-align:right;}
+ .app .platform-group-toggle span {flex:1;text-align:right;}
+ .app .platform-group-toggle small {color:#c5b897;font-size:11px;}
+ .app .platform-group-toggle svg.expanded {transform:rotate(-90deg);}
+ .app .platform-nav-items .nav {display:flex;width:100%;gap:9px;min-height:39px;margin:3px 0;padding:7px 9px;border-radius:9px;font-size:13px;}
+ .app .platform-nav-text {min-width:0;flex:1;text-align:right;white-space:normal;line-height:1.5;}
+ .app .platform-nav-count {flex:none;border-radius:6px;padding:1px 6px;background:#ffffff19;font-size:11px;}
+ .app .platform-nav-items .nav.active .platform-nav-count {background:#30230e19;}
+ .app .platform-nav-empty {padding:10px;color:#e4d6af;text-align:center;font-size:12px;}
+ .app .platform-logout {margin-top:12px;}
+ .app .platform-mobile-toggle {display:none;}
+ .app .workspace>header {border-bottom-color:#e4dac4;box-shadow:0 3px 12px #352a1510;}
+ .app .page-heading {border-radius:14px;box-shadow:0 4px 18px #30260f08;background:linear-gradient(120deg,#fffefa,#f9f5eb);}
+ .app .page-heading h1 {font-weight:750;letter-spacing:0;line-height:1.45;}
+ .app .panel {border-radius:13px;box-shadow:0 3px 13px #30260f08;}
+ .app .stat {border-radius:12px;box-shadow:0 3px 13px #30260f07;}
+ .app .panel-head {gap:10px;flex-wrap:wrap;}
+ .app .table-wrap {scrollbar-color:#ae9a73 #f3eee4;scrollbar-width:auto;}
+ .app .modal {border-radius:15px;box-shadow:0 20px 60px #201a1440;}
+ .app button:disabled {cursor:not-allowed;}
+ .app :is(input[type=checkbox],input[type=radio]) {width:18px!important;height:18px!important;min-height:18px!important;min-width:18px!important;max-width:18px!important;padding:0!important;flex:0 0 18px;accent-color:#a58032;}
+ .app :is(button,a,input,select,textarea):focus-visible {outline:2px solid #b78e32!important;outline-offset:2px;}
+}
+@media screen and (max-width:720px) {
+ .app .platform-sidebar {position:static;width:100%;max-height:none;white-space:normal;padding:9px 12px;display:block;}
+ .app .platform-brand-row {display:flex!important;align-items:center;justify-content:space-between;gap:8px;}
+ .app .platform-brand-row .brand {margin:0;padding:0;border:0;}
+ .app .platform-mobile-toggle {display:flex!important;background:#3b3220!important;color:#f2d99e!important;border:1px solid #8e7136!important;min-height:36px;padding:5px 10px;}
+ .app .platform-navigation {display:none!important;}
+ .app .platform-sidebar.mobile-open .platform-navigation {display:block!important;max-height:65vh;overflow:auto;padding-top:12px;}
+ .app .platform-sidebar .platform-nav-items {display:grid;grid-template-columns:repeat(auto-fit,minmax(142px,1fr));gap:5px;}
+ .app .platform-sidebar .platform-nav-items .nav {white-space:normal;}
+ .app .platform-sidebar .platform-nav-items .nav>svg:last-child {display:none;}
+ .app .payroll-stage-row {flex-wrap:wrap!important;align-items:stretch!important;}
+ .app .payroll-stage-row>.row-actions {flex-wrap:wrap!important;min-width:0!important;max-width:100%;}
+}
+@media (prefers-reduced-motion:reduce) { .app .nav,.app button {transition:none!important;} }
