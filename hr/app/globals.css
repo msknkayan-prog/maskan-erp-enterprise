@@ -1139,3 +1139,5 @@ body{line-height:1.55}
  .app .payroll-stage-row>.row-actions {flex-wrap:wrap!important;min-width:0!important;max-width:100%;}
 }
 @media (prefers-reduced-motion:reduce) { .app .nav,.app button {transition:none!important;} }
+
+@media screen {.app .platform-group-toggle.platform-finance-heading {background:linear-gradient(135deg,#a77f27,#d7bb62)!important;color:#211b0b!important;border-radius:7px;min-height:36px;} .app .platform-group-toggle.platform-finance-heading small {color:#493815;}}
