@@ -317,12 +317,15 @@ export function visible(user,row,all=[]){
  return true;
 }
 export function permissionChoices(raw){try{const p=typeof raw==='string'?JSON.parse(raw||'{}'):raw||{};return p&&typeof p==='object'&&!Array.isArray(p)?p:{}}catch{return {}}}
-export function permissionDefault(role,module,action){if(action==='edit')return canWrite(role,module);if(action==='view')return canRead(role,module);return canRead(role,module)}
+export function permissionDefault(role,module,action){if(['edit','create','delete'].includes(action))return canWrite(role,module);if(action==='view')return canRead(role,module);return canRead(role,module)}
 export function permissionChoice(role,raw,module,action){const p=permissionChoices(raw);const v=p[module+':'+action];return typeof v==='boolean'?v:permissionDefault(role,module,action)}
 export function permission(user,module,action){
  if(user.role==='admin')return true;
  const p=permissionChoices(user.permissions);
  if(p[module+':view']===false)return false;
+ if(['payroll','payroll_batches'].includes(module)&&p['salary_data:view']===false)return false;
+ if(['projects','project_managers'].includes(module)&&['edit','create','delete'].includes(action)&&p['project_changes:edit']===false)return false;
+ if(['create','delete'].includes(action)&&p[module+':edit']===false)return false;
  return p[module+':'+action]!==false;
 }
 export function permittedRead(user,module){return user.role==='admin'||(permission(user,module,'view')&&(permissionChoices(user.permissions)[module+':view']===true||canRead(user.role,module)))}
