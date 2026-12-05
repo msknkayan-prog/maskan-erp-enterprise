@@ -313,6 +313,10 @@ export function visible(user,row,all=[]){
   const assigned=all.find(r=>r.module==='projects'&&r.id===project);
   return Boolean(assigned&&String(assigned.data?.manager_email||'').trim().toLowerCase()===String(user.email||'').trim().toLowerCase()&&(assigned.company===row.company||Array.isArray(assigned.data?._shared_companies)&&assigned.data._shared_companies.includes(row.company)));
  }
+ if(user.projects&&user.projects!=='*'&&row.module==='payroll_batches'&&!permittedRead(user,'payroll')){
+  let scope;try{scope=JSON.parse(user.projects)}catch{return false}
+  return Array.isArray(scope)&&all.some(pay=>pay.module==='payroll'&&pay.company===row.company&&pay.data?.batch_id===row.id&&!pay.data?.excluded&&!pay.data?._deleted&&scope.includes(String(pay.data?.project_id||all.find(e=>e.module==='employees'&&e.id===pay.data?.employee_id)?.data?.project_id||'')));
+ }
  if(projectScope&&!isPayroll&&(!project||!projectScope.includes(project)))return false;
  return true;
 }
@@ -323,7 +327,8 @@ export function permission(user,module,action){
  if(user.role==='admin')return true;
  const p=permissionChoices(user.permissions);
  if(p[module+':view']===false)return false;
- if(['payroll','payroll_batches'].includes(module)&&p['salary_data:view']===false)return false;
+ if(module==='payroll'&&p['salary_data:view']===false)return false;
+ if(module==='payroll_batches'&&(p['salary_data:view']===false||p['payroll:view']===false)&&!(action==='view'&&p['payroll_batches:view']===true))return false;
  if(['projects','project_managers'].includes(module)&&['edit','create','delete'].includes(action)&&p['project_changes:edit']===false)return false;
  if(['create','delete'].includes(action)&&p[module+':edit']===false)return false;
  return p[module+':'+action]!==false;
