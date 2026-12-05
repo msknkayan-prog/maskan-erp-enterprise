@@ -184,9 +184,9 @@ if(body.action==='send_password_link'){
 if(body.action==='update_member'){
  if(u.role!=='admin')throw Error('403');
  const oldEmail=String(body.original_email||'').trim().toLowerCase();
- const email=String(body.email||'').trim().toLowerCase();
- if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw Error('البريد الإلكتروني غير صالح');const contactEmail=body.role==='project_manager'?projectManagerContactEmail:String(body.contact_email||email).trim().toLowerCase();
- if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail))throw Error('بريد التواصل غير صالح');
+ const email=oldEmail;
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw Error('البريد الإلكتروني غير صالح');const contactEmail=String(body.contact_email||'').trim().toLowerCase();
+ if(contactEmail&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail))throw Error('بريد التواصل غير صالح');
  const row=await db.prepare('SELECT * FROM members WHERE email=?').bind(oldEmail).first();
  if(!row)throw Error('المستخدم المراد تعديله غير موجود');
  if(row.role==='admin'||oldEmail===u.email.toLowerCase()){
@@ -241,7 +241,7 @@ if(body.action==='update_member'){
     email,body.role,body.employee_id||null,
     body.companies==='*'?'*':JSON.stringify(body.companies),
     body.projects==='*'?'*':JSON.stringify(body.projects),
-    JSON.stringify(body.permissions||{}),username||null,contactEmail,oldEmail),
+    JSON.stringify(body.permissions||{}),username||null,contactEmail||null,oldEmail),
    db.prepare('INSERT INTO audit VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.email,oldEmail,'member',now,JSON.stringify({new_email:email,role:body.role,updated:true}))
   ]);
  }catch(error){
