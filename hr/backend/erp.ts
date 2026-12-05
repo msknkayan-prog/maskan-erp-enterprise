@@ -123,6 +123,29 @@ export async function POST(req:Request){try{// Same-origin CSRF checks occur at 
 // Supabase edge routing rewrites req.url, so its origin is not the browser origin.
 // JWT, active session, and module/role permission checks remain mandatory.
 const u=await identity();const db=env.DB!;const raw=await req.text();if(raw.length>1000000)throw Error('الطلب كبير');const body=JSON.parse(raw);const now=new Date().toISOString();const mutation=crypto.randomUUID();
+if(body.action==='monthly_inputs_list'||body.action==='monthly_inputs_save'){
+ const perms=typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{};
+ const fields=[["overtime_hours","monthly_overtime:edit","الساعات الإضافية",300],["absence_days","monthly_absence:edit","أيام الغياب",31],["bonus","monthly_bonus:edit","المكافآت",1000000],["extra_allowance","monthly_allowance:edit","الاستحقاقات الإضافية",1000000],["deductions","monthly_deductions:edit","الخصومات الشهرية",1000000]];
+ const enabled=fields.filter(f=>u.role==='admin'||perms[f[1]]===true);
+ if(!enabled.length||!permittedRead(u,'employees')||!permittedRead(u,'payroll_batches'))throw Error('403');
+ const all=(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','payroll','payroll_batches')").all()).results.map(parse);
+ const batches=new Map(all.filter(r=>r.module==='payroll_batches'&&['draft','manager_review'].includes(r.status)&&visible(u,r,all)).map(r=>[r.id,r]));
+ const rows=all.filter(r=>r.module==='payroll'&&!r.data?.excluded&&!r.data?._deleted&&batches.has(r.data.batch_id)&&visible(u,r,all)).filter(r=>{
+ const emp=all.find(e=>e.module==='employees'&&e.id===r.data.employee_id);
+ return !!emp&&!emp.data?._deleted&&!emp.data?._archived&&visible(u,emp,all);
+ });
+ if(body.action==='monthly_inputs_list')return json({fields:enabled.map(f=>({key:f[0],label:f[2],max:f[3]})),rows:rows.map(r=>({id:r.id,revision:r.revision,company:r.company,month:batches.get(r.data.batch_id).data.month,name:all.find(e=>e.module==='employees'&&e.id===r.data.employee_id)?.data?.name||r.data.employee_name||'',data:Object.fromEntries(enabled.map(f=>[f[0],Number(r.data[f[0]]||0)]))}))});
+ const row=rows.find(r=>r.id===body.id);
+ if(!row||row.revision!==body.revision)throw Error('السجل غير متاح أو تغير؛ حدّث البيانات');
+ const input=body.data||{};
+ if(!Object.keys(input).length||Object.keys(input).some(k=>!enabled.some(f=>f[0]===k)))throw Error('403');
+ const patch:any={};for(const f of enabled){if(!Object.prototype.hasOwnProperty.call(input,f[0]))continue;const n=Number(input[f[0]]);if(!Number.isFinite(n)||n<0||n>f[3])throw Error('قيمة غير صالحة');patch[f[0]]=Math.round(n*100)/100;}
+ const d={...row.data,...patch,split_confirmed:false,needs_review:true,reviewed_by:null,reviewed_at:null,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,monthly_inputs_pending:true};
+ const result=await db.batch([db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND EXISTS(SELECT 1 FROM records b WHERE b.id=? AND b.status IN ('draft','manager_review'))").bind(JSON.stringify(d),now,mutation,row.id,row.revision,row.data.batch_id),db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,row.id,'monthly_inputs_draft',now,JSON.stringify({fields:Object.keys(patch)}),row.id,mutation)]);
+ if(!result[0]?.meta?.changes)throw Error('تغير المسير؛ حدّث البيانات');
+ return json({ok:true,pending_review:true});
+}
+
 if(!permission(u,'project_changes','edit')&&['assign_project_manager','assign_manager_employees','onboard_project_manager','delete_project','delete_project_manager'].includes(body.action))throw Error('403');
 if(!permission(u,'cost_changes','edit')&&['assign_project_manager','assign_manager_employees','onboard_project_manager','set_employee_direct_manager','hire_from_appointment'].includes(body.action))throw Error('403');
 if(body.action==='set_company_logo'){
@@ -1130,6 +1153,7 @@ if(mod==='employees'&&(!permission(u,'salary_data','view')||!permission(u,'cost_
   patch[key]=value;
  }
  // Keep all financial, assignment, legacy and internal values unchanged.
+ if(Object.prototype.hasOwnProperty.call(patch,'name')&&String(patch.name)!==String(previous.name||'')&&u.role!=='admin'&&((typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{})['employee_name:edit']===false))throw Error('403');
  const next={...previous,...patch};
  const commands=[db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND module='employees'").bind(JSON.stringify(next),now,mutation,old.id,old.revision),
  db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,old.id,'employee_admin_update',now,JSON.stringify({fields:Object.keys(patch)}),old.id,mutation)];
