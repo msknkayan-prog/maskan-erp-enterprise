@@ -327,7 +327,7 @@ test('member editing saves email, username, role and window permissions without 
  assert.match(ui,/role:memberEdit.role/);
  assert.match(ui,/permissions:memberEditPermissions/);
  assert.match(ui,/تعديل صلاحيات المستخدم/);
- assert.match(ui,/type="email" dir="ltr" required disabled=\{memberEdit.role==='admin'\} value=\{memberEdit.email\}/);
+ assert.ok(ui.includes('original_email:memberEdit.original_email,email:memberEdit.original_email'));
 });
 test('password invitation is gated by username and supports existing and invited accounts',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
@@ -427,7 +427,7 @@ test('administrator editing opens but protects admin role and existing password 
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.match(ui,/onClick=\{\(\)=>startMemberEdit\(m\)\}>تعديل الصلاحية/);
  assert.match(ui,/disabled=\{memberEdit.role==='admin'\} value=\{memberEdit.role\}/);
- assert.match(ui,/disabled=\{memberEdit.role==='admin'\} value=\{memberEdit.email\}/);
+ assert.ok(ui.includes('original_email:memberEdit.original_email,email:memberEdit.original_email'));
  assert.match(ui,/passwordResetDialog.role==='admin'/);
  assert.match(ui,/إرسال رابط الاستعادة عبر البريد/);
 });
@@ -2104,13 +2104,13 @@ test('project manager contact email is shared while login identities remain uniq
  const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  assert.match(ui,/const projectManagerContactEmail='mskn\.kayan@gmail\.com'/);
  assert.match(erp,/const projectManagerContactEmail='mskn\.kayan@gmail\.com'/);
- assert.match(erp,/body\.role==='project_manager'\?projectManagerContactEmail/);
+ assert.ok(erp.includes('const email=oldEmail;'));
  assert.match(erp,/username,projectManagerContactEmail\)\)/);
  assert.match(erp,/SET role='project_manager',employee_id=\?,companies=\?,projects=\?,username=\?,contact_email=\?/);
  const addForm=ui.split('{memberFormOpen&&')[1].split('<div className="members-table-scroll">')[0];
  assert.ok(addForm.includes('value={memberContactEmail}'));
  assert.ok(!addForm.includes("readOnly={memberRole==='project_manager'}"));
- assert.match(ui,/readOnly=\{memberEdit\.role==='project_manager'\}/);
+ assert.ok(ui.includes("بريد التواصل (اختياري ويمكن مشاركته)"));
  assert.match(ui,/بريد التواصل: <span dir="ltr">\{m\.contact_email\|\|'غير محدد'\}/);
 });
 test('project manager directory uses actual members columns and lives within projects workspace',()=>{
