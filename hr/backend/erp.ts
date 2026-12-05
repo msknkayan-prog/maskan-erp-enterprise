@@ -72,7 +72,7 @@ function setEmployeeDirectManager(data:any,manager:any,manual:boolean){
 }
 export async function identity(){const u=currentUser();if(!u)throw Error('401');const row=await env.DB.prepare('SELECT * FROM members WHERE email=?').bind(u.email.toLowerCase()).first();if(!row||row.is_active===false)throw Error('403');return {...u,...row};}
 const parse=(r:any)=>({...r,data:JSON.parse(r.data)});
-export async function GET(req:Request){try{const u=await identity();const db=env.DB!;const query=new URL(req.url).searchParams;const mod=query.get('module');if(mod==='audit'){if(u.role!=='admin')throw Error('403');return json({rows:(await db.prepare('SELECT * FROM audit ORDER BY at DESC LIMIT 100').all()).results});}if(mod==='record_history'){const all=(await db.prepare('SELECT * FROM records').all()).results.map(parse);const row=all.find((r:any)=>r.id===query.get('id'));if(!row||!permittedRead(u,row.module)||!visible(u,row,all))throw Error('403');const current=(await db.prepare('SELECT * FROM audit WHERE record_id=? ORDER BY at').bind(row.id).all()).results.map((r:any)=>({at:r.at,actor:r.actor,action:r.action,details:r.details,source:'cloud'}));const old=row.data._legacy;if(old){const archive=(await db.prepare('SELECT table_name,payload FROM legacy WHERE source=?').bind(old.source).all()).results.map((r:any)=>({...r,payload:JSON.parse(r.payload)}));const users=Object.fromEntries(archive.filter((r:any)=>r.table_name==='users').map((r:any)=>[r.payload.id,r.payload.display_name]));for(const item of archive){const r=item.payload;let match=item.table_name==='approval_events'&&((old.table==='leave_requests'&&r.leave_request_id===old.id)||(old.table==='advance_requests'&&r.advance_request_id===old.id))||item.table_name==='resignation_events'&&old.table==='resignation_requests'&&r.resignation_id===old.id;if(match)current.push({at:r.decided_at,actor:users[r.actor_user_id]||'مستخدم مرحّل',action:r.decision,details:JSON.stringify({step:r.step,note:r.note}),source:'python'});}}return json({rows:current.sort((a:any,b:any)=>String(a.at).localeCompare(String(b.at)))});}if(mod==='project_manager_choices'){
+export async function GET(req:Request){try{const u=await identity();const db=env.DB!;const query=new URL(req.url).searchParams;const mod=query.get('module');if(!permission(u,'salary_data','view')&&mod==='record_history')throw Error('403');if(mod==='audit'){if(u.role!=='admin')throw Error('403');return json({rows:(await db.prepare('SELECT * FROM audit ORDER BY at DESC LIMIT 100').all()).results});}if(mod==='record_history'){const all=(await db.prepare('SELECT * FROM records').all()).results.map(parse);const row=all.find((r:any)=>r.id===query.get('id'));if(!row||!permittedRead(u,row.module)||!visible(u,row,all))throw Error('403');const current=(await db.prepare('SELECT * FROM audit WHERE record_id=? ORDER BY at').bind(row.id).all()).results.map((r:any)=>({at:r.at,actor:r.actor,action:r.action,details:r.details,source:'cloud'}));const old=row.data._legacy;if(old){const archive=(await db.prepare('SELECT table_name,payload FROM legacy WHERE source=?').bind(old.source).all()).results.map((r:any)=>({...r,payload:JSON.parse(r.payload)}));const users=Object.fromEntries(archive.filter((r:any)=>r.table_name==='users').map((r:any)=>[r.payload.id,r.payload.display_name]));for(const item of archive){const r=item.payload;let match=item.table_name==='approval_events'&&((old.table==='leave_requests'&&r.leave_request_id===old.id)||(old.table==='advance_requests'&&r.advance_request_id===old.id))||item.table_name==='resignation_events'&&old.table==='resignation_requests'&&r.resignation_id===old.id;if(match)current.push({at:r.decided_at,actor:users[r.actor_user_id]||'مستخدم مرحّل',action:r.decision,details:JSON.stringify({step:r.step,note:r.note}),source:'python'});}}return json({rows:current.sort((a:any,b:any)=>String(a.at).localeCompare(String(b.at)))});}if(mod==='project_manager_choices'){
  if(!['admin','hr','projects_director'].includes(u.role))throw Error('403');
  const result=(await db.prepare("SELECT email,username,contact_email,role,is_active,companies FROM members WHERE is_active=true AND role IN ('project_manager','admin','hr')").all()).results.filter((m:any)=>isAuthorizedProjectManagerAccount(m,magdiProjectManagerName));
  return json({rows:result.filter((m:any)=>{
@@ -116,11 +116,14 @@ if(mod==='integrity_report'){
  return json({ok:true,generated_at:new Date().toISOString(),counts:{projects:projects.length,employees:employees.length,directory:directory.length,requests:requests.length,payroll:payrolls.length,batches:batches.length},issues,issue_count:issues.length,truncated:issues.length===500});
 }
 if(mod==='members'){if(u.role!=='admin')throw Error('403');return json({rows:(await db.prepare('SELECT m.*, EXISTS(SELECT 1 FROM auth.users a WHERE lower(a.email)=lower(m.email)) AS auth_ready, EXISTS(SELECT 1 FROM auth.users a WHERE lower(a.email)=lower(m.email) AND a.email_confirmed_at IS NOT NULL) AS auth_confirmed FROM members m ORDER BY m.email').all()).results});}
-const all=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMIT 10000').all()).results.map(parse);const rows=all.filter((r:any)=>!r.data?._deleted&&(modules as any)[r.module]&&permittedRead(u,r.module)&&visible(u,r,all)).map((r:any)=>{if(!['project_manager','projects_director'].includes(u.role))return r;if(r.module==='employees')return {...r,data:{name:r.data.name,code:r.data.code,job:r.data.job,project_id:r.data.project_id,manager:r.data.manager||''}};if(r.data?.employee_snapshot){const {employee_snapshot,...safeData}=r.data;return {...r,data:safeData};}return r;});return json({user:{name:u.displayName,email:u.email,role:u.role,employee_id:u.employee_id,companies:u.companies,projects:u.projects,permissions:u.permissions},rows,companies});}catch(e:any){return json({error:e.message==='401'?'يرجى تسجيل الدخول':e.message==='403'?'الحساب غير مخوّل':'تعذر قراءة البيانات'},['401','403'].includes(e.message)?Number(e.message):500);}}
+const all=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMIT 10000').all()).results.map(parse);const rows=all.filter((r:any)=>!r.data?._deleted&&(modules as any)[r.module]&&permittedRead(u,r.module)&&visible(u,r,all)).map((r:any)=>{if(!permission(u,'salary_data','view')){if(r.module==='employees'){const allowed=['name','code','job','department','project_id','manager','direct_manager_id','working_company','employment_status','nationality','gender','hire_date','contract_start','contract_expiry','iqama_expiry','sponsorship','sponsor_company'];return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.includes(k)))};}if(!['projects','project_managers','company_profiles'].includes(r.module))return {...r,data:{}};}
+if(!['project_manager','projects_director'].includes(u.role))return r;if(r.module==='employees')return {...r,data:{name:r.data.name,code:r.data.code,job:r.data.job,project_id:r.data.project_id,manager:r.data.manager||''}};if(r.data?.employee_snapshot){const {employee_snapshot,...safeData}=r.data;return {...r,data:safeData};}return r;});return json({user:{name:u.displayName,email:u.email,role:u.role,employee_id:u.employee_id,companies:u.companies,projects:u.projects,permissions:u.permissions},rows,companies});}catch(e:any){return json({error:e.message==='401'?'يرجى تسجيل الدخول':e.message==='403'?'الحساب غير مخوّل':'تعذر قراءة البيانات'},['401','403'].includes(e.message)?Number(e.message):500);}}
 export async function POST(req:Request){try{// Same-origin CSRF checks occur at the Next.js proxy before forwarding.
 // Supabase edge routing rewrites req.url, so its origin is not the browser origin.
 // JWT, active session, and module/role permission checks remain mandatory.
 const u=await identity();const db=env.DB!;const raw=await req.text();if(raw.length>1000000)throw Error('الطلب كبير');const body=JSON.parse(raw);const now=new Date().toISOString();const mutation=crypto.randomUUID();
+if(!permission(u,'project_changes','edit')&&['assign_project_manager','assign_manager_employees','onboard_project_manager','delete_project','delete_project_manager'].includes(body.action))throw Error('403');
+if(!permission(u,'cost_changes','edit')&&['assign_project_manager','assign_manager_employees','onboard_project_manager','set_employee_direct_manager','hire_from_appointment'].includes(body.action))throw Error('403');
 if(body.action==='set_company_logo'){
  if(u.role!=='admin')throw Error('403');
  const recordId=String(body.record_id||'');
@@ -204,7 +207,7 @@ if(body.action==='update_member'){
  const username=String(body.username||'').trim().replace(/\s+/g,' ').toLowerCase();
  if(username&&(!/^[\p{L}][\p{L}\p{N} ._-]{2,63}$/u.test(username)||username.includes('  ')))throw Error('اسم المستخدم من 3 إلى 64 حرفًا، ويمكن استخدام الاسم العربي أو الإنجليزي مع المسافات');
  if(!['hr','administrative_assistant','finance','procurement','administrative_manager','project_manager','projects_director','employee'].includes(body.role))throw Error('الدور غير صالح');
- if(body.permissions&&(typeof body.permissions!=='object'||Array.isArray(body.permissions)||Object.entries(body.permissions).some(([k,v])=>typeof v!=='boolean'||!/^([a-z_]+):(view|edit|approve)$/.test(k))))throw Error('صلاحيات غير صالحة');
+ if(body.permissions&&(typeof body.permissions!=='object'||Array.isArray(body.permissions)||Object.entries(body.permissions).some(([k,v])=>typeof v!=='boolean'||!/^([a-z_]+):(view|create|edit|delete|approve|print|export)$/.test(k))))throw Error('صلاحيات غير صالحة');
  if(body.companies!=='*'&&(!Array.isArray(body.companies)||body.companies.some(c=>!companies.includes(c))))throw Error('نطاق الشركات غير صالح');
  if(body.projects!=='*'&&(!Array.isArray(body.projects)||body.projects.some(id=>typeof id!=='string')))throw Error('نطاق المشاريع غير صالح');
  if(body.role==='project_manager'&&body.projects!=='*'){
@@ -480,7 +483,7 @@ if(body.action==='onboard_project_manager'){
  if(applied.slice(0,-1).some((result:any)=>result?.meta?.changes!==1))throw Error('تغير أحد المشاريع أثناء الربط؛ أعد تحديث البيانات');
  return json({ok:true,email,username:username||existing?.username||'',created:!existing,employee_id:employeeId||null,projects:ids.length,employees_linked:syncEmployees.length});
 }
-if(body.action==='member'){if(u.role!=='admin')throw Error('403');const suppliedEmail=String(body.email||'').trim().toLowerCase();const email=suppliedEmail||('hr-'+crypto.randomUUID()+'@accounts.maskan.invalid');if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!['hr','administrative_assistant','finance','procurement','administrative_manager','project_manager','projects_director','employee'].includes(body.role))throw Error('بيانات المستخدم غير صالحة');const username=String(body.username||'').trim().replace(/\s+/g,' ').toLowerCase();if(!username||(!/^[\p{L}][\p{L}\p{N} ._-]{2,63}$/u.test(username)||username.includes('  ')))throw Error('اسم المستخدم من 3 إلى 64 حرفًا ويقبل الحروف العربية والإنجليزية والمسافات');if(body.permissions&&(typeof body.permissions!=='object'||Array.isArray(body.permissions)||Object.entries(body.permissions).some(([k,v])=>typeof v!=='boolean'||!/^([a-z_]+):(view|edit|approve)$/.test(k))))throw Error('صلاحيات غير صالحة');if(body.projects!=='*'&&body.projects!==undefined&&(!Array.isArray(body.projects)||body.projects.some((id:any)=>typeof id!=='string')))throw Error('نطاق مشاريع غير صالح');
+if(body.action==='member'){if(u.role!=='admin')throw Error('403');const suppliedEmail=String(body.email||'').trim().toLowerCase();const email=suppliedEmail||('hr-'+crypto.randomUUID()+'@accounts.maskan.invalid');if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!['hr','administrative_assistant','finance','procurement','administrative_manager','project_manager','projects_director','employee'].includes(body.role))throw Error('بيانات المستخدم غير صالحة');const username=String(body.username||'').trim().replace(/\s+/g,' ').toLowerCase();if(!username||(!/^[\p{L}][\p{L}\p{N} ._-]{2,63}$/u.test(username)||username.includes('  ')))throw Error('اسم المستخدم من 3 إلى 64 حرفًا ويقبل الحروف العربية والإنجليزية والمسافات');if(body.permissions&&(typeof body.permissions!=='object'||Array.isArray(body.permissions)||Object.entries(body.permissions).some(([k,v])=>typeof v!=='boolean'||!/^([a-z_]+):(view|create|edit|delete|approve|print|export)$/.test(k))))throw Error('صلاحيات غير صالحة');if(body.projects!=='*'&&body.projects!==undefined&&(!Array.isArray(body.projects)||body.projects.some((id:any)=>typeof id!=='string')))throw Error('نطاق مشاريع غير صالح');
 if(body.role==='project_manager'&&body.projects!=='*'){
  if(!Array.isArray(body.projects)||!body.projects.length)throw Error('حدد مشروعًا واحدًا على الأقل لمدير المشروع');
  if(new Set(body.projects).size!==body.projects.length)throw Error('لا يجوز تكرار نفس المشروع ضمن صلاحيات مدير المشروع');
@@ -764,6 +767,7 @@ if(body.action==='record_opening_advance_repayment'){
   return json({ok:true,manager_name:resolved.name,manager_email:resolved.email,mode});
  }
  if(body.action==='delete_project'){
+ if(!permission(u,mod,body.action==='restore_employee'?'edit':'delete'))throw Error('403');
   if(mod!=='projects'||!old||u.role!=='admin')throw Error('403');
   const reason=String(body.reason||'').trim().slice(0,1000);
   if(!reason)throw Error('سبب حذف المشروع مطلوب');
@@ -790,6 +794,7 @@ if(body.action==='record_opening_advance_repayment'){
   return json({ok:true,deleted:true});
  }
  if(body.action==='delete_project_manager'){
+ if(!permission(u,mod,body.action==='restore_employee'?'edit':'delete'))throw Error('403');
   if(mod!=='project_managers'||!old||u.role!=='admin')throw Error('403');
   const reason=String(body.reason||'').trim().slice(0,1000);
   if(!reason)throw Error('سبب حذف سجل المدير مطلوب');
@@ -814,6 +819,7 @@ if(body.action==='record_opening_advance_repayment'){
   return json({ok:true,deleted:true});
  }
  if(body.action==='delete_draft_request'){
+ if(!permission(u,mod,body.action==='restore_employee'?'edit':'delete'))throw Error('403');
   if(!['leave','advances','resignations','warnings'].includes(mod))throw Error('حذف الطلب غير متاح لهذه النافذة');
   if(!old||old.status!=='draft')throw Error('يمكن حذف الطلبات المسودة فقط؛ الطلبات المعتمدة تتطلب إجراء إلغاء رسمي');
   if(!['admin','hr'].includes(u.role)||!permittedWrite(u,mod)||!permission(u,mod,'edit'))throw Error('403');
@@ -1082,6 +1088,7 @@ if(mod==='leave'&&current==='hr'&&JSON.parse(old.data).leave_type==='sick'&&next
 }}
 const result=await db.batch([db.prepare('UPDATE records SET status=?,data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=?'+balanceCondition).bind(next,JSON.stringify(details),now,mutation,old.id,old.revision,...balanceArgs),db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,old.id,'transition',now,JSON.stringify({from:current,to:next,note:String(body.note||'').slice(0,2000),...(mod==='advances'&&details.project_assignment_exception?{project_assignment_exception:details.project_assignment_exception}:{})}),old.id,mutation)]);if(!result[0].meta.changes)throw Error('تغير السجل أو الرصيد؛ حدّث الصفحة وأعد المحاولة');return json({ok:true});}
 if(mod==='employees'&&['archive_employee','restore_employee'].includes(body.action)){
+ if(!permission(u,mod,body.action==='restore_employee'?'edit':'delete'))throw Error('403');
  if(!permittedWrite(u,'employees')||!permission(u,'employees','edit')||!['admin','hr'].includes(u.role))throw Error('403');
  if(!old)throw Error('الموظف غير موجود');
  if(!visible(u,parse(old),(await db.prepare("SELECT * FROM records").all()).results.map(parse)))throw Error('403');
@@ -1109,6 +1116,26 @@ if(mod==='employees'&&['archive_employee','restore_employee'].includes(body.acti
 if(['payroll','payroll_batches'].includes(mod))throw Error('إنشاء وتعديل مسيرات الرواتب الشهرية يتم حصريًا من نافذة المسير الشهري');
 if(old&&mod==='repayments'&&JSON.parse(old.data||'{}')._payroll_batch_id)throw Error('سداد السلفة المرتبط بمسير مدفوع مقفل؛ أي تصحيح يتم بسجل تسوية مالي مستقل');
 if(!permittedWrite(u,mod)||!permission(u,mod,'edit'))throw Error('403');if(old&&old.status!=='draft'&&mod!=='employees'&&!(mod==='returns'&&u.role==='admin'&&old.status==='completed'))throw Error('التعديل متاح للمسودات فقط؛ ويجوز لمدير النظام تصحيح مباشرة مكتملة بسبب موثق');if(mod==='employees'&&old&&JSON.parse(old.data)._archived)throw Error('يجب استعادة الموظف من الأرشيف قبل تعديل بياناته');const previous=old?JSON.parse(old.data):null;
+if(!permission(u,mod,old?'edit':'create'))throw Error('403');
+// Restricted employee editors may update only explicitly administrative fields.
+if(mod==='employees'&&(!permission(u,'salary_data','view')||!permission(u,'cost_changes','edit'))){
+ if(!old||!previous||body.company!==old.company)throw Error('403');
+ const editable=['name','job','department','nationality','gender','phone','home_phone','email','identity','iqama_expiry'];
+ const patch:any={};
+ for(const key of editable){
+  if(!Object.prototype.hasOwnProperty.call(body.data||{},key))continue;
+  const value=String(body.data[key]??'').trim();
+  if(value.length>4000||key==='name'&&!value||key==='iqama_expiry'&&value&&!/^\d{4}-\d{2}-\d{2}$/.test(value))throw Error('بيانات إدارية غير صالحة');
+  patch[key]=value;
+ }
+ // Keep all financial, assignment, legacy and internal values unchanged.
+ const next={...previous,...patch};
+ const commands=[db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND module='employees'").bind(JSON.stringify(next),now,mutation,old.id,old.revision),
+ db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,old.id,'employee_admin_update',now,JSON.stringify({fields:Object.keys(patch)}),old.id,mutation)];
+ const result=await db.batch(commands);
+ if(!result[0]?.meta?.changes)throw Error('تغير السجل؛ حدّث الصفحة');
+ return json({ok:true,id:old.id,administrative_only:true});
+}
 if(mod==='employees'&&!old)body.data={...(body.data||{}),code:'AUTO'};
 if(mod==='projects'&&!old)body.data={...(body.data||{}),code:'AUTO'};
 const allowRetroAdvance=mod==='advances'&&await validateAdvanceRetroMonth(db,String(body.data?.employee_id||''),String(body.data?.first_month||''),String(body.data?.date||'').slice(0,7));

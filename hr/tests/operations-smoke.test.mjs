@@ -2892,3 +2892,20 @@ test('approved consolidated advance plan limits three existing loans to 500 SAR 
  const other=loans.map(l=>({...l,data:{...l.data,employee_id:'another-employee'}}));
  assert.equal(calculateScheduledAdvances({loans:other,sums:new Map()},'another-employee','2026-11').reduce((n,a)=>n+a.amount,0),1500);
 });
+
+
+test('V130: restrictions override payroll and project grants without disabling administrative module permissions',async()=>{
+ for(const file of ['../lib/modules.mjs','../backend/modules.mjs']){
+  const {permission,permittedRead,permittedWrite}=await import(file);
+  const u={role:'hr',permissions:{'salary_data:view':false,'payroll:view':true,'project_changes:edit':false,'projects:edit':true,'employees:view':true,'employees:edit':true,'leave:view':true,'leave:edit':true}};
+  assert.equal(permittedRead(u,'payroll'),false);
+  assert.equal(permittedRead(u,'payroll_batches'),false);
+  assert.equal(permittedWrite(u,'projects'),false);
+  assert.equal(permission(u,'projects','delete'),false);
+  assert.equal(permittedRead(u,'employees'),true);
+  assert.equal(permittedWrite(u,'leave'),true);
+  assert.equal(permission({...u,role:'admin'},'payroll','view'),true);
+  assert.equal(permission({...u,role:'admin'},'projects','edit'),true);
+  assert.equal(permission({role:'hr',permissions:{'employees:edit':true,'employees:delete':false}},'employees','delete'),false);
+ }
+});
