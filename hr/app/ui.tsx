@@ -207,6 +207,7 @@ function EmployeeDirectManagerCell({employee,rows,managers,disabled,onSave}){
 }
 // The employee register is the source of direct-manager assignments. Keep the
 // project-manager directory as the canonical identity for saving assignments.
+const isAhmedDirectorAccount=m=>m?.is_active!==false&&m?.role==='projects_director'&&m?.email==='hr-6bb5416a-aa25-43e8-8249-ce9cd5ade042@accounts.maskan.invalid';
 function directManagerChoices(rows,members,company){
  const directory=rows.filter(r=>r.module==='project_managers'&&r.company===company);
  const staff=rows.filter(r=>r.module==='employees'&&r.company===company&&!r.data?._archived);
@@ -218,7 +219,7 @@ function directManagerChoices(rows,members,company){
   const emails=[...new Set([...records.map(r=>r.data?.email),...managed.map(r=>r.data?.manager_email),...members.filter(m=>preferredManagerForName(m.display_name)?.id===profile.id).map(m=>m.email)].map(v=>String(v||'').trim().toLowerCase()).filter(Boolean))];
   const eligibleEmails=emails.filter(email=>{
    const member=members.find(m=>String(m.email||'').trim().toLowerCase()===email);
-   if(!member||member.role!=='project_manager'||member.is_active===false)return false;
+   if(!member||(member.role!=='project_manager'&&!isAhmedDirectorAccount(member))||member.is_active===false)return false;
    if(member.companies==='*')return true;
    try{return JSON.parse(member.companies||'[]').includes(company)}catch{return false}
   }).filter(email=>records.some(r=>String(r.data?.email||'').trim().toLowerCase()===email));
@@ -318,7 +319,8 @@ const startMemberEdit=m=>{let selectedCompanies=[];let selectedProjects=[];try{i
 async function saveManagerSetup(e){
  e.preventDefault();if(!managerSetup||managerSetupBusy)return;
  if(!managerSetup.ids.length)return notify('اختر مشروعًا واحدًا على الأقل');
- const email=String(managerSetup.email||'').trim().toLowerCase();
+ const ahmed=members.find(m=>isAhmedDirectorAccount(m)&&normalizeManagerName(managerSetup.username)==='محمداحمد'&&preferredManagerForName(managerSetup.name)?.id==='mohamed_ahmed');
+ const email=ahmed?.email||String(managerSetup.email||'').trim().toLowerCase();
  const existingAccount=members.find(m=>String(m.email||'').trim().toLowerCase()===email);
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){
   setManagerSetup(p=>({...p,showDetails:true}));return notify('حدد المشاريع ثم أدخل البريد الإلكتروني الصحيح للمدير');
@@ -1278,8 +1280,9 @@ return <div className="app"><PlatformNavigation module={module} groups={navigati
    const related=staff.filter(r=>r.company===co&&(preferredManagerForName(r.data?.manager)?.id===profile.id||registered.some(d=>d.id===r.data?.direct_manager_id)));
    const emails=[...new Set([...registered.map(r=>r.data?.email),...related.map(r=>r.data?.manager_email)].map(v=>String(v||'').trim().toLowerCase()).filter(Boolean))];
    const adminMagdi=profile.id==='magdi'&&members.find(m=>isMagdiGeneralManagerAccount(m,profile.name));
-   const email=adminMagdi?magdiGeneralManagerEmail:emails.length===1?emails[0]:'';
-   return {profileId:profile.id,label:profile.name,name:adminMagdi?magdiProjectManagerName:registered[0]?.data?.name||related[0]?.data?.manager||profile.name,email,company:co,phone:registered[0]?.data?.phone||related[0]?.data?.manager_phone||'',ambiguous:!adminMagdi&&emails.length>1};
+   const ahmed=profile.id==='mohamed_ahmed'&&members.find(m=>isAhmedDirectorAccount(m)&&(!m.companies||m.companies==='*'||(()=>{try{return JSON.parse(m.companies).includes(co)}catch{return false}})()));
+   const email=adminMagdi?magdiGeneralManagerEmail:ahmed?ahmed.email:emails.length===1?emails[0]:'';
+   return {profileId:profile.id,label:profile.name,name:adminMagdi?magdiProjectManagerName:registered[0]?.data?.name||related[0]?.data?.manager||profile.name,email,company:co,phone:registered[0]?.data?.phone||related[0]?.data?.manager_phone||'',ambiguous:!adminMagdi&&!ahmed&&emails.length>1};
   }));
   const keyOf=m=>m.company+'|'+m.profileId;
   const found=choices.filter(m=>!managerSetup.managerSearch||normalizeSearch([m.label,m.name,m.email,m.company].join(' ')).includes(normalizeSearch(managerSetup.managerSearch)));
@@ -1316,7 +1319,7 @@ return <div className="app"><PlatformNavigation module={module} groups={navigati
   setManagerSetup(p=>({...p,choiceKey:'',employeeId:employee?.id||'',name:d.name||'',email,phone:d.phone||'',username:account?.username||'',ids:[],selectedCompany:employee?.company||''}));
  }}><option value="">مدير مستقل غير مرتبط بسجل موظف</option>{rows.filter(r=>r.module==='employees'&&!r.data?._archived&&['active','نشط','على رأس العمل','علي راس العمل'].includes(String(r.data?.employment_status||r.data?.employee_status||'').trim())&&(!company||r.company===company)).map(r=><option value={r.id} key={r.id}>{r.data?.name} — {r.data?.code||r.code} — {companyDisplayName(r.company)}</option>)}</select></label>
  <label>مدير مشروع لديه حساب سابق
- <select disabled={!!managerSetup.employeeId} value={members.some(m=>m.email===managerSetup.email&&(m.role==='project_manager'||isMagdiGeneralManagerAccount(m,managerSetup.name)))?managerSetup.email:'new'} onChange={e=>{const email=e.target.value;const account=members.find(x=>x.email===email);const directory=rows.find(r=>r.module==='project_managers'&&r.data?.email===email);setManagerSetup(p=>({...p,choiceKey:'',employeeId:'',email:account?.email||'',name:isMagdiGeneralManagerAccount(account)?magdiProjectManagerName:directory?.data?.name||account?.display_name||'',username:account?.username||'',phone:directory?.data?.phone||'',ids:[]}))}}><option value="new">+ مدير مشروع جديد</option>{members.filter(m=>(m.role==='project_manager'||isMagdiGeneralManagerAccount(m))&&m.is_active!==false).map(m=><option value={m.email} key={m.email}>{isMagdiGeneralManagerAccount(m)?magdiProjectManagerName+' — حساب المدير العام':rows.find(r=>r.module==='project_managers'&&r.data?.email===m.email)?.data?.name||m.display_name||m.username||m.email}</option>)}</select></label>
+ <select disabled={!!managerSetup.employeeId} value={members.some(m=>m.email===managerSetup.email&&(m.role==='project_manager'||isAhmedDirectorAccount(m)||isMagdiGeneralManagerAccount(m,managerSetup.name)))?managerSetup.email:'new'} onChange={e=>{const email=e.target.value;const account=members.find(x=>x.email===email);const directory=rows.find(r=>r.module==='project_managers'&&r.data?.email===email);setManagerSetup(p=>({...p,choiceKey:'',employeeId:'',email:account?.email||'',name:isMagdiGeneralManagerAccount(account)?magdiProjectManagerName:directory?.data?.name||account?.display_name||account?.username||'',username:account?.username||'',phone:directory?.data?.phone||'',ids:[]}))}}><option value="new">+ مدير مشروع جديد</option>{members.filter(m=>(m.role==='project_manager'||isAhmedDirectorAccount(m)||isMagdiGeneralManagerAccount(m))&&m.is_active!==false).map(m=><option value={m.email} key={m.email}>{isMagdiGeneralManagerAccount(m)?magdiProjectManagerName+' — حساب المدير العام':rows.find(r=>r.module==='project_managers'&&r.data?.email===m.email)?.data?.name||m.display_name||m.username||m.email}</option>)}</select></label>
  <div className="form-grid">
  <label>اسم المدير<input required readOnly={!!managerSetup.employeeId} minLength={3} value={managerSetup.name} onChange={e=>setManagerSetup(p=>({...p,name:e.target.value}))}/></label>
  <label>البريد الإلكتروني<input required type="email" dir="ltr" value={managerSetup.email} onChange={e=>setManagerSetup(p=>({...p,email:e.target.value}))}/></label>
@@ -2191,7 +2194,7 @@ return <div className="app"><PlatformNavigation module={module} groups={navigati
  </div>:module==='project_managers'&&f.key==='name'?(()=>{
  const directory=rows.filter(r=>r.module==='project_managers'&&r.company===edit.company);
  const staff=rows.filter(r=>r.module==='employees'&&r.company===edit.company&&!r.data?._archived);
- const candidates=members.filter(m=>(m.role==='project_manager'||isMagdiGeneralManagerAccount(m))&&m.is_active!==false&&(!m.companies||m.companies==='*'||(()=>{try{return JSON.parse(m.companies).includes(edit.company)}catch{return false}})())).map(m=>{
+ const candidates=members.filter(m=>(m.role==='project_manager'||isAhmedDirectorAccount(m)||isMagdiGeneralManagerAccount(m))&&m.is_active!==false&&(!m.companies||m.companies==='*'||(()=>{try{return JSON.parse(m.companies).includes(edit.company)}catch{return false}})())).map(m=>{
   const email=String(m.email||'').trim().toLowerCase();
   const listed=directory.find(r=>String(r.data?.email||'').trim().toLowerCase()===email);
   const employee=staff.find(r=>String(r.data?.email||'').trim().toLowerCase()===email);
