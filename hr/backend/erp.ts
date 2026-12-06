@@ -1158,6 +1158,14 @@ if(mod==='employees'&&(!permission(u,'salary_data','view')||!permission(u,'cost_
  }
  // Keep all financial, assignment, legacy and internal values unchanged.
  if(Object.prototype.hasOwnProperty.call(patch,'name')&&String(patch.name)!==String(previous.name||'')&&u.role!=='admin'&&((typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{})['employee_name:edit']===false))throw Error('403');
+ if(Object.prototype.hasOwnProperty.call(body.data||{},'sponsorship')&&permission(u,'employees','edit')){
+  const status=String(body.data.sponsorship||'').trim();
+  if(!['yes','no','unknown'].includes(status))throw Error('حالة الكفالة غير صالحة');
+  const sponsor=String(body.data.sponsor_company??previous.sponsor_company??'').trim();
+  if(sponsor.length>300)throw Error('اسم الشركة الكفيلة غير صالح');
+  patch.sponsorship=status;
+  patch.sponsor_company=status==='yes'?old.company:status==='unknown'||canonicalCompany(sponsor)===canonicalCompany(old.company)?'':sponsor;
+ }
  const next={...previous,...patch};
  const commands=[db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND module='employees'").bind(JSON.stringify(next),now,mutation,old.id,old.revision),
  db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,old.id,'employee_admin_update',now,JSON.stringify({fields:Object.keys(patch)}),old.id,mutation)];
