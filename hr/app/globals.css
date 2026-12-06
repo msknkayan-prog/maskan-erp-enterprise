@@ -1149,3 +1149,21 @@ body{line-height:1.55}
 @media screen{.app .loan-register-panel{margin-top:16px}.app .loan-register-filters{display:grid;grid-template-columns:minmax(210px,2fr) repeat(3,minmax(140px,1fr)) auto;gap:10px;padding:14px;background:#faf8f1;border-block:1px solid #e4d6bd;align-items:end}.app .loan-register-filters label{display:grid;gap:5px;font-weight:600;min-width:0}.app .loan-register-filters input,.app .loan-register-filters select{width:100%;min-width:0;min-height:38px}.app .loan-register-filters small{grid-column:1/-1;color:#77694d}.app .loan-register-panel .advance-bulk-actions{background:#fffdf8;gap:10px!important}.app .loan-register-scroll{max-height:65vh;overflow:auto;scrollbar-gutter:stable}.app .loan-register-scroll table{min-width:1450px;border-collapse:separate;border-spacing:0}.app .loan-register-scroll th{position:sticky;top:0;z-index:4;white-space:nowrap;background:#eee5d1}.app .loan-register-scroll td{padding:9px 10px;vertical-align:middle;line-height:1.6}.app .loan-register-scroll td:last-child{min-width:180px}.app .loan-register-scroll .row-actions{display:flex;flex-wrap:wrap;flex-direction:row;gap:5px}.app .loan-register-scroll .row-actions button{width:auto;min-height:30px;font-size:11px}.app .loan-register-scroll .approval-stage-td{min-width:340px}.app .loan-register-scroll tbody tr:hover td{background:#f5edda}}@media screen and (max-width:1100px){.app .loan-register-filters{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}}
 
 @media screen{.app .advance-bulk-horizontal{display:flex;align-items:stretch;gap:8px;padding:8px 12px;background:#faf8f1;overflow-x:auto;border-bottom:1px solid #e4d6bd}.app .loan-register-panel .advance-bulk-horizontal>.advance-bulk-actions{flex:1 0 auto;flex-wrap:nowrap!important;align-items:center!important;gap:7px!important;padding:8px!important;border:1px solid #e4d6bd!important;border-radius:8px;white-space:nowrap;background:#fffdf8}.app .advance-bulk-horizontal label{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}.app .advance-bulk-horizontal button{white-space:nowrap;font-size:12px;min-height:34px;padding:6px 9px}.app .advance-bulk-horizontal small{font-size:11px;white-space:nowrap}.app .advance-bulk-horizontal details{max-width:220px;white-space:normal}.app .advance-bulk-horizontal [role=status]{white-space:normal;max-width:220px}}
+
+/* Enterprise gold: screen-only visual refinement; preserve print and workflow states. */
+@media screen {
+ .app {--enterprise-gold:#b39353;--enterprise-gold-dark:#80632e;--enterprise-line:#e5dac3;--enterprise-paper:#f8f5ee;background:var(--enterprise-paper);}
+ .app .platform-sidebar {background:linear-gradient(160deg,#292316,#44351c);}
+ .app .platform-nav-items .nav.active {background:#e7d3a1!important;color:#30230e!important;box-shadow:inset -3px 0 #b39353;}
+ .app .platform-nav-items .nav:not(.active):hover {background:#ffffff14;color:#fff5df;}
+ .app .page-heading {border:1px solid var(--enterprise-line);border-inline-start:4px solid var(--enterprise-gold);}
+ .app .panel,.app .stat {border-color:var(--enterprise-line);}
+ .app .stat {border-block-start:3px solid var(--enterprise-gold);}
+ .app .stat strong {font-variant-numeric:tabular-nums;}
+ .app .primary:not(:disabled) {background:#80632e;border-color:#80632e;color:#fff;}
+ .app .primary:not(:disabled):hover {background:#6d5225;border-color:#6d5225;color:#fff;}
+ .app .search {border-color:var(--enterprise-line);}
+ .app .table-wrap {scrollbar-color:#b39353 #f8f5ee;}
+ .app .modal-head {border-bottom:1px solid var(--enterprise-line);padding-bottom:12px;}
+ .app .platform-nav-search input:focus-visible {outline-color:#e7d3a1!important;}
+}
