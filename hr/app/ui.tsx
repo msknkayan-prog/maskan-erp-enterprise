@@ -271,26 +271,33 @@ const [schedulePanel,setSchedulePanel]=useState(null);
 const employeeManagerOptions=useMemo(()=>Object.fromEntries(companies.map(c=>[c,employeeDirectManagerOptions(rows,members,c)])),[rows,members]);
 const notify=t=>{setToast(t);setTimeout(()=>setToast(''),4500)};
 const refreshGeneration=useRef(0),lastBackgroundRefresh=useRef(0);
+const syncBusy=useRef(false),syncPaused=useRef(false),foregroundBusy=useRef(false);
+const [lastSync,setLastSync]=useState(null),[syncWarning,setSyncWarning]=useState(false);
+syncPaused.current=Boolean(edit||saving||memberEdit||memberBusy||memberFormOpen||managerSetup||managerSetupBusy||payrollEdit||cycleEdit||openingForm||schedulePanel||linkedFinance||importRows||newHire||repairRequest||passwordResetDialog);
 useEffect(()=>{const timer=setInterval(()=>setIqamaDay(saudiDate()),60000);return ()=>clearInterval(timer)},[]);
-async function refresh(){
+async function refresh(background=false){
+ if(background&&(syncPaused.current||syncBusy.current||foregroundBusy.current))return;
  const generation=++refreshGeneration.current;
- setLoading(true);setError('');
+ if(background)syncBusy.current=true;else{foregroundBusy.current=true;setLoading(true);setError('');}
  try{
   const res=await fetch('/api/erp',{cache:'no-store'});
   const d=await res.json();
   if(generation!==refreshGeneration.current)return;
   if(res.status===401){location.href='/login';return}
   if(!res.ok)throw Error(d.error||'تعذر تحديث البيانات');
-  setRows(d.rows);setUser(d.user);
- }catch(e){if(generation===refreshGeneration.current)setError(e.message)}
- finally{if(generation===refreshGeneration.current)setLoading(false)}
+  if(background&&syncPaused.current)return;
+  if(!Array.isArray(d.rows)||!d.user)throw Error('تعذر التحقق من البيانات');
+  setRows(d.rows);setUser(d.user);setLastSync(new Date().toISOString());setSyncWarning(false);
+ }catch(e){if(generation===refreshGeneration.current){if(background)setSyncWarning(true);else setError(e.message)}}
+ finally{if(background)syncBusy.current=false;else{foregroundBusy.current=false;if(generation===refreshGeneration.current)setLoading(false)}}
 }
 useEffect(()=>{
  refresh();
- const recheck=()=>{if(document.visibilityState!=='visible')return;const now=Date.now();if(now-lastBackgroundRefresh.current<2500)return;lastBackgroundRefresh.current=now;refresh()};
+ const recheck=()=>{if(document.visibilityState!=='visible'||syncPaused.current||syncBusy.current||foregroundBusy.current)return;const now=Date.now();if(now-lastBackgroundRefresh.current<2500)return;lastBackgroundRefresh.current=now;refresh(true)};
+ const syncTimer=setInterval(recheck,20000);
  window.addEventListener('focus',recheck);
  document.addEventListener('visibilitychange',recheck);
- return()=>{window.removeEventListener('focus',recheck);document.removeEventListener('visibilitychange',recheck);refreshGeneration.current++}
+ return()=>{clearInterval(syncTimer);window.removeEventListener('focus',recheck);document.removeEventListener('visibilitychange',recheck);refreshGeneration.current++}
 },[]);
 useEffect(()=>{const tick=()=>{const date=saudiDate();setToday(previous=>previous===date?previous:date)};const timer=setInterval(tick,60000);window.addEventListener('focus',tick);document.addEventListener('visibilitychange',tick);return()=>{clearInterval(timer);window.removeEventListener('focus',tick);document.removeEventListener('visibilitychange',tick)}},[]);
 useEffect(()=>{setSearch('');setImportRows(null);if(!['leave','advances','warnings','resignations','returns','terminations','leave_dues','settlements','payroll'].includes(module))setLinkedEmployee(null);if(['members','audit','projects','project_managers','employees','appointments'].includes(module)&&((['members','audit'].includes(module)&&user?.role==='admin')||(['projects','project_managers','employees','appointments'].includes(module)&&['admin','hr','projects_director'].includes(user?.role))))fetch('/api/erp?module='+(['projects','project_managers','employees','appointments'].includes(module)?(user?.role==='admin'?'members':'project_manager_choices'):module),{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||'تعذر قراءة صلاحيات المستخدمين');if(!Array.isArray(d.rows))throw Error('تعذر قراءة قائمة المستخدمين');return d}).then(d=>['members','projects','project_managers','employees','appointments'].includes(module)?setMembers(d.rows):setAudit(d.rows)).catch(err=>{setError(err.message);notify(err.message)})},[module]);
