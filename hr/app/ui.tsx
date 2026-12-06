@@ -255,6 +255,7 @@ function PlatformNavigation({module,groups,buildVersion}){
  </aside>
 }
 
+const normalizeSearch=value=>String(value??'').normalize('NFKC').toLocaleLowerCase('ar').replace(/[\u064B-\u065F\u0670]/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/ـ/g,'').replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/\s+/g,' ').trim();
 function SearchableEmployeePicker({items,value,onChange,required=false}) {
  const [query,setQuery]=useState('');
  const q=normalizeSearch(query).trim();
@@ -672,7 +673,6 @@ function employeeProbationDays(start,end){
  if(!Number.isFinite(a)||!Number.isFinite(b)||new Date(a).toISOString().slice(0,10)!==start||new Date(b).toISOString().slice(0,10)!==end||b<a)return null;
  return Math.round((b-a)/86400000)+1;
 }
-const normalizeSearch=value=>String(value??'').normalize('NFKC').toLocaleLowerCase('ar').replace(/[\u064B-\u065F\u0670]/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/ـ/g,'').replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/\s+/g,' ').trim();
 let scoped=rows.filter(r=>!company||r.company===company),spec=modules[module];
 const searchWords=normalizeSearch(search).split(' ').filter(Boolean);
 const employeeFilterFields=[{key:'company',label:'الشركة'},...employeeRegisterFields,...(modules.employees.fields||[]).filter(f=>['iqama_expiry','contract_expiry','notes'].includes(f.key))];
