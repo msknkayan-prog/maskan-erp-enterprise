@@ -34,7 +34,7 @@ export function isMagdiGeneralManagerAccount(member,managerName=magdiProjectMana
 }
 export function isAuthorizedProjectManagerAccount(member,managerName=''){
  return !!member&&member.is_active!==false&&
-  (member.role==='project_manager'||isMagdiGeneralManagerAccount(member,managerName)||(member.role==='hr'&&String(member.email||'').trim().toLowerCase()==='magdiosman0@gmail.com'));
+  (member.role==='project_manager'||(member.role==='projects_director'&&String(member.email||'').trim().toLowerCase()==='hr-6bb5416a-aa25-43e8-8249-ce9cd5ade042@accounts.maskan.invalid')||isMagdiGeneralManagerAccount(member,managerName)||(member.role==='hr'&&String(member.email||'').trim().toLowerCase()==='magdiosman0@gmail.com'));
 }
 
 // Direct-supervisor names are operational personnel data, not login identities.
@@ -83,7 +83,7 @@ export function employeeDirectManagerOptions(records=[],members=[],company=''){
    ...relatedProjects.map(r=>r.data?.manager_email),
    ...active.filter(m=>normalizeManagerName(m.username||m.display_name)===normalizeManagerName(choice.name)).map(m=>m.email)
   ].map(x=>String(x||'').trim().toLowerCase()).filter(Boolean));
-  const valid=active.filter(m=>['project_manager','hr'].includes(m.role)&&emails.has(String(m.email||'').trim().toLowerCase()));
+  const valid=active.filter(m=>['project_manager','hr','projects_director'].includes(m.role)&&emails.has(String(m.email||'').trim().toLowerCase()));
   if(valid.length!==1)continue;
   choice.email=String(valid[0].email).trim().toLowerCase();
   choice.hasLogin=true;
