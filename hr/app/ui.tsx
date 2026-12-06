@@ -154,18 +154,19 @@ function ManagerProjectPicker({projects,companies,managerEmail,mode,selected,onM
  </>:<small>يعرض فقط المشاريع التي تم تعيين الحساب مديرًا لها في سجل المشاريع وبنطاق شركاته.</small>}
  </fieldset>;
 }
-function ManagerEmployeePicker({records,member,disabled=false,onAssign}){
+function ManagerEmployeePicker({records,member,disabled=false,onAssign,supervisionOnly=false}){
  const [query,setQuery]=useState('');
  const [projectFilter,setProjectFilter]=useState('');
  const [departmentFilter,setDepartmentFilter]=useState('');
  const [searchMode,setSearchMode]=useState('employee');
  const [assignmentFilter,setAssignmentFilter]=useState('all');
  const managerEmail=String(member.original_email||'').trim().toLowerCase();
- const allowedCompanies=member.companies==='*'?null:(()=>{try{return JSON.parse(member.companies||'[]')}catch{return []}})();
+ const allowedCompanies=supervisionOnly?(member.companyMode==='all'?null:member.selectedCompanies||[]):member.companies==='*'?null:(()=>{try{return JSON.parse(member.companies||'[]')}catch{return []}})();
  const projects=records.filter(r=>r.module==='projects'&&!r.data?._deleted&&!r.data?._archived);
  const employees=records.filter(r=>{
   if(r.module!=='employees'||r.data?._archived||r.data?._deleted||!r.data?.project_id)return false;
   if(allowedCompanies&&!allowedCompanies.includes(r.company))return false;
+  if(supervisionOnly&&member.projectMode==='selected'&&!(member.selectedProjects||[]).includes(r.data.project_id))return false;
   const project=projects.find(p=>p.id===r.data.project_id);
   return project&&(project.company===r.company||Array.isArray(project.data?._shared_companies)&&project.data._shared_companies.includes(r.company));
  });
@@ -187,8 +188,8 @@ function ManagerEmployeePicker({records,member,disabled=false,onAssign}){
  const toggle=(id,checked)=>setSelected(old=>checked?[...new Set([...old,id])]:old.filter(item=>item!==id));
  const conflicts=employees.filter(r=>selected.includes(r.id)&&r.data.delegated_manager_email&&String(r.data.delegated_manager_email).toLowerCase()!==managerEmail);
  return <fieldset className="member-project-access" dir="rtl" disabled={disabled}>
-  <legend>تحديد الموظفين التابعين لمدير المشروع بالاسم</legend>
-  <p>يمكن تخصيص موظفي «المكتب الفني» أو أي مشروع لمدير محدد لمراجعة طلباتهم ومسيرهم. لا يتغير حقل المدير المباشر في سجل الموظف.</p>
+  <legend>{supervisionOnly?'الموظفون المرتبطون بالمشاريع المختارة':'تحديد الموظفين التابعين لمدير المشروع بالاسم'}</legend>
+  <p>{supervisionOnly?'معاينة نطاق الإشراف حسب الشركات والمشاريع المختارة. لا يغيّر العرض المدير المباشر أو مسؤول اعتماد الرواتب.':'يمكن تخصيص موظفي «المكتب الفني» أو أي مشروع لمدير محدد لمراجعة طلباتهم ومسيرهم. لا يتغير حقل المدير المباشر في سجل الموظف.'}</p>
   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))',gap:8}}>
   <label>طريقة البحث<select value={searchMode} onChange={e=>{setSearchMode(e.target.value);setQuery('')}}><option value="employee">باسم الموظف أو رقمه</option><option value="project">باسم المشروع</option></select></label>
   <label>المشروع<select aria-label="فلترة تخصيص الموظفين حسب المشروع" value={projectFilter} onChange={e=>setProjectFilter(e.target.value)}><option value="">جميع المشاريع</option>{projectOptions.map(p=><option value={p.id} key={p.id}>{p.data?.name||p.code} — {p.company}</option>)}</select></label>
@@ -196,16 +197,16 @@ function ManagerEmployeePicker({records,member,disabled=false,onAssign}){
   <label>حالة التكليف<select value={assignmentFilter} onChange={e=>setAssignmentFilter(e.target.value)}><option value="all">الجميع</option><option value="current">مكلّف لهذا المدير</option><option value="unassigned">بدون تكليف مستقل</option><option value="other">مكلّف لمدير آخر</option></select></label>
   </div>
   <label>البحث<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder={searchMode==='project'?'اسم المشروع أو رمزه':'اسم الموظف أو الرقم الوظيفي'}/></label>
-  <div className="member-scope-actions"><span>المختارون {selected.length} من {employees.length} · نتائج البحث {matching.length}</span>
+  {supervisionOnly?<p>الموظفون ضمن نطاق الإشراف: {employees.length} · نتائج البحث: {matching.length}</p>:<div className="member-scope-actions"><span>المختارون {selected.length} من {employees.length} · نتائج البحث {matching.length}</span>
    <button type="button" disabled={!matching.length} onClick={()=>setSelected(old=>[...new Set([...old,...matching.map(r=>r.id)])])}>تحديد النتائج</button>
    <button type="button" disabled={!matching.length} onClick={()=>setSelected(old=>old.filter(id=>!matching.some(r=>r.id===id)))}>إلغاء تحديد النتائج</button>
-  </div>
+  </div>}
   <div className="member-project-list" role="group" aria-label="الموظفون المكلف بهم مدير المشروع" style={{maxHeight:280}}>
-   {matching.map(r=>{const project=projects.find(p=>p.id===r.data.project_id);const assigned=String(r.data.delegated_manager_email||'').trim().toLowerCase();return <label className="member-project-option" key={r.id}><input type="checkbox" checked={selected.includes(r.id)} onChange={e=>toggle(r.id,e.target.checked)}/><span><strong>{r.data.name||'موظف بلا اسم'} · {r.data.code||'—'}</strong><small>{project?.data?.name||'—'} · {r.company} · {departmentOf(r)} · المدير المباشر: {r.data.manager||'غير محدد'}{assigned&&assigned!==managerEmail?' · مكلّف لمدير آخر':assigned===managerEmail?' · مكلّف لهذا المدير':''}</small></span></label>})}
+   {matching.map(r=>{const project=projects.find(p=>p.id===r.data.project_id);const assigned=String(r.data.delegated_manager_email||'').trim().toLowerCase();return <label className="member-project-option" key={r.id}>{!supervisionOnly&&<input type="checkbox" checked={selected.includes(r.id)} onChange={e=>toggle(r.id,e.target.checked)}/>}<span><strong>{r.data.name||'موظف بلا اسم'} · {r.data.code||'—'}</strong><small>{project?.data?.name||'—'} · {r.company} · {departmentOf(r)} · المدير المباشر: {r.data.manager||'غير محدد'}{assigned&&assigned!==managerEmail?' · مكلّف لمدير آخر':assigned===managerEmail?' · مكلّف لهذا المدير':''}</small></span></label>})}
    {!matching.length&&<p>لا توجد أسماء مطابقة في نطاق شركات المدير. راجع البحث أو بيانات المشروع في سجل الموظفين.</p>}
   </div>
-  <small>يظل تكليف الموظفين الحالي محفوظًا إلى أن تضغط «حفظ تكليف الموظفين». إذا اخترت موظفًا مكلفًا لمدير آخر، سيُطلب تأكيد نقل التكليف.</small>
-  <button type="button" className="primary" disabled={disabled} onClick={()=>onAssign(selected,conflicts)}>حفظ تكليف الموظفين ({selected.length})</button>
+  {!supervisionOnly&&<><small>يظل تكليف الموظفين الحالي محفوظًا إلى أن تضغط «حفظ تكليف الموظفين». إذا اخترت موظفًا مكلفًا لمدير آخر، سيُطلب تأكيد نقل التكليف.</small>
+  <button type="button" className="primary" disabled={disabled} onClick={()=>onAssign(selected,conflicts)}>حفظ تكليف الموظفين ({selected.length})</button></>}
  </fieldset>;
 }
 function EmployeeDirectManagerCell({employee,rows,managers,disabled,onSave}){
@@ -2069,6 +2070,7 @@ return <div className="app"><PlatformNavigation module={module} groups={navigati
    {memberEdit.role==='project_manager'&&<ManagerProjectPicker projects={rows} managerEmail={memberEdit.email} companies={memberEdit.companyMode==='all'?'*':memberEdit.selectedCompanies} mode={memberEdit.projectMode} selected={memberEdit.selectedProjects} disabled={memberBusy} onModeChange={mode=>setMemberEdit(p=>({...p,projectMode:mode}))} onSelectedChange={ids=>setMemberEdit(p=>({...p,selectedProjects:ids}))}/>}
    {memberEdit.role!=='project_manager'&&memberEdit.projectMode==='selected'&&<fieldset className="member-scope-picker"><legend>حدد المشاريع المسموحة</legend>{rows.filter(x=>x.module==='projects'&&(memberEdit.companyMode==='all'||memberEdit.selectedCompanies.includes(x.company))).map(x=><label key={x.id}><input type="checkbox" disabled={memberEdit.role==='admin'} checked={memberEdit.selectedProjects.includes(x.id)} onChange={e=>setMemberEdit(p=>({...p,selectedProjects:e.target.checked?[...p.selectedProjects,x.id]:p.selectedProjects.filter(id=>id!==x.id)}))}/>{x.data.name||x.code||x.id}</label>)}{!rows.some(x=>x.module==='projects')&&<span>لا توجد مشاريع ظاهرة في السجلات.</span>}</fieldset>}
   </div>
+  {memberEdit.role==='projects_director'&&<ManagerEmployeePicker key={memberEdit.original_email+'-supervision'} records={rows} member={memberEdit} disabled={memberBusy} supervisionOnly/>}
   <p style={{marginTop:15}}>تحديد صلاحيات كل نافذة</p>
   <div style={{overflowX:'auto',maxHeight:440,overflowY:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',textAlign:'center'}}><thead><tr><th>القسم</th>{[['view','عرض'],['create','إضافة'],['edit','تعديل'],['delete','حذف'],['approve','اعتماد'],['print','طباعة'],['export','تصدير']].map(([a,l])=><th key={a}>{l}</th>)}</tr></thead><tbody>{financeModules.map(k=><tr key={k} style={{borderBottom:'1px solid #e4e0d5'}}><th style={{textAlign:'right',padding:8}}>{modules[k]?.label||'المطالبات المالية واستحقاقات العملاء'}</th>{['view','create','edit','delete','approve','print','export'].map(action=><td key={action}><input aria-label={(modules[k]?.label||k)+' '+action} type="checkbox" disabled={memberBusy||memberEdit.role==='admin'} checked={memberEdit.role==='admin'||(k==='client_finance'?financePermissions(memberEdit.role,memberEditPermissions,action):permissionChoice(memberEdit.role,memberEditPermissions,k,action))} onChange={e=>setMemberEditPermissions(p=>({...p,[k+':'+action]:e.target.checked}))}/></td>)}</tr>)}</tbody></table></div>
   <h3 style={{color:'#a58a50'}}>صلاحيات إدخال الاستحقاقات الاختيارية</h3><div dir="rtl" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(175px,1fr))",gap:8,margin:"8px 0 16px"}}>{[["monthly_overtime:edit","الساعات الإضافية"],["monthly_absence:edit","أيام الغياب"],["monthly_bonus:edit","المكافآت"],["monthly_allowance:edit","الاستحقاقات الإضافية"],["monthly_deductions:edit","الخصومات الشهرية"],["monthly_submit:approve","إرسال المسير لإدارة المشاريع"]].map(([key,label])=><label key={key} style={{display:'flex',flexDirection:'row',alignItems:'center',justifyContent:'flex-start',gap:8,padding:'9px 12px',border:'1px solid #e4dcc8',borderRadius:8,background:'#faf8f2',minWidth:0,whiteSpace:'normal',fontSize:13,lineHeight:1.5}}><input type="checkbox" style={{width:18,height:18,minWidth:18,maxWidth:18,flex:"0 0 18px",margin:0,accentColor:"#a58a50"}} disabled={memberBusy||memberEdit.role==='admin'} checked={memberEdit.role==='admin'||memberEditPermissions[key]===true} onChange={e=>setMemberEditPermissions(p=>({...p,[key]:e.target.checked}))}/>{label}</label>)}</div><h3 style={{color:'#a58a50'}}>القيود الخاصة</h3>
