@@ -259,6 +259,7 @@ function ERPContent(){const [integrityReport,setIntegrityReport]=useState(null),
 const [newHire,setNewHire]=useState(null);
 const [newHireManagerOpen,setNewHireManagerOpen]=useState(false);
 const [advanceEmployeeSearch,setAdvanceEmployeeSearch]=useState('');
+const [advanceBalanceFilter,setAdvanceBalanceFilter]=useState('all');
 const [cycleProjectSearch,setCycleProjectSearch]=useState('');
 const [linkedFinance,setLinkedFinance]=useState(null);
 const [duesPayment,setDuesPayment]=useState({reference:'',method:'bank'});
@@ -1609,12 +1610,21 @@ return <div className="app"><PlatformNavigation module={module} groups={navigati
 {linkedEmployee&&['leave','advances','warnings','resignations','returns','terminations','leave_dues','settlements'].includes(module)&&<div className="panel" style={{padding:12,marginBottom:12,display:'flex',alignItems:'center',justifyContent:'space-between',gap:12}}><span>عرض السجلات المرتبطة بالموظف: <b>{linkedEmployee.name}</b></span><button type="button" onClick={()=>setLinkedEmployee(null)}>عرض جميع السجلات</button></div>}
 
 {module==='advances'&&(()=>{
- const matchingEmployees=rows.filter(employee=>employee.module==='employees'&&!employee.data?._archived&&(!company||employee.company===company)).filter(employee=>{
+ const searchedEmployees=rows.filter(employee=>employee.module==='employees'&&!employee.data?._archived&&(!company||employee.company===company)).filter(employee=>{
   const source=[employee.data?.name,employee.data?.code,employee.code,employee.data?.identity,employee.data?.project_name,companyDisplayName(employee.company)].join(' ');
   return normalizeSearch(source).includes(normalizeSearch(advanceEmployeeSearch));
  }).sort((a,b)=>companyDisplayName(a.company).localeCompare(companyDisplayName(b.company),'ar')||String(a.data?.name||'').localeCompare(String(b.data?.name||''),'ar'));
  const allAdvances=rows.filter(record=>record.module==='advances'&&!record.data?._deleted&&record.status!=='rejected');
  const allRepayments=rows.filter(record=>record.module==='repayments');
+ const employeeAdvanceBalance=employee=>{
+  const issued=allAdvances.filter(a=>a.data?.employee_id===employee.id&&a.company===employee.company&&a.status==='paid'&&a.data?.paid_at);
+  const ids=new Set(issued.map(a=>a.id));
+  const totalIssued=issued.reduce((sum,a)=>sum+Number(a.data?.amount||0),0);
+  const totalPaid=allRepayments.filter(p=>ids.has(p.data?.advance_id)&&!p.data?._deleted).reduce((sum,p)=>sum+Number(p.data?.amount||0),0);
+  return Math.max(0,Math.round((totalIssued-totalPaid)*100)/100);
+ };
+ const employeesWithBalance=searchedEmployees.filter(e=>employeeAdvanceBalance(e)>0).length;
+ const matchingEmployees=searchedEmployees.filter(e=>advanceBalanceFilter==='all'||(advanceBalanceFilter==='outstanding'?employeeAdvanceBalance(e)>0:employeeAdvanceBalance(e)===0));
  const canCreate=permittedWrite(user||{},'advances');
  const canDelete=['admin','hr'].includes(user?.role)&&canCreate&&permission(user||{},'advances','edit');
  const canOpening=['admin','finance','hr'].includes(user?.role);
@@ -1622,10 +1632,11 @@ return <div className="app"><PlatformNavigation module={module} groups={navigati
   <div className="panel-head" style={{flexWrap:'wrap',gap:8}}><div><h2 style={{marginBottom:4}}>دليل الموظفين وإدارة السلف</h2><small>جميع الموظفين المسجلين ضمن الشركات المسموح بها — إضافة السلفة مباشرة من سجل الموظف</small></div><span>{matchingEmployees.length} موظف · {company?companyDisplayName(company):'جميع الشركات'}</span></div>
   <div style={{padding:'10px 14px',display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>
    <label style={{flex:'1 1 230px'}}>بحث الموظفين<input type="search" value={advanceEmployeeSearch} onChange={e=>setAdvanceEmployeeSearch(e.target.value)} placeholder="اسم الموظف أو رقمه الوظيفي أو الإقامة"/></label>
-   {advanceEmployeeSearch&&<button type="button" onClick={()=>setAdvanceEmployeeSearch('')}>مسح البحث</button>}
+   <label style={{flex:'0 1 260px'}}>حالة رصيد السلف<select aria-label="تصفية الموظفين حسب رصيد السلف" value={advanceBalanceFilter} onChange={e=>setAdvanceBalanceFilter(e.target.value)}><option value="all">جميع الموظفين ({searchedEmployees.length})</option><option value="outstanding">عليهم سلف متبقية ({employeesWithBalance})</option><option value="clear">ليس عليهم سلف متبقية ({searchedEmployees.length-employeesWithBalance})</option></select></label>
+   {(advanceEmployeeSearch||advanceBalanceFilter!=='all')&&<button type="button" onClick={()=>{setAdvanceEmployeeSearch('');setAdvanceBalanceFilter('all')}}>إعادة ضبط الفلاتر</button>}
    <small>اختر الشركة من أعلى الصفحة لتصفية الدليل. السلف المعتمدة والمصروفة تبقى محفوظة في السجل.</small>
   </div>
-  {!matchingEmployees.length?<div className="empty"><Users size={28}/><h3>{loading?'جارٍ تحميل الموظفين…':'لا يوجد موظفون مطابقون'}</h3><p>راجع اختيار الشركة أو نص البحث أو بيانات الموظفين المستوردة.</p></div>:
+  {!matchingEmployees.length?<div className="empty"><Users size={28}/><h3>{loading?'جارٍ تحميل الموظفين…':'لا يوجد موظفون مطابقون'}</h3><p>راجع اختيار الشركة أو نص البحث أو فلتر حالة السلف.</p></div>:
   <>
   <div dir="rtl" role="group" aria-label="التحريك الأفقي لجدول السلف" style={{position:'sticky',top:0,zIndex:5,display:'flex',alignItems:'center',gap:6,justifyContent:'flex-start',padding:'5px 10px',background:'#faf6ed',borderBottom:'1px solid #e4d6bd'}}>
    <span style={{fontSize:11,color:'#755f37',fontWeight:600}}>تحريك الجدول</span>
@@ -1648,7 +1659,7 @@ return <div className="app"><PlatformNavigation module={module} groups={navigati
     const totalIssued=issued.reduce((sum,advance)=>sum+Number(advance.data?.amount||0),0);
     const totalPaid=settled.reduce((sum,payment)=>sum+Number(payment.data?.amount||0),0);
     const openingPaid=settled.filter(payment=>payment.data?._opening_balance===true).reduce((sum,payment)=>sum+Number(payment.data?.amount||0),0);
-    const balance=Math.max(0,Math.round((totalIssued-totalPaid)*100)/100);
+    const balance=employeeAdvanceBalance(employee);
     const drafts=loans.filter(advance=>advance.status==='draft');
     const project=rows.find(record=>record.module==='projects'&&record.id===employee.data?.project_id);
     return <tr key={employee.id}>
