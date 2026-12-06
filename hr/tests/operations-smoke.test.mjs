@@ -2914,3 +2914,21 @@ test('V130: restrictions override payroll and project grants without disabling a
   assert.equal(permission({role:'hr',permissions:{'employees:edit':true,'employees:delete':false}},'employees','delete'),false);
  }
 });
+
+test('enterprise background refresh respects visibility and editing guards',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.ok(ui.includes('if(background&&(syncPaused.current||syncBusy.current||foregroundBusy.current))return;'));
+ assert.ok(ui.includes("if(background&&(syncPaused.current||document.visibilityState!=='visible'))return;"));
+ assert.ok(ui.includes('if(generation!==refreshGeneration.current)return;'));
+ assert.ok(ui.includes('const syncTimer=setInterval(recheck,10000);'));
+ assert.ok(ui.includes("document.removeEventListener('visibilitychange',recheck)"));
+});
+test('enterprise gold refinement is limited to screen presentation',()=>{
+ const css=readFileSync(new URL('../app/globals.css',import.meta.url),'utf8');
+ const section=css.slice(css.indexOf('/* Enterprise gold:'));
+ assert.ok(section.startsWith('/* Enterprise gold:'));
+ assert.ok(section.includes('@media screen'));
+ assert.ok(section.includes('--enterprise-gold:#b39353'));
+ assert.ok(section.includes('.platform-nav-items .nav.active'));
+ assert.ok(!section.includes('display:none'));
+});
