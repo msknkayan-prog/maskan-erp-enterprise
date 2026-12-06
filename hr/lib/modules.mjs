@@ -258,6 +258,12 @@ const safeScope=(raw)=>{
 };
 export function visible(user,row,all=[]){
  if(user.role==='admin')return true;
+ // Explicit company payroll delegation: read scope only, never an approval grant.
+ if(user.role==='project_manager'&&user.projects==='*'&&user.companies&&user.companies!=='*'&&permissionChoices(user.permissions)['company_payroll:view']===true){
+  let scope;try{scope=JSON.parse(user.companies)}catch{return false}
+  if(Array.isArray(scope)&&scope.includes(row.company)&&['payroll','payroll_batches'].includes(row.module))return true;
+ }
+
  if(user.role==='employee')return (row.module==='employees'&&row.id===user.employee_id)||row.data?.employee_id===user.employee_id;
  const companyScope=safeScope(user.companies);
  if(companyScope&&!companyScope.includes(row.company))return false;
