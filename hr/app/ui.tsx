@@ -318,7 +318,7 @@ async function refresh(background=false){
   if(generation!==refreshGeneration.current)return;
   if(res.status===401){location.href='/login';return}
   if(!res.ok)throw Error(d.error||'تعذر تحديث البيانات');
-  if(background&&syncPaused.current)return;
+  if(background&&(syncPaused.current||document.visibilityState!=='visible'))return;
   if(!Array.isArray(d.rows)||!d.user)throw Error('تعذر التحقق من البيانات');
   setRows(d.rows);setUser(d.user);setLastSync(new Date().toISOString());setSyncWarning(false);
  }catch(e){if(generation===refreshGeneration.current){if(background)setSyncWarning(true);else setError(e.message)}}
@@ -327,7 +327,7 @@ async function refresh(background=false){
 useEffect(()=>{
  refresh();
  const recheck=()=>{if(document.visibilityState!=='visible'||syncPaused.current||syncBusy.current||foregroundBusy.current)return;const now=Date.now();if(now-lastBackgroundRefresh.current<2500)return;lastBackgroundRefresh.current=now;refresh(true)};
- const syncTimer=setInterval(recheck,20000);
+ const syncTimer=setInterval(recheck,10000);
  window.addEventListener('focus',recheck);
  document.addEventListener('visibilitychange',recheck);
  return()=>{clearInterval(syncTimer);window.removeEventListener('focus',recheck);document.removeEventListener('visibilitychange',recheck);refreshGeneration.current++}
