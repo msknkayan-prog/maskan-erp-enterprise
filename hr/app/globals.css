@@ -1141,3 +1141,5 @@ body{line-height:1.55}
 @media (prefers-reduced-motion:reduce) { .app .nav,.app button {transition:none!important;} }
 
 @media screen {.app .platform-group-toggle.platform-finance-heading {background:linear-gradient(135deg,#a77f27,#d7bb62)!important;color:#211b0b!important;border-radius:7px;min-height:36px;} .app .platform-group-toggle.platform-finance-heading small {color:#493815;}}
+
+@media screen {.app .platform-brand-row .brand>div:last-child{min-width:0;flex:1}.app .platform-brand-row .brand b{display:block;font-size:15px;line-height:1.65;white-space:normal;overflow-wrap:normal}.app .platform-brand-row .brand small{letter-spacing:.6px;font-size:8px;line-height:1.5}.app .crumb{flex-wrap:wrap;line-height:1.5}}
