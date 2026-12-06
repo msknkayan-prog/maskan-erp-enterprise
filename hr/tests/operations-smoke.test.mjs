@@ -1021,7 +1021,8 @@ test('project editor supports searchable company, name and account-scoped manage
  assert.match(ui,/project-name-entry/);
  assert.match(ui,/إضافة مشروع جديد/);
  assert.match(ui,/aria-label="فلتر مدير المشروع"/);
- assert.match(ui,/members\.filter\(m=>\(m\.role==='project_manager'\|\|isMagdiGeneralManagerAccount\(m\)\)/);
+ assert.match(ui,/members\.filter\(m=>\(m\.role==='project_manager'\|\|isAhmedDirectorAccount\(m\)\|\|isMagdiGeneralManagerAccount\(m\)\)/);
+ assert.match(ui,/const isAhmedDirectorAccount=m=>m\?\.is_active!==false&&m\?\.role==='projects_director'&&m\?\.email===/);
  assert.match(ui,/module==='projects'&&f\.key==='code'/);
  assert.match(ui,/يُولّد تلقائيًا عند الحفظ/);
 });
