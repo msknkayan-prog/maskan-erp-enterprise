@@ -156,9 +156,13 @@ function ManagerProjectPicker({projects,companies,managerEmail,mode,selected,onM
 }
 function ManagerEmployeePicker({records,member,disabled=false,onAssign}){
  const [query,setQuery]=useState('');
+ const [projectFilter,setProjectFilter]=useState('');
+ const [departmentFilter,setDepartmentFilter]=useState('');
+ const [searchMode,setSearchMode]=useState('employee');
+ const [assignmentFilter,setAssignmentFilter]=useState('all');
  const managerEmail=String(member.original_email||'').trim().toLowerCase();
  const allowedCompanies=member.companies==='*'?null:(()=>{try{return JSON.parse(member.companies||'[]')}catch{return []}})();
- const projects=records.filter(r=>r.module==='projects'&&!r.data?._deleted);
+ const projects=records.filter(r=>r.module==='projects'&&!r.data?._deleted&&!r.data?._archived);
  const employees=records.filter(r=>{
   if(r.module!=='employees'||r.data?._archived||r.data?._deleted||!r.data?.project_id)return false;
   if(allowedCompanies&&!allowedCompanies.includes(r.company))return false;
@@ -167,22 +171,37 @@ function ManagerEmployeePicker({records,member,disabled=false,onAssign}){
  });
  const [selected,setSelected]=useState(()=>employees.filter(r=>String(r.data.delegated_manager_email||'').trim().toLowerCase()===managerEmail).map(r=>r.id));
  const normalized=value=>String(value||'').normalize('NFKC').toLowerCase();
+ const departmentOf=r=>String(r.data?.department||'').trim()||'غير محدد';
+ const departments=[...new Set(employees.map(departmentOf))].sort((a,b)=>a.localeCompare(b,'ar'));
+ const projectOptions=projects.filter(p=>employees.some(r=>r.data.project_id===p.id)).sort((a,b)=>String(a.data?.name||'').localeCompare(String(b.data?.name||''),'ar'));
  const matching=employees.filter(r=>{
   const project=projects.find(p=>p.id===r.data.project_id);
-  return normalized([r.data.name,r.data.code,project?.data?.name,r.company].join(' ')).includes(normalized(query));
+  const assigned=String(r.data.delegated_manager_email||'').trim().toLowerCase();
+  if(projectFilter&&r.data.project_id!==projectFilter)return false;
+  if(departmentFilter&&departmentOf(r)!==departmentFilter)return false;
+  if(assignmentFilter==='current'&&assigned!==managerEmail)return false;
+  if(assignmentFilter==='unassigned'&&assigned)return false;
+  if(assignmentFilter==='other'&&(!assigned||assigned===managerEmail))return false;
+  return normalized(searchMode==='project'?[project?.data?.name,project?.code,r.company].join(' '):[r.data.name,r.data.code,r.code].join(' ')).includes(normalized(query));
  });
  const toggle=(id,checked)=>setSelected(old=>checked?[...new Set([...old,id])]:old.filter(item=>item!==id));
  const conflicts=employees.filter(r=>selected.includes(r.id)&&r.data.delegated_manager_email&&String(r.data.delegated_manager_email).toLowerCase()!==managerEmail);
  return <fieldset className="member-project-access" dir="rtl" disabled={disabled}>
   <legend>تحديد الموظفين التابعين لمدير المشروع بالاسم</legend>
   <p>يمكن تخصيص موظفي «المكتب الفني» أو أي مشروع لمدير محدد لمراجعة طلباتهم ومسيرهم. لا يتغير حقل المدير المباشر في سجل الموظف.</p>
-  <label>البحث باسم الموظف أو رقمه أو المشروع<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="اسم الموظف / الرقم الوظيفي / المكتب الفني"/></label>
+  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))',gap:8}}>
+  <label>طريقة البحث<select value={searchMode} onChange={e=>{setSearchMode(e.target.value);setQuery('')}}><option value="employee">باسم الموظف أو رقمه</option><option value="project">باسم المشروع</option></select></label>
+  <label>المشروع<select aria-label="فلترة تخصيص الموظفين حسب المشروع" value={projectFilter} onChange={e=>setProjectFilter(e.target.value)}><option value="">جميع المشاريع</option>{projectOptions.map(p=><option value={p.id} key={p.id}>{p.data?.name||p.code} — {p.company}</option>)}</select></label>
+  <label>القسم<select aria-label="فلترة تخصيص الموظفين حسب القسم" value={departmentFilter} onChange={e=>setDepartmentFilter(e.target.value)}><option value="">جميع الأقسام</option>{departments.map(d=><option key={d} value={d}>{d}</option>)}</select></label>
+  <label>حالة التكليف<select value={assignmentFilter} onChange={e=>setAssignmentFilter(e.target.value)}><option value="all">الجميع</option><option value="current">مكلّف لهذا المدير</option><option value="unassigned">بدون تكليف مستقل</option><option value="other">مكلّف لمدير آخر</option></select></label>
+  </div>
+  <label>البحث<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder={searchMode==='project'?'اسم المشروع أو رمزه':'اسم الموظف أو الرقم الوظيفي'}/></label>
   <div className="member-scope-actions"><span>المختارون {selected.length} من {employees.length} · نتائج البحث {matching.length}</span>
    <button type="button" disabled={!matching.length} onClick={()=>setSelected(old=>[...new Set([...old,...matching.map(r=>r.id)])])}>تحديد النتائج</button>
    <button type="button" disabled={!matching.length} onClick={()=>setSelected(old=>old.filter(id=>!matching.some(r=>r.id===id)))}>إلغاء تحديد النتائج</button>
   </div>
   <div className="member-project-list" role="group" aria-label="الموظفون المكلف بهم مدير المشروع" style={{maxHeight:280}}>
-   {matching.map(r=>{const project=projects.find(p=>p.id===r.data.project_id);const assigned=String(r.data.delegated_manager_email||'').trim().toLowerCase();return <label className="member-project-option" key={r.id}><input type="checkbox" checked={selected.includes(r.id)} onChange={e=>toggle(r.id,e.target.checked)}/><span><strong>{r.data.name||'موظف بلا اسم'} · {r.data.code||'—'}</strong><small>{project?.data?.name||'—'} · {r.company}{assigned&&assigned!==managerEmail?' · مكلّف لمدير آخر':''}</small></span></label>})}
+   {matching.map(r=>{const project=projects.find(p=>p.id===r.data.project_id);const assigned=String(r.data.delegated_manager_email||'').trim().toLowerCase();return <label className="member-project-option" key={r.id}><input type="checkbox" checked={selected.includes(r.id)} onChange={e=>toggle(r.id,e.target.checked)}/><span><strong>{r.data.name||'موظف بلا اسم'} · {r.data.code||'—'}</strong><small>{project?.data?.name||'—'} · {r.company} · {departmentOf(r)} · المدير المباشر: {r.data.manager||'غير محدد'}{assigned&&assigned!==managerEmail?' · مكلّف لمدير آخر':assigned===managerEmail?' · مكلّف لهذا المدير':''}</small></span></label>})}
    {!matching.length&&<p>لا توجد أسماء مطابقة في نطاق شركات المدير. راجع البحث أو بيانات المشروع في سجل الموظفين.</p>}
   </div>
   <small>يظل تكليف الموظفين الحالي محفوظًا إلى أن تضغط «حفظ تكليف الموظفين». إذا اخترت موظفًا مكلفًا لمدير آخر، سيُطلب تأكيد نقل التكليف.</small>
