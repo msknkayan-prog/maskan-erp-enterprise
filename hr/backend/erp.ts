@@ -343,6 +343,7 @@ if(body.action==='assign_project_manager'){
  const result=await db.batch(statements);
  if(result.slice(0,-1).some((item:any)=>item?.meta?.changes!==1))throw Error('تعذر تحديث المشروع أو الصلاحيات؛ أعد تحديث الصفحة');
  return json({ok:true,manager_name:updated.manager_name,project_id:projectId,employees_linked:affected.length});
+}
 if(body.action==='assign_manager_employees'){
  if(u.role!=='admin')throw Error('403');
  const email=String(body.email||'').trim().toLowerCase();
@@ -385,7 +386,6 @@ if(body.action==='assign_manager_employees'){
  const applied=await db.batch(statements);
  if(applied.slice(0,-1).some((result:any)=>result?.meta?.changes!==1))throw Error('تغير أحد الموظفين أثناء الحفظ؛ حدّث السجل وأعد المحاولة');
  return json({ok:true,changed:changes.length,selected:ids.length});
-}
 }
 if(body.action==='onboard_project_manager'){
  if(u.role!=='admin')throw Error('403');
