@@ -116,7 +116,11 @@ if(mod==='integrity_report'){
  return json({ok:true,generated_at:new Date().toISOString(),counts:{projects:projects.length,employees:employees.length,directory:directory.length,requests:requests.length,payroll:payrolls.length,batches:batches.length},issues,issue_count:issues.length,truncated:issues.length===500});
 }
 if(mod==='members'){if(u.role!=='admin')throw Error('403');return json({rows:(await db.prepare('SELECT m.*, EXISTS(SELECT 1 FROM auth.users a WHERE lower(a.email)=lower(m.email)) AS auth_ready, EXISTS(SELECT 1 FROM auth.users a WHERE lower(a.email)=lower(m.email) AND a.email_confirmed_at IS NOT NULL) AS auth_confirmed FROM members m ORDER BY m.email').all()).results});}
-const all=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMIT 10000').all()).results.map(parse);const rows=all.filter((r:any)=>!r.data?._deleted&&(modules as any)[r.module]&&permittedRead(u,r.module)&&(visible(u,r,all)||(r.module==='employees'&&u.role==='project_manager'&&u.projects==='*'&&u.companies&&u.companies!=='*'&&permission(u,'company_employees','view')&&(typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{})['company_employees:view']===true&&JSON.parse(u.companies).includes(r.company)))).map((r:any)=>{if(r.module==='payroll_batches'&&!permittedRead(u,'payroll'))return {id:r.id,module:r.module,company:r.company,status:r.status,updated_at:r.updated_at,data:{month:r.data?.month}};
+const all=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMIT 10000').all()).results.map(parse);const rows=all.filter((r:any)=>!r.data?._deleted&&(modules as any)[r.module]&&permittedRead(u,r.module)&&(visible(u,r,all)||(r.module==='employees'&&u.role==='project_manager'&&u.projects==='*'&&u.companies&&u.companies!=='*'&&permission(u,'company_employees','view')&&(typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{})['company_employees:view']===true&&JSON.parse(u.companies).includes(r.company)))).map((r:any)=>{
+ if(u.role==='project_manager'&&['payroll','payroll_batches','leave','advances','resignations'].includes(r.module)){
+  r={...r,assigned_for_review:visible(u,r,all,true)};
+ }
+ if(r.module==='payroll_batches'&&!permittedRead(u,'payroll'))return {id:r.id,module:r.module,company:r.company,status:r.status,updated_at:r.updated_at,data:{month:r.data?.month}};
 if(!permission(u,'salary_data','view')){if(r.module==='employees'){const allowed=['name','code','job','department','project_id','manager','direct_manager_id','working_company','employment_status','nationality','gender','hire_date','contract_start','contract_expiry','iqama_expiry','sponsorship','sponsor_company'];return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.includes(k)))};}if(u.role==='hr'&&isRequestStageActor(u,'hr')&&['advances','repayments'].includes(r.module)&&permission(u,r.module,'view')){
  const allowed=r.module==='advances'?['employee_id','amount','date','installments','monthly_deduction','installment_amount','first_month','schedule_mode','notes','document_no','paid_at','remaining_installments','deferred_months']:['advance_id','amount','date','code','payroll_month','payroll_reference','method','notes','_opening_balance'];
  return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.includes(k)))};
@@ -134,7 +138,7 @@ if(body.action==='monthly_inputs_list'||body.action==='monthly_inputs_save'){
  const all=(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','payroll','payroll_batches')").all()).results.map(parse);
  const requestedMonth=String(body.month||saudiDate().slice(0,7));if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(requestedMonth))throw Error('شهر غير صالح');
  const batches=new Map(all.filter(r=>r.module==='payroll_batches'&&!r.data?._deleted&&r.data?.month===requestedMonth&&visible(u,r,all)).map(r=>[r.id,r]));
- const rows=all.filter(r=>r.module==='payroll'&&!r.data?.excluded&&!r.data?._deleted&&batches.has(r.data.batch_id)&&visible(u,r,all)).filter(r=>{
+ const rows=all.filter(r=>r.module==='payroll'&&!r.data?.excluded&&!r.data?._deleted&&batches.has(r.data.batch_id)&&visible(u,r,all,true)).filter(r=>{
  const emp=all.find(e=>e.module==='employees'&&e.id===r.data.employee_id);
  return !!emp&&!emp.data?._deleted&&!emp.data?._archived&&visible(u,emp,all);
  });
@@ -376,7 +380,7 @@ if(body.action==='assign_manager_employees'){
   else delete updated.delegated_manager_email;
   changes.push({row,updated,from:previous,to:wants?email:''});
  }
- if(conflicts.length&&!body.confirm_reassign)throw Error('يوجد موظفون مكلفون لمدير آخر؛ أكد نقل التكليف أولًا: '+conflicts.slice(0,4).join('، '));
+ if(conflicts.length)throw Error('يوجد موظفون مكلفون لمدير آخر؛ ألغِ التكليف السابق قبل الإضافة: '+conflicts.slice(0,4).join('، '));
  if(changes.length>1000)throw Error('عدد تغييرات التكليف كبير؛ قسّم العملية إلى دفعات أصغر');
  if(!changes.length)return json({ok:true,changed:0,selected:ids.length});
  const statements=changes.map(change=>db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='employees' AND revision=?")
@@ -1039,14 +1043,14 @@ if(routedRequest&&details.employee_id&&(current==='draft'||current==='project_ma
  const projectRecord=projectId?(mod==='advances'?await db.prepare("SELECT id,company,data FROM records WHERE id=? AND module='projects'").bind(projectId).first<any>():await db.prepare("SELECT id,company,data FROM records WHERE id=? AND module='projects' AND company=?").bind(projectId,old.company).first<any>()):null;
  if(!projectRecord&&!allowUnassignedAdvance)throw Error('مشروع الموظف غير موجود');
  const projectData=projectRecord?JSON.parse(projectRecord.data||'{}'):{};
- if(mod==='advances'&&projectRecord&&(projectData._deleted||projectData._archived||!visible(u,parse({...projectRecord,module:'projects'}),[])))throw Error('المشروع غير نشط أو خارج نطاق صلاحياتك');
+ if(mod==='advances'&&projectRecord&&(projectData._deleted||projectData._archived||!visible(u,parse({...projectRecord,module:'projects'}),[parse({...employeeRecord,module:'employees'})])))throw Error('المشروع غير نشط أو خارج نطاق صلاحياتك');
  if(mod==='advances'&&decision==='approve'){
   if(!projectRecord)details.project_assignment_exception={reason:projectId?'missing_project_reference':'unassigned_project',original_project_id:projectId,actor:u.email,at:now,requires_cost_center_review:true};
   else delete details.project_assignment_exception;
  }
  // Approval follows the employee's explicitly assigned direct manager, independently of the project manager.
- const managerEmail=String(employeeData.manager_email||details.direct_manager?.email||'').trim().toLowerCase();
- const managerName=String(employeeData.manager||details.direct_manager?.name||'').trim();
+ const managerEmail=String(employeeData.delegated_manager_email||employeeData.manager_email||employeeData.supervisor_account||details.direct_manager?.email||'').trim().toLowerCase();
+ const managerName=employeeData.delegated_manager_email?'':String(employeeData.manager||details.direct_manager?.name||'').trim();
  const adminOverride=u.role==='admin'&&u.is_active!==false;
  if(!managerEmail&&!adminOverride)throw Error('المدير المباشر للموظف لا يمتلك بريد اعتماد محدداً؛ حدّث سجل الموظف');
  const manager=managerEmail?await db.prepare('SELECT email,role,is_active,companies,projects,username FROM members WHERE lower(email)=?').bind(managerEmail).first<any>():null;
@@ -1055,7 +1059,7 @@ if(routedRequest&&details.employee_id&&(current==='draft'||current==='project_ma
   let scope:any=[];try{scope=JSON.parse(manager.companies)}catch{}
   if(!Array.isArray(scope)||!scope.includes(mod==='advances'?employeeRecord.company:old.company))throw Error('المدير المباشر لا يملك صلاحية شركة الموظف');
  }
- if(!adminOverride&&manager?.role==='project_manager'&&manager.projects&&manager.projects!=='*'){
+ if(!adminOverride&&!employeeData.delegated_manager_email&&manager?.role==='project_manager'&&manager.projects&&manager.projects!=='*'){
   let scope:any=[];try{scope=JSON.parse(manager.projects)}catch{}
   if(!Array.isArray(scope)||!scope.includes(projectId))throw Error('المدير المباشر لا يملك صلاحية مشروع الموظف');
  }

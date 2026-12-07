@@ -256,10 +256,10 @@ const safeScope=(raw)=>{
  if(raw==='*'||raw===null||raw===undefined||raw==='')return null;
  try{const parsed=typeof raw==='string'?JSON.parse(raw):raw;return Array.isArray(parsed)&&parsed.every(id=>typeof id==='string')?parsed:[];}catch{return []}
 };
-export function visible(user,row,all=[]){
+export function visible(user,row,all=[],reviewOnly=false){
  if(user.role==='admin')return true;
  // Explicit company payroll delegation: read scope only, never an approval grant.
- if(user.role==='project_manager'&&user.projects==='*'&&user.companies&&user.companies!=='*'&&permissionChoices(user.permissions)['company_payroll:view']===true){
+ if(!reviewOnly&&user.role==='project_manager'&&user.projects==='*'&&user.companies&&user.companies!=='*'&&permissionChoices(user.permissions)['company_payroll:view']===true){
   let scope;try{scope=JSON.parse(user.companies)}catch{return false}
   if(Array.isArray(scope)&&scope.includes(row.company)&&['payroll','payroll_batches'].includes(row.module))return true;
  }
@@ -267,9 +267,9 @@ export function visible(user,row,all=[]){
  if(user.role==='employee')return (row.module==='employees'&&row.id===user.employee_id)||row.data?.employee_id===user.employee_id;
  const companyScope=safeScope(user.companies);
  if(companyScope&&!companyScope.includes(row.company))return false;
- if(isRequestFinanceActor(user)&&['leave','advances'].includes(row.module)&&['finance','approved','finance_approved','paid'].includes(row.status))return true;
- if(isRequestFinanceActor(user)&&row.module==='employees'&&all.some(r=>['leave','advances'].includes(r.module)&&['finance','approved','finance_approved','paid'].includes(r.status)&&r.company===row.company&&r.data?.employee_id===row.id))return true;
- if(user.role==='project_manager'&&user.employee_id&&(row.module==='employees'&&row.id===user.employee_id||['leave','advances','resignations','returns'].includes(row.module)&&row.data?.employee_id===user.employee_id))return true;
+ if(!reviewOnly&&isRequestFinanceActor(user)&&['leave','advances'].includes(row.module)&&['finance','approved','finance_approved','paid'].includes(row.status))return true;
+ if(!reviewOnly&&isRequestFinanceActor(user)&&row.module==='employees'&&all.some(r=>['leave','advances'].includes(r.module)&&['finance','approved','finance_approved','paid'].includes(r.status)&&r.company===row.company&&r.data?.employee_id===row.id))return true;
+ if(!reviewOnly&&user.role==='project_manager'&&user.employee_id&&(row.module==='employees'&&row.id===user.employee_id||['leave','advances','resignations','returns'].includes(row.module)&&row.data?.employee_id===user.employee_id))return true;
  if(row.module==='project_managers'&&user.role==='project_manager')return String(row.data?.email||'').trim().toLowerCase()===String(user.email||'').trim().toLowerCase();
  const projectScope=safeScope(user.projects);
  const isPayroll=['payroll','payroll_batches'].includes(row.module);
@@ -278,7 +278,7 @@ export function visible(user,row,all=[]){
   const employee=row.module==='employees'?row:all.find(e=>e.module==='employees'&&e.id===row.data?.employee_id);
   const delegated=String(employee?.data?.delegated_manager_email||'').trim().toLowerCase();
   if(user.role==='project_manager'&&['leave','advances','resignations'].includes(row.module)&&row.data?.employee_id){
-    const direct=String(employee?.data?.manager_email||employee?.data?.supervisor_account||row.data?.direct_manager?.email||'').trim().toLowerCase();
+    const direct=delegated||String(employee?.data?.manager_email||employee?.data?.supervisor_account||row.data?.direct_manager?.email||'').trim().toLowerCase();
     return Boolean(direct&&direct===accountEmail);
    }
    if(row.module==='employees'&&user.role==='project_manager'){

@@ -186,7 +186,7 @@ function ManagerEmployeePicker({records,member,disabled=false,onAssign,supervisi
   return normalized(searchMode==='project'?[project?.data?.name,project?.code,r.company].join(' '):[r.data.name,r.data.code,r.code].join(' ')).includes(normalized(query));
  });
  const toggle=(id,checked)=>setSelected(old=>checked?[...new Set([...old,id])]:old.filter(item=>item!==id));
- const conflicts=employees.filter(r=>selected.includes(r.id)&&r.data.delegated_manager_email&&String(r.data.delegated_manager_email).toLowerCase()!==managerEmail);
+ const selectable=matching.filter(r=>!r.data.delegated_manager_email||String(r.data.delegated_manager_email).trim().toLowerCase()===managerEmail);
  return <fieldset className="member-project-access" dir="rtl" disabled={disabled}>
   <legend>{supervisionOnly?'الموظفون المرتبطون بالمشاريع المختارة':'تحديد الموظفين التابعين لمدير المشروع بالاسم'}</legend>
   <p>{supervisionOnly?'معاينة نطاق الإشراف حسب الشركات والمشاريع المختارة. لا يغيّر العرض المدير المباشر أو مسؤول اعتماد الرواتب.':'يمكن تخصيص موظفي «المكتب الفني» أو أي مشروع لمدير محدد لمراجعة طلباتهم ومسيرهم. لا يتغير حقل المدير المباشر في سجل الموظف.'}</p>
@@ -198,15 +198,15 @@ function ManagerEmployeePicker({records,member,disabled=false,onAssign,supervisi
   </div>
   <label>البحث<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder={searchMode==='project'?'اسم المشروع أو رمزه':'اسم الموظف أو الرقم الوظيفي'}/></label>
   {supervisionOnly?<p>الموظفون ضمن نطاق الإشراف: {employees.length} · نتائج البحث: {matching.length}</p>:<div className="member-scope-actions"><span>المختارون {selected.length} من {employees.length} · نتائج البحث {matching.length}</span>
-   <button type="button" disabled={!matching.length} onClick={()=>setSelected(old=>[...new Set([...old,...matching.map(r=>r.id)])])}>تحديد النتائج</button>
+   <button type="button" disabled={!selectable.length} onClick={()=>setSelected(old=>[...new Set([...old,...selectable.map(r=>r.id)])])}>تحديد النتائج</button>
    <button type="button" disabled={!matching.length} onClick={()=>setSelected(old=>old.filter(id=>!matching.some(r=>r.id===id)))}>إلغاء تحديد النتائج</button>
   </div>}
   <div className="member-project-list" role="group" aria-label="الموظفون المكلف بهم مدير المشروع" style={{maxHeight:280}}>
-   {matching.map(r=>{const project=projects.find(p=>p.id===r.data.project_id);const assigned=String(r.data.delegated_manager_email||'').trim().toLowerCase();return <label className="member-project-option" key={r.id}>{!supervisionOnly&&<input type="checkbox" checked={selected.includes(r.id)} onChange={e=>toggle(r.id,e.target.checked)}/>}<span><strong>{r.data.name||'موظف بلا اسم'} · {r.data.code||'—'}</strong><small>{project?.data?.name||'—'} · {r.company} · {departmentOf(r)} · المدير المباشر: {r.data.manager||'غير محدد'}{assigned&&assigned!==managerEmail?' · مكلّف لمدير آخر':assigned===managerEmail?' · مكلّف لهذا المدير':''}</small></span></label>})}
+   {matching.map(r=>{const project=projects.find(p=>p.id===r.data.project_id);const assigned=String(r.data.delegated_manager_email||'').trim().toLowerCase();return <label className="member-project-option" key={r.id}>{!supervisionOnly&&<input type="checkbox" disabled={!!assigned&&assigned!==managerEmail} checked={selected.includes(r.id)} onChange={e=>toggle(r.id,e.target.checked)}/>}<span><strong>{r.data.name||'موظف بلا اسم'} · {r.data.code||'—'}</strong><small>{project?.data?.name||'—'} · {r.company} · {departmentOf(r)} · المدير المباشر: {r.data.manager||'غير محدد'}{assigned&&assigned!==managerEmail?' · مكلّف لمدير آخر':assigned===managerEmail?' · مكلّف لهذا المدير':''}</small></span></label>})}
    {!matching.length&&<p>لا توجد أسماء مطابقة في نطاق شركات المدير. راجع البحث أو بيانات المشروع في سجل الموظفين.</p>}
   </div>
-  {!supervisionOnly&&<><small>يظل تكليف الموظفين الحالي محفوظًا إلى أن تضغط «حفظ تكليف الموظفين». إذا اخترت موظفًا مكلفًا لمدير آخر، سيُطلب تأكيد نقل التكليف.</small>
-  <button type="button" className="primary" disabled={disabled} onClick={()=>onAssign(selected,conflicts)}>حفظ تكليف الموظفين ({selected.length})</button></>}
+  {!supervisionOnly&&<><small>يظل تكليف الموظفين الحالي محفوظًا إلى أن تضغط «حفظ تكليف الموظفين». إذا اخترت موظفًا مكلفًا لمدير آخر، يجب إلغاء تكليفه السابق أولًا.</small>
+  <button type="button" className="primary" disabled={disabled} onClick={()=>onAssign(selected)}>حفظ تكليف الموظفين ({selected.length})</button></>}
  </fieldset>;
 }
 function EmployeeDirectManagerCell({employee,rows,managers,disabled,onSave}){
@@ -927,7 +927,7 @@ const cycleRowIncluded=row=>!row.data?.excluded&&!row.data?._deleted&&cycleRowSh
 const visibleCyclePayroll=cyclePayroll.filter(r=>visibleCycleIds.has(r.data?.batch_id)&&cycleRowShouldShow(r));
 const cycleBatchFor=row=>cycleBatches.find(b=>b.id===row.data?.batch_id);
 const payrollManagedBatch=cycleBatches.find(b=>b.id===payrollManageBatchId);
-const payrollManagedRows=payrollManagedBatch?cyclePayroll.filter(row=>row.data.batch_id===payrollManagedBatch.id&&cycleRowShouldShow(row)):[];
+const payrollManagedRows=payrollManagedBatch?cyclePayroll.filter(row=>row.data.batch_id===payrollManagedBatch.id&&cycleRowShouldShow(row)&&(user?.role!=='project_manager'||row.assigned_for_review===true)):[];
 const payrollManagedIncluded=payrollManagedRows.filter(cycleRowIncluded);
  const payrollManagedFilteredRows=payrollManagedRows.filter(row=>payrollEmployeeMatches(row,payrollListedSearch));
 const payrollManagedReviewed=payrollManagedIncluded.filter(row=>row.data.split_confirmed).length;
@@ -1234,8 +1234,8 @@ const pendingRequestTypes=['scheduled_deductions','leave','advances','payroll_ba
 const accessiblePendingTypes=pendingRequestTypes.filter(k=>user&&permittedRead(user,k));
 const approvalStages=[{id:'project_manager',label:'المدير المباشر\nإعداد واعتماد الطلب'},{id:'projects_director',label:'إدارة المشاريع\nمجدي محجوب'},{id:'hr',label:'شؤون الموظفين\nم. محمد يوسف'}];
  const approvalStateIndex=stage=>stage==='approved'||stage==='paid'?approvalStages.length:stage==='draft'?0:Math.max(0,approvalStages.findIndex(x=>x.id===stage));
- const requestCanApprove=(row)=>row.module==='scheduled_deductions'?permission(user||{},row.module,'approve')&&(row.status==='draft'?['admin','projects_director'].includes(user?.role):(row.status==='finance'||row.status==='approved'&&!row.data?.finance_approval_at)&&isRequestFinanceActor(user)):['leave','advances','resignations'].includes(row.module)?row.status==='draft'?permittedWrite(user||{},row.module):row.status==='project_manager'?(user?.role==='admin'||String(user?.email||'').toLowerCase()===String(rows.find(e=>e.module==='employees'&&e.id===row.data?.employee_id)?.data?.manager_email||row.data?.direct_manager?.email||'').toLowerCase()):row.status==='finance'?['admin','hr'].includes(user?.role):user?.role==='admin'||isRequestStageActor(user,row.status):user?.role==='admin'||row.status==='draft'&&permittedWrite(user||{},row.module)||row.status===user?.role;
- const requestVisibleInInbox=(r)=>user?.role!=='project_manager'||r.module==='payroll_batches'&&r.status==='manager_review'||['draft','project_manager'].includes(r.status)||isRequestFinanceActor(user)&&(r.module==='advances'&&['approved','finance_approved','finance'].includes(r.status)||r.module==='leave'&&r.status==='finance');
+ const requestCanApprove=(row)=>row.module==='scheduled_deductions'?permission(user||{},row.module,'approve')&&(row.status==='draft'?['admin','projects_director'].includes(user?.role):(row.status==='finance'||row.status==='approved'&&!row.data?.finance_approval_at)&&isRequestFinanceActor(user)):['leave','advances','resignations'].includes(row.module)?row.status==='draft'?(row.assigned_for_review!==false&&permittedWrite(user||{},row.module)):row.status==='project_manager'?(user?.role==='admin'||(user?.role==='project_manager'?row.assigned_for_review===true:String(user?.email||'').toLowerCase()===String(rows.find(e=>e.module==='employees'&&e.id===row.data?.employee_id)?.data?.manager_email||row.data?.direct_manager?.email||'').toLowerCase())):row.status==='finance'?['admin','hr'].includes(user?.role):user?.role==='admin'||isRequestStageActor(user,row.status):user?.role==='admin'||row.status==='draft'&&permittedWrite(user||{},row.module)||row.status===user?.role;
+ const requestVisibleInInbox=(r)=>user?.role!=='project_manager'||(r.assigned_for_review!==false&&(r.module==='payroll_batches'&&r.status==='manager_review'||['draft','project_manager'].includes(r.status)))||isRequestFinanceActor(user)&&(r.module==='advances'&&['approved','finance_approved','finance'].includes(r.status)||r.module==='leave'&&r.status==='finance');
  const pendingStages=['draft','returned','project_manager','projects_director','hr','finance','manager_review','projects_review','finance_review','finance_approved'];
  const isAdvancePendingPayout=r=>r.module==='advances'&&['approved','finance_approved'].includes(r.status)&&!r.data?.paid_at&&!r.data?._deleted;
 const pendingRecordIndex=new Map(rows.map(r=>[r.id,r]));
@@ -2061,10 +2061,9 @@ return <div className="app"><PlatformNavigation module={module} groups={navigati
    <label>نطاق الشركات<select disabled={memberEdit.role==='admin'} value={memberEdit.companyMode} onChange={e=>setMemberEdit(p=>({...p,companyMode:e.target.value}))}><option value="all">جميع الشركات</option><option value="selected">شركات محددة</option></select></label>
    {memberEdit.companyMode==='selected'&&<fieldset className="member-scope-picker"><legend>حدد الشركات المسموحة</legend>{companies.map(c=><label key={c}><input type="checkbox" disabled={memberEdit.role==='admin'} checked={memberEdit.selectedCompanies.includes(c)} onChange={e=>setMemberEdit(p=>({...p,selectedCompanies:e.target.checked?[...p.selectedCompanies,c]:p.selectedCompanies.filter(x=>x!==c)}))}/>{c}</label>)}</fieldset>}
    {memberEdit.role!=='project_manager'&&<label>نطاق المشاريع<select disabled={memberEdit.role==='admin'} value={memberEdit.projectMode} onChange={e=>setMemberEdit(p=>({...p,projectMode:e.target.value}))}><option value="all">جميع المشاريع</option><option value="selected">مشاريع محددة</option></select></label>}
-   {memberEdit.role==='project_manager'&&<ManagerEmployeePicker key={memberEdit.original_email} records={rows} member={memberEdit} disabled={memberBusy||memberEdit.email!==memberEdit.original_email} onAssign={async(ids,conflicts)=>{
-    if(conflicts.length&&!window.confirm('يوجد '+conflicts.length+' موظف مكلّف لمدير آخر. هل تؤكد نقل مسؤولية اعتماد طلباتهم ومسيرهم إلى هذا المدير؟'))return;
+   {memberEdit.role==='project_manager'&&<ManagerEmployeePicker key={memberEdit.original_email} records={rows} member={memberEdit} disabled={memberBusy||memberEdit.email!==memberEdit.original_email} onAssign={async(ids)=>{
     setMemberBusy(true);
-    try{const result=await post({module:'employees',action:'assign_manager_employees',email:memberEdit.original_email,employee_ids:ids,confirm_reassign:conflicts.length>0});await refresh();notify('تم حفظ تكليف '+result.selected+' موظف وتحديث '+result.changed+' سجلًا');}
+    try{const result=await post({module:'employees',action:'assign_manager_employees',email:memberEdit.original_email,employee_ids:ids});await refresh();notify('تم حفظ تكليف '+result.selected+' موظف وتحديث '+result.changed+' سجلًا');}
     catch(error){notify(error.message||'تعذر حفظ تكليف الموظفين')}finally{setMemberBusy(false)}
    }}/>}
    {memberEdit.role==='project_manager'&&<ManagerProjectPicker projects={rows} managerEmail={memberEdit.email} companies={memberEdit.companyMode==='all'?'*':memberEdit.selectedCompanies} mode={memberEdit.projectMode} selected={memberEdit.selectedProjects} disabled={memberBusy} onModeChange={mode=>setMemberEdit(p=>({...p,projectMode:mode}))} onSelectedChange={ids=>setMemberEdit(p=>({...p,selectedProjects:ids}))}/>}

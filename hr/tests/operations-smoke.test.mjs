@@ -110,7 +110,7 @@ test('Magdi onboarding and project approval preserve the general manager role in
  assert.match(backend,/const adminMagdi=isMagdiGeneralManagerAccount\(existing,name\)/);
  assert.match(backend,/\}else if\(!adminMagdi\)\{/);
  assert.match(backend,/isAuthorizedProjectManagerAccount\(manager,data\.manager_name/);
- assert.match(backend,/const managerEmail=String\(employeeData\.manager_email/);
+ assert.match(backend,/const managerEmail=String\(employeeData\.delegated_manager_email\|\|employeeData\.manager_email/);
  assert.match(backend,/if\(!adminMagdi&&manager\.projects!=='\*'/);
 });
 
@@ -850,10 +850,10 @@ test('request workflow requires an assigned active manager before routing and ch
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.match(backend,/current==='draft'\|\|current==='project_manager'/);
  assert.match(backend,/المدير المباشر للموظف لا يمتلك بريد اعتماد/);
- assert.match(backend,/const managerEmail=String\(employeeData\.manager_email/);
+ assert.match(backend,/const managerEmail=String\(employeeData\.delegated_manager_email\|\|employeeData\.manager_email/);
  assert.match(backend,/current==='project_manager'/);
  assert.match(backend,/هذا الطلب بانتظار اعتماد المدير المباشر المحدد/);
- assert.match(backend,/const managerEmail=String\(employeeData\.manager_email/);
+ assert.match(backend,/const managerEmail=String\(employeeData\.delegated_manager_email\|\|employeeData\.manager_email/);
  assert.match(ui,/module==='projects'&&f\.key==='manager_email'/);
  assert.match(ui,/directManagerChoices\(rows,members,edit\.company\)/);
 });
@@ -878,7 +878,7 @@ test('the deployed shared visibility rule restricts managers to their assigned p
 });
 test('named employee delegation overrides project owner for both visibility rules, including technical office and payroll',async()=>{
  const project={id:'technical',module:'projects',company:'مسكن الكيان',data:{name:'المكتب الفني',manager_email:'owner@example.test'}};
- const delegated={id:'worker1',module:'employees',company:'مسكن الكيان',data:{name:'موظف المكتب الفني',project_id:'technical',delegated_manager_email:'new@example.test',manager_email:'new@example.test'}};
+ const delegated={id:'worker1',module:'employees',company:'مسكن الكيان',data:{name:'موظف المكتب الفني',project_id:'technical',delegated_manager_email:'new@example.test',manager_email:'owner@example.test'}};
  const legacy={id:'worker2',module:'employees',company:'مسكن الكيان',data:{name:'موظف آخر',project_id:'technical',manager_email:'owner@example.test'}};
  const request={id:'leave1',module:'leave',company:'مسكن الكيان',data:{employee_id:delegated.id,project_id:project.id}};
  const salary={id:'pay1',module:'payroll',company:'مسكن الكيان',data:{employee_id:delegated.id,project_id:project.id,batch_id:'batch1'}};
@@ -890,8 +890,11 @@ test('named employee delegation overrides project owner for both visibility rule
   const {visible}=await import(modulePath);
   for(const record of [project,delegated,salary,batch])assert.equal(visible(newManager,record,rows),true,modulePath+' '+record.module);
   assert.equal(visible(newManager,request,rows),true,modulePath+' request follows employee direct manager');
-  for(const record of [delegated,salary,batch])assert.equal(visible(owner,record,rows),false,modulePath+' '+record.module);
+  for(const record of [salary,batch])assert.equal(visible(owner,record,rows),false,modulePath+' '+record.module);
   assert.equal(visible(owner,request,rows),false,modulePath+' project owner cannot approve a different employee direct manager request');
+  const observer={...owner,employee_id:delegated.id,companies:JSON.stringify([project.company]),projects:'*',permissions:{'company_payroll:view':true}};
+  assert.equal(visible(observer,salary,rows),true);
+  for(const item of [salary,batch,request])assert.equal(visible(observer,item,rows,true),false);
   assert.equal(visible(owner,legacy,rows),true,modulePath+' legacy worker');
   assert.equal(visible({...newManager,companies:'["رياح الاعمار"]'},request,rows),false,'company isolation');
  }
@@ -1040,7 +1043,7 @@ test('inactive employees do not appear in current payroll preview or draft roste
  assert.match(ui,/const payrollEmployeeIsActive=id=>/);
  assert.match(ui,/const visibleCyclePayroll=cyclePayroll\.filter\(r=>visibleCycleIds\.has\(r\.data\?\.batch_id\)&&cycleRowShouldShow\(r\)\)/);
  assert.match(ui,/const cycleRowShouldShow=row=>\{[^\n]*\(batch\?\.status==='paid'\|\|payrollEmployeeIsActive\(row\.data\?\.employee_id\)\)/);
- assert.match(ui,/const payrollManagedRows=payrollManagedBatch\?cyclePayroll\.filter\(row=>row\.data\.batch_id===payrollManagedBatch\.id&&cycleRowShouldShow\(row\)\):\[\];/);
+ assert.match(ui,/const payrollManagedRows=payrollManagedBatch\?cyclePayroll\.filter\(row=>row\.data\.batch_id===payrollManagedBatch\.id&&cycleRowShouldShow\(row\)&&\(user\?\.role!=='project_manager'\|\|row\.assigned_for_review===true\)\):\[\];/);
  assert.match(ui,/inCount\.every\(r=>\(b\.status==='paid'\|\|payrollEmployeeIsActive\(r\.data\.employee_id\)\)&&/);
  assert.match(ui,/const payrollManagedIncluded=payrollManagedRows\.filter\(cycleRowIncluded\)/);
 });
@@ -1689,7 +1692,7 @@ test('project manager may also be verified HR approver without changing the acco
  assert.equal(isAuthorizedProjectManagerAccount({...manager,is_active:false}),false);
  const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  assert.match(erp,/const isManager=actorEmail===managerEmail/);
- assert.match(erp,/!adminOverride&&manager\?\.role==='project_manager'&&manager.projects/);
+ assert.match(erp,/!adminOverride&&!employeeData\.delegated_manager_email&&manager\?\.role==='project_manager'&&manager.projects/);
 });
 test('loan disbursement automatically recalculates draft payroll, preserves approval/review locks',()=>{
  const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
@@ -2283,7 +2286,7 @@ test('employee requests are assigned to project owner, and director cannot appro
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const {requestApprovalStages}=await import('../lib/request-approval.mjs');
  assert.equal(requestApprovalStages[0].title,'اعتماد المدير المباشر');
- assert.match(backend,/const managerEmail=String\(employeeData\.manager_email/);
+ assert.match(backend,/const managerEmail=String\(employeeData\.delegated_manager_email\|\|employeeData\.manager_email/);
  assert.match(backend,/details\.direct_manager=\{name:managerName/);
  assert.match(backend,/هذا الطلب بانتظار اعتماد المدير المباشر المحدد/);
  assert.match(backend,/current==='finance'&&routedRequest&&!\['admin','hr'\].includes\(u.role\)/);
@@ -2419,7 +2422,7 @@ test('advance actions are horizontal, director approves and employee prints link
  assert.match(ui,/className="advance-row-actions"/);
  assert.match(ui,/flexDirection:'row',alignItems:'center',flexWrap:'nowrap'/);
  assert.match(ui,/onClick=\{\(\)=>advanceReceipt\(row\)\}/);
- assert.match(backend,/const managerEmail=String\(employeeData\.manager_email/);
+ assert.match(backend,/const managerEmail=String\(employeeData\.delegated_manager_email\|\|employeeData\.manager_email/);
  assert.match(backend,/details\.direct_manager=\{name:managerName/);
  assert.match(backend,/body.action==='gm_approve_advance'/);
  assert.match(backend,/payment_reference:reference/);
@@ -2431,7 +2434,7 @@ test('admin approval bypasses missing supervisor login without changing employee
  assert.match(backend,/!managerEmail&&!adminOverride/);
  assert.match(backend,/!adminOverride&&\(!manager\|\|manager.is_active===false/);
  assert.match(backend,/admin_override:true/);
- assert.match(ui,/user\?\.role==='admin'\|\|String\(user\?\.email/);
+ assert.match(ui,/user\?\.role==='admin'\|\|\(user\?\.role==='project_manager'\?row\.assigned_for_review===true/);
 });
 test('return save computes payroll attendance in its own transaction and suggests date only after leave end',()=>{
  const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
