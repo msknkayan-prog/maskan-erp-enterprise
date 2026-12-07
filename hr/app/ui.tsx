@@ -496,6 +496,7 @@ async function deleteProjectManager(row){
  if(!window.confirm('تأكيد إضافة الموظف إلى '+edit.company+' بسجل وظيفي وراتب مستقلين دون نقل أو حذف سجله من '+edit.dual_source_company+'؟'))return;
  }
  if(module==='employees'){
+ if(edit.data.cost_allocations?.length&&(!edit.data.project_id||!validProjectAllocation(edit.data.cost_allocations))){notify('حدد المشروع الأساسي ومشاريع مختلفة بنسب موجبة مجموعها 100%');return;}
  if(edit.data.probation_start&&edit.data.probation_end&&employeeProbationDays(edit.data.probation_start,edit.data.probation_end)===null){notify('راجع تاريخ بداية ونهاية فترة التجربة');return;}
  const salary=Number(edit.data.salary||0),bank=Number(edit.data.bank_amount||0);
  if(!Number.isFinite(salary)||salary<0||!Number.isFinite(bank)||bank<0||Math.round(bank*100)>Math.round(salary*100)){notify('مبلغ التحويل البنكي يجب ألا يتجاوز الراتب ولا يكون سالبًا');return;}
@@ -2324,6 +2325,21 @@ module==='employees'&&f.key==='manager'?<div className="employee-manager-picker"
  {found.length===0&&<p style={{padding:'10px',margin:0,fontSize:12}}>{projects.length===0?'لا توجد مشاريع متاحة ضمن صلاحياتك؛ راجع سجل المشاريع.':'لا توجد نتائج مطابقة، حاول كتابة جزء من اسم المشروع.'}</p>}
  </div>
  <small role="status">{'المشاريع المطابقة: '+found.length+' من '+groups.size}</small>
+ {permission(user||{},'salary_data','view')&&(()=>{
+  const parts=edit.data.cost_allocations||[];
+  const options=projects.filter(r=>canonicalCompany(r.company)===workCompany||(r.data._shared_companies||[]).some(c=>canonicalCompany(c)===workCompany));
+  const update=next=>setEdit(prev=>({...prev,data:{...prev.data,cost_allocations:next}}));
+  const locked=employeeReadOnly||!permission(user||{},'cost_changes','edit')||!permission(user||{},'project_changes','edit');
+  return <fieldset disabled={locked}><legend>توزيع تكلفة الموظف على المشاريع</legend>
+   {parts.length===0&&<small>تُحمّل التكلفة كاملة على المشروع الأساسي عند اختياره.</small>}
+   {parts.map((part,i)=><div key={i} style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:6}}>
+    <select aria-label={'مشروع التكلفة '+(i+1)} value={part.project_id} onChange={e=>update(parts.map((v,j)=>j===i?{...v,project_id:e.target.value}:v))}><option value="">اختر المشروع</option>{options.filter(r=>r.id===part.project_id||!parts.some(v=>v.project_id===r.id)).map(r=><option key={r.id} value={r.id}>{r.data.name||r.code}</option>)}</select>
+    <input aria-label={'نسبة التكلفة للمشروع '+(i+1)} type="number" min="0.01" max="100" step="0.01" value={part.percent} onChange={e=>update(parts.map((v,j)=>j===i?{...v,percent:e.target.value}:v))}/> % <button type="button" onClick={()=>update(parts.filter((_,j)=>j!==i))}>إزالة</button>
+   </div>)}
+   {parts.length>0&&<p role="status">مجموع النسب {money(parts.reduce((n,p)=>n+Number(p.percent||0),0))}% من 100%</p>}
+   <button type="button" disabled={parts.length>=Math.min(100,options.length)} onClick={()=>update([...parts,{project_id:parts.length?'':options.find(r=>r.id===edit.data.project_id)?.id||'',percent:parts.length?'':100}])}>{parts.length?'إضافة مشروع':'تخصيص مشاريع التكلفة'}</button>
+  </fieldset>;
+ })()}
  {employeeProjectSearch&&<button type="button" onClick={()=>setEmployeeProjectSearch('')}>مسح بحث المشاريع</button>}
  </>;
  })()}</div>:

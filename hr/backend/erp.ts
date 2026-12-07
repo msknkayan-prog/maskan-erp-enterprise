@@ -3,7 +3,8 @@ import {scheduledDeductionContext} from './scheduled-deductions.mjs';
 import {leaveEntitlement,leaveBalanceCharge} from '../lib/modules.mjs';
 import {env} from './runtime.ts';
 import {currentUser} from './runtime.ts';
-import {modules,companies,normalize,workflow,canWrite,canRead,operationalModules,relationModules,visible,permission,saudiDate,permittedRead,permittedWrite,isRequestStageActor,isRequestFinanceActor,requestApprovalOwners} from './modules.mjs';
+import {validatedProjectAllocation} from './project-allocation.mjs';
+import {modules,companies,canonicalCompany,normalize,workflow,canWrite,canRead,operationalModules,relationModules,visible,permission,saudiDate,permittedRead,permittedWrite,isRequestStageActor,isRequestFinanceActor,requestApprovalOwners} from './modules.mjs';
 import {isReturnEligibleLeave,employeeOnLeave} from '../lib/return-to-work.mjs';
 import {calculateScheduledAdvances,advanceCents} from '../lib/payroll-advance-schedule.mjs';
 import {returnPeriodAttendance,salaryAbsenceDeduction} from '../lib/payroll-attendance.mjs';
@@ -1242,6 +1243,13 @@ if(mod==='projects'&&String(data.manager_email||'').trim()&&(!old||old.company!=
 }
 const transferringEmployee=mod==='employees'&&Boolean(old)&&old.company!==body.company;
 if(mod==='employees'){
+ const parts=body.data?.cost_allocations??previous?.cost_allocations;
+ if(parts!==undefined){
+  if(!Array.isArray(parts))throw Error('توزيع تكلفة الموظف غير صالح');
+  if(JSON.stringify(parts)!==JSON.stringify(previous?.cost_allocations||[])&&!permission(u,'project_changes','edit'))throw Error('403');
+  if(parts.length&&!data.project_id)throw Error('حدد المشروع الأساسي للموظف قبل توزيع التكلفة');
+  data.cost_allocations=parts.length?await validatedProjectAllocation(db,parts,data.project_id,canonicalCompany(data.working_company||body.company)):[];
+ }
  const changingProject=Boolean(old)&&String(previous?.project_id||'')!==String(data.project_id||'');
  // The approval delegate is tied to this exact employment/project assignment.
  if(old&&(transferringEmployee||changingProject))delete data.delegated_manager_email;
@@ -1490,9 +1498,10 @@ if(mod==='employees'&&old){
   const oldProject=String(d.project_id||'');
   const projectChanged=String(previous?.project_id||'')!==masterProject&&oldProject!==masterProject;
   const allocations=Array.isArray(d.cost_allocations)?d.cost_allocations:[];
-  const manualCost=Boolean(d.cost_project_override)||allocations.length>1||allocations.some((part:any)=>String(part.project_id||'')!==String(d.cost_project_id||oldProject));
-  const projectPatch=projectChanged?{project_id:masterProject,...(manualCost?{}:{cost_project_id:masterProject,cost_allocations:masterProject?[{project_id:masterProject,percent:100}]:[]}),employee_project_synced_at:now}: {};
-  if(projectChanged&&!salaryFieldsChanged){
+  const manualCost=Boolean(d.cost_project_override)||(!d.employee_allocation_inherited&&(allocations.length>1||allocations.some((part:any)=>String(part.project_id||'')!==String(d.cost_project_id||oldProject))));
+  const distributionChanged=!manualCost&&JSON.stringify(previous?.cost_allocations||[])!==JSON.stringify(data.cost_allocations||[]);
+  const projectPatch=(projectChanged||distributionChanged)?{project_id:masterProject,...(manualCost?{}:{cost_project_id:masterProject,employee_allocation_inherited:Boolean(data.cost_allocations?.length),cost_allocations:data.cost_allocations?.length?data.cost_allocations:masterProject?[{project_id:masterProject,percent:100}]:[]}),employee_project_synced_at:now}: {};
+  if((projectChanged||distributionChanged)&&!salaryFieldsChanged){
    const revised={...d,...projectPatch,employee_name:data.name||d.employee_name,employee_number:data.code||d.employee_number,split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_by:null,reviewed_at:null,needs_review:true,review_reason:[d.review_reason,'تغير مشروع الموظف؛ يلزم إعادة المراجعة'].filter(Boolean).join('؛ ')};
    linkedPayrollUpdates.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll' AND revision=? AND EXISTS(SELECT 1 FROM records b WHERE b.id=? AND b.status IN ('draft','manager_review'))").bind(JSON.stringify(revised),now,mutation,r.id,r.revision,batch.id));
    linkedPayrollUpdates.push(db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,r.id,'payroll_employee_project_sync',now,JSON.stringify({employee_id:old.id,month:d.month,from_project:oldProject,to_project:masterProject,manual_cost_preserved:manualCost,requires_review:true}),r.id,mutation));

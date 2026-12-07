@@ -626,7 +626,7 @@ test('monthly payroll stores salary-charged company and project cost center inde
  assert.match(backend,/if\(!costProject\)throw Error/);
  assert.match(backend,/canonicalCompany\(costProject\.company\)!==cost_company/);
  assert.match(backend,/managerEditing&&cost_project_id!==String\(old\.cost_project_id\|\|old\.project_id\|\|''\)/);
- assert.match(backend,/const data=\{\.\.\.old,cost_company,cost_project_id,cost_allocations,cost_project_override:cost_project_id!==assignedProjectId,basic/);
+ assert.match(backend,/const data=\{\.\.\.old,employee_allocation_inherited:[^,]+,cost_company,cost_project_id,cost_allocations,cost_project_override:cost_project_id!==assignedProjectId,basic/);
  assert.doesNotMatch(backend,/UPDATE records SET company=\?/);
 });
 
@@ -2803,7 +2803,7 @@ test('payroll project allocation is validated at review and approval and apporti
  assert.deepEqual(apportion(6000,[{project_id:'a',percent:60},{project_id:'b',percent:40}]),[3600,2400]);
  assert.match(backend,/await validatedProjectAllocation\(db,input\.cost_allocations/);
  assert.match(backend,/await validatedProjectAllocation\(db,e\.data\.cost_allocations/);
- assert.match(backend,/if\(total!==10000\)throw Error/);
+ assert.match(readFileSync(new URL('../backend/project-allocation.mjs',import.meta.url),'utf8'),/if\(total!==10000\)throw Error/);
 });
 
 test('iqama dashboard and register agree on expiry today, the 30-day boundary and expired records', async () => {
@@ -2934,4 +2934,19 @@ test('enterprise gold refinement is limited to screen presentation',()=>{
  assert.ok(section.includes('--enterprise-gold:#b39353'));
  assert.ok(section.includes('.platform-nav-items .nav.active'));
  assert.ok(!section.includes('display:none'));
+});
+
+test('employee cost split accepts shared work-company projects and rejects duplicate, archived or unbalanced assignments',async()=>{
+ const {validatedProjectAllocation}=await import('../backend/project-allocation.mjs');
+ const company='مسكن الكيان', projects=new Map([
+  ['a',{company,data:'{}'}],
+  ['b',{company:'رياح الاعمار',data:JSON.stringify({_shared_companies:[company]})}],
+  ['c',{company,data:'{"_archived":true}'}],
+ ]);
+ const parts=[{project_id:'a',percent:62.75},{project_id:'b',percent:37.25}];
+ const validate=items=>validatedProjectAllocation(null,items,'a',company,projects);
+ assert.deepEqual(await validate(parts),parts);
+ for(const second of [{project_id:'b',percent:37},{project_id:'a',percent:37.25},{project_id:'c',percent:37.25}]){
+  await assert.rejects(()=>validate([parts[0],second]));
+ }
 });
