@@ -1486,6 +1486,19 @@ if(mod==='employees'&&old){
   if(!batch){if(!salaryFieldsChanged)continue;throw Error('تعذر تحديد مسير الرواتب المرتبط بالموظف، يرجى مراجعة المالية');}
   if(batch.status==='paid'||(!salaryFieldsChanged&&!['draft','manager_review'].includes(batch.status)))continue;
   if(!['draft','manager_review'].includes(batch.status))throw Error('تغيير الراتب يتطلب إعادة مسير '+(JSON.parse(batch.data||'{}').month||'')+' إلى مرحلة التجهيز أو مراجعة مدراء المشاريع قبل حفظه');
+  const masterProject=String(data.project_id||'');
+  const oldProject=String(d.project_id||'');
+  const projectChanged=String(previous?.project_id||'')!==masterProject&&oldProject!==masterProject;
+  const allocations=Array.isArray(d.cost_allocations)?d.cost_allocations:[];
+  const manualCost=Boolean(d.cost_project_override)||allocations.length>1||allocations.some((part:any)=>String(part.project_id||'')!==String(d.cost_project_id||oldProject));
+  const projectPatch=projectChanged?{project_id:masterProject,...(manualCost?{}:{cost_project_id:masterProject,cost_allocations:masterProject?[{project_id:masterProject,percent:100}]:[]}),employee_project_synced_at:now}: {};
+  if(projectChanged&&!salaryFieldsChanged){
+   const revised={...d,...projectPatch,employee_name:data.name||d.employee_name,employee_number:data.code||d.employee_number,split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_by:null,reviewed_at:null,needs_review:true,review_reason:[d.review_reason,'تغير مشروع الموظف؛ يلزم إعادة المراجعة'].filter(Boolean).join('؛ ')};
+   linkedPayrollUpdates.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll' AND revision=? AND EXISTS(SELECT 1 FROM records b WHERE b.id=? AND b.status IN ('draft','manager_review'))").bind(JSON.stringify(revised),now,mutation,r.id,r.revision,batch.id));
+   linkedPayrollUpdates.push(db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,r.id,'payroll_employee_project_sync',now,JSON.stringify({employee_id:old.id,month:d.month,from_project:oldProject,to_project:masterProject,manual_cost_preserved:manualCost,requires_review:true}),r.id,mutation));
+   synchronizedMonths.push(d.month||JSON.parse(batch.data||'{}').month||'');
+   continue;
+  }
   if(!salaryFieldsChanged){
    const net=Number(d.net),bank=Math.max(0,Number(data.bank_amount??d.bank_amount??0));
    if(!Number.isFinite(net)||!Number.isFinite(bank))throw Error('مبالغ المسير غير صالحة');
@@ -1500,7 +1513,7 @@ if(mod==='employees'&&old){
   if(!Number.isFinite(net)||!Number.isFinite(bank))throw Error('مبالغ المسير غير صالحة');
   const paymentConflict=net<0||centsOf(bank)>centsOf(net);
   const cash=Math.max(0,centsOf(net)-centsOf(bank))/100;
-  const revised={...d,employee_name:data.name||d.employee_name,employee_number:data.code||d.employee_number,basic:base,housing,transport,salary,overtime,absence_deduction:absence,net,bank_amount:bank,cash_amount:cash,method:bank===0&&cash>0?'cash':cash>0?'mixed':'bank',
+  const revised={...d,...projectPatch,employee_name:data.name||d.employee_name,employee_number:data.code||d.employee_number,basic:base,housing,transport,salary,overtime,absence_deduction:absence,net,bank_amount:bank,cash_amount:cash,method:bank===0&&cash>0?'cash':cash>0?'mixed':'bank',
     split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,
     reviewed_by:null,reviewed_at:null,needs_review:true,
     review_reason:[d.review_reason,'تغير الراتب أو توزيع الصرف من سجل الموظفين؛ يلزم إعادة المراجعة',paymentConflict?'الكاش غير كافٍ أو الصافي سالب؛ يجب تصحيح توزيع الصرف قبل الاعتماد':''].filter(Boolean).join('؛ '),
