@@ -332,7 +332,7 @@ async function refresh(background=false){
   if(!res.ok)throw Error(d.error||'تعذر تحديث البيانات');
   if(background&&(syncPaused.current||document.visibilityState!=='visible'))return;
   if(!Array.isArray(d.rows)||!d.user)throw Error('تعذر التحقق من البيانات');
-  setRows(d.rows);setUser(d.user);setLastSync(new Date().toISOString());setSyncWarning(false);
+  setRows(d.rows);setUser(d.user);setLastSync(new Date().toISOString());setSyncWarning(false);return d.rows;
  }catch(e){if(generation===refreshGeneration.current){if(background)setSyncWarning(true);else setError(e.message)}}
  finally{if(background)syncBusy.current=false;else{foregroundBusy.current=false;if(generation===refreshGeneration.current)setLoading(false)}}
 }
@@ -602,9 +602,10 @@ async function saveEmployeeDirectManager(row,choice){
  }catch(error){notify(error.message||'تعذر حفظ المدير المباشر');return false}
  finally{setSaving(false)}
 }
-function openProjectAssignment(row){
+function openProjectAssignment(row,employeeDraft=null){
  setEmployeeProjectSearch('');
- setEdit({...row,assignmentOnly:true,data:{...row.data}});
+ setEdit({...row,assignmentOnly:true,employeeDraft,data:{...row.data}});
+
 }
 function renderProjectAssignment(){return (<div style={{display:'grid',gap:8}}>
  <input type="search" placeholder="ابحث باسم المشروع أو رقمه أو الشركة" aria-label="فلتر المشاريع حسب الاسم" value={employeeProjectSearch} onChange={e=>setEmployeeProjectSearch(e.target.value)} autoComplete="off"/>
@@ -649,7 +650,17 @@ function renderProjectAssignment(){return (<div style={{display:'grid',gap:8}}>
   const parts=edit.data.cost_allocations||[];
   if(parts.length&&!validProjectAllocation(parts))return notify('راجع نسب المشاريع؛ يجب أن يكون مجموعها 100%');
   setSaving(true);
-  try{await post({action:'save_manager_assignment',id:edit.id,revision:edit.revision,project_id:edit.data.project_id,cost_allocations:parts});setEdit(null);await refresh();notify('تم حفظ تخصيص المشاريع');}
+  try{await post({action:'save_manager_assignment',id:edit.id,revision:edit.revision,project_id:edit.data.project_id,cost_allocations:parts});
+   const refreshed=await refresh();
+   const draft=edit.employeeDraft;
+   if(draft){
+    const current=refreshed?.find(r=>r.id===draft.id&&r.module==='employees');
+    // Carry only unsaved administrative edits back to the employee form.
+    const original=rows.find(r=>r.id===draft.id&&r.module==='employees');
+    const changes=Object.fromEntries(Object.entries(draft.data).filter(([key,value])=>original&&JSON.stringify(original.data[key])!==JSON.stringify(value)));
+    setEdit(current&&current.revision<=draft.revision+1?{...current,data:{...current.data,...changes}}:draft);
+   }else setEdit(null);
+   notify('تم حفظ تخصيص المشاريع');}
   catch(error){notify(error.message||'تعذر حفظ التخصيص');}finally{setSaving(false);}
  }
 function openEmployee(row,readOnly=true){setEmployeeProjectSearch('');setEmployeeReadOnly(readOnly);setEdit({...row,data:{...row.data}})}
@@ -2216,7 +2227,7 @@ return <div className="app"><PlatformNavigation module={module} groups={navigati
  </section>
 </div>}
 {contractEmployee&&<div className="modal-backdrop"><section className="modal" role="dialog" aria-label="عقود الموظف" dir="rtl"><div className="modal-head"><div><h2>عقود الموظف</h2><small>{contractEmployee.data.name} · {contractEmployee.data.code||contractEmployee.code}</small></div><button type="button" onClick={()=>setContractEmployee(null)} aria-label="إغلاق"><X/></button></div><Attachments record={contractEmployee.id} notify={notify} contractOnly={true} readOnly={!permittedWrite(user||{},'employees')}/><small>يُحفظ كل عقد جديد كمرفق مستقل، وتظل العقود السابقة متاحة.</small></section></div>}
- {edit?.assignmentOnly&&<div className="modal-backdrop"><section className="modal" dir="rtl"><div className="modal-head"><h2>تخصيص مشاريع {edit.data.name}</h2><button disabled={saving} onClick={()=>setEdit(null)} aria-label="إغلاق"><X/></button></div><fieldset disabled={saving}>{renderProjectAssignment()}</fieldset><button className="primary" disabled={saving} onClick={saveManagerProjects}>حفظ التخصيص</button></section></div>}
+ {edit?.assignmentOnly&&<div className="modal-backdrop"><section className="modal" dir="rtl"><div className="modal-head"><h2>تخصيص مشاريع {edit.data.name}</h2><button disabled={saving} onClick={()=>setEdit(edit.employeeDraft||null)} aria-label="إغلاق"><X/></button></div><fieldset disabled={saving}>{renderProjectAssignment()}</fieldset><button className="primary" disabled={saving} onClick={saveManagerProjects}>حفظ التخصيص</button></section></div>}
 {edit&&!edit.assignmentOnly&&spec&&<div className="modal-backdrop" onClick={()=>!saving&&setEdit(null)}><section className="modal" onClick={e=>e.stopPropagation()}><div className="modal-head"><div><span className="eyebrow">{edit.id?'بيانات السجل':'سجل جديد'}</span><h2>{module==='employees'?(edit.id?(employeeReadOnly?'عرض بيانات الموظف':'تعديل بيانات الموظف'):'إضافة موظف جديد'):spec.singular}</h2></div><button disabled={saving} onClick={()=>{setEdit(null);setNewHire(null)}} aria-label="إغلاق"><X/></button></div>{module==='scheduled_deductions'&&edit.id&&(()=>{const record=rows.find(r=>r.id===edit.id&&r.module==='scheduled_deductions')||edit;const emp=rows.find(r=>r.module==='employees'&&r.id===record.data.employee_id);const project=rows.find(r=>r.module==='projects'&&r.id===emp?.data?.project_id);const d=record.data;const fields=[['رقم النموذج',d.document_no||record.code||'—'],['اسم الموظف',emp?.data?.name||d.employee_snapshot?.name||'غير متاح ضمن صلاحياتك'],['الرقم الوظيفي',emp?.data?.code||d.employee_snapshot?.code||'—'],['الشركة التي يعمل بها',emp?companyDisplayName(emp.data.working_company||emp.company):'—'],['المسمى الوظيفي',emp?.data?.job||'—'],['المشروع',project?.data?.name||emp?.data?.project_name||'—'],['حالة الطلب',record.status==='approved'?(d.finance_approval_at?'معتمد ماليًا للقيد':'مقيد سابقًا — بانتظار توثيق المالية'):record.status==='finance'?'بانتظار اعتماد المالية':record.status==='rejected'?'مرفوض':'بانتظار اعتماد إدارة المشاريع'],['تاريخ الاعتماد الإداري',d.projects_approval_at?String(d.projects_approval_at).slice(0,10):'—'],['تاريخ الاعتماد المالي',d.finance_approval_at?String(d.finance_approval_at).slice(0,10):'—'],['إجمالي الخصم',money(d.amount)+' ر.س'],['القسط الشهري',money(d.monthly_deduction||0)+' ر.س']];return <section className="no-print" dir="rtl" style={{background:'#faf6eb',border:'1px solid #d9c69c',borderRadius:10,padding:12,marginBottom:12}}><div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8}}><strong>بيانات الموظف والخصم المسجل</strong><button type="button" className="primary" onClick={()=>window.print()}><FileText size={16}/>طباعة النموذج</button></div><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:8,marginTop:10}}>{fields.map(([label,value])=><div key={label}><small>{label}</small><div style={{fontWeight:700}}>{value}</div></div>)}</div></section>})()}{['leave','advances','resignations'].includes(module)&&edit.id&&edit.status==='draft'&&draftManagerProblem({...edit,module})&&<div dir="rtl" role="alert" style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:9,flexWrap:'wrap',padding:'9px 12px',margin:'8px 0',background:'#fff7e6',border:'1px solid #e0bd76',borderRadius:8}}>
  <span style={{fontSize:12,color:'#745020'}}><strong>اعتماد المدير المباشر:</strong> {draftManagerProblem({...edit,module}).message} — يلزم تصحيحه قبل إرسال الطلب للاعتماد.</span>
  <button type="button" disabled={saving} onClick={()=>repairDraftManager({...edit,module})}>فتح سجل الموظف</button>
@@ -2415,7 +2426,10 @@ module==='employees'&&f.key==='manager'?<div className="employee-manager-picker"
  <small>المدراء المتاحون: {available.length}؛ تظهر الأسماء المعتمدة سابقًا حتى دون حساب دخول. تعيين الاسم لا يمنح صلاحية اعتماد الطلبات.</small>
  </>})()}
  </div>:
- module==='employees'&&f.key==='project_id'?renderProjectAssignment():
+ module==='employees'&&f.key==='project_id'?edit.can_assign_projects&&!employeeReadOnly?<div>
+ <p>{employeeRegisterValue(edit,'project_id',rows)||'لم يُحدد مشروع'}</p>
+ <button type="button" className="primary" onClick={()=>openProjectAssignment(rows.find(r=>r.module==='employees'&&r.id===edit.id)||edit,edit)}>تخصيص المشاريع ونسب التكلفة</button>
+ </div>:renderProjectAssignment():
 module==='advances'&&f.key==='monthly_deduction'?<div style={{display:'grid',gap:5}}><select aria-label="طريقة احتساب الاستقطاع الشهري" value={edit.data._deduction_input_mode||(edit.id&&Number(edit.data.monthly_deduction)>0&&Math.floor(Math.round(Number(edit.data.amount)*100)/Math.max(1,Number(edit.data.installments)))/100!==Number(edit.data.monthly_deduction)?'manual':'auto')} onChange={e=>{const mode=e.target.value,data={...edit.data,_deduction_input_mode:mode};if(mode==='auto'){const c=Number(data.installments);data.monthly_deduction=c>0?String(Math.floor(Math.round(Number(data.amount||0)*100)/c)/100):'';}setEdit({...edit,data});}}><option value="auto">احتساب تلقائي حسب عدد الأقساط</option><option value="manual">إدخال مبلغ الخصم يدوياً</option></select><input type="number" min="0.01" max={Number(edit.data.amount)||undefined} step="0.01" value={edit.data.monthly_deduction||''} onChange={e=>{const data={...edit.data,_deduction_input_mode:'manual',monthly_deduction:e.target.value};const amount=Math.round(Number(data.amount)*100),deduction=Math.round(Number(e.target.value)*100);if(amount>0&&deduction>0&&deduction<=amount)data.installments=String(Math.ceil(amount/deduction));setEdit({...edit,data});}}/><small>يمكن إدخال مبلغ الخصم يدوياً، ويُحتسب عدد الأقساط والقسط الأخير وفق المبلغ المحدد.</small></div>:
 module==='employees'&&f.key==='document_no'?<input type="text" readOnly value={edit.data?.document_no||'سيُولّد تلقائيًا عند الحفظ'} aria-label="رقم نموذج بيانات الموظف"/>:
  module==='appointments'&&f.key==='document_no'?<input type="text" readOnly value={edit.id?edit.data.document_no||'سيُولّد الرقم عند حفظ النموذج':'يُولّد تلقائيًا عند الحفظ'} aria-label="رقم نموذج التعيين التلقائي"/>:
