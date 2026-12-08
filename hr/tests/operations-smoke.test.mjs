@@ -3008,3 +3008,15 @@ test('employee delegation preserves authorized supervisory and finance visibilit
   }
  }
 });
+
+test('project assignment canonicalizes working company aliases without granting sponsor company access',async()=>{
+ const {employeeProjectCompanyMatches}=await import('../lib/employee-project-company.mjs');
+ const sponsor='شركة أخرى', alias='شركة المعايير العصرية لأعمال التكييف', canonical='المعايير العصرية';
+ assert.equal(employeeProjectCompanyMatches(canonical,[],sponsor,alias),true);
+ assert.equal(employeeProjectCompanyMatches(alias,[],sponsor,canonical),true);
+ assert.equal(employeeProjectCompanyMatches(sponsor,[alias],sponsor,canonical),true);
+ assert.equal(employeeProjectCompanyMatches(sponsor,[],sponsor,alias),false);
+ assert.equal(employeeProjectCompanyMatches(canonical,[],alias,'   '),true);
+ assert.equal(employeeProjectCompanyMatches('',[],null,'   '),false);
+ assert.equal(employeeProjectCompanyMatches('Other',[],sponsor,alias),false);
+});
