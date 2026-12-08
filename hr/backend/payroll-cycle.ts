@@ -190,6 +190,8 @@ export async function POST(req){
    const ids=body.batch_ids;
    if(!Array.isArray(ids)||!ids.length||ids.length>50||new Set(ids).size!==ids.length||ids.some(id=>typeof id!=='string'))throw Error('قائمة المسيرات غير صحيحة');
    const revisions=body.revisions||{},stmts=[];
+   const bulkEmployees=new Map((await db.prepare("SELECT id,data FROM records WHERE module='employees'").all()).results.map(parse).map(r=>[r.id,r.data]));
+   const bulkProjects=new Map((await db.prepare("SELECT id,company,data FROM records WHERE module='projects'").all()).results.map(p=>[p.id,p]));
    const bulkLoanContext=await paidLoanContext();
    const calculateScheduled=await scheduledDeductionContext(db);
    for(const id of ids){
@@ -209,7 +211,9 @@ export async function POST(req){
       if(keyed(auto)!==keyed(current)||cents(d.advance_deduction)!==auto.reduce((n,x)=>n+cents(x.amount),0))
        throw Error('تغيرت أقساط سلف الموظف '+(d.employee_name||'')+'؛ حدّث أقساط السلف والغياب داخل المسير قبل إرساله');
       if(!row.data.split_confirmed||!Number.isFinite(Number(row.data.net))||cents(row.data.cash_amount)+cents(row.data.bank_amount)!==cents(row.data.net)||row.data.needs_review&&!row.data.exception_note)throw Error('مراجعة الأجور غير مكتملة: '+b.company);
-       // No project-manager approval is required; cost allocation is checked at director approval.
+      const master=bulkEmployees.get(d.employee_id);
+      if(!master)throw Error('سجل الموظف غير موجود');
+      await validatedProjectAllocation(db,d.cost_allocations,d.cost_project_id||master.project_id,canonicalCompany(b.company),bulkProjects,master);
      }
      stmts.push(db.prepare("UPDATE records SET status='projects_review',revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll_batches' AND revision=? AND status='draft'").bind(now,mutation,id,b.revision));
      stmts.push(db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),u.email,id,'payroll_batch_bulk_submit',now,JSON.stringify({company:b.company,month:b.data.month})));
@@ -252,6 +256,7 @@ export async function POST(req){
     if(m){const split=payrollPaymentDefaults(m.data,d.net);if(cents(split.bank_amount)!==cents(d.bank_amount)||cents(split.cash_amount)!==cents(d.cash_amount))reasons.push('توزيع الصرف مختلف عن السجل');}
     const primary=String(d.cost_project_id||m?.data.project_id||'');
     const parts=d.cost_allocations?.length?d.cost_allocations:[{project_id:primary,percent:100}];
+    if(m)try{await validatedProjectAllocation(db,parts,primary,company,projects,m.data)}catch(error){reasons.push(error.message)}
     if(!validProject(primary)||!Array.isArray(parts)||new Set(parts.map(a=>a.project_id)).size!==parts.length||parts.some(a=>!validProject(a.project_id)||!Number.isFinite(Number(a.percent))||Number(a.percent)<=0)||parts.reduce((n,a)=>n+cents(a.percent),0)!==10000)reasons.push('مركز التكلفة أو توزيع المشاريع غير صالح');
     if(canonicalCompany(d.cost_company||batch.company)!==company)reasons.push('شركة تحميل التكلفة مختلفة');
     const expected=autoAdvanceAllocations(loans,d.employee_id,batch.data.month,Math.max(0,gross+addition-cents(d.absence_deduction)-cents(d.deductions)-cents(d.bank_amount)));
@@ -435,7 +440,7 @@ export async function POST(req){
    const costProjectData=JSON.parse(costProject.data||'{}');
    if(costProjectData._deleted||costProjectData._archived||canonicalCompany(costProject.company)!==cost_company&&!(Array.isArray(costProjectData._shared_companies)&&costProjectData._shared_companies.some(c=>canonicalCompany(c)===cost_company)))throw Error('المشروع لا يتبع شركة العمل؛ اختر مشروعاً صحيحاً في سجل الموظف');
    if(managerEditing&&cost_project_id!==String(old.cost_project_id||old.project_id||''))return err('تغيير مركز تكلفة المشروع من صلاحية إعداد المسير؛ يمكن لمدير المشروع مراجعة تكليف موظفيه فقط',403);
-   const cost_allocations=await validatedProjectAllocation(db,input.cost_allocations??old.cost_allocations,cost_project_id,cost_company);
+   const cost_allocations=await validatedProjectAllocation(db,input.cost_allocations??old.cost_allocations,cost_project_id,cost_company,null,employeeMaster);
    const priorParts=old.cost_allocations?.length?old.cost_allocations:[{project_id:old.cost_project_id||assignedProjectId,percent:100}];
    const allocationEdited=JSON.stringify(cost_allocations)!==JSON.stringify(priorParts);
    if(allocationEdited&&(!prepAllowed||managerEditing||!permission(u,'cost_changes','edit')))return err('تغيير نسب التكلفة يتطلب صلاحية إعداد المسير وتعديل التكاليف',403);
@@ -503,6 +508,14 @@ export async function POST(req){
    if(included.length){
     const employeeIds=included.map(r=>String(r.data.employee_id||''));
     const employeeRows=(await db.prepare("SELECT id,company,data FROM records WHERE module='employees'").all()).results.map(parse);
+    const masters=new Map(employeeRows.map(r=>[r.id,r.data]));
+    const approvalProjects=new Map((await db.prepare("SELECT id,company,data FROM records WHERE module='projects'").all()).results.map(p=>[p.id,p]));
+    for(const e of included){
+     const master=masters.get(e.data.employee_id);
+     if(!master)throw Error('سجل الموظف غير موجود');
+     const chargedProjectId=e.data.cost_project_id||master.project_id,chargedCompany=canonicalCompany(batch.company);
+     await validatedProjectAllocation(db,e.data.cost_allocations,chargedProjectId,chargedCompany,approvalProjects,master);
+    }
     const activeIds=new Set(employeeRows.filter(r=>!r.data._archived&&!r.data._deleted&&['active','نشط','على رأس العمل','علي راس العمل'].includes(String(r.data.employment_status||r.data.employee_status||'').trim())).map(r=>r.id));
     const invalid=employeeIds.find(id=>!activeIds.has(id));
     if(invalid)throw Error('يوجد موظف غير نشط في المسير؛ يجب استبعاده أو تعديل حالته إلى نشط في سجل الموظفين قبل الاعتماد أو الصرف');
@@ -525,7 +538,7 @@ export async function POST(req){
     if(!chargedProject)throw Error('مركز تكلفة مشروع أحد الموظفين غير موجود');
     const chargedData=JSON.parse(chargedProject.data||'{}');
     if(chargedData._deleted||chargedData._archived||(canonicalCompany(chargedProject.company)!==chargedCompany&&!(Array.isArray(chargedData._shared_companies)&&chargedData._shared_companies.some(c=>canonicalCompany(c)===chargedCompany))))throw Error('مركز تكلفة مشروع أحد الموظفين لا يتبع شركة عمله');
-    await validatedProjectAllocation(db,e.data.cost_allocations,chargedProjectId,chargedCompany,approvalProjects);
+
      // Director approval validates payroll and cost allocation without a manager approval.
    }
   }else if(action==='finance_pay'){

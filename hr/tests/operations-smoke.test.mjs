@@ -1921,7 +1921,7 @@ test('payroll approval no longer depends on project managers and retains directo
  assert.match(cycle,/!e.data.split_confirmed/);
  assert.match(cycle,/const approvalProjects=new Map/);
  assert.match(cycle,/const chargedProject=approvalProjects\.get\(chargedProjectId\)/);
- assert.match(cycle,/await validatedProjectAllocation\(db,e.data.cost_allocations,chargedProjectId,chargedCompany,approvalProjects\)/);
+ assert.match(cycle,/await validatedProjectAllocation\(db,e.data.cost_allocations,chargedProjectId,chargedCompany,approvalProjects,master\)/);
  assert.match(ui,/اعتماد إدارة المشاريع وإرسال للصرف/);
 });
 
@@ -2939,14 +2939,18 @@ test('enterprise gold refinement is limited to screen presentation',()=>{
 test('employee cost split accepts shared work-company projects and rejects duplicate, archived or unbalanced assignments',async()=>{
  const {validatedProjectAllocation}=await import('../backend/project-allocation.mjs');
  const company='مسكن الكيان', projects=new Map([
-  ['a',{company,data:'{}'}],
-  ['b',{company:'رياح الاعمار',data:JSON.stringify({_shared_companies:[company]})}],
+  ['a',{company,data:JSON.stringify({manager_email:'first@test.invalid'})}],
+  ['b',{company:'رياح الاعمار',data:JSON.stringify({_shared_companies:[company],manager_email:'FIRST@test.invalid'})}],
+  ['other',{company,data:JSON.stringify({manager_email:'second@test.invalid'})}],
+  ['none',{company,data:'{}'}],
   ['c',{company,data:'{"_archived":true}'}],
  ]);
  const parts=[{project_id:'a',percent:62.75},{project_id:'b',percent:37.25}];
  const validate=items=>validatedProjectAllocation(null,items,'a',company,projects);
  assert.deepEqual(await validate(parts),parts);
- for(const second of [{project_id:'b',percent:37},{project_id:'a',percent:37.25},{project_id:'c',percent:37.25}]){
+ await assert.rejects(()=>validatedProjectAllocation(null,parts,'a',company,projects,{project_id:'a',delegated_manager_email:'second@test.invalid'}));
+ assert.deepEqual(await validatedProjectAllocation(null,[{project_id:'other',percent:100}],'other',company,projects,{project_id:'a',delegated_manager_email:'second@test.invalid'}),[{project_id:'other',percent:100}]);
+ for(const second of [{project_id:'none',percent:37.25},{project_id:'other',percent:37.25},{project_id:'b',percent:37},{project_id:'a',percent:37.25},{project_id:'c',percent:37.25}]){
   await assert.rejects(()=>validate([parts[0],second]));
  }
 });

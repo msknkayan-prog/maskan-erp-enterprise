@@ -384,6 +384,10 @@ if(body.action==='assign_manager_employees'){
  if(conflicts.length)throw Error('يوجد موظفون مكلفون لمدير آخر؛ ألغِ التكليف السابق قبل الإضافة: '+conflicts.slice(0,4).join('، '));
  if(changes.length>1000)throw Error('عدد تغييرات التكليف كبير؛ قسّم العملية إلى دفعات أصغر');
  if(!changes.length)return json({ok:true,changed:0,selected:ids.length});
+ const assignmentProjects=new Map(projectRows.map(p=>[p.id,p]));
+ for(const {row,updated} of changes){
+  if(updated.cost_allocations?.length)await validatedProjectAllocation(db,updated.cost_allocations,updated.project_id,canonicalCompany(updated.working_company||row.company),assignmentProjects,updated);
+ }
  const statements=changes.map(change=>db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='employees' AND revision=?")
   .bind(JSON.stringify(change.updated),now,mutation,change.row.id,change.row.revision));
  statements.push(db.prepare('INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)')
@@ -1248,7 +1252,7 @@ if(mod==='employees'){
   if(!Array.isArray(parts))throw Error('توزيع تكلفة الموظف غير صالح');
   if(JSON.stringify(parts)!==JSON.stringify(previous?.cost_allocations||[])&&!permission(u,'project_changes','edit'))throw Error('403');
   if(parts.length&&!data.project_id)throw Error('حدد المشروع الأساسي للموظف قبل توزيع التكلفة');
-  data.cost_allocations=parts.length?await validatedProjectAllocation(db,parts,data.project_id,canonicalCompany(data.working_company||body.company)):[];
+
  }
  const changingProject=Boolean(old)&&String(previous?.project_id||'')!==String(data.project_id||'');
  // The approval delegate is tied to this exact employment/project assignment.
@@ -1289,6 +1293,10 @@ if(mod==='employees'){
   resolved=await resolveEmployeeDirectManager(db,body.company,String(details.email||''),String(details.name||''),false);
   data._direct_manager_manual=true;
  }
+ // Delegation is written only by the manager-assignment action.
+ if(old&&!transferringEmployee&&!changingProject&&previous?.delegated_manager_email)data.delegated_manager_email=previous.delegated_manager_email;
+ else delete data.delegated_manager_email;
+ if(parts!==undefined)data.cost_allocations=parts.length?await validatedProjectAllocation(db,parts,data.project_id,canonicalCompany(data.working_company||body.company),null,data):[];
  if(resolved){
   setEmployeeDirectManager(data,resolved,Boolean(data._direct_manager_manual));
  }
