@@ -2986,3 +2986,25 @@ test('project assignment uses the working company, not the registration company'
  assert.equal(employeeProjectCompanyMatches('Sponsor',[],'Sponsor',''),true);
  assert.equal(employeeProjectCompanyMatches('Other',[],'Sponsor','Work'),false);
 });
+
+
+test('employee delegation preserves authorized supervisory and finance visibility',async()=>{
+ const co='مسكن الكيان';
+ const worker={id:'synthetic-worker',module:'employees',company:co,data:{project_id:'synthetic-project',manager_email:'prior@example.test',delegated_manager_email:'assigned@example.test'}};
+ const project={id:'synthetic-project',module:'projects',company:co,data:{manager_email:'prior@example.test'}};
+ const records=[worker,project,...['returns','terminations','warnings','appointments','leave','advances','resignations','payroll'].map(module=>({id:module,module,company:co,data:{employee_id:worker.id,project_id:project.id}}))];
+ const prior={role:'project_manager',email:'prior@example.test',companies:'*',projects:'*'};
+ const assigned={...prior,email:'assigned@example.test',projects:'[]'};
+ for(const path of ['../lib/modules.mjs','../backend/modules.mjs']){
+  const {visible}=await import(path);
+  for(const row of records.filter(r=>r.module!=='projects')){
+   assert.equal(visible(prior,row,records,true),false,path+' prior manager '+row.module);
+   assert.equal(visible(assigned,row,records,true),true,path+' assigned manager '+row.module);
+   for(const role of ['projects_director','finance','hr']){
+    const supervisor={role,email:role+'@example.test',companies:JSON.stringify([co]),projects:'*'};
+    assert.equal(visible(supervisor,row,records),true,path+' scoped '+role+' '+row.module);
+    assert.equal(visible({...supervisor,companies:'[]'},row,records),false,path+' company isolation '+role+' '+row.module);
+   }
+  }
+ }
+});
