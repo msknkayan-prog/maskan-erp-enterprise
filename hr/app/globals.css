@@ -1167,3 +1167,19 @@ body{line-height:1.55}
  .app .modal-head {border-bottom:1px solid var(--enterprise-line);padding-bottom:12px;}
  .app .platform-nav-search input:focus-visible {outline-color:#e7d3a1!important;}
 }
+
+@media screen {
+  .app .row-actions.suspension-actions {
+    display: flex;
+    flex-flow: row nowrap;
+    direction: rtl;
+    align-items: center;
+    gap: 6px;
+    width: max-content;
+  }
+  .app .row-actions.suspension-actions > button {
+    flex: 0 0 auto;
+    width: auto;
+    white-space: nowrap;
+  }
+}
