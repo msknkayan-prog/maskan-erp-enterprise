@@ -120,13 +120,14 @@ if(mod==='integrity_report'){
 if(mod==='members'){if(u.role!=='admin')throw Error('403');return json({rows:(await db.prepare('SELECT m.*, EXISTS(SELECT 1 FROM auth.users a WHERE lower(a.email)=lower(m.email)) AS auth_ready, EXISTS(SELECT 1 FROM auth.users a WHERE lower(a.email)=lower(m.email) AND a.email_confirmed_at IS NOT NULL) AS auth_confirmed FROM members m ORDER BY m.email').all()).results});}
 const all=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMIT 10000').all()).results.map(parse);const rows=all.filter((r:any)=>!r.data?._deleted&&(modules as any)[r.module]&&permittedRead(u,r.module)&&(visible(u,r,all)||(r.module==='employees'&&u.role==='project_manager'&&u.projects==='*'&&u.companies&&u.companies!=='*'&&permission(u,'company_employees','view')&&(typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{})['company_employees:view']===true&&JSON.parse(u.companies).includes(r.company)))).map((r:any)=>{
  if(r.module==='employees'&&['project_manager','projects_director'].includes(u.role)){
-  r={...r,can_assign_projects:mayAssignEmployee(u,r,all)};
+  const assigned=mayAssignEmployee(u,r,all);
+  r={...r,can_assign_projects:assigned,can_edit_employee_profile:assigned&&permission(u,'manager_employee_profile','edit')};
  }
  if(u.role==='project_manager'&&['payroll','payroll_batches','leave','advances','resignations'].includes(r.module)){
   r={...r,assigned_for_review:visible(u,r,all,true)};
  }
  if(r.module==='payroll_batches'&&!permittedRead(u,'payroll'))return {id:r.id,module:r.module,company:r.company,status:r.status,updated_at:r.updated_at,data:{month:r.data?.month}};
-if(!permission(u,'salary_data','view')){if(r.module==='employees'){const allowed=['name','code',...(r.can_assign_projects?['cost_allocations','delegated_manager_email']:[]),'job','department','project_id','manager','direct_manager_id','working_company','employment_status','nationality','gender','hire_date','contract_start','contract_expiry','iqama_expiry','sponsorship','sponsor_company'];return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.includes(k)))};}if(u.role==='hr'&&isRequestStageActor(u,'hr')&&['advances','repayments'].includes(r.module)&&permission(u,r.module,'view')){
+if(!permission(u,'salary_data','view')){if(r.module==='employees'){const allowed=['name','code',...(r.can_edit_employee_profile?['phone']:[]),...(r.can_assign_projects?['cost_allocations','delegated_manager_email']:[]),'job','department','project_id','manager','direct_manager_id','working_company','employment_status','nationality','gender','hire_date','contract_start','contract_expiry','iqama_expiry','sponsorship','sponsor_company'];return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.includes(k)))};}if(u.role==='hr'&&isRequestStageActor(u,'hr')&&['advances','repayments'].includes(r.module)&&permission(u,r.module,'view')){
  const allowed=r.module==='advances'?['employee_id','amount','date','installments','monthly_deduction','installment_amount','first_month','schedule_mode','notes','document_no','paid_at','remaining_installments','deferred_months']:['advance_id','amount','date','code','payroll_month','payroll_reference','method','notes','_opening_balance'];
  return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.includes(k)))};
 } if(r.module==='leave_dues'&&permittedWrite(u,'leave_dues')){
@@ -139,11 +140,34 @@ if(!permission(u,'salary_data','view')){if(r.module==='employees'){const allowed
  if(safe.direct_manager&&typeof safe.direct_manager==='object'){const d:any=safe.direct_manager;safe.direct_manager={name:d.name,email:d.email};}
  return {...r,data:safe};
 } if(!['projects','project_managers','company_profiles'].includes(r.module))return {...r,data:{}};}
-if(!['project_manager','projects_director'].includes(u.role))return r;if(r.module==='employees')return {...r,data:{name:r.data.name,code:r.data.code,job:r.data.job,project_id:r.data.project_id,cost_allocations:r.data.cost_allocations||[],delegated_manager_email:r.data.delegated_manager_email||'',manager:r.data.manager||'',employment_status:r.data.employment_status,employee_status:r.data.employee_status,_archived:r.data._archived,sponsorship:r.data.sponsorship,sponsor_company:r.data.sponsor_company,working_company:r.data.working_company,department:r.data.department,nationality:r.data.nationality,gender:r.data.gender,iqama_expiry:r.data.iqama_expiry,contract_expiry:r.data.contract_expiry}};if(r.data?.employee_snapshot){const {employee_snapshot,...safeData}=r.data;return {...r,data:safeData};}return r;});return json({user:{name:u.username||u.displayName,email:u.email,role:u.role,employee_id:u.employee_id,companies:u.companies,projects:u.projects,permissions:u.permissions},rows,companies});}catch(e:any){return json({error:e.message==='401'?'يرجى تسجيل الدخول':e.message==='403'?'الحساب غير مخوّل':'تعذر قراءة البيانات'},['401','403'].includes(e.message)?Number(e.message):500);}}
+if(!['project_manager','projects_director'].includes(u.role))return r;if(r.module==='employees')return {...r,data:{...(r.can_edit_employee_profile?{phone:r.data.phone||''}:{}),name:r.data.name,code:r.data.code,job:r.data.job,project_id:r.data.project_id,cost_allocations:r.data.cost_allocations||[],delegated_manager_email:r.data.delegated_manager_email||'',manager:r.data.manager||'',employment_status:r.data.employment_status,employee_status:r.data.employee_status,_archived:r.data._archived,sponsorship:r.data.sponsorship,sponsor_company:r.data.sponsor_company,working_company:r.data.working_company,department:r.data.department,nationality:r.data.nationality,gender:r.data.gender,iqama_expiry:r.data.iqama_expiry,contract_expiry:r.data.contract_expiry}};if(r.data?.employee_snapshot){const {employee_snapshot,...safeData}=r.data;return {...r,data:safeData};}return r;});return json({user:{name:u.username||u.displayName,email:u.email,role:u.role,employee_id:u.employee_id,companies:u.companies,projects:u.projects,permissions:u.permissions},rows,companies});}catch(e:any){return json({error:e.message==='401'?'يرجى تسجيل الدخول':e.message==='403'?'الحساب غير مخوّل':'تعذر قراءة البيانات'},['401','403'].includes(e.message)?Number(e.message):500);}}
 export async function POST(req:Request){try{// Same-origin CSRF checks occur at the Next.js proxy before forwarding.
 // Supabase edge routing rewrites req.url, so its origin is not the browser origin.
 // JWT, active session, and module/role permission checks remain mandatory.
 const u=await identity();const db=env.DB!;const raw=await req.text();if(raw.length>1000000)throw Error('الطلب كبير');const body=JSON.parse(raw);const now=new Date().toISOString();const mutation=crypto.randomUUID();
+if(body.action==='save_manager_employee_profile'){
+ if(!['project_manager','projects_director'].includes(u.role)||!permission(u,'manager_employee_profile','edit'))throw Error('403');
+ const records=(await db.prepare("SELECT id,module,company,data,revision FROM records WHERE module IN ('employees','projects')").all()).results.map(parse);
+ const employee=records.find((r:any)=>r.module==='employees'&&r.id===body.id);
+ if(!employee||!mayAssignEmployee(u,employee,records))throw Error('403');
+ if(employee.revision!==body.revision)throw Error('تغير سجل الموظف؛ أعد فتحه قبل التعديل');
+ const values=body.changes,fields=['name','job','department','nationality','phone'];
+ if(!values||typeof values!=='object'||Array.isArray(values)||Object.keys(values).some(k=>!fields.includes(k)))throw Error('حقول تعديل الموظف غير صالحة');
+ const patch:Record<string,string>={};
+ for(const [key,value] of Object.entries(values)){
+  if(typeof value!=='string'||value.length>4000||key==='name'&&!value.trim())throw Error('راجع بيانات الموظف');
+  if(key==='name'&&!permission(u,'employee_name','edit'))throw Error('403');
+  if(value.trim()!==String(employee.data[key]||''))patch[key]=value.trim();
+ }
+ if(!Object.keys(patch).length)return json({ok:true});
+ const result=await db.prepare(`WITH saved AS (
+ UPDATE records SET data=(data::jsonb || ?::jsonb)::text,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='employees' AND revision=? RETURNING id
+ ), logged AS (
+ INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,id,'manager_employee_profile_update',?,? FROM saved
+ ) SELECT id FROM saved`).bind(JSON.stringify(patch),now,mutation,employee.id,employee.revision,crypto.randomUUID(),u.email,now,JSON.stringify({fields:Object.keys(patch)})).first();
+ if(!result)throw Error('تغير سجل الموظف؛ أعد فتحه قبل التعديل');
+ return json({ok:true});
+}
 if(body.action==='save_manager_assignment'){
  await saveManagerAssignment(db,u,body,now,mutation);
  return json({ok:true});
