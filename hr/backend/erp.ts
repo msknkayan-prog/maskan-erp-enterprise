@@ -951,12 +951,14 @@ if(body.action==='leave_dues_workflow'){
  const canSubmit=permittedWrite(u,'leave_dues')&&permission(u,'leave_dues','edit');
  const isDirector=u.role==='projects_director'||u.role==='admin';
  const isFinance=isRequestFinanceActor(u)&&permission(u,'leave_dues','approve');
+ const isAssignedFinance=isFinance&&String(u.email||'').trim().toLowerCase()===requestApprovalOwners.finance.email;
  let next='';
  if(decision==='submit'&&state==='draft'&&canSubmit)next='projects_director';
- else if(decision==='approve'&&state==='projects_director'&&isDirector&&permission(u,'leave_dues','approve'))next='approved';
+ else if(decision==='approve'&&state==='projects_director'&&isDirector&&permission(u,'leave_dues','approve'))next='finance';
  else if(decision==='return'&&state==='projects_director'&&isDirector&&permission(u,'leave_dues','approve'))next='draft';
  else if(decision==='reject'&&state==='projects_director'&&isDirector&&permission(u,'leave_dues','approve'))next='rejected';
- else if(decision==='pay'&&state==='approved'&&isFinance)next='paid';
+ else if(decision==='finance_approve'&&['finance','approved'].includes(state)&&isAssignedFinance)next='finance_approved';
+ else if(decision==='pay'&&state==='finance_approved'&&isFinance&&details.dues_approval?.finance_at&&details.dues_approval?.finance_by===requestApprovalOwners.finance.email)next='paid';
  else throw Error('لا تملك صلاحية القرار أو أن البيان ليس في مرحلة الاعتماد المناسبة');
  const reason=String(body.note||'').trim().slice(0,1000);
  if(['return','reject'].includes(decision)&&!reason)throw Error('أدخل سبب الإعادة أو الرفض');
@@ -970,6 +972,7 @@ if(body.action==='leave_dues_workflow'){
  if(!Number.isFinite(Number(details.net))||Number(details.net)<0)throw Error('صافي المستحقات غير صالح');
  const tracking=details.dues_approval&&typeof details.dues_approval==='object'?details.dues_approval:{};
  if(decision==='submit')details.dues_approval={...tracking,submitted_by:u.email,submitted_at:now};
+ if(decision==='finance_approve')details.dues_approval={...tracking,finance_at:now,finance_by:requestApprovalOwners.finance.email,finance_name:requestApprovalOwners.finance.name};
  if(decision==='approve')details.dues_approval={...tracking,director_by:u.email,director_at:now,director_name:magdiProjectManagerName};
  if(decision==='return'||decision==='reject')details.dues_approval={...tracking,decision_by:u.email,decision_at:now,decision_reason:reason,...(decision==='return'?{director_by:null,director_at:null}:{})};
  if(decision==='pay'){details.payment_reference=reference;details.payment_method=method;details.paid_at=now;details.paid_by=u.email;}

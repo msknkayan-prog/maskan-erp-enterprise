@@ -2340,7 +2340,9 @@ test('leave dues require general manager approval before finance payout with imm
  assert.match(backend,/body.action==='leave_dues_workflow'/);
  assert.match(backend,/decision==='submit'&&state==='draft'&&canSubmit/);
  assert.match(backend,/decision==='approve'&&state==='projects_director'&&isDirector/);
- assert.match(backend,/decision==='pay'&&state==='approved'&&isFinance/);
+ assert.match(backend,/decision==='finance_approve'&&\['finance','approved'\]\.includes\(state\)&&isAssignedFinance/);
+ assert.match(backend,/decision==='pay'&&state==='finance_approved'&&isFinance&&details\.dues_approval\?\.finance_at/);
+ assert.match(ui,/اعتماد المالية — مصعب عبد القيوم/);
  assert.match(backend,/if\(mod==='leave_dues'\)throw Error\('مستحقات الإجازة تعتمد حصريًا/);
  assert.match(backend,/advance_installments|leave_dues_workflow/);
  assert.match(ui,/مسار مستحقات الإجازة: مدير إدارة المشاريع/);
