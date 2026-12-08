@@ -891,6 +891,8 @@ test('named employee delegation overrides project owner for both visibility rule
   for(const record of [project,delegated,salary,batch])assert.equal(visible(newManager,record,rows),true,modulePath+' '+record.module);
   assert.equal(visible(newManager,request,rows),true,modulePath+' request follows employee direct manager');
   for(const record of [salary,batch])assert.equal(visible(owner,record,rows),false,modulePath+' '+record.module);
+  assert.equal(visible(owner,delegated,rows),false,modulePath+' former direct manager cannot see the delegated employee');
+  assert.equal(visible(owner,delegated,rows,true),false,modulePath+' former manager cannot review the delegated employee');
   assert.equal(visible(owner,request,rows),false,modulePath+' project owner cannot approve a different employee direct manager request');
   const observer={...owner,employee_id:delegated.id,companies:JSON.stringify([project.company]),projects:'*',permissions:{'company_payroll:view':true}};
   assert.equal(visible(observer,salary,rows),true);
@@ -2973,4 +2975,14 @@ test('manager employee scope follows working company for records and requests',a
   }
   assert.equal(visible(manager,{...employee,company:'Work',data:{...employee.data,working_company:''}},[project]),true);
  }
+});
+
+
+test('project assignment uses the working company, not the registration company',async()=>{
+ const {employeeProjectCompanyMatches}=await import('../lib/employee-project-company.mjs');
+ assert.equal(employeeProjectCompanyMatches('Work',[],'Sponsor','Work'),true);
+ assert.equal(employeeProjectCompanyMatches('Sponsor',[],'Sponsor','Work'),false);
+ assert.equal(employeeProjectCompanyMatches('Sponsor',['Work'],'Sponsor','Work'),true);
+ assert.equal(employeeProjectCompanyMatches('Sponsor',[],'Sponsor',''),true);
+ assert.equal(employeeProjectCompanyMatches('Other',[],'Sponsor','Work'),false);
 });
