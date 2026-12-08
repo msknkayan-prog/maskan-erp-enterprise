@@ -285,6 +285,8 @@ export function visible(user,row,all=[],reviewOnly=false){
     return Boolean(direct&&direct===accountEmail);
    }
    if(row.module==='employees'&&user.role==='project_manager'){
+    // A named delegation takes precedence over the previous direct manager.
+    if(delegated)return delegated===accountEmail;
     const direct=String(row.data?.manager_email||row.data?.supervisor_account||'').trim().toLowerCase();
     if(direct&&direct===accountEmail)return true;
    }
