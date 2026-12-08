@@ -284,6 +284,11 @@ function PlatformNavigation({module,groups,buildVersion}){
 }
 
 const normalizeSearch=value=>String(value??'').normalize('NFKC').toLocaleLowerCase('ar').replace(/[\u064B-\u065F\u0670]/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/ـ/g,'').replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/\s+/g,' ').trim();
+function approvedResignationsFor(rows,company,employeeId){
+ if(!employeeId)return [];
+ return rows.filter(r=>r.module==='resignations'&&r.company===company&&r.status==='approved'&&r.data?.employee_id===employeeId&&!r.data._deleted)
+  .sort((a,b)=>String(b.data.date||'').localeCompare(String(a.data.date||''))||String(b.created_at||'').localeCompare(String(a.created_at||''))||String(b.id).localeCompare(String(a.id)));
+}
 function SearchableEmployeePicker({items,value,onChange,required=false}) {
  const [query,setQuery]=useState('');
  const q=normalizeSearch(query).trim();
@@ -1137,7 +1142,7 @@ function applyEmployeeToForm(employeeId){
  const employee=rows.find(r=>r.module==='employees'&&r.id===employeeId&&r.company===edit.company);
  const d=employee?.data||{};
  const changes={employee_id:employeeId};
- if(module==='terminations'&&employeeId!==edit.data.employee_id)changes.resignation_id='';
+ if(module==='terminations'&&employeeId!==edit.data.employee_id)changes.resignation_id=approvedResignationsFor(rows,edit.company,employeeId)[0]?.id||'';
  if(module==='settlements'&&employee){
   const salary=Number(d.salary||0), balance=employeeRegisterValue(employee,'current_leave',rows);
   const leaveDays=typeof balance==='number'&&Number.isFinite(balance)?Math.max(0,balance):null;
@@ -2396,7 +2401,7 @@ module==='employees'&&f.key==='document_no'?<input type="text" readOnly value={e
   <small>حدد أيام العطلة داخل الفترة. تُحسب أو تُستبعد وفق الخيار المحدد. لا يمكن استبعاد أيام من الإجازة النظامية ذات المدة الثابتة.</small>
  </div>:
  module==='terminations'&&f.key==='resignation_id'?(()=>{
-  const approved=rows.filter(r=>r.module==='resignations'&&r.company===edit.company&&r.status==='approved'&&r.data?.employee_id===edit.data.employee_id&&!r.data?._deleted&&edit.data.employee_id);
+  const approved=approvedResignationsFor(rows,edit.company,edit.data.employee_id);
   const reference=edit.data.resignation_id||'';
   const selected=approved.find(r=>r.id===reference)||approved.find(r=>r.code===reference);
   return <select value={selected?.id||reference} onChange={e=>setEdit({...edit,data:{...edit.data,resignation_id:e.target.value}})}>
