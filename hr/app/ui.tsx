@@ -11,7 +11,7 @@ import {availableReturnLeaves,employeeOnLeave,isReturnEligibleLeave,returnToWork
 import {returnPeriodAttendance,salaryAbsenceDeduction} from '../lib/payroll-attendance.mjs';
 import {LayoutDashboard,Users,Building2,FileText,Wallet,ShoppingCart,CalendarDays,TriangleAlert,ChartNoAxesCombined,Search,Plus,ArrowUpLeft,Cloud,ChevronLeft,Download,Upload,X,Check,ShieldCheck,LogOut,RefreshCw,ArrowRight,MapPin} from 'lucide-react';
 import {companies,canonicalCompany,companyDisplayName,modules,states,annualLeave,leaveAccrualAsOf,leaveEntitlement,leaveBalanceCharge,nextContractExpiry,canRead,canWrite,workflow,enumOptions,relationModules,operationalModules,saudiDate,fixedLeaveDays,leaveEndDate,leaveNextDate,leaveCalendarDays,leaveChargedDays,permission,permissionChoice,permittedRead,permittedWrite,isRequestStageActor,isRequestFinanceActor,requestApprovalOwners} from '../lib/modules.mjs';
-import {Migration,Attachments,RecordPaper,RecordHistory} from './operations';
+import {Migration,Attachments,CompanyStampUpload,RecordPaper,RecordHistory} from './operations';
 import ClientFinance from './client-finance';
 import {iqamaAlert,matchesIqamaFilter} from '../lib/iqama-expiry.mjs';
 import EmployeeReportsDashboard from './employee-dashboard';
@@ -2528,6 +2528,7 @@ module==='employees'&&f.key==='document_no'?<input type="text" readOnly value={e
  {edit.id&&user?.role==='admin'?<label>رفع الشعار المعتمد (PNG / JPG / WebP – 1 MB)
  <input type="file" accept="image/png,image/jpeg,image/webp" disabled={saving} onChange={e=>{const file=e.target.files?.[0];if(file)uploadCompanyLogo(file)}}/>
  </label>:<small>احفظ بيانات هوية الشركة أولًا، ثم افتح السجل لرفع الشعار. الرفع متاح للمدير العام.</small>}
+ {edit.id && user?.role==='admin' && <CompanyStampUpload key={edit.id} record={edit.id} notify={notify}/>}
  </section>}{module==='employees'&&<div className="employee-payout-summary" aria-live="polite">
  <strong>توزيع الراتب الشهري بين الشركات</strong>
  <div style={{margin:'8px 0',fontWeight:600}}>{canonicalCompany(edit.company)===canonicalCompany(edit.data.working_company||edit.company)?'شركة واحدة — كامل تكلفة الراتب على الشركة نفسها':'مصدران للصرف — التحويل البنكي من شركة السجل والمتبقي من شركة العمل؛ كامل التكلفة على شركة العمل'}</div>

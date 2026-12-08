@@ -3,6 +3,40 @@
 import {companyLogoPath,companyOfficialName} from '../lib/company-brand.mjs';
 import {useEffect,useRef,useState} from 'react';import {CloudUpload,MapPin,LogIn,LogOut,Pause,Play,Download,FileCheck,AlertCircle} from 'lucide-react';import {unzipSync,strFromU8} from 'fflate';import {fromTables} from '../lib/migration.mjs';
 async function request(url,body,options={}){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',...options.headers},body:typeof body==='string'||body instanceof Uint8Array?body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error||'تعذر الطلب');return d}
+export function CompanyStampUpload({record,notify}){
+ const [busy,setBusy]=useState(false);
+ const [stamps,setStamps]=useState([]);
+ const prefix='COMPANY-STAMP-';
+ useEffect(()=>{
+  let active=true;
+  fetch('/api/files?record='+encodeURIComponent(record),{cache:'no-store'})
+   .then(async response=>{if(!response.ok)throw Error();return response.json()})
+   .then(data=>{if(active)setStamps(previous=>[...previous,...(data.files||[]).filter(file=>file.name?.startsWith(prefix)&&!previous.some(item=>item.id===file.id))])})
+   .catch(()=>{if(active)notify('تعذر تحميل قائمة أختام الشركة')});
+  return ()=>{active=false};
+ },[record]);
+ async function upload(event){
+  const input=event.currentTarget,file=input.files?.[0];
+  input.value='';
+  if(!file)return;
+  if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>1024*1024){
+   notify('اختر صورة ختم بحجم لا يتجاوز 1 ميجابايت');return;
+  }
+  setBusy(true);
+  try{
+   const form=new FormData(),name=prefix+Date.now()+'-'+file.name;
+   form.append('record',record);form.append('file',file,name);
+   const response=await fetch('/api/files',{method:'POST',body:form}),data=await response.json();
+   if(!response.ok||!data.id)throw Error(data.error||'تعذر رفع الختم');
+   setStamps(previous=>[{id:data.id,name},...previous.filter(item=>item.id!==data.id)]);
+   notify('تم حفظ ختم الاعتماد في سجل الشركة');
+  }catch(error){notify(error.message||'تعذر رفع الختم')}finally{setBusy(false)}
+ }
+ const latest=[...stamps].sort((a,b)=>b.name.localeCompare(a.name))[0];
+ return <section style={{marginTop:16}}><label>ختم الشركة للاعتماد (PNG / JPG / WebP حتى 1 ميجابايت)
+ <input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={upload}/></label>
+ {latest&&<a href={'/api/files?id='+encodeURIComponent(latest.id)} target="_blank" rel="noreferrer">عرض آخر ختم محفوظ</a>}</section>;
+}
 export function Attachments({record,notify,contractOnly=false,readOnly=false}){const [files,setFiles]=useState([]),[busy,setBusy]=useState(false);const refresh=()=>fetch('/api/files?record='+encodeURIComponent(record)).then(r=>r.json()).then(d=>setFiles(d.files||[]));useEffect(()=>{refresh()},[record]);async function upload(f){if(!f||readOnly)return;if(contractOnly&&!['application/pdf','image/png','image/jpeg','image/webp'].includes(f.type)){notify('اختر عقداً بصيغة PDF أو صورة');return;}setBusy(true);try{const data=new FormData();data.append('record',record);data.append('file',f,contractOnly?'EMP-CONTRACT-'+Date.now()+'-'+f.name:f.name);const r=await fetch('/api/files',{method:'POST',body:data}),d=await r.json();if(!r.ok)throw Error(d.error);notify('تم رفع المرفق وحفظه');refresh()}catch(e){notify(e.message)}finally{setBusy(false)}}return <section className="attachments no-print"><h3>{contractOnly?'عقود الموظف المرفقة':'المرفقات المرتبطة بالسجل'}</h3>{!readOnly&&<label className="upload"><CloudUpload size={16}/>{busy?'جارٍ الرفع…':contractOnly?'إرفاق عقد PDF أو صورة — حتى 4 ميجابايت':'رفع PDF أو صورة أو ملف — حتى 4 ميجابايت'}<input disabled={busy} type="file" accept={contractOnly?"application/pdf,image/png,image/jpeg,image/webp":undefined} onChange={e=>upload(e.target.files?.[0])}/></label>}<ul>{files.filter(f=>!contractOnly||String(f.name).startsWith('EMP-CONTRACT-')).map(f=><li key={f.id}><a href={'/api/files?id='+encodeURIComponent(f.id)} target="_blank" rel="noreferrer">{f.name}</a><small>{Math.ceil(f.size/1024)} كيلوبايت</small></li>)}</ul></section>}
 export function Attendance({rows,user,company,notify}){const [sessions,setSessions]=useState([]),[locations,setLocations]=useState([]),[employee,setEmployee]=useState(null),[consent,setConsent]=useState(false),[tracking,setTracking]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');const timer=useRef(null),busyRef=useRef(false);const name=id=>rows.find(r=>r.id===id)?.data.name||id;async function refresh(){try{const r=await fetch('/api/attendance'),d=await r.json();if(!r.ok)throw Error(d.error);setSessions(d.sessions);setLocations(d.locations);setEmployee(d.employee_id)}catch(e){setError(e.message)}}useEffect(()=>{refresh();return ()=>{if(timer.current)clearInterval(timer.current)}},[]);const opened=sessions.find(s=>s.employee_id===employee&&!s.check_out);
 async function punch(action){if(busyRef.current)return;if(action!=='stop'&&!consent){notify('وافق على مشاركة الموقع أثناء الدوام أولاً');return}busyRef.current=true;setBusy(true);try{let body={action,consent};if(!['stop','resume'].includes(action)){if(!window.isSecureContext||!navigator.geolocation)throw Error('الحضور يحتاج متصفحاً يدعم الموقع ورابط HTTPS');const p=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,maximumAge:0,timeout:20000}));body={...body,latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,captured_at:p.timestamp}}const d=await request('/api/attendance',body);notify(d.message);if(['in','resume'].includes(action))setTracking(true);if(['out','stop'].includes(action))setTracking(false);refresh()}catch(e){notify(e.code===1?'لم يُمنح إذن الموقع؛ لم تُسجّل العملية':e.message||'تعذر تحديد الموقع')}finally{busyRef.current=false;setBusy(false)}}
@@ -56,6 +90,7 @@ export function RecordPaper({row,spec,rows,display}){
   {['leave','advances'].includes(row.module)&&<div className="paper-approval-heading">التسلسل: إعداد الطلب ← مدير المشروع ← إدارة المشاريع ← شؤون الموظفين ← المالية</div>}
    <div className="paper-approval-heading">الاعتماد والتوقيع / APPROVAL & SIGNATURE</div>
   <div className="paper-signatures">{signatureLabels.map(label=><div key={label}><b>{label}</b><div className="paper-approval-line"><span>الاسم</span></div><div className="paper-approval-line"><span>التوقيع</span></div><div className="paper-approval-line"><span>الختم / التاريخ</span></div></div>)}</div>
+  <div style={{width:"48mm",minHeight:"30mm",border:"1px solid #999",borderRadius:4,textAlign:"center",marginBlock:"3mm",breakInside:"avoid"}}>ختم الشركة للاعتماد</div>
   <p className="paper-note">هذا النموذج صادر من منصة شؤون الموظفين. الاعتمادات الإلكترونية وسجل القرارات المعتمدة محفوظة في النظام، ولا يُعد هذا النموذج وحده إثباتًا للصرف.</p>
   <div className="paper-footer">{[profile?.data.phone,profile?.data.mobile,profile?.data.email,profile?.data.website,profile?.data.address].filter(Boolean).join(' · ')||brand+' | إدارة شؤون الموظفين'}</div>
  </article>
