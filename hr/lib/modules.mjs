@@ -291,10 +291,10 @@ export function visible(user,row,all=[],reviewOnly=false){
     if(direct&&direct===accountEmail)return true;
    }
    if(['returns','terminations','warnings','appointments'].includes(row.module)&&row.data?.employee_id){
-    const direct=String(employee?.data?.manager_email||employee?.data?.supervisor_account||'').trim().toLowerCase();
+    const direct=delegated||String(employee?.data?.manager_email||employee?.data?.supervisor_account||'').trim().toLowerCase();
     if(direct&&user.role==='project_manager')return direct===accountEmail;
    }
-   if(delegated&&(row.module==='employees'||!!row.data?.employee_id))return delegated===accountEmail;
+   if(user.role==='project_manager'&&delegated&&(row.module==='employees'||!!row.data?.employee_id))return delegated===accountEmail;
   if(row.module==='projects'&&all.some(e=>e.module==='employees'&&e.data?.project_id===row.id&&(!companyScope||companyScope.map(canonicalCompany).includes(canonicalCompany(e.data?.working_company||e.company)))&&String(e.data?.delegated_manager_email||'').trim().toLowerCase()===accountEmail))return true;
  if(user.role==='project_manager'){
   if(row.module==='payroll_batches'){
