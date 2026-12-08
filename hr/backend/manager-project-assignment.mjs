@@ -1,3 +1,4 @@
+import {employeeProjectCompanyMatches} from '../lib/employee-project-company.mjs';
 import {canonicalCompany,permittedRead,visible} from './modules.mjs';
 import {validatedProjectAllocation} from './project-allocation.mjs';
 
@@ -21,7 +22,7 @@ export async function saveManagerAssignment(db,u,body,now,mutation){
  const project=records.find(r=>r.module==='projects'&&r.id===body.project_id);
  const eligible=p=>p&&!p.data._archived&&!p.data._deleted&&visible(u,p,records,true);
  if(!eligible(project))throw Error('اختر مشروعًا متاحًا ضمن نطاقك');
- if(project.company!==employee.company&&!(project.data._shared_companies||[]).includes(employee.company))throw Error('المشروع الأساسي لا يتبع شركة الموظف');
+ if(!employeeProjectCompanyMatches(project.company,project.data._shared_companies,employee.company,employee.data.working_company))throw Error('المشروع الأساسي لا يتبع شركة الموظف');
  const d=employee.data,changed=project.id!==d.project_id;
  if(changed&&u.role==='project_manager'&&email(project.data.manager_email)!==email(u.email))throw Error('اختر مشروعًا تحت إدارتك');
  const parts=body.cost_allocations;

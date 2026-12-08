@@ -1,5 +1,6 @@
 // @ts-nocheck
 'use client';
+import {employeeProjectCompanyMatches} from '../lib/employee-project-company.mjs';
 import SuspensionReasonPicker from './suspension-reason-picker';
 import {flushSync} from 'react-dom';
 import {Component,useEffect,useState,useRef,useMemo,Fragment} from 'react';
@@ -621,7 +622,7 @@ function renderProjectAssignment(){return (<div style={{display:'grid',gap:8}}>
  const unifiedName=r=>normalizeSearch(r.data.name)==='دره الملك خالد'?'الملك خالد':String(r.data.name||r.data.reference||r.id);
  const groups=new Map();
  for(const r of projects){
-  if(edit.assignmentOnly&&(!(r.company===edit.company||(r.data._shared_companies||[]).includes(edit.company))||(user.role==='project_manager'&&r.id!==edit.data.project_id&&String(r.data.manager_email||'').toLowerCase()!==String(user.email||'').toLowerCase())))continue;
+  if(edit.assignmentOnly&&(!employeeProjectCompanyMatches(r.company,r.data._shared_companies,edit.company,edit.data.working_company)||(user.role==='project_manager'&&r.id!==edit.data.project_id&&String(r.data.manager_email||'').toLowerCase()!==String(user.email||'').toLowerCase())))continue;
   const title=unifiedName(r),key=normalizeSearch(title)==='حطين 130-132'?r.id:normalizeSearch(title);const g=groups.get(key)||{title,items:[]};g.items.push(r);groups.set(key,g);}
  const found=[...groups.values()].filter(g=>!employeeProjectSearch.trim()||normalizeSearch([g.title,...g.items.flatMap(r=>[r.data.name,r.data.reference,r.data.project_number,r.data.code,r.data.address,r.company,companyDisplayName(r.company)])].join(' ')).includes(normalizeSearch(employeeProjectSearch.trim()))).sort((a,b)=>a.title.localeCompare(b.title,'ar'));
  const workCompany=canonicalCompany(edit.data.working_company||edit.company);
