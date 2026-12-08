@@ -1000,6 +1000,17 @@ if(body.action==='leave_dues_workflow'){
  if(!result[0]?.meta?.changes||(employeeLedgerStatement&&!result[1]?.meta?.changes))throw Error('لم يكتمل حفظ مستحقات الإجازة ورصيد الموظف؛ أعد تحديث السجلات وتحقق من مرجع الصرف');
  return json({ok:true,status:next,employee_id:decision==='pay'?employeeId:undefined,employee_ledger_updated:decision==='pay'});
 }
+if(body.action==='delete_suspension_request'){
+ if(mod!=='work_suspensions'||!old||!permittedWrite(u,mod)||!permission(u,mod,'delete'))throw Error('403');
+ if(!['draft','rejected','completed'].includes(old.status))throw Error('ارفع الإيقاف الساري قبل حذف الطلب');
+ const details={...JSON.parse(old.data),_deleted:true,_deleted_at:now,_deleted_by:u.email};
+ const result=await db.batch([
+  db.prepare('UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module=? AND revision=? AND status=?').bind(JSON.stringify(details),now,mutation,old.id,mod,old.revision,old.status),
+  db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,old.id,'suspension_request_deleted',now,JSON.stringify({status:old.status,company:old.company}),old.id,mutation)
+ ]);
+ if(!result[0]?.meta?.changes)throw Error('تغير الطلب؛ حدّث الصفحة قبل الحذف');
+ return json({ok:true,deleted:true});
+}
 if(body.action==='transition'&&mod==='work_suspensions'){
  if(!old||!permittedRead(u,mod)||!permission(u,mod,'approve')||!['admin','projects_director'].includes(u.role))throw Error('اعتماد الإيقاف ورفعه من صلاحيات إدارة المشاريع');
  const decision=String(body.decision||'approve'),note=String(body.note||'').trim();
