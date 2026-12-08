@@ -408,7 +408,7 @@ if(body.action==='assign_manager_employees'){
   const project=projectRows.find((p:any)=>p.id===data.project_id);
   if(!project)return false;
   const pd=JSON.parse(project.data||'{}');
-  return !pd._deleted&&(project.company===row.company||Array.isArray(pd._shared_companies)&&pd._shared_companies.includes(row.company));
+  return !pd._deleted&&!pd._archived&&employeeProjectCompanyMatches(project.company,pd._shared_companies,row.company,data.working_company);
  });
  if(ids.some((id:string)=>!eligible.some((row:any)=>row.id===id)))throw Error('أحد الموظفين خارج شركات المدير أو ليس مرتبطًا بمشروع صالح');
  const selected=new Set(ids),changes:any[]=[],conflicts:string[]=[];

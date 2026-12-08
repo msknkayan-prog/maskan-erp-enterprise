@@ -194,7 +194,7 @@ function ManagerEmployeePicker({records,member,disabled=false,onAssign,supervisi
   if(allowedCompanies&&!allowedCompanies.includes(r.company))return false;
   if(supervisionOnly&&member.projectMode==='selected'&&!(member.selectedProjects||[]).includes(r.data.project_id))return false;
   const project=projects.find(p=>p.id===r.data.project_id);
-  return project&&(project.company===r.company||Array.isArray(project.data?._shared_companies)&&project.data._shared_companies.includes(r.company));
+  return project&&employeeProjectCompanyMatches(project.company,project.data?._shared_companies,r.company,r.data.working_company);
  });
  const [selected,setSelected]=useState(()=>employees.filter(r=>String(r.data.delegated_manager_email||'').trim().toLowerCase()===managerEmail).map(r=>r.id));
  const normalized=value=>String(value||'').normalize('NFKC').toLowerCase();
