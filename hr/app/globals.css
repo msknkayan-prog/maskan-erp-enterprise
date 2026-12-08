@@ -1215,3 +1215,6 @@ body{line-height:1.55}
     width: clamp(12rem, 16vw, 20rem);
   }
 }
+.scope-project-grid.member-scope-picker {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));max-height:340px}
+.scope-project-grid.member-scope-picker label {align-items:flex-start;padding:6px;min-width:0}
+.scope-project-details {display:grid;gap:3px;white-space:normal;overflow-wrap:anywhere;text-align:start;line-height:1.6}
