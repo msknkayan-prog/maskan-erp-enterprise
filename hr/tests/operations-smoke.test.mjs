@@ -935,7 +935,9 @@ test('related HR forms display the canonical employee details and server saves a
  assert.match(ui,/function applyEmployeeToForm\(employeeId\)/);
  assert.match(backend,/employee_snapshot=snapshot/);
  assert.match(backend,/employeeRecord=await db\.prepare/);
- assert.match(backend,/linked\.status!=='approved'\)throw Error\('لا يمكن إنشاء مستحقات/);
+ assert.match(backend,/data\.awaiting_leave_approval=linked\.status!=='approved'/);
+ assert.match(backend,/if\(details\.awaiting_leave_approval\)throw Error/);
+ assert.match(backend,/leave\.status!=='approved'\)throw Error/);
  assert.match(backend,/data\.net=Math\.round\(\(Number\(data\.salary_basis\)\/30/);
  assert.match(backend,/if\(mod==='settlements'\)/);
 });

@@ -125,6 +125,9 @@ const all=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMI
 if(!permission(u,'salary_data','view')){if(r.module==='employees'){const allowed=['name','code','job','department','project_id','manager','direct_manager_id','working_company','employment_status','nationality','gender','hire_date','contract_start','contract_expiry','iqama_expiry','sponsorship','sponsor_company'];return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.includes(k)))};}if(u.role==='hr'&&isRequestStageActor(u,'hr')&&['advances','repayments'].includes(r.module)&&permission(u,r.module,'view')){
  const allowed=r.module==='advances'?['employee_id','amount','date','installments','monthly_deduction','installment_amount','first_month','schedule_mode','notes','document_no','paid_at','remaining_installments','deferred_months']:['advance_id','amount','date','code','payroll_month','payroll_reference','method','notes','_opening_balance'];
  return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.includes(k)))};
+} if(r.module==='leave_dues'&&permittedWrite(u,'leave_dues')){
+ const fields=['leave_id','travel_amount','ticket_description','other_amount','other_description','deductions','deduction_reason','payment_note','notes','awaiting_leave_approval'];
+ return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([key])=>fields.includes(key)))};
 } if(['leave','resignations'].includes(r.module)&&permittedRead(u,r.module)){
  const fields=(modules as any)[r.module].fields.map((f:any)=>f.key);
  const allowed=new Set([...fields,'document_no','project_id','direct_manager','manager_approved_at','projects_approved_at','hr_approved_at','balance_deducted']);
@@ -963,6 +966,7 @@ if(body.action==='leave_dues_workflow'){
  if(!details.leave_id)throw Error('بيان المستحقات غير مرتبط بطلب إجازة');
  const leave=await db.prepare("SELECT status,company,data FROM records WHERE module='leave' AND id=?").bind(String(details.leave_id)).first<any>();
  if(!leave||leave.company!==old.company||leave.status!=='approved')throw Error('يجب أن يرتبط المستحق بطلب إجازة معتمد من نفس الشركة');
+ if(details.awaiting_leave_approval)throw Error('راجع مسودة المستحقات واحفظها بعد اعتماد الإجازة قبل إرسالها');
  if(!Number.isFinite(Number(details.net))||Number(details.net)<0)throw Error('صافي المستحقات غير صالح');
  const tracking=details.dues_approval&&typeof details.dues_approval==='object'?details.dues_approval:{};
  if(decision==='submit')details.dues_approval={...tracking,submitted_by:u.email,submitted_at:now};
@@ -1339,13 +1343,14 @@ for(const field of (modules as any)[mod].fields){if((relationModules as any)[fie
  data.expected_return=String(leave.expected_return||'');
  if(data.actual_return&&data.expected_return)data.return_difference_days=Math.round((Date.parse(data.actual_return)-Date.parse(data.expected_return))/86400000);
 }if(mod==='leave_dues'){
- if(linked.status!=='approved')throw Error('لا يمكن إنشاء مستحقات إلا لإجازة معتمدة');
+ if(![...['draft','project_manager','projects_director','hr','finance'],'approved'].includes(linked.status)||leave._deleted||leave._archived)throw Error('حالة الإجازة لا تسمح بإعداد المستحقات');
+ data.awaiting_leave_approval=linked.status!=='approved';
  // The request, not a manually entered field, owns the eligible paid-day count.
- const paidDays=leave.leave_type==='annual'?Number(leave.paid_days??leave.days):leave.leave_type==='unpaid'?0:Number(leave.days||0);
+ const paidDays=leave.leave_type==='annual'?Number(leave.days||0)-Number(leave.unpaid_days??(leave.leave_payment==='unpaid'?leave.days:leave.paid_days!=null?Number(leave.days)-Number(leave.paid_days):0)):leave.leave_type==='unpaid'?0:Number(leave.days||0);
  data.days=Math.max(0,paidDays);
  if(!old){const linkedExisting=await db.prepare("SELECT id FROM records WHERE module='leave_dues' AND company=? AND json_extract(data,'$.leave_id')=? LIMIT 1").bind(body.company,linked.id).first<any>();if(linkedExisting)throw Error('مستحقات هذه الإجازة مسجلة بالفعل؛ افتح السجل الحالي لتعديله');}
  data.net=Math.round((data.salary_basis/30*data.days+data.travel_amount+data.other_amount-data.deductions)*100)/100;
- if(data.net<0)throw Error('صافي مستحقات الإجازة سالب');
+
 }}if(field.type==='advance'){if(linked.status!=='paid')throw Error('يجب توثيق صرف السلفة قبل تسجيل السداد');data.employee_id=JSON.parse(linked.data).employee_id;data.project_id=JSON.parse(linked.data).project_id||'';const repayments=(await db.prepare("SELECT id,data FROM records WHERE module='repayments'").all()).results.map((r:any)=>({...JSON.parse(r.data),id:r.id})).filter((r:any)=>r.advance_id===linked.id&&r.id!==old?.id);if(data.amount+repayments.reduce((n:number,r:any)=>n+Number(r.amount||0),0)>Number(JSON.parse(linked.data).amount)+.001)throw Error('السداد يتجاوز الرصيد المتبقي');}if(field.type==='employee'&&mod==='payroll'){const e=JSON.parse(linked.data);data.salary=Number(e.salary??e.total_monthly_salary??0);data.basic=Number(e.basic??e.basic_salary??0);data.housing=Number(e.housing??e.housing_allowance??0);data.transport=Number(e.transport??e.transport_allowance??0);
 data.overtime=Math.round(Number(data.overtime_hours||0)*(data.salary*0.65/30/8*1.5)*100)/100;
 data.net=Math.round((data.salary+Number(data.bonus||0)+Number(data.extra_allowance||0)+data.overtime-Number(data.deductions||0)-Number(data.absence_deduction||0)-Number(data.advance_deduction||0))*100)/100;
