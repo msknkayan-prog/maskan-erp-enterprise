@@ -148,7 +148,7 @@ test('Edge and frontend use identical direct-manager selection rules',async()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.match(erp,/from '\.\/project-manager-roster\.mjs'/);
  assert.match(erp,/const match=options\.find\(m=>m\.key===key/);
- assert.match(erp,/resolved=await resolveEmployeeDirectManager\(db,old\.company,String\(projectData\.manager_email\|\|''\),String\(projectData\.manager_name\|\|''\),false\)/);
+ assert.match(erp,/resolved=await resolveEmployeeDirectManager\(db,canonicalCompany\(original\.working_company\|\|old\.company\),String\(projectData\.manager_email\|\|''\),String\(projectData\.manager_name\|\|''\),false\)/);
  assert.match(ui,/manager_key:choice==='__project__'\?'':choice/);
 });
 
@@ -535,7 +535,7 @@ test('employee list displays full HVAC company name without duplicate company ke
  const css=readFileSync(new URL('../app/globals.css',import.meta.url),'utf8');
  assert.match(m,/companyDisplayName=\(value\)=>value==='المعايير العصرية'\?'مؤسسة المعايير العصرية لأعمال التكييف'/);
  assert.match(ui,/companyDisplayName\(c\)/);
- assert.match(ui,/companyDisplayName\(row.company\)/);
+ assert.match(ui,/companyDisplayName\(managerEmployeeCompany\(row\)\)/);
  assert.match(ui,/employee-status-horizontal/);
  assert.match(ui,/employee-actions-horizontal/);
  assert.match(css,/\.employee-register\{border-collapse:separate!important;border-spacing:0 9px!important/);
@@ -1096,7 +1096,7 @@ test('direct manager saves known project names without requiring a login identit
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.match(erp,/details\.name\|\|fallbackName\|\|account\.username\|\|email/);
  assert.match(erp,/isAuthorizedProjectManagerAccount\(account,fallbackName\)/);
- assert.match(erp,/availableEmployeeDirectManagers\(db,old\.company\)/);
+ assert.match(erp,/availableEmployeeDirectManagers\(db,canonicalCompany\(original\.working_company\|\|old\.company\)\)/);
  assert.match(ui,/employeeDirectManagerOptions\(rows,members,c\)/);
 });
 test('automatic refresh coalesces focus/visibility triggers and rejects out-of-order responses',()=>{
@@ -2009,7 +2009,7 @@ test('manager assignment supports one director for multiple projects with employ
  assert.match(ui,/ids:\[\.\.\.new Set\(\[\.\.\.p\.ids,\.\.\.shownEligible\.map\(r=>r\.id\)\]\)\]/);
  assert.match(ui,/const linkedEmployees=rows\.filter/);
  assert.match(backend,/const syncEmployees:any\[\]=\[\]/);
- assert.match(backend,/direct_manager_id:directoryIds\.get\(employee\.company\)/);
+ assert.match(backend,/direct_manager_id:directoryIds\.get\(project\.company\)/);
  assert.match(backend,/for\(const project of selected\)/);
  assert.match(backend,/for\(const employee of syncEmployees\.filter/);
  assert.match(backend,/employees_linked:syncEmployees\.length/);
@@ -2735,7 +2735,7 @@ test('new hire searchable registered master data and authorized manager linking'
  assert.match(ui,/r\.module==='employees'&&!r\.data\?\._deleted/);
  assert.match(ui,/<datalist id=\{'hire-filter-'\+key\}>/);
  assert.match(ui,/placeholder=\{'ابحث أو اختر '\+title\}/);
- assert.match(ui,/const available=employeeManagerOptions\[edit\.company\]\|\|\[\]/);
+ assert.match(ui,/const available=employeeManagerOptions\[canonicalCompany\(edit\.data\?\.working_company\|\|edit\.company\)\]\|\|\[\]/);
  assert.match(ui,/id="new-hire-manager-list" role="listbox"/);
  assert.match(api,/const manager=choices\.find\(\(m:any\)=>normalizeManagerName/);
  assert.match(api,/المدير المباشر غير موجود في القائمة المسجلة/);
@@ -2956,5 +2956,21 @@ test('employee cost split accepts shared work-company projects and rejects dupli
  assert.deepEqual(await validatedProjectAllocation(null,[{project_id:'other',percent:100}],'other',company,projects,{project_id:'a',delegated_manager_email:'second@test.invalid'}),[{project_id:'other',percent:100}]);
  for(const second of [{project_id:'none',percent:37.25},{project_id:'other',percent:37.25},{project_id:'b',percent:37},{project_id:'a',percent:37.25},{project_id:'c',percent:37.25}]){
   await assert.rejects(()=>validate([parts[0],second]));
+ }
+});
+
+test('manager employee scope follows working company for records and requests',async()=>{
+ const manager={role:'project_manager',email:'manager@example.com',companies:'["Work"]',projects:'["p"]'};
+ const employee={module:'employees',id:'e',company:'Sponsor',data:{working_company:'Work',project_id:'p',manager_email:manager.email}};
+ const project={module:'projects',id:'p',company:'Work',data:{manager_email:manager.email}};
+ const request={module:'leave',company:'Sponsor',data:{employee_id:'e'}};
+ for(const path of ['../backend/modules.mjs','../lib/modules.mjs']){
+  const {visible}=await import(path);
+  for(const row of [employee,request]){
+   assert.equal(visible(manager,row,[employee,project]),true);
+   assert.equal(visible({...manager,companies:'["Sponsor"]'},row,[employee,project]),false);
+   assert.equal(visible({...manager,email:'other@example.com'},row,[employee,project]),false);
+  }
+  assert.equal(visible(manager,{...employee,company:'Work',data:{...employee.data,working_company:''}},[project]),true);
  }
 });

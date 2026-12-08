@@ -1,3 +1,4 @@
+import {canonicalCompany} from './modules.mjs';
 export const preferredProjectManagers=[
  {id:'mohamed_ahmed',name:'م محمداحمد',aliases:['محمد احمد','محمداحمد']},
  {id:'alhadi',name:'م الهادي الرحيمة',aliases:['الهادي الرحيمة','الهادي الرحمة']},
@@ -51,7 +52,7 @@ export function employeeDirectManagerOptions(records=[],members=[],company=''){
  for(const profile of preferredProjectManagers)add(profile.name);
  const relevant=records.filter(r=>{
   if(r.module==='projects')return r.company===company||Array.isArray(r.data?._shared_companies)&&r.data._shared_companies.includes(company);
-  return r.company===company&&!r.data?._deleted;
+  return canonicalCompany(r.module==='employees'?(r.data?.working_company||r.company):r.company)===canonicalCompany(company)&&!r.data?._deleted;
  });
  for(const row of relevant){
   if(row.module==='projects')add(row.data?.manager_name);
@@ -105,7 +106,7 @@ export function suggestedProjectsForManager(rows,profileId,company,email=''){
  const directoryIds=new Set(directories.map(r=>r.id));
  const eligibleProjectIds=new Set(rows.filter(r=>r.module==='projects'&&r.company===company).map(r=>r.id));
  return [...new Set(rows.filter(r=>{
-  if(r.module!=='employees'||r.company!==company||r.data?._archived)return false;
+  if(r.module!=='employees'||canonicalCompany(r.data?.working_company||r.company)!==canonicalCompany(company)||r.data?._archived)return false;
   const data=r.data||{};
   const matchingEmail=managerEmail&&String(data.manager_email||'').trim().toLowerCase()===managerEmail;
   return matchingEmail||directoryIds.has(data.direct_manager_id)||preferredManagerForName(data.manager)?.id===profileId;

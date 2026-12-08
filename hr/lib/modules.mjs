@@ -266,7 +266,11 @@ export function visible(user,row,all=[],reviewOnly=false){
 
  if(user.role==='employee')return (row.module==='employees'&&row.id===user.employee_id)||row.data?.employee_id===user.employee_id;
  const companyScope=safeScope(user.companies);
- if(companyScope&&!companyScope.includes(row.company))return false;
+ const managerScope=['project_manager','projects_director'].includes(user.role);
+ const employee=row.module==='employees'?row:row.data?.employee_id?all.find(e=>e.module==='employees'&&e.id===row.data.employee_id):null;
+ const scopeCompany=managerScope&&employee&&!['payroll','payroll_batches'].includes(row.module)?canonicalCompany(employee.data?.working_company||employee.company):canonicalCompany(row.company);
+ const projectCompanies=row.module==='projects'&&managerScope&&Array.isArray(row.data?._shared_companies)?row.data._shared_companies.map(canonicalCompany):[];
+ if(companyScope&&!companyScope.some(c=>canonicalCompany(c)===scopeCompany||projectCompanies.includes(canonicalCompany(c))))return false;
  if(!reviewOnly&&isRequestFinanceActor(user)&&['leave','advances'].includes(row.module)&&['finance','approved','finance_approved','paid'].includes(row.status))return true;
  if(!reviewOnly&&isRequestFinanceActor(user)&&row.module==='employees'&&all.some(r=>['leave','advances'].includes(r.module)&&['finance','approved','finance_approved','paid'].includes(r.status)&&r.company===row.company&&r.data?.employee_id===row.id))return true;
  if(!reviewOnly&&user.role==='project_manager'&&user.employee_id&&(row.module==='employees'&&row.id===user.employee_id||['leave','advances','resignations','returns'].includes(row.module)&&row.data?.employee_id===user.employee_id))return true;
@@ -275,7 +279,6 @@ export function visible(user,row,all=[],reviewOnly=false){
  const isPayroll=['payroll','payroll_batches'].includes(row.module);
  const project=isPayroll?null:row.module==='projects'?row.id:row.data?.project_id||all.find(r=>r.id===row.data?.employee_id)?.data?.project_id;
   const accountEmail=String(user.email||'').trim().toLowerCase();
-  const employee=row.module==='employees'?row:all.find(e=>e.module==='employees'&&e.id===row.data?.employee_id);
   const delegated=String(employee?.data?.delegated_manager_email||'').trim().toLowerCase();
   if(user.role==='project_manager'&&['leave','advances','resignations'].includes(row.module)&&row.data?.employee_id){
     const direct=delegated||String(employee?.data?.manager_email||employee?.data?.supervisor_account||row.data?.direct_manager?.email||'').trim().toLowerCase();
@@ -290,7 +293,7 @@ export function visible(user,row,all=[],reviewOnly=false){
     if(direct&&user.role==='project_manager')return direct===accountEmail;
    }
    if(delegated&&(row.module==='employees'||!!row.data?.employee_id))return delegated===accountEmail;
-  if(row.module==='projects'&&all.some(e=>e.module==='employees'&&e.company===row.company&&e.data?.project_id===row.id&&String(e.data?.delegated_manager_email||'').trim().toLowerCase()===accountEmail))return true;
+  if(row.module==='projects'&&all.some(e=>e.module==='employees'&&e.data?.project_id===row.id&&(!companyScope||companyScope.map(canonicalCompany).includes(canonicalCompany(e.data?.working_company||e.company)))&&String(e.data?.delegated_manager_email||'').trim().toLowerCase()===accountEmail))return true;
  if(user.role==='project_manager'){
   if(row.module==='payroll_batches'){
    return all.some(pay=>{
@@ -317,7 +320,7 @@ export function visible(user,row,all=[],reviewOnly=false){
   // A manager must be both assigned to the project and inside the explicit access scope.
   if(projectScope&&!projectScope.includes(project))return false;
   const assigned=all.find(r=>r.module==='projects'&&r.id===project);
-  return Boolean(assigned&&String(assigned.data?.manager_email||'').trim().toLowerCase()===String(user.email||'').trim().toLowerCase()&&(assigned.company===row.company||Array.isArray(assigned.data?._shared_companies)&&assigned.data._shared_companies.includes(row.company)));
+  return Boolean(assigned&&String(assigned.data?.manager_email||'').trim().toLowerCase()===accountEmail&&(canonicalCompany(assigned.company)===scopeCompany||Array.isArray(assigned.data?._shared_companies)&&assigned.data._shared_companies.map(canonicalCompany).includes(scopeCompany)));
  }
  if(user.projects&&user.projects!=='*'&&row.module==='payroll_batches'&&!permittedRead(user,'payroll')){
   let scope;try{scope=JSON.parse(user.projects)}catch{return false}
