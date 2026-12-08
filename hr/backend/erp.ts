@@ -1000,6 +1000,22 @@ if(body.action==='leave_dues_workflow'){
  if(!result[0]?.meta?.changes||(employeeLedgerStatement&&!result[1]?.meta?.changes))throw Error('لم يكتمل حفظ مستحقات الإجازة ورصيد الموظف؛ أعد تحديث السجلات وتحقق من مرجع الصرف');
  return json({ok:true,status:next,employee_id:decision==='pay'?employeeId:undefined,employee_ledger_updated:decision==='pay'});
 }
+if(body.action==='delete_leave_request'){
+ if(mod!=='leave'||!old||!['admin','hr'].includes(u.role)||!permittedWrite(u,mod)||!permission(u,mod,'delete'))throw Error('403');
+ const details=JSON.parse(old.data||'{}');
+ if(old.status==='paid'||details.paid_at||details.payment_reference||details.actual_return||details.return_record_id)throw Error('الإجازة مرتبطة بصرف أو مباشرة مسجلة');
+ const updated={...details,_deleted:true,_deleted_at:now,_deleted_by:u.email,_previous_status:old.status};
+ const sql=`UPDATE records SET status='cancelled',data=?,revision=revision+1,updated_at=?,mutation=?
+ WHERE id=? AND module='leave' AND revision=? AND status=?
+ AND NOT EXISTS (SELECT 1 FROM records child WHERE child.module IN ('leave_dues','returns')
+ AND child.data::jsonb->>'leave_id'=? AND COALESCE(child.data::jsonb->>'_deleted','false')<>'true')`;
+ const result=await db.batch([
+  db.prepare(sql).bind(JSON.stringify(updated),now,mutation,old.id,old.revision,old.status,old.id),
+  db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,old.id,'leave_request_deleted',now,JSON.stringify({company:old.company,previous_status:old.status}),old.id,mutation)
+ ]);
+ if(!result[0]?.meta?.changes)throw Error('تعذر الحذف لوجود بيان مستحقات أو محضر مباشرة مرتبط، أو لتغير الطلب. حدّث السجل.');
+ return json({ok:true,deleted:true});
+}
 if(body.action==='delete_suspension_request'){
  if(mod!=='work_suspensions'||!old||!permittedWrite(u,mod)||!permission(u,mod,'delete'))throw Error('403');
  if(!['draft','rejected','completed'].includes(old.status))throw Error('ارفع الإيقاف الساري قبل حذف الطلب');
