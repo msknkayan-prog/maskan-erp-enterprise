@@ -25,7 +25,14 @@ export function employeeRegisterValue(row,key,rows){
   return /^\d+$/.test(code)?code:'';
  }
  if(key==='project_manager_name')return project?.data.manager_name||data.project_manager_name||'';
- if(key==='project_id')return project?.data.name||data.project_name||data['اسم المشروع']||'';
+ if(key==='project_id'){
+  const primary=project?.data.name||data.project_name||data['اسم المشروع']||'';
+  const allocated=(Array.isArray(data.cost_allocations)?data.cost_allocations:[]).map(part=>{
+   const record=rows.find(item=>item.module==='projects'&&item.id===part?.project_id&&!item.data?._deleted);
+   return record?.data?.name||part?.project_name||'';
+  });
+  return [...new Set([primary,...allocated].map(value=>String(value||'').trim()).filter(Boolean))].join(' • ');
+ }
  if(key==='contract_expiry')return data.contract_expiry_mode==='manual'?(data.contract_expiry||'حدد تاريخ انتهاء العقد'):nextContractExpiry(data.contract_start||data.hire_date)||'أكمل تاريخ التعيين';
  if(key==='service_years'){const span=serviceDuration(data.hire_date);return span?span.years+' سنة، '+span.months+' شهر، '+span.days+' يوم':'أكمل تاريخ التعيين';}
  if(key==='service_total_days')return serviceDuration(data.hire_date)?.totalDays??'أكمل تاريخ التعيين';
