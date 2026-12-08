@@ -51,7 +51,7 @@ export async function saveManagerAssignment(db,u,body,now,mutation){
  SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(d->'cost_allocations')='array' THEN d->'cost_allocations' ELSE '[]'::jsonb END) part
  WHERE part->>'project_id' IS DISTINCT FROM COALESCE(d->>'cost_project_id',d->>'project_id') OR (part->>'percent')::numeric<>100)) AS manual FROM open_rows
  ), synced AS (
- UPDATE records p SET data=(s.d || ?::jsonb || jsonb_build_object('review_reason',concat_ws('؛ ',nullif(s.d->>'review_reason',''),'تغير تخصيص مشاريع الموظف؛ يلزم إعادة المراجعة')) || CASE WHEN s.manual THEN '{}'::jsonb ELSE ?::jsonb END)::text,
+ UPDATE records p SET data=(s.d || ?::text::jsonb || jsonb_build_object('review_reason',concat_ws('؛ ',nullif(s.d->>'review_reason',''),'تغير تخصيص مشاريع الموظف؛ يلزم إعادة المراجعة')) || CASE WHEN s.manual THEN '{}'::jsonb ELSE ?::text::jsonb END)::text,
  revision=p.revision+1,updated_at=?,mutation=? FROM splits s WHERE p.id=s.id AND (NOT s.manual OR s.d->>'project_id' IS DISTINCT FROM ?) RETURNING p.id
  ), logged AS (
  INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,id,'manager_employee_project_assignment',?,? FROM saved
