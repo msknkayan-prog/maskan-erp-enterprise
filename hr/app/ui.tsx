@@ -3,7 +3,7 @@
 import SuspensionReasonPicker from './suspension-reason-picker';
 import {flushSync} from 'react-dom';
 import {Component,useEffect,useState,useRef,useMemo,Fragment} from 'react';
-import {employeeRegisterFields,employeeRegisterValue} from '../lib/employee-register.mjs';
+import {employeeRegisterFields,employeeRegisterValue,employeeHasProject} from '../lib/employee-register.mjs';
 import {projectRegisterFields as projectRegisterBaseFields,projectRegisterValue} from '../lib/project-register.mjs';
 import {requestApprovalStages,advanceFinanceStage,advanceDisbursementStage,requestStageView,requestStageTimestamp} from '../lib/request-approval.mjs';
 import {availableReturnLeaves,employeeOnLeave,isReturnEligibleLeave,returnToWorkRegister} from '../lib/return-to-work.mjs';
@@ -736,8 +736,10 @@ let scoped=rows.filter(r=>!company||r.company===company),spec=modules[module];
 const searchWords=normalizeSearch(search).split(' ').filter(Boolean);
 const employeeFilterFields=[{key:'company',label:'الشركة'},...employeeRegisterFields,...(modules.employees.fields||[]).filter(f=>['iqama_expiry','health_insurance_expiry','contract_expiry','notes'].includes(f.key))];
 const availableEmployeeFields=employeeFilterFields.filter(f=>f.key==='company'||!['project_manager','projects_director'].includes(user?.role)||['name','code','sponsorship','job','department','project_id','employment_status'].includes(f.key));
+const employeeProjectIds=new Set(scoped.filter(r=>r.module==='employees').flatMap(r=>[r.data.project_id,...(Array.isArray(r.data.cost_allocations)?r.data.cost_allocations.map(p=>p?.project_id):[])]));
+const registerProjects=rows.filter(r=>r.module==='projects'&&!r.data?._deleted&&(!company||r.company===company||employeeProjectIds.has(r.id)));
 const managerProjectDirectory=(()=>{
- const projects=rows.filter(r=>r.module==='projects'&&!r.data?._deleted&&(!company||r.company===company));
+ const projects=registerProjects;
  const choices=new Map();
  for(const project of projects){
   const email=String(project.data?.manager_email||'').trim().toLowerCase();
@@ -751,11 +753,11 @@ const managerProjectDirectory=(()=>{
  }
  return [...choices.values()].sort((a,b)=>companyDisplayName(a.company).localeCompare(companyDisplayName(b.company),'ar')||a.name.localeCompare(b.name,'ar'));
 })();
-const projectFilterChoices=rows.filter(r=>r.module==='projects'&&!r.data?._deleted&&(!company||r.company===company)&&(!employeeFieldFilters.project_manager_filter||managerProjectDirectory.some(m=>m.key===employeeFieldFilters.project_manager_filter&&m.projects.some(p=>p.id===r.id)))).sort((a,b)=>String(a.data?.name||'').localeCompare(String(b.data?.name||''),'ar'));
+const projectFilterChoices=registerProjects.filter(r=>(!employeeFieldFilters.project_manager_filter||managerProjectDirectory.some(m=>m.key===employeeFieldFilters.project_manager_filter&&m.projects.some(p=>p.id===r.id)))).sort((a,b)=>String(a.data?.name||'').localeCompare(String(b.data?.name||''),'ar'));
 const activeEmployeeFilters=Object.entries(employeeFieldFilters).filter(([key,value])=>value&&(['project_manager_filter','project_filter'].includes(key)||availableEmployeeFields.some(f=>f.key===key)));
 const employeeFilterMatch=(r)=>activeEmployeeFilters.every(([key,expected])=>{
- if(key==='project_manager_filter')return managerProjectDirectory.some(m=>m.key===expected&&m.company===r.company&&m.projects.some(p=>p.id===r.data?.project_id));
- if(key==='project_filter')return String(r.data?.project_id||'')===expected;
+ if(key==='project_manager_filter')return managerProjectDirectory.some(m=>m.key===expected&&m.projects.some(p=>employeeHasProject(r.data,p.id)));
+ if(key==='project_filter')return employeeHasProject(r.data,expected);
  if(key==='gender')return String(r.data?.gender||'')===expected;
  if(key==='sponsorship')return (employeeRegisterValue(r,key,rows)||'غير محددة')===expected;
  const raw=key==='company'?r.company:employeeRegisterValue(r,key,rows);

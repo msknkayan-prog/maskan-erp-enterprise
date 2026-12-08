@@ -12,6 +12,10 @@ export const employeeRegisterFields = [
  ['leave_restart_date','تاريخ بداية الاستحقاق بعد التسوية'],['current_leave','رصيد الإجازات الحالي'],['latest_leave','آخر طلب إجازة معتمد'],
  ['service_years','مدة الخدمة (سنوات / أشهر / أيام)'],['service_total_days','إجمالي أيام الخدمة'],['accrued_leave','الإجازة المتراكمة منذ التعيين']
 ].map(([key,label])=>({key,label,type:'register'}));
+export function employeeHasProject(data,id){
+ if(!id)return false;
+ return data?.project_id===id||(Array.isArray(data?.cost_allocations)&&data.cost_allocations.some(part=>part?.project_id===id));
+}
 export function employeeRegisterValue(row,key,rows){
  const data=row.data||{};
  const project=rows.find(item=>item.id===data.project_id&&item.module==='projects');
@@ -29,9 +33,14 @@ export function employeeRegisterValue(row,key,rows){
   const primary=project?.data.name||data.project_name||data['اسم المشروع']||'';
   const allocated=(Array.isArray(data.cost_allocations)?data.cost_allocations:[]).map(part=>{
    const record=rows.find(item=>item.module==='projects'&&item.id===part?.project_id&&!item.data?._deleted);
-   return record?.data?.name||part?.project_name||'';
+   const name=record?.data?.name||part?.project_name;
+   if(!name)return '';
+   const percent=Number(part.percent);
+   return Number.isFinite(percent)&&percent>0?name+' ('+percent+'%)':name;
   });
-  return [...new Set([primary,...allocated].map(value=>String(value||'').trim()).filter(Boolean))].join(' • ');
+  const costs=allocated.filter(Boolean);
+  if(!costs.length)return primary;
+  return [primary&&'الأساسي: '+primary,'توزيع التكلفة: '+costs.join('، ')].filter(Boolean).join(' • ');
  }
  if(key==='contract_expiry')return data.contract_expiry_mode==='manual'?(data.contract_expiry||'حدد تاريخ انتهاء العقد'):nextContractExpiry(data.contract_start||data.hire_date)||'أكمل تاريخ التعيين';
  if(key==='service_years'){const span=serviceDuration(data.hire_date);return span?span.years+' سنة، '+span.months+' شهر، '+span.days+' يوم':'أكمل تاريخ التعيين';}
