@@ -1183,3 +1183,35 @@ body{line-height:1.55}
     white-space: nowrap;
   }
 }
+
+@media screen {
+  .app .records .table-wrap .suspension-register :is(th, td) {
+    text-align: start;
+    vertical-align: top;
+    font-size: 14px !important;
+    padding: 10px 12px !important;
+  }
+  .app .records .suspension-register thead th {
+    font-weight: 700;
+    color: #534124;
+    white-space: nowrap;
+  }
+  .app .suspension-register tbody tr:nth-child(even) {
+    background: #fbf9f3;
+  }
+  .app .suspension-register td[data-suspension-field="employee_id"] {
+    font-weight: 650;
+  }
+  .app .suspension-register-text {
+    width: clamp(22rem, 32vw, 38rem);
+    max-width: 78vw;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    line-height: 1.85;
+    text-align: start;
+    color: #302b23;
+  }
+  .app .suspension-register [data-suspension-field="salary_instruction"] .suspension-register-text {
+    width: clamp(12rem, 16vw, 20rem);
+  }
+}
