@@ -318,7 +318,15 @@ const notify=t=>{setToast(t);setTimeout(()=>setToast(''),4500)};
 const refreshGeneration=useRef(0),lastBackgroundRefresh=useRef(0);
 const syncBusy=useRef(false),syncPaused=useRef(false),foregroundBusy=useRef(false);
 const [lastSync,setLastSync]=useState(null),[syncWarning,setSyncWarning]=useState(false);
-syncPaused.current=Boolean(edit||saving||memberEdit||memberBusy||memberFormOpen||managerSetup||managerSetupBusy||payrollEdit||cycleEdit||openingForm||schedulePanel||linkedFinance||importRows||newHire||repairRequest||passwordResetDialog);
+const viewingEmployee=Boolean(module==='employees'&&employeeReadOnly&&edit?.id&&!edit.profileOnly&&!edit.assignmentOnly);
+syncPaused.current=Boolean((edit&&!viewingEmployee)||saving||memberEdit||memberBusy||memberFormOpen||managerSetup||managerSetupBusy||payrollEdit||cycleEdit||openingForm||schedulePanel||linkedFinance||importRows||newHire||repairRequest||passwordResetDialog);
+// A record opened for reading follows the latest server projection for this account.
+useEffect(()=>{
+ if(!viewingEmployee)return;
+ const current=rows.find(r=>r.module==='employees'&&r.id===edit.id);
+ if(current===edit)return;
+ setEdit(previous=>previous===edit?(current||null):previous);
+},[rows,edit,viewingEmployee]);
 useEffect(()=>{const timer=setInterval(()=>setIqamaDay(saudiDate()),60000);return ()=>clearInterval(timer)},[]);
 async function refresh(background=false){
  if(background&&(syncPaused.current||syncBusy.current||foregroundBusy.current))return;
