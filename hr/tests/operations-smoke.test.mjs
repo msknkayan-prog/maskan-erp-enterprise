@@ -3078,3 +3078,22 @@ test('explicit company payroll supervision canonicalizes aliases and rejects mal
   }
  }
 });
+
+
+test('payroll audit only records successful state transitions and row edits',()=>{
+ const source=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
+ const lines=source.split('\n');
+ for(const [action,module,bindings] of [
+  ["'payroll_batch_bulk_submit'","payroll_batches","id,mutation)"],
+  ["'payroll_employee_edit'","payroll","employee.id,mutation)"],
+  ["'payroll_batch_'+action","payroll_batches","batch.id,mutation,next)"]
+ ]){
+  const matches=lines.filter(line=>line.includes('INSERT INTO audit')&&line.includes(action));
+  assert.equal(matches.length,1,action);
+  const line=matches[0];
+  assert.ok(line.includes("SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND module='"+module+"' AND mutation=?"),action+' must be linked to a successful mutation');
+  assert.ok(line.includes(bindings),action+' must bind the changed record and request mutation');
+  if(action==="'payroll_batch_'+action")assert.ok(line.includes('AND status=?)'));
+  if(action==="'payroll_batch_bulk_submit'")assert.ok(line.includes("AND status='projects_review')"));
+ }
+});
