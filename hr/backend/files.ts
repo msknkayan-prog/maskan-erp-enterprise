@@ -9,8 +9,8 @@ export async function GET(req:Request){try{const u=await identity();const q=new 
  const document=rows.find((r:any)=>r.id===q.get('document'));
  if(!document||document.data._deleted||!permittedRead(u,document.module)||!permission(u,document.module,'print')||!visible(u,document,rows))throw Error('403');
  const empty=()=>new Response(null,{status:204,headers:{'Cache-Control':'private, no-store'}});
- if(kind==='stamp'&&!['approved','paid','finance_approved','completed'].includes(document.status))return empty();
- const profile=rows.find((r:any)=>r.module==='company_profiles'&&r.company===document.company&&!r.data._deleted&&!r.data._archived);
+ if(kind==='stamp'&&document.module!=='company_profiles'&&!['approved','paid','finance_approved','completed'].includes(document.status))return empty();
+ const profile=document.module==='company_profiles'?document:rows.find((r:any)=>r.module==='company_profiles'&&r.company===document.company&&!r.data._deleted&&!r.data._archived);
  if(!profile)return empty();
  const file=kind==='logo'?await env.DB!.prepare('SELECT key,mime FROM files WHERE id=? AND record_id=?').bind(profile.data.logo_file_id||'',profile.id).first<any>():await env.DB!.prepare("SELECT key,mime FROM files WHERE record_id=? AND name LIKE 'COMPANY-STAMP-%' AND mime IN ('image/png','image/jpeg','image/webp') ORDER BY at DESC,id DESC LIMIT 1").bind(profile.id).first<any>();
  if(!file||!['image/png','image/jpeg','image/webp'].includes(file.mime))return empty();

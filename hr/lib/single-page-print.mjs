@@ -67,8 +67,9 @@ export async function printRecordWithBrand() {
   if (!paper) return;
   const printedImages = Array.from(paper.querySelectorAll('img[data-print-brand]'));
   await Promise.all(printedImages.map(async img => {
-    const source = img.getAttribute('src');
+    const source = img.dataset.brandSource || img.getAttribute('src');
     if (!source || source.startsWith('data:')) return;
+    img.dataset.brandSource = source;
     let response = await fetch(source, {cache:'no-store'});
     if (response.status === 204 && img.dataset.fallback) response = await fetch(img.dataset.fallback);
     if (response.status === 204) { img.style.display = 'none'; return; }
@@ -81,6 +82,7 @@ export async function printRecordWithBrand() {
       reader.readAsDataURL(blob);
     });
     await img.decode();
+    img.style.removeProperty('display');
   }));
   if (paper.isConnected) window.print();
 }
