@@ -3097,3 +3097,16 @@ test('payroll audit only records successful state transitions and row edits',()=
   if(action==="'payroll_batch_bulk_submit'")assert.ok(line.includes("AND status='projects_review')"));
  }
 });
+
+
+test('payroll employee insertion and audit require the successful request mutation',()=>{
+ const source=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
+ const add=source.slice(source.indexOf("if(action==='add_employee')"),source.indexOf("if(action==='exclude'||action==='restore')"));
+ assert.match(add,/status='draft' AND revision=\? AND mutation=\?\)/);
+ assert.match(add,/batch\.id,batch\.revision\+1,mutation\)/);
+ assert.match(add,/INSERT INTO audit[^\n]+WHERE EXISTS\(SELECT 1 FROM records WHERE id=\? AND module='payroll' AND mutation=\?\)/);
+ assert.match(add,/employee_id:employeeId\}\),rowId,mutation\)/);
+ const exclude=source.slice(source.indexOf("if(action==='exclude'||action==='restore')"),source.indexOf("if(action==='update')"));
+ assert.match(exclude,/INSERT INTO audit[^\n]+WHERE EXISTS\(SELECT 1 FROM records WHERE id=\? AND module='payroll' AND mutation=\?\)/);
+ assert.match(exclude,/reason\}\),employee\.id,mutation\)/);
+});
