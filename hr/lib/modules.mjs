@@ -307,7 +307,7 @@ export function visible(user,row,all=[],reviewOnly=false){
     if(!projectId)return false;
     if(projectScope&&!projectScope.includes(projectId))return false;
     const assigned=all.find(p=>p.module==='projects'&&p.id===projectId);
-    return !!assigned&&String(assigned.data?.manager_email||'').trim().toLowerCase()===String(user.email||'').trim().toLowerCase()&&(assigned.company===row.company||Array.isArray(assigned.data?._shared_companies)&&assigned.data._shared_companies.includes(row.company));
+    return !!assigned&&String(assigned.data?.manager_email||'').trim().toLowerCase()===String(user.email||'').trim().toLowerCase()&&(canonicalCompany(assigned.company)===canonicalCompany(row.company)||Array.isArray(assigned.data?._shared_companies)&&assigned.data._shared_companies.map(canonicalCompany).includes(canonicalCompany(row.company)));
    });
   }
   if(row.module==='payroll'){
@@ -316,7 +316,7 @@ export function visible(user,row,all=[],reviewOnly=false){
    if(projectScope&&!projectScope.includes(projectId))return false;
    const assigned=all.find(r=>r.module==='projects'&&r.id===projectId);
    if(!assigned||String(assigned.data?.manager_email||'').toLowerCase()!==String(user.email||'').toLowerCase())return false;
-   return assigned.company===row.company||Array.isArray(assigned.data?._shared_companies)&&assigned.data._shared_companies.includes(row.company);
+   return canonicalCompany(assigned.company)===canonicalCompany(row.company)||Array.isArray(assigned.data?._shared_companies)&&assigned.data._shared_companies.map(canonicalCompany).includes(canonicalCompany(row.company));
   }
   if(!project)return false;
   // A manager must be both assigned to the project and inside the explicit access scope.
