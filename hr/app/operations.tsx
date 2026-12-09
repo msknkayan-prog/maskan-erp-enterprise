@@ -1,6 +1,6 @@
 // @ts-nocheck
 'use client';
-import {installSinglePagePrint} from '../lib/single-page-print.mjs';
+import {installSinglePagePrint,prepareRecordPrintImages} from '../lib/single-page-print.mjs';
 import {companyLogoPath,companyOfficialName} from '../lib/company-brand.mjs';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';import {CloudUpload,MapPin,LogIn,LogOut,Pause,Play,Download,FileCheck,AlertCircle} from 'lucide-react';import {unzipSync,strFromU8} from 'fflate';import {fromTables} from '../lib/migration.mjs';
 async function request(url,body,options={}){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',...options.headers},body:typeof body==='string'||body instanceof Uint8Array?body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error||'تعذر الطلب');return d}
@@ -68,6 +68,32 @@ for(const f of payload.fileLinks){const file=payload.manifest.files.find(x=>x.st
 setReport({records:records.length,skipped,uploaded,missing,source:payload.source});setPayload(null);setZip(null);setProgress('اكتمل النقل');notify('اكتمل النقل؛ راجع نتيجة المطابقة');refresh();onDone()}catch(e){setProgress('توقف النقل: '+e.message);notify(e.message+' — يمكنك إعادة الاستيراد دون تكرار السجلات')}finally{setBusy(false)}}
 return <><section className="panel migration-guide"><div className="panel-head"><h2>نقل بيانات Python V38 ومرفقاتها</h2><CloudUpload size={25}/></div><ol><li>نزّل الملفين أدناه وضعهما بجانب <b>maskan_hr.sqlite3</b> في مجلد المنصة الحالية.</li><li>شغّل <b>PREPARE_V38_TRANSFER.bat</b> لإنشاء حزمة نقل متسقة دون تغيير الأصل.</li><li>ارفع ملف <b>Maskan_V38_Transfer_….zip</b>، وراجع الأعداد ثم أكّد النقل.</li></ol><div className="tools"><a className="button-link" href="/PREPARE_V38_TRANSFER.py" download><Download size={16}/>أداة التجهيز Python</a><a className="button-link" href="/PREPARE_V38_TRANSFER.bat" download><Download size={16}/>مشغل Windows</a><label className="upload"><CloudUpload size={17}/>رفع حزمة نقل V38<input disabled={busy} type="file" accept=".zip" onChange={e=>read(e.target.files?.[0])}/></label></div><p>لا تُنقل كلمات المرور أو مفاتيح الجلسات. يبقى ربط مستخدمي ChatGPT وصلاحياتهم قرارًا لمدير المنصة. حزمة V38 للتحديث ليست بديلاً عن حزمة نقل قاعدة البيانات.</p></section>
 {payload&&<section className="panel"><h2>معاينة النقل</h2><div className="stats">{[['الموظفون',payload.summary.employeeCount],['السجلات',payload.records.length],['الحضور',payload.sessions.length],['المرفقات المرتبطة',payload.fileLinks.length]].map(([k,v])=><div className="stat" key={k}><span>{k}</span><strong>{v}</strong></div>)}</div><p>تُستكمل صفوف الملف الأصلي التي لم تُعدّل من قاعدة V38 الحالية؛ تبقى التعديلات السحابية محفوظة للمراجعة. تحفظ الجداول الأصلية كأرشيف خاص. تُعرض الملفات الناقصة في النتيجة.</p><button className="primary" disabled={busy} onClick={confirm}>تأكيد نقل البيانات والمرفقات</button></section>}{busy&&<section className="panel" role="status">{progress}</section>}{report&&<section className="panel"><h2>نتيجة النقل</h2><p>{report.records} سجل في المصدر · {report.skipped} سجل موجود تم تجاوزه · {report.uploaded} مرفق تم التحقق من بصمته · {report.missing} مرفق غير موجود بالحزمة.</p></section>}<section className="panel"><h2>سجل عمليات النقل ومصدر البيانات</h2><div className="table-wrap"><table><thead><tr><th>المصدر</th><th>التاريخ</th><th>تفاصيل المطابقة</th><th>الأرشيف</th></tr></thead><tbody>{imports.map(r=><tr key={r.id}><td>{r.source}</td><td>{new Date(r.at).toLocaleString('ar-SA')}</td><td>{Object.entries(JSON.parse(r.summary)).filter(([k,v])=>typeof v==='number').map(([k,v])=>({employeeCount:'الموظفون',recordTotal:'السجلات المنقولة',archiveTotal:'صفوف الأرشيف',skipped:'المتجاوز',missingCompany:'شركة تحتاج مراجعة',missingDate:'تاريخ تعيين ناقص',missingCode:'رقم وظيفي ناقص',duplicateCodes:'أرقام وظيفية مكررة'}[k]||k)+': '+v).join(' · ')}{(JSON.parse(r.summary).sourceFiles||[]).map(f=><a key={f.id} href={'/api/files?id='+encodeURIComponent(f.id)} style={{display:'block'}}>{f.name}</a>)}{JSON.parse(r.summary).notCurrentV38&&<b> — ملفات أصلية سابقة؛ ليست قاعدة V38 الحالية</b>}</td><td><a href={'/api/migration?archive='+encodeURIComponent(r.source)}>تنزيل الأرشيف</a></td></tr>)}</tbody></table></div></section></>}
+export function RecordPrintControls({onClose}){
+ const toolbar=useRef(null);
+ const [attempt,setAttempt]=useState(0);
+ const [status,setStatus]=useState('loading');
+ const [error,setError]=useState('');
+ useEffect(()=>{
+  const controller=new AbortController();
+  const dialog=toolbar.current.parentElement;
+  dialog.scrollTop=0;
+  const paper=dialog.querySelector('.record-paper');
+  const timeout=setTimeout(()=>{controller.abort();setError('استغرق تحميل صور النموذج وقتًا طويلاً.');setStatus('error')},30000);
+  prepareRecordPrintImages(paper,controller.signal).then(()=>{
+   if(!controller.signal.aborted)setStatus('ready');
+  }).catch(problem=>{
+   if(!controller.signal.aborted){setError(problem.message||'تعذر تجهيز صور النموذج');setStatus('error')}
+  }).finally(()=>clearTimeout(timeout));
+  return ()=>{controller.abort();clearTimeout(timeout)};
+ },[attempt]);
+ return <header className="record-print-controls no-print" ref={toolbar}>
+  <strong>معاينة الطباعة</strong>
+  <button type="button" className="primary" disabled={status!=='ready'} onClick={()=>window.print()}>طباعة / حفظ PDF</button>
+  <button type="button" onClick={onClose}>رجوع</button>
+  {status==='loading'&&<span role="status">جارٍ تحميل صور النموذج…</span>}
+  {status==='error'&&<><span role="alert">{error}</span><button type="button" onClick={()=>{setStatus('loading');setAttempt(value=>value+1)}}>إعادة المحاولة</button></>}
+ </header>
+}
 export function RecordPaper({row,spec,rows,display}){
  const paperRef=useRef(null);
  useLayoutEffect(()=>installSinglePagePrint(window,{record:paperRef.current}),[]);
@@ -107,8 +133,9 @@ export function RecordPaper({row,spec,rows,display}){
     {employee&&row.module!=='employees'&&directManager&&<tr><th colSpan={2}>المدير المباشر / Direct Manager</th><td colSpan={2}>{directManager.name||'—'}</td><td>{directManager.phone||directManager.email||'—'}</td></tr>}
     {projectManager&&row.module!=='employees'&&<tr><th colSpan={2}>مدير المشروع المعتمد / Project Manager</th><td colSpan={2}>{projectManager.name||'—'}</td><td>{projectManager.email||'—'}</td></tr>}
   </tbody></table>
+  {row.module==='work_suspensions'&&<section className="paper-letter-text"><h3>نص الخطاب</h3><p>{row.data.notes||'—'}</p></section>}
   <table className="paper-data-table"><thead><tr><th>البيان / Description</th><th>التفاصيل / Details</th></tr></thead><tbody>
-   {spec.fields.map(f=><tr key={f.key}><th>{f.label}</th><td>{row.module==='advances'&&f.key==='monthly_deduction'?(amount(row.data.monthly_deduction||row.data.installment_amount||(Number(row.data.installments)>0?Math.floor(Math.round(Number(row.data.amount||0)*100)/Number(row.data.installments))/100:0))):display(row,f)}</td></tr>)}
+   {spec.fields.filter(f=>row.module!=='work_suspensions'||f.key!=='notes').map(f=><tr key={f.key}><th>{f.label}</th><td>{row.module==='advances'&&f.key==='monthly_deduction'?(amount(row.data.monthly_deduction||row.data.installment_amount||(Number(row.data.installments)>0?Math.floor(Math.round(Number(row.data.amount||0)*100)/Number(row.data.installments))/100:0))):display(row,f)}</td></tr>)}
    {row.module==='employees'&&Object.entries(row.data.extra_fields||{}).filter(([k])=>!/^([A-Z]{1,3}|source_.*)$/.test(k)).map(([k,v])=><tr key={k}><th>{k}</th><td>{String(v??'')}</td></tr>)}
    {row.module==='payroll'&&[['basic','الراتب الأساسي'],['housing','بدل السكن'],['transport','بدل النقل'],['overtime_hours','عدد الساعات الإضافية'],['overtime','قيمة الساعات الإضافية'],['net','صافي الاستحقاق']].map(([k,label])=><tr key={k}><th>{label}</th><td>{k==='overtime_hours'?Number(row.data[k]||0).toLocaleString('ar-SA')+' ساعة':amount(row.data[k])}</td></tr>)}
    {['settlements','leave_dues'].includes(row.module)&&<tr className="paper-total"><th>صافي المستحقات / Net Amount</th><td>{amount(row.data.net)}</td></tr>}

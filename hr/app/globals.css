@@ -1150,6 +1150,22 @@ body{line-height:1.55}
 
 @media screen{.app .advance-bulk-horizontal{display:flex;align-items:stretch;gap:8px;padding:8px 12px;background:#faf8f1;overflow-x:auto;border-bottom:1px solid #e4d6bd}.app .loan-register-panel .advance-bulk-horizontal>.advance-bulk-actions{flex:1 0 auto;flex-wrap:nowrap!important;align-items:center!important;gap:7px!important;padding:8px!important;border:1px solid #e4d6bd!important;border-radius:8px;white-space:nowrap;background:#fffdf8}.app .advance-bulk-horizontal label{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}.app .advance-bulk-horizontal button{white-space:nowrap;font-size:12px;min-height:34px;padding:6px 9px}.app .advance-bulk-horizontal small{font-size:11px;white-space:nowrap}.app .advance-bulk-horizontal details{max-width:220px;white-space:normal}.app .advance-bulk-horizontal [role=status]{white-space:normal;max-width:220px}}
 
+
+.paper-letter-text {color:#242820;text-align:right;margin:10px 0;direction:rtl}
+.paper-letter-text h3 {margin:0 0 4px;font-size:14px}
+.paper-letter-text p {margin:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;font-size:14px}
+@media screen {
+ .app .modal.record-print-preview {width:min(210mm,96vw);background:white}
+ .record-print-preview > :not(.record-paper):not(.record-print-controls) {display:none!important}
+ .record-print-preview > .record-paper {display:block;width:100%;overflow-wrap:anywhere}
+ .record-print-preview .record-paper table {width:100%;border-collapse:collapse;min-width:0}
+ .record-print-preview .record-paper :is(th,td) {position:static;white-space:normal}
+ .record-print-preview .paper-signatures {display:grid}
+ .record-print-controls {display:flex;align-items:center;gap:8px;flex-wrap:wrap;position:sticky;top:0;background:white;padding:8px 0;border-bottom:1px solid #cabb93;z-index:3}
+ .record-print-controls strong {margin-inline-end:auto}
+ .record-print-controls :is([role=status],[role=alert]) {flex-basis:100%}
+}
+
 /* Enterprise gold: screen-only visual refinement; preserve print and workflow states. */
 @media screen {
  .app {--enterprise-gold:#b39353;--enterprise-gold-dark:#80632e;--enterprise-line:#e5dac3;--enterprise-paper:#f8f5ee;background:var(--enterprise-paper);}
