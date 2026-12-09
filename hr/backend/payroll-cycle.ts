@@ -216,7 +216,7 @@ export async function POST(req){
       await validatedProjectAllocation(db,d.cost_allocations,d.cost_project_id||master.project_id,canonicalCompany(b.company),bulkProjects,master);
      }
      stmts.push(db.prepare("UPDATE records SET status='projects_review',revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll_batches' AND revision=? AND status='draft'").bind(now,mutation,id,b.revision));
-     stmts.push(db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),u.email,id,'payroll_batch_bulk_submit',now,JSON.stringify({company:b.company,month:b.data.month})));
+     stmts.push(db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND module='payroll_batches' AND mutation=? AND status='projects_review')").bind(crypto.randomUUID(),u.email,id,'payroll_batch_bulk_submit',now,JSON.stringify({company:b.company,month:b.data.month}),id,mutation));
    }
    const results=await db.batch(stmts);
    if(results.filter((_,i)=>i%2===0).some(r=>!r.meta.changes))throw Error('تعارض في تحديث المسيرات؛ حدّث القائمة');
@@ -478,7 +478,7 @@ export async function POST(req){
    const data={...old,employee_allocation_inherited:old.employee_allocation_inherited&&!allocationEdited,cost_company,cost_project_id,cost_allocations,cost_project_override:cost_project_id!==assignedProjectId,basic,housing,transport,salary,bonus,extra_allowance,overtime_hours,absence_days,overtime,absence_deduction,advance_deduction,advance_allocations,deductions,...approved,net,cash_amount,bank_amount,split_confirmed:true,needs_review:requiresException,exception_note,notes:String(input.notes||'').slice(0,2000),method:cash_amount&&bank_amount?'mixed':cash_amount?'cash':'bank',reviewed_by:u.email,reviewed_at:now,manager_reviewed:managerEditing?true:false,manager_notes:managerEditing?String(input.manager_notes||'').trim().slice(0,2000):old.manager_notes||'',manager_reviewed_by:managerEditing?u.email:null,manager_reviewed_at:managerEditing?now:null};
    const res=await db.batch([db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND module='payroll' AND EXISTS(SELECT 1 FROM records b WHERE b.id=? AND b.status=?)")
     .bind(JSON.stringify(data),now,mutation,employee.id,employee.revision,batch.id,batch.status),
-    db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),u.email,employee.id,'payroll_employee_edit',now,JSON.stringify({batch_id:batch.id,month:batch.data.month,cost_company,cost_project_id,previous_cost_company:old.cost_company||batch.company,previous_cost_project_id:old.cost_project_id||old.project_id||''}))]);
+    db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND module='payroll' AND mutation=?)").bind(crypto.randomUUID(),u.email,employee.id,'payroll_employee_edit',now,JSON.stringify({batch_id:batch.id,month:batch.data.month,cost_company,cost_project_id,previous_cost_company:old.cost_company||batch.company,previous_cost_project_id:old.cost_project_id||old.project_id||''}),employee.id,mutation)]);
    if(!res[0].meta.changes)throw Error('المسير تغير؛ أعد التحميل');
    return response({ok:true});
   }
@@ -589,7 +589,7 @@ export async function POST(req){
   const res=await db.batch([db.prepare("UPDATE records SET status=?,data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND status=?")
    .bind(next,JSON.stringify(newData),now,mutation,batch.id,batch.revision,batch.status),
    ...ledgerStatements,
-   db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),u.email,batch.id,'payroll_batch_'+action,now,JSON.stringify({from:batch.status,to:next,note:body.note||'',reference:action==='finance_pay'?String(body.reference):undefined,advance_installments:ledgerStatements.length}))]);
+   db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND module='payroll_batches' AND mutation=? AND status=?)").bind(crypto.randomUUID(),u.email,batch.id,'payroll_batch_'+action,now,JSON.stringify({from:batch.status,to:next,note:body.note||'',reference:action==='finance_pay'?String(body.reference):undefined,advance_installments:ledgerStatements.length}),batch.id,mutation,next)]);
   if(!res[0].meta.changes||action==='finance_pay'&&ledgerStatements.some((_,i)=>!res[i+1]?.meta?.changes))throw Error('تعارض في صرف المسير أو تسجيل أقساط السلف؛ حدث الصفحة وراجع السجل المالي');
   return response({ok:true,status:next});
  }catch(error){return err(error.message||'تعذر تنفيذ العملية',String(error.message||'').includes('UNIQUE')?409:400);}
