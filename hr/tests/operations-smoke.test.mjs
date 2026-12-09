@@ -3057,3 +3057,24 @@ test('payroll mutation scope accepts canonical company aliases and fails closed 
  const source=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
  assert.match(source,/const allowed=payrollCompanyScopeAllows;/);
 });
+
+
+test('explicit company payroll supervision canonicalizes aliases and rejects malformed scopes without granting review',async()=>{
+ const company='المعايير العصرية',alias='شركة المعايير العصرية لأعمال التكييف';
+ const project={id:'p-supervision',module:'projects',company,data:{manager_email:'owner@example.test'}};
+ const employee={id:'e-supervision',module:'employees',company,data:{project_id:project.id,delegated_manager_email:'owner@example.test'}};
+ const batch={id:'b-supervision',module:'payroll_batches',company,data:{}};
+ const pay={id:'pay-supervision',module:'payroll',company,data:{batch_id:batch.id,employee_id:employee.id,project_id:project.id}};
+ const rows=[project,employee,batch,pay];
+ const observer={role:'project_manager',email:'observer@example.test',companies:JSON.stringify([alias]),projects:'*',permissions:{'company_payroll:view':true}};
+ for(const path of ['../backend/modules.mjs','../lib/modules.mjs']){
+  const {visible}=await import(path);
+  for(const row of [pay,batch]){
+   assert.equal(visible(observer,row,rows),true,path+' read-only company alias '+row.module);
+   assert.equal(visible(observer,row,rows,true),false,path+' no approval grant');
+   assert.equal(visible({...observer,companies:JSON.stringify([company,42])},row,rows),false,path+' malformed scope');
+   assert.equal(visible({...observer,companies:JSON.stringify(['مسكن الكيان'])},row,rows),false,path+' unrelated company');
+   assert.equal(visible({...observer,permissions:{}},row,rows),false,path+' no implicit supervision');
+  }
+ }
+});
