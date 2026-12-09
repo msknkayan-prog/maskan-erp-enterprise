@@ -282,7 +282,7 @@ export async function POST(req){
    const employeeRecords=(await db.prepare("SELECT id,data FROM records WHERE module='employees'").all()).results;
    const employeeProjectById=new Map(employeeRecords.map(row=>[String(row.id),String(JSON.parse(row.data||'{}').project_id||'')]));
    const employeeMasterById=new Map(employeeRecords.map(row=>[String(row.id),JSON.parse(row.data||'{}')]));
-   const statements=[],updates=[];
+   const updates=[];
    for(const row of monthly){
     if(row.data.excluded)continue;
     const d=row.data;
@@ -315,21 +315,37 @@ export async function POST(req){
     const employee_name=String(master?.name||master?.employee_name||d.employee_name||'');
     const employee_number=String(master?.code||master?.employee_number||d.employee_number||'');
     const identityChanged=employee_name!==String(d.employee_name||'')||employee_number!==String(d.employee_number||'');
-    if(!splitChanged&&!identityChanged&&scheduledMatches(approved,d)&&cents(d.overtime)===cents(overtime)&&cents(d.advance_deduction)===cents(advance_deduction)&&cents(d.absence_deduction)===cents(absence_deduction)&&Number(d.absence_days||0)===absence_days&&current===upcoming&&String(d.cost_project_id||'')===costProjectId)continue;
+    if(!splitChanged&&!identityChanged&&scheduledMatches(approved,d)&&cents(d.overtime)===cents(overtime)&&cents(d.advance_deduction)===cents(advance_deduction)&&cents(d.absence_deduction)===cents(absence_deduction)&&Number(d.absence_days||0)===absence_days&&current===upcoming&&cents(d.net)===cents(net)&&String(d.project_id||'')===employeeProjectId&&String(d.cost_project_id||'')===costProjectId)continue;
     const updated={...d,...approved,employee_name,employee_number,cost_project_id:costProjectId,project_id:employeeProjectId,advance_deduction,advance_allocations:scheduled,absence_days,absence_deduction,return_absence_days:attendance.absence_days,
       return_payable_days:30-absence_days,return_parts:attendance.return_parts,return_to_work_at:attendance.return_to_work_at||d.return_to_work_at||null,
       overtime,net,bank_amount:bank,cash_amount:rounded(Math.max(0,net-bank)),method:bank===0&&net>0?'cash':bank<net?'mixed':'bank',split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,
       reviewed_by:null,reviewed_at:null,review_reason:[d.review_reason,'مزامنة آلية للخصومات المعتمدة والإضافي والسلف والغياب؛ يلزم إعادة مراجعة توزيع الراتب'].filter(Boolean).join('؛ '),
       payroll_deductions_synced_at:now};
-    statements.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND module='payroll' AND EXISTS(SELECT 1 FROM records WHERE id=? AND status IN ('draft','manager_review'))")
-      .bind(JSON.stringify(updated),now,mutation,row.id,row.revision,batch.id));
-    updates.push({id:row.id,employee_id:d.employee_id,project_id:costProjectId,loan:advance_deduction,absence:absence_deduction,net});
+    updates.push({id:row.id,revision:row.revision,data:JSON.stringify(updated)});
    }
-   if(!statements.length)return response({ok:true,updated:0});
-   statements.push(db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)")
-    .bind(crypto.randomUUID(),u.email,batch.id,'payroll_deductions_sync',now,JSON.stringify({month:batch.data.month,updated:updates.length})));
-   const result=await db.batch(statements);
-   if(result.slice(0,-1).some(x=>!x.meta?.changes))throw Error('تغير المسير أثناء المزامنة؛ حدّث الصفحة ثم أعد المحاولة');
+   if(!updates.length)return response({ok:true,updated:0});
+   // Validate the entire snapshot under the database adapter's transaction lock.
+   // A stale batch or row must not produce partial changes or a misleading audit.
+   const result=await db.prepare(`WITH payload AS (
+    SELECT * FROM jsonb_to_recordset(?::text::jsonb) AS x(id text,revision bigint,data text)
+   ), eligible AS (
+    SELECT p.id FROM payload p JOIN records r ON r.id::text=p.id
+    WHERE r.module='payroll' AND r.revision=p.revision AND r.data::jsonb->>'batch_id'=?
+   ), guard AS (
+    SELECT 1 FROM records b WHERE b.id=? AND b.module='payroll_batches' AND b.revision=?
+    AND b.status IN ('draft','manager_review')
+    AND (SELECT count(*) FROM eligible)=(SELECT count(*) FROM payload)
+   ), saved AS (
+    UPDATE records r SET data=p.data,revision=r.revision+1,updated_at=?,mutation=?
+    FROM payload p WHERE r.id::text=p.id AND r.module='payroll' AND r.revision=p.revision
+    AND EXISTS(SELECT 1 FROM guard) RETURNING r.id
+   ), logged AS (
+    INSERT INTO audit(id,actor,record_id,action,at,details)
+    SELECT ?,?,?, 'payroll_deductions_sync',?,jsonb_build_object('month',?::text,'updated',count(*))::text
+    FROM saved HAVING count(*)>0
+   ) SELECT count(*) AS changed FROM saved`).bind(JSON.stringify(updates),batch.id,batch.id,batch.revision,now,mutation,
+    crypto.randomUUID(),u.email,batch.id,now,batch.data.month).first();
+   if(Number(result?.changed)!==updates.length)throw Error('تغير المسير أثناء المزامنة؛ حدّث الصفحة ثم أعد المحاولة');
    return response({ok:true,updated:updates.length});
   }
   if(action==='add_employee'){
