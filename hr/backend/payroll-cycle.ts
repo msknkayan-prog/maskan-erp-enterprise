@@ -3,7 +3,7 @@
 // No bank transfer or actual cash payment is performed by this service.
 import {env} from './runtime.ts';
 import {identity} from './erp.ts';
-import {companies,canonicalCompany,permission,isRequestFinanceActor} from './modules.mjs';
+import {companies,canonicalCompany,permission,isRequestFinanceActor,payrollCompanyScopeAllows} from './modules.mjs';
 import {isAuthorizedProjectManagerAccount,magdiProjectManagerName} from './project-manager-roster.mjs';
 import {calculateScheduledAdvances} from '../lib/payroll-advance-schedule.mjs';
 import {scheduledDeductionContext} from './scheduled-deductions.mjs';
@@ -23,7 +23,7 @@ function payrollPaymentDefaults(employee,netValue){
  return {bank_amount:bank/100,cash_amount:Math.max(0,net-bank)/100,method:bank===0&&net>0?'cash':bank<net?'mixed':'bank'};
 }
 const monthKsa=()=>new Date(Date.now()+3*3600000).toISOString().slice(0,7);
-const allowed=(u,co)=>u.role==='admin'||u.companies==='*'||!u.companies||(()=>{try{return JSON.parse(u.companies).includes(co)}catch{return false}})();
+const allowed=payrollCompanyScopeAllows;
 const parse=r=>({...r,data:JSON.parse(r.data)});
 const db=env.DB;
 async function batchOf(id){const b=await db.prepare("SELECT * FROM records WHERE id=? AND module='payroll_batches'").bind(id).first();if(!b)throw Error('المسير غير موجود');return parse(b);}
