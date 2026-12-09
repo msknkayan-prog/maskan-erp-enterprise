@@ -3020,3 +3020,23 @@ test('project assignment canonicalizes working company aliases without granting 
  assert.equal(employeeProjectCompanyMatches('',[],null,'   '),false);
  assert.equal(employeeProjectCompanyMatches('Other',[],sponsor,alias),false);
 });
+
+test('payroll reviewer scope accepts canonical company aliases and rejects unrelated companies',async()=>{
+ const company='المعايير العصرية',alias='شركة المعايير العصرية لأعمال التكييف';
+ const manager={role:'project_manager',email:'reviewer@example.test',companies:JSON.stringify([company]),projects:'["p"]'};
+ const batch={id:'b',module:'payroll_batches',company,data:{}};
+ const pay={id:'pay',module:'payroll',company,data:{batch_id:'b',project_id:'p'}};
+ for(const path of ['../backend/modules.mjs','../lib/modules.mjs']){
+  const {visible}=await import(path);
+  for(const [owner,shared,expected] of [[alias,[],true],['شركة أخرى',[alias],true],['شركة أخرى',[],false]]){
+   const project={id:'p',module:'projects',company:owner,data:{manager_email:manager.email,_shared_companies:shared}};
+   const records=[project,pay,batch];
+   for(const row of [pay,batch]){
+    assert.equal(visible(manager,row,records,true),expected,path+' '+row.module);
+    assert.equal(visible({...manager,email:'other@example.test'},row,records,true),false);
+    assert.equal(visible({...manager,companies:'["شركة أخرى"]'},row,records,true),false);
+    assert.equal(visible({...manager,projects:'[]'},row,records,true),false);
+   }
+  }
+ }
+});
