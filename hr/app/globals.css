@@ -1166,6 +1166,14 @@ body{line-height:1.55}
  .record-print-controls :is([role=status],[role=alert]) {flex-basis:100%}
 }
 
+@media screen and (max-width:600px) {
+ .record-print-preview .paper-letterhead {display:flex!important;flex-direction:column;align-items:stretch!important}
+ .record-print-preview .paper-identity {order:-1}
+ .record-print-preview .paper-license {border:0!important;padding:2px 8px!important}
+ .record-print-preview .paper-signatures {grid-template-columns:1fr!important}
+ .record-print-preview .paper-signatures img {max-width:100%}
+}
+
 /* Enterprise gold: screen-only visual refinement; preserve print and workflow states. */
 @media screen {
  .app {--enterprise-gold:#b39353;--enterprise-gold-dark:#80632e;--enterprise-line:#e5dac3;--enterprise-paper:#f8f5ee;background:var(--enterprise-paper);}
