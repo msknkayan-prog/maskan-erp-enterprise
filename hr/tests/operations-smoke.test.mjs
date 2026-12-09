@@ -3125,3 +3125,63 @@ test('deduction synchronization validates all row revisions and the batch before
  assert.match(sync,/cents\(d\.net\)===cents\(net\)&&String\(d\.project_id\|\|''\)===employeeProjectId/);
  assert.doesNotMatch(sync,/await db\.batch\(statements\)/);
 });
+
+test('permission preview and both employee registers agree on one manager in a shared project',async()=>{
+ const {employeeManagerAssignment,managerRegisterIncludes,canDelegateEmployee}=await import('../lib/employee-manager-scope.mjs');
+ const pm={role:'project_manager',email:'project@example.test',projects:'*',companies:'["Work"]',permissions:{'company_employees:view':true}};
+ const direct={...pm,email:'direct@example.test'};
+ const project={id:'p',module:'projects',company:'Work',data:{manager_email:pm.email,manager_name:'مدير المشروع'}};
+ const dir={id:'d',module:'project_managers',company:'Work',data:{name:'م. عادل أحمد',email:direct.email}};
+ const employee={id:'e',module:'employees',company:'Sponsor',data:{project_id:'p',working_company:'Work',cost_allocations:[{project_id:'cost'}]}};
+ const cases=[
+  [{manager_email:direct.email},direct,'direct'],
+  [{supervisor_account:direct.email},direct,'direct'],
+  [{direct_manager_id:'d'},direct,'direct'],
+  [{manager:'عادل احمد'},direct,'direct'],
+  [{manager:'مشرف بلا حساب'},null,'unresolved'],
+  [{},pm,'project'],
+  [{manager_email:pm.email,delegated_manager_email:direct.email},direct,'delegated'],
+  [{project_id:'missing'},null,'unassigned']
+ ];
+ for(const [patch,owner,source] of cases){
+  const e={...employee,data:{...employee.data,...patch}},rows=[e,dir,project];
+  const a=employeeManagerAssignment(e,rows);
+  assert.equal(a.source,source);
+  for(const member of [pm,direct,{...direct,companies:'["Sponsor"]'}]){
+   const expected=owner===member;
+   assert.equal(managerRegisterIncludes(member,e,a),expected,source);
+   for(const path of ['../lib/modules.mjs','../backend/modules.mjs']){
+    const {visible}=await import(path);
+    assert.equal(visible(member,e,rows),expected,path+source);
+   }
+   if(owner&&owner!==member)assert.equal(canDelegateEmployee(member,e,a),false);
+  }
+ }
+ const named={...employee,data:{...employee.data,manager:'عادل احمد'}};
+ const ambiguous={...dir,id:'another',data:{...dir.data,email:pm.email}};
+ assert.equal(employeeManagerAssignment(named,[dir,ambiguous,project]).source,'unresolved');
+ assert.equal(managerRegisterIncludes({...pm,projects:'[]'},employee,employeeManagerAssignment(employee,[project])),false);
+ assert.equal(managerRegisterIncludes({...pm,companies:'invalid'},employee,employeeManagerAssignment(employee,[project])),false);
+ const legacy={...employee,data:{...employee.data,manager:'مدير المشروع'}};
+ assert.equal(employeeManagerAssignment(legacy,[project]).email,pm.email);
+});
+
+test('assignment changes reject another direct manager, unresolved names and stale form revisions',async()=>{
+ const {saveEmployeeDelegations}=await import('../backend/employee-delegations.mjs');
+ const manager={role:'project_manager',email:'a@example.test',companies:'*',projects:'*',is_active:true};
+ const employee={id:'e',module:'employees',company:'Work',revision:2,data:{manager_email:'b@example.test',working_company:'Work',project_id:'p'}};
+ const project={id:'p',module:'projects',company:'Work',revision:1,data:{manager_email:manager.email}};
+ const rows=[employee,project],actor={role:'admin',email:'admin@example.test'};
+ const db={prepare:sql=>({bind(){return this},first:async()=>{assert.match(sql,/SELECT email,role/);return manager},all:async()=>({results:rows.map(r=>({...r,data:JSON.stringify(r.data)}))})})};
+ const save=(edits,extra={})=>saveEmployeeDelegations(db,actor,{email:manager.email,edits,...extra},'now','revision');
+ const edit={id:'e',assigned:true,revision:2};
+ await assert.rejects(save([edit]),/تعذر التكليف/);
+ await assert.rejects(save(undefined,{employee_ids:['e']}),/تعذر التكليف/);
+ await assert.rejects(save([{...edit,revision:1}]),/تغير سجل/);
+ await assert.rejects(save([edit,edit]),/قائمة/);
+ await assert.rejects(saveEmployeeDelegations(db,manager,{edits:[]},'now','revision'),/403/);
+ employee.data.manager_email='';
+ employee.data.manager='مشرف بلا حساب';
+ await assert.rejects(save([edit]),/تعذر التكليف/);
+ assert.equal((await save([])).changed,0);
+});

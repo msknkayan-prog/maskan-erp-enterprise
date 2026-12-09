@@ -7,15 +7,12 @@ const managerRole=u=>['project_manager','projects_director'].includes(u.role);
 
 export function mayAssignEmployee(u,employee,records){
  if(!managerRole(u)||!permittedRead(u,'employees')||!permittedRead(u,'projects')||employee.data._archived||employee.data._deleted||!visible(u,employee,records,true))return false;
- if(u.role==='projects_director')return true;
- const d=employee.data,project=records.find(r=>r.module==='projects'&&r.id===d.project_id);
- const owner=email(d.delegated_manager_email)||email(d.manager_email)||email(project?.data.manager_email);
- return Boolean(owner&&owner===email(u.email));
+ return true;
 }
 
 export async function saveManagerAssignment(db,u,body,now,mutation){
  if(!managerRole(u))throw Error('403');
- const records=(await db.prepare("SELECT id,module,company,data,revision FROM records WHERE module IN ('employees','projects')").all()).results.map(r=>({...r,data:JSON.parse(r.data)}));
+ const records=(await db.prepare("SELECT id,module,company,data,revision FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(r=>({...r,data:JSON.parse(r.data)}));
  const employee=records.find(r=>r.id===body.id&&r.module==='employees');
  if(!employee||!mayAssignEmployee(u,employee,records))throw Error('403');
  if(employee.revision!==body.revision)throw Error('تغير سجل الموظف؛ حدّث الصفحة');

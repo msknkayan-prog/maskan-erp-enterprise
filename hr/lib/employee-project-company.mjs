@@ -1,4 +1,4 @@
-import {canonicalCompany} from './modules.mjs';
+export const canonicalCompany=(value)=>{const name=String(value||'').trim().replace(/\s+/g,' ');return /^(مؤسسة |شركة )?المعايير العصرية( لأعمال التكييف)?$/.test(name)?'المعايير العصرية':name;};
 
 // Employee registration and the company receiving the work can differ.
 export function employeeProjectCompanyMatches(projectCompany,sharedCompanies,registrationCompany,workingCompany){

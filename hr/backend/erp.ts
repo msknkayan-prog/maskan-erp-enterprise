@@ -1,4 +1,5 @@
 // @ts-nocheck
+import {saveEmployeeDelegations} from './employee-delegations.mjs';
 import {employeeProjectCompanyMatches} from '../lib/employee-project-company.mjs';
 import {mayAssignEmployee,saveManagerAssignment} from './manager-project-assignment.mjs';
 import {scheduledDeductionContext} from './scheduled-deductions.mjs';
@@ -119,10 +120,12 @@ if(mod==='integrity_report'){
  return json({ok:true,generated_at:new Date().toISOString(),counts:{projects:projects.length,employees:employees.length,directory:directory.length,requests:requests.length,payroll:payrolls.length,batches:batches.length},issues,issue_count:issues.length,truncated:issues.length===500});
 }
 if(mod==='members'){if(u.role!=='admin')throw Error('403');return json({rows:(await db.prepare('SELECT m.*, EXISTS(SELECT 1 FROM auth.users a WHERE lower(a.email)=lower(m.email)) AS auth_ready, EXISTS(SELECT 1 FROM auth.users a WHERE lower(a.email)=lower(m.email) AND a.email_confirmed_at IS NOT NULL) AS auth_confirmed FROM members m ORDER BY m.email').all()).results});}
-const all=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMIT 10000').all()).results.map(parse);const rows=all.filter((r:any)=>!r.data?._deleted&&(modules as any)[r.module]&&permittedRead(u,r.module)&&(visible(u,r,all)||(r.module==='employees'&&u.role==='project_manager'&&u.projects==='*'&&u.companies&&u.companies!=='*'&&permission(u,'company_employees','view')&&(typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{})['company_employees:view']===true&&JSON.parse(u.companies).map(canonicalCompany).includes(canonicalCompany(r.data?.working_company||r.company))))).map((r:any)=>{
+const all=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMIT 10000').all()).results.map(parse);const rows=all.filter((r:any)=>!r.data?._deleted&&(modules as any)[r.module]&&permittedRead(u,r.module)&&visible(u,r,all)).map((r:any)=>{
  if(r.module==='employees'&&['project_manager','projects_director'].includes(u.role)){
+  const inRegister=u.role!=='project_manager'||visible(u,r,all,true);
+  if(!inRegister&&r.id!==u.employee_id)return {id:r.id,module:r.module,company:r.company,in_manager_register:false,data:{name:r.data.name,code:r.data.code}};
   const assigned=mayAssignEmployee(u,r,all);
-  r={...r,can_assign_projects:assigned,can_edit_employee_profile:assigned&&permission(u,'manager_employee_profile','edit')};
+  r={...r,in_manager_register:inRegister,can_assign_projects:assigned,can_edit_employee_profile:assigned&&permission(u,'manager_employee_profile','edit')};
  }
  if(u.role==='project_manager'&&['payroll','payroll_batches','leave','advances','resignations'].includes(r.module)){
   r={...r,assigned_for_review:visible(u,r,all,true)};
@@ -148,7 +151,7 @@ export async function POST(req:Request){try{// Same-origin CSRF checks occur at 
 const u=await identity();const db=env.DB!;const raw=await req.text();if(raw.length>1000000)throw Error('الطلب كبير');const body=JSON.parse(raw);const now=new Date().toISOString();const mutation=crypto.randomUUID();
 if(body.action==='save_manager_employee_profile'){
  if(!['project_manager','projects_director'].includes(u.role)||!permission(u,'manager_employee_profile','edit'))throw Error('403');
- const records=(await db.prepare("SELECT id,module,company,data,revision FROM records WHERE module IN ('employees','projects')").all()).results.map(parse);
+ const records=(await db.prepare("SELECT id,module,company,data,revision FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse);
  const employee=records.find((r:any)=>r.module==='employees'&&r.id===body.id);
  if(!employee||!mayAssignEmployee(u,employee,records))throw Error('403');
  if(employee.revision!==body.revision)throw Error('تغير سجل الموظف؛ أعد فتحه قبل التعديل');
@@ -391,53 +394,7 @@ if(body.action==='assign_project_manager'){
  if(result.slice(0,-1).some((item:any)=>item?.meta?.changes!==1))throw Error('تعذر تحديث المشروع أو الصلاحيات؛ أعد تحديث الصفحة');
  return json({ok:true,manager_name:updated.manager_name,project_id:projectId,employees_linked:affected.length});
 }
-if(body.action==='assign_manager_employees'){
- if(u.role!=='admin')throw Error('403');
- const email=String(body.email||'').trim().toLowerCase();
- const manager=await db.prepare('SELECT email,role,is_active,companies FROM members WHERE lower(email)=?').bind(email).first<any>();
- if(!isAuthorizedProjectManagerAccount(manager,magdiProjectManagerName))throw Error('اختر حساب مدير مشروع نشطًا');
- const ids=body.employee_ids;
- if(!Array.isArray(ids)||ids.length>2000||ids.some((id:any)=>typeof id!=='string'||!id.trim())||new Set(ids).size!==ids.length)throw Error('قائمة الموظفين المحددين غير صالحة');
- const companyScope=manager.companies==='*'?null:(()=>{try{return JSON.parse(manager.companies||'[]')}catch{return []}})();
- if(companyScope!==null&&(!Array.isArray(companyScope)||companyScope.some((co:any)=>typeof co!=='string')))throw Error('نطاق شركات المدير غير صالح');
- const employeeRows=(await db.prepare("SELECT id,company,data,revision FROM records WHERE module='employees'").all()).results;
- const projectRows=(await db.prepare("SELECT id,company,data FROM records WHERE module='projects'").all()).results;
- const eligible=employeeRows.filter((row:any)=>{
-  const data=JSON.parse(row.data||'{}');
-  if(data._deleted||data._archived||companyScope&&!companyScope.map(canonicalCompany).includes(canonicalCompany(data.working_company||row.company))||!data.project_id)return false;
-  const project=projectRows.find((p:any)=>p.id===data.project_id);
-  if(!project)return false;
-  const pd=JSON.parse(project.data||'{}');
-  return !pd._deleted&&!pd._archived&&employeeProjectCompanyMatches(project.company,pd._shared_companies,row.company,data.working_company);
- });
- if(ids.some((id:string)=>!eligible.some((row:any)=>row.id===id)))throw Error('أحد الموظفين خارج شركات المدير أو ليس مرتبطًا بمشروع صالح');
- const selected=new Set(ids),changes:any[]=[],conflicts:string[]=[];
- for(const row of eligible){
-  const data=JSON.parse(row.data||'{}');
-  const previous=String(data.delegated_manager_email||'').trim().toLowerCase();
-  const wants=selected.has(row.id);
-  if((!wants&&previous!==email)||(wants&&previous===email))continue;
-  if(wants&&previous&&previous!==email)conflicts.push(String(data.name||data.code||row.id));
-  const updated={...data};
-  if(wants)updated.delegated_manager_email=email;
-  else delete updated.delegated_manager_email;
-  changes.push({row,updated,from:previous,to:wants?email:''});
- }
- if(conflicts.length)throw Error('يوجد موظفون مكلفون لمدير آخر؛ ألغِ التكليف السابق قبل الإضافة: '+conflicts.slice(0,4).join('، '));
- if(changes.length>1000)throw Error('عدد تغييرات التكليف كبير؛ قسّم العملية إلى دفعات أصغر');
- if(!changes.length)return json({ok:true,changed:0,selected:ids.length});
- const assignmentProjects=new Map(projectRows.map(p=>[p.id,p]));
- for(const {row,updated} of changes){
-  if(updated.cost_allocations?.length)await validatedProjectAllocation(db,updated.cost_allocations,updated.project_id,canonicalCompany(updated.working_company||row.company),assignmentProjects,updated);
- }
- const statements=changes.map(change=>db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='employees' AND revision=?")
-  .bind(JSON.stringify(change.updated),now,mutation,change.row.id,change.row.revision));
- statements.push(db.prepare('INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)')
-  .bind(crypto.randomUUID(),u.email,email,'manager_employees_assigned',now,JSON.stringify({manager:email,selected:ids.length,changes:changes.map(c=>({employee_id:c.row.id,from:c.from,to:c.to}))})));
- const applied=await db.batch(statements);
- if(applied.slice(0,-1).some((result:any)=>result?.meta?.changes!==1))throw Error('تغير أحد الموظفين أثناء الحفظ؛ حدّث السجل وأعد المحاولة');
- return json({ok:true,changed:changes.length,selected:ids.length});
-}
+if(body.action==='assign_manager_employees')return json(await saveEmployeeDelegations(db,u,body,now,mutation));
 if(body.action==='onboard_project_manager'){
  if(u.role!=='admin')throw Error('403');
  const email=String(body.email||'').trim().toLowerCase();
@@ -836,6 +793,7 @@ if(body.action==='record_opening_advance_repayment'){
    resolved=await resolveEmployeeDirectManager(db,canonicalCompany(original.working_company||old.company),String(projectData.manager_email||''),String(projectData.manager_name||''),false);
   }
   const updated={...original};setEmployeeDirectManager(updated,resolved,mode==='selected');
+  if(String(original.manager_email||'').trim().toLowerCase()!==resolved.email||normalizeManagerName(original.manager)!==normalizeManagerName(resolved.name))delete updated.delegated_manager_email;
   const result=await db.batch([
    db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='employees' AND revision=?")
     .bind(JSON.stringify(updated),now,mutation,old.id,old.revision),
@@ -1372,6 +1330,7 @@ if(mod==='employees'){
  if(parts!==undefined)data.cost_allocations=parts.length?await validatedProjectAllocation(db,parts,data.project_id,canonicalCompany(data.working_company||body.company),null,data):[];
  if(resolved){
   setEmployeeDirectManager(data,resolved,Boolean(data._direct_manager_manual));
+  if(old&&(String(previous?.manager_email||'').trim().toLowerCase()!==resolved.email||normalizeManagerName(previous?.manager)!==normalizeManagerName(resolved.name)))delete data.delegated_manager_email;
  }
 }
 let linkedAccount=false;

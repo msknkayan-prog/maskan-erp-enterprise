@@ -1,6 +1,8 @@
 export const companies=['رياح الاعمار','مسكن الكيان','شركة البلد المتحدة','شركة احواض الطاقة','سمارت برووف','مشاريع حصن الحضارة','المعايير العصرية'];
 export const companyDisplayName=(value)=>value==='المعايير العصرية'?'مؤسسة المعايير العصرية لأعمال التكييف':value;
-export const canonicalCompany=(value)=>{const name=String(value||'').trim().replace(/\s+/g,' ');return /^(مؤسسة |شركة )?المعايير العصرية( لأعمال التكييف)?$/.test(name)?'المعايير العصرية':name;};
+import {canonicalCompany} from '../lib/employee-project-company.mjs';
+export {canonicalCompany};
+import {employeeManagerAssignment,managerRegisterIncludes} from '../lib/employee-manager-scope.mjs';
 // Payroll writes must use the same canonical company scope as payroll visibility.
 export function payrollCompanyScopeAllows(user,company){
  if(user.role==='admin'||user.companies==='*'||!user.companies)return true;
@@ -292,10 +294,8 @@ export function visible(user,row,all=[],reviewOnly=false){
     return Boolean(direct&&direct===accountEmail);
    }
    if(row.module==='employees'&&user.role==='project_manager'){
-    // A named delegation takes precedence over the previous direct manager.
-    if(delegated)return delegated===accountEmail;
-    const direct=String(row.data?.manager_email||row.data?.supervisor_account||'').trim().toLowerCase();
-    if(direct&&direct===accountEmail)return true;
+    const ownership=employeeManagerAssignment(row,all);
+    return managerRegisterIncludes(user,row,ownership);
    }
    if(['returns','terminations','warnings','appointments'].includes(row.module)&&row.data?.employee_id){
     const direct=delegated||String(employee?.data?.manager_email||employee?.data?.supervisor_account||'').trim().toLowerCase();

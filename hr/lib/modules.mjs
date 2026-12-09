@@ -1,6 +1,8 @@
 export const companies=['رياح الاعمار','مسكن الكيان','شركة البلد المتحدة','شركة احواض الطاقة','سمارت برووف','مشاريع حصن الحضارة','المعايير العصرية'];
 export const companyDisplayName=(value)=>value==='المعايير العصرية'?'مؤسسة المعايير العصرية لأعمال التكييف':value;
-export const canonicalCompany=(value)=>{const name=String(value||'').trim().replace(/\s+/g,' ');return /^(مؤسسة |شركة )?المعايير العصرية( لأعمال التكييف)?$/.test(name)?'المعايير العصرية':name;};
+import {canonicalCompany} from './employee-project-company.mjs';
+export {canonicalCompany};
+import {employeeManagerAssignment,managerRegisterIncludes} from './employee-manager-scope.mjs';
 const f=(key,label,type='text',required=false)=>({key,label,type,required});
 export const modules={
  employees:{label:'الموظفون',singular:'موظف',icon:'users',group:'شؤون الموظفين',fields:[f('name','اسم الموظف','text',true),f('code','الرقم الوظيفي','text',true),f('document_no','رقم نموذج بيانات الموظف'),f('job','المسمى الوظيفي'),f('department','القسم'),f('project_id','المشروع','project'),f('email','البريد الإلكتروني','email'),f('employment_status','حالة الموظف','employment'),f('nationality','الجنسية'),f('gender','الجنس','gender'),f('identity','الهوية / الإقامة'),f('phone','الجوال'),f('home_phone','هاتف البلد الأم'),f('hire_date','تاريخ التعيين','date'),f('contract_start','تاريخ بداية العقد الحالي','date'),f('probation','فترة التجربة'),f('probation_start','بداية فترة التجربة','date'),f('probation_end','نهاية فترة التجربة','date'),f('salary','الأجر الشهري الإجمالي','number',true),f('basic','الراتب الأساسي','number'),f('bank_amount','التحويل البنكي الشهري','number'),f('cash_amount','المبلغ كاش (محسوب تلقائيًا)','number'),f('sponsorship','حالة الكفالة','sponsorship',true),f('sponsor_company','الشركة الكفيلة','text'),f('leave_restart_date','تاريخ بداية الاستحقاق بعد التسوية','date'),f('leave_balance_mode','طريقة احتساب رصيد الإجازة','calculation_mode'),f('manual_leave_entitlement','إجمالي رصيد الإجازة المستحق يدويًا','number'),f('opening_leave','رصيد الإجازات المرحّل يدويًا','number'),f('opening_leave_confirmed','اعتماد الرصيد المرحّل','ticket_eligibility'),f('bank','اسم البنك'),f('iban','الآيبان'),f('iqama_expiry','انتهاء الإقامة','date'),f('health_insurance_expiry','انتهاء التأمين الصحي','date'),f('contract_expiry_mode','طريقة تحديد انتهاء العقد','calculation_mode'),f('contract_expiry','انتهاء العقد','date'),f('manager','المدير المباشر'),f('direct_manager_id','مرجع المدير المباشر','internal'),f('payment_method','طريقة الصرف','method'),f('supervisor_account','رقم حساب المدير المباشر'),f('last_leave_request','آخر طلب إجازة معتمد'),f('last_return_date','آخر مباشرة بعد إجازة','internal'),f('last_return_leave_id','مرجع آخر مباشرة','internal'),f('last_return_absence_days','أيام الغياب بآخر مباشرة','internal'),f('last_return_payable_days','أيام الاستحقاق بآخر مباشرة','internal'),f('last_return_absence_amount','خصم الغياب بآخر مباشرة','internal'),f('last_return_payroll_month','شهر آخر مباشرة','internal'),f('notes','ملاحظات','textarea')]},
@@ -285,10 +287,8 @@ export function visible(user,row,all=[],reviewOnly=false){
     return Boolean(direct&&direct===accountEmail);
    }
    if(row.module==='employees'&&user.role==='project_manager'){
-    // A named delegation takes precedence over the previous direct manager.
-    if(delegated)return delegated===accountEmail;
-    const direct=String(row.data?.manager_email||row.data?.supervisor_account||'').trim().toLowerCase();
-    if(direct&&direct===accountEmail)return true;
+    const ownership=employeeManagerAssignment(row,all);
+    return managerRegisterIncludes(user,row,ownership);
    }
    if(['returns','terminations','warnings','appointments'].includes(row.module)&&row.data?.employee_id){
     const direct=delegated||String(employee?.data?.manager_email||employee?.data?.supervisor_account||'').trim().toLowerCase();

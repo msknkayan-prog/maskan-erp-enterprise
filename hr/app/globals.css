@@ -1218,3 +1218,11 @@ body{line-height:1.55}
 .scope-project-grid.member-scope-picker {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));max-height:340px}
 .scope-project-grid.member-scope-picker label {align-items:flex-start;padding:6px;min-width:0}
 .scope-project-details {display:grid;gap:3px;white-space:normal;overflow-wrap:anywhere;text-align:start;line-height:1.6}
+
+.manager-employee-scope,.member-project-access:has(.member-project-list){grid-column:1/-1;min-width:0}
+.scope-filter-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr));gap:.6rem}
+.manager-project-group{padding:.65rem;border-bottom:1px solid #ddd5c5}
+.manager-project-group h4{margin:0 0 .2rem}
+.manager-employee-item{display:grid;gap:.2rem;padding:.55rem .25rem;border-top:1px solid #ece7dd}
+.manager-employee-item>label{display:flex;align-items:center;gap:.4rem}
+.manager-employee-item input[type=checkbox]{width:auto}
