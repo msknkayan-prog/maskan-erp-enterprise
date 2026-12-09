@@ -3040,3 +3040,20 @@ test('payroll reviewer scope accepts canonical company aliases and rejects unrel
   }
  }
 });
+
+
+test('payroll mutation scope accepts canonical company aliases and fails closed on unrelated or malformed scope',async()=>{
+ const {payrollCompanyScopeAllows}=await import('../backend/modules.mjs');
+ const co='المعايير العصرية',alias='شركة المعايير العصرية لأعمال التكييف';
+ const user={role:'project_manager',companies:JSON.stringify([alias])};
+ assert.equal(payrollCompanyScopeAllows(user,co),true);
+ assert.equal(payrollCompanyScopeAllows({...user,companies:JSON.stringify([co])},alias),true);
+ assert.equal(payrollCompanyScopeAllows(user,'مسكن الكيان'),false);
+ assert.equal(payrollCompanyScopeAllows({...user,companies:'[]'},co),false);
+ assert.equal(payrollCompanyScopeAllows({...user,companies:JSON.stringify(alias)},co),false);
+ assert.equal(payrollCompanyScopeAllows({...user,companies:'invalid'},co),false);
+ assert.equal(payrollCompanyScopeAllows({...user,companies:'*'},co),true);
+ assert.equal(payrollCompanyScopeAllows({...user,role:'admin',companies:'[]'},co),true);
+ const source=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
+ assert.match(source,/const allowed=payrollCompanyScopeAllows;/);
+});
