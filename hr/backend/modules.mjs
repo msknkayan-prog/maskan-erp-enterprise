@@ -1,3 +1,4 @@
+import {managerPayrollScope} from '../lib/manager-payroll-scope.mjs';
 export const companies=['رياح الاعمار','مسكن الكيان','شركة البلد المتحدة','شركة احواض الطاقة','سمارت برووف','مشاريع حصن الحضارة','المعايير العصرية'];
 export const companyDisplayName=(value)=>value==='المعايير العصرية'?'مؤسسة المعايير العصرية لأعمال التكييف':value;
 import {canonicalCompany} from '../lib/employee-project-company.mjs';
@@ -265,14 +266,12 @@ const safeScope=(raw)=>{
  if(raw==='*'||raw===null||raw===undefined||raw==='')return null;
  try{const parsed=typeof raw==='string'?JSON.parse(raw):raw;return Array.isArray(parsed)&&parsed.every(id=>typeof id==='string')?parsed:[];}catch{return []}
 };
-export function visible(user,row,all=[],reviewOnly=false){
+export function visible(user,row,all=[],reviewOnly=false,payrollScope=null){
  if(user.role==='admin')return true;
- // Explicit company payroll delegation: read scope only, never an approval grant.
- if(!reviewOnly&&user.role==='project_manager'&&user.projects==='*'&&user.companies&&user.companies!=='*'&&permissionChoices(user.permissions)['company_payroll:view']===true){
-  const scope=safeScope(user.companies),company=canonicalCompany(row.company);
-  if(company&&Array.isArray(scope)&&scope.some(c=>canonicalCompany(c)===company)&&['payroll','payroll_batches'].includes(row.module))return true;
+ if(user.role==='project_manager'&&['payroll','payroll_batches'].includes(row.module)){
+  const scope=payrollScope||managerPayrollScope(user,all);
+  return row.module==='payroll'?scope.includes(row):scope.count(row)>0;
  }
-
  if(user.role==='employee')return (row.module==='employees'&&row.id===user.employee_id)||row.data?.employee_id===user.employee_id;
  const companyScope=safeScope(user.companies);
  const managerScope=['project_manager','projects_director'].includes(user.role);
@@ -280,6 +279,9 @@ export function visible(user,row,all=[],reviewOnly=false){
  const scopeCompany=managerScope&&employee&&!['payroll','payroll_batches'].includes(row.module)?canonicalCompany(employee.data?.working_company||employee.company):canonicalCompany(row.company);
  const projectCompanies=row.module==='projects'&&managerScope&&Array.isArray(row.data?._shared_companies)?row.data._shared_companies.map(canonicalCompany):[];
  if(companyScope&&!companyScope.some(c=>canonicalCompany(c)===scopeCompany||projectCompanies.includes(canonicalCompany(c))))return false;
+ if(user.role==='project_manager'&&row.module==='scheduled_deductions'){
+  return !!employee&&managerRegisterIncludes(user,employee,employeeManagerAssignment(employee,all));
+ }
  if(!reviewOnly&&isRequestFinanceActor(user)&&['leave','advances'].includes(row.module)&&['finance','approved','finance_approved','paid'].includes(row.status))return true;
  if(!reviewOnly&&isRequestFinanceActor(user)&&row.module==='employees'&&all.some(r=>['leave','advances'].includes(r.module)&&['finance','approved','finance_approved','paid'].includes(r.status)&&r.company===row.company&&r.data?.employee_id===row.id))return true;
  if(!reviewOnly&&user.role==='project_manager'&&user.employee_id&&(row.module==='employees'&&row.id===user.employee_id||['leave','advances','resignations','returns'].includes(row.module)&&row.data?.employee_id===user.employee_id))return true;
@@ -304,27 +306,6 @@ export function visible(user,row,all=[],reviewOnly=false){
    if(user.role==='project_manager'&&delegated&&(row.module==='employees'||!!row.data?.employee_id))return delegated===accountEmail;
   if(row.module==='projects'&&all.some(e=>e.module==='employees'&&e.data?.project_id===row.id&&(!companyScope||companyScope.map(canonicalCompany).includes(canonicalCompany(e.data?.working_company||e.company)))&&String(e.data?.delegated_manager_email||'').trim().toLowerCase()===accountEmail))return true;
  if(user.role==='project_manager'){
-  if(row.module==='payroll_batches'){
-   return all.some(pay=>{
-    if(pay.module!=='payroll'||pay.data?.batch_id!==row.id||pay.data?.excluded)return false;
-    const projectId=String(pay.data?.project_id||all.find(e=>e.module==='employees'&&e.id===pay.data?.employee_id)?.data?.project_id||'');
-    const worker=all.find(e=>e.module==='employees'&&e.id===pay.data?.employee_id);
-    const reviewer=String(worker?.data?.delegated_manager_email||'').trim().toLowerCase();
-    if(reviewer)return reviewer===accountEmail&&pay.company===row.company;
-    if(!projectId)return false;
-    if(projectScope&&!projectScope.includes(projectId))return false;
-    const assigned=all.find(p=>p.module==='projects'&&p.id===projectId);
-    return !!assigned&&String(assigned.data?.manager_email||'').trim().toLowerCase()===String(user.email||'').trim().toLowerCase()&&(canonicalCompany(assigned.company)===canonicalCompany(row.company)||Array.isArray(assigned.data?._shared_companies)&&assigned.data._shared_companies.map(canonicalCompany).includes(canonicalCompany(row.company)));
-   });
-  }
-  if(row.module==='payroll'){
-   const projectId=String(row.data?.project_id||all.find(r=>r.id===row.data?.employee_id&&r.module==='employees')?.data?.project_id||'');
-   if(!projectId)return false;
-   if(projectScope&&!projectScope.includes(projectId))return false;
-   const assigned=all.find(r=>r.module==='projects'&&r.id===projectId);
-   if(!assigned||String(assigned.data?.manager_email||'').toLowerCase()!==String(user.email||'').toLowerCase())return false;
-   return canonicalCompany(assigned.company)===canonicalCompany(row.company)||Array.isArray(assigned.data?._shared_companies)&&assigned.data._shared_companies.map(canonicalCompany).includes(canonicalCompany(row.company));
-  }
   if(!project)return false;
   // A manager must be both assigned to the project and inside the explicit access scope.
   if(projectScope&&!projectScope.includes(project))return false;
@@ -340,8 +321,9 @@ export function visible(user,row,all=[],reviewOnly=false){
 }
 export function permissionChoices(raw){try{const p=typeof raw==='string'?JSON.parse(raw||'{}'):raw||{};return p&&typeof p==='object'&&!Array.isArray(p)?p:{}}catch{return {}}}
 export function permissionDefault(role,module,action){if(['edit','create','delete'].includes(action))return canWrite(role,module);if(action==='view')return canRead(role,module);return canRead(role,module)}
-export function permissionChoice(role,raw,module,action){const p=permissionChoices(raw);const v=p[module+':'+action];return typeof v==='boolean'?v:permissionDefault(role,module,action)}
+export function permissionChoice(role,raw,module,action){if(role==='project_manager'&&module==='scheduled_deductions'&&['create','edit','delete','approve'].includes(action))return false;const p=permissionChoices(raw);const v=p[module+':'+action];return typeof v==='boolean'?v:permissionDefault(role,module,action)}
 export function permission(user,module,action){
+ if(user.role==='project_manager'&&module==='scheduled_deductions'&&['create','edit','delete','approve'].includes(action))return false;
  if(user.role==='admin')return true;
  const p=permissionChoices(user.permissions);
  if(p[module+':view']===false)return false;

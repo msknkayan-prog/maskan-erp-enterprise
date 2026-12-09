@@ -895,7 +895,7 @@ test('named employee delegation overrides project owner for both visibility rule
   assert.equal(visible(owner,delegated,rows,true),false,modulePath+' former manager cannot review the delegated employee');
   assert.equal(visible(owner,request,rows),false,modulePath+' project owner cannot approve a different employee direct manager request');
   const observer={...owner,employee_id:delegated.id,companies:JSON.stringify([project.company]),projects:'*',permissions:{'company_payroll:view':true}};
-  assert.equal(visible(observer,salary,rows),true);
+  assert.equal(visible(observer,salary,rows),false);
   for(const item of [salary,batch,request])assert.equal(visible(observer,item,rows,true),false);
   assert.equal(visible(owner,legacy,rows),true,modulePath+' legacy worker');
   assert.equal(visible({...newManager,companies:'["رياح الاعمار"]'},request,rows),false,'company isolation');
@@ -1968,7 +1968,8 @@ test('manager payroll header visibility depends on assigned employee project',as
  const projects=[{id:'p1',company:'مسكن الكيان',module:'projects',data:{manager_email:'a@test.example'}},{id:'p2',company:'مسكن الكيان',module:'projects',data:{manager_email:'b@test.example'}}];
  const payrolls=[{id:'r1',company:'مسكن الكيان',module:'payroll',data:{batch_id:'b1',project_id:'p1',employee_id:'e1'}},{id:'r2',company:'مسكن الكيان',module:'payroll',data:{batch_id:'b2',project_id:'p2',employee_id:'e2'}}];
  const batches=[{id:'b1',company:'مسكن الكيان',module:'payroll_batches',data:{}},{id:'b2',company:'مسكن الكيان',module:'payroll_batches',data:{}}];
- const records=[...projects,...payrolls,...batches];
+ const staff=projects.map((p,i)=>({id:'e'+(i+1),module:'employees',company:p.company,data:{project_id:p.id}}));
+ const records=[...projects,...staff,...payrolls,...batches];
  const user={role:'project_manager',email:'a@test.example',companies:'*',projects:'["p1"]'};
  assert.equal(visible(user,batches[0],records),true);
  assert.equal(visible(user,batches[1],records),false);
@@ -3025,12 +3026,13 @@ test('payroll reviewer scope accepts canonical company aliases and rejects unrel
  const company='المعايير العصرية',alias='شركة المعايير العصرية لأعمال التكييف';
  const manager={role:'project_manager',email:'reviewer@example.test',companies:JSON.stringify([company]),projects:'["p"]'};
  const batch={id:'b',module:'payroll_batches',company,data:{}};
- const pay={id:'pay',module:'payroll',company,data:{batch_id:'b',project_id:'p'}};
+ const pay={id:'pay',module:'payroll',company,data:{batch_id:'b',project_id:'p',employee_id:'e'}};
  for(const path of ['../backend/modules.mjs','../lib/modules.mjs']){
   const {visible}=await import(path);
   for(const [owner,shared,expected] of [[alias,[],true],['شركة أخرى',[alias],true],['شركة أخرى',[],false]]){
    const project={id:'p',module:'projects',company:owner,data:{manager_email:manager.email,_shared_companies:shared}};
-   const records=[project,pay,batch];
+   const worker={id:'e',module:'employees',company:'Sponsor',data:{working_company:company,project_id:project.id}};
+   const records=[project,worker,pay,batch];
    for(const row of [pay,batch]){
     assert.equal(visible(manager,row,records,true),expected,path+' '+row.module);
     assert.equal(visible({...manager,email:'other@example.test'},row,records,true),false);
@@ -3059,7 +3061,7 @@ test('payroll mutation scope accepts canonical company aliases and fails closed 
 });
 
 
-test('explicit company payroll supervision canonicalizes aliases and rejects malformed scopes without granting review',async()=>{
+test('legacy company-wide payroll flag cannot expand a project manager roster',async()=>{
  const company='المعايير العصرية',alias='شركة المعايير العصرية لأعمال التكييف';
  const project={id:'p-supervision',module:'projects',company,data:{manager_email:'owner@example.test'}};
  const employee={id:'e-supervision',module:'employees',company,data:{project_id:project.id,delegated_manager_email:'owner@example.test'}};
@@ -3070,7 +3072,7 @@ test('explicit company payroll supervision canonicalizes aliases and rejects mal
  for(const path of ['../backend/modules.mjs','../lib/modules.mjs']){
   const {visible}=await import(path);
   for(const row of [pay,batch]){
-   assert.equal(visible(observer,row,rows),true,path+' read-only company alias '+row.module);
+   assert.equal(visible(observer,row,rows),false,path+' cannot view another manager payroll row');
    assert.equal(visible(observer,row,rows,true),false,path+' no approval grant');
    assert.equal(visible({...observer,companies:JSON.stringify([company,42])},row,rows),false,path+' malformed scope');
    assert.equal(visible({...observer,companies:JSON.stringify(['مسكن الكيان'])},row,rows),false,path+' unrelated company');
@@ -3184,4 +3186,28 @@ test('assignment changes reject another direct manager, unresolved names and sta
  employee.data.manager='مشرف بلا حساب';
  await assert.rejects(save([edit]),/تعذر التكليف/);
  assert.equal((await save([])).changed,0);
+});
+
+test('manager payroll rows, batch counts and scheduled deductions follow the employee register', async()=>{
+ const {managerPayrollScope}=await import('../lib/manager-payroll-scope.mjs');
+ const member={role:'project_manager',email:'owner@test.invalid',companies:'["Work"]',projects:'*',permissions:{'company_payroll:view':true,'scheduled_deductions:edit':true,'scheduled_deductions:approve':true,'scheduled_deductions:view':true}};
+ const project={id:'primary',module:'projects',company:'Work',data:{manager_email:'other@test.invalid'}};
+ const employee={id:'mine',module:'employees',company:'Sponsor',data:{working_company:'Work',project_id:project.id,manager_email:member.email}};
+ const other={...employee,id:'other',data:{...employee.data,manager_email:'other@test.invalid',cost_allocations:[{project_id:'shared',percent:100}]}};
+ const batch={id:'b',module:'payroll_batches',company:'Work',data:{employee_count:10}};
+ const pay={id:'r',module:'payroll',company:'Work',data:{batch_id:'b',employee_id:'mine',project_id:'old-project'}};
+ const rows=[project,employee,other,batch,pay,{...pay,id:'foreign',data:{...pay.data,employee_id:'other'}},{...pay,id:'missing',data:{...pay.data,employee_id:'missing'}},{...pay,id:'sponsor',company:'Sponsor'},{...pay,id:'excluded',data:{...pay.data,excluded:true}}];
+ const scope=managerPayrollScope(member,rows);
+ assert.equal(scope.count(batch),1);
+ for(const path of ['../lib/modules.mjs','../backend/modules.mjs']){
+  const {visible,permission,permittedWrite}=await import(path);
+  for(const row of rows.filter(r=>r.module==='payroll'))assert.equal(visible(member,row,rows),row.id==='r');
+  assert.equal(visible(member,batch,rows,true),true);
+  const deduction={module:'scheduled_deductions',company:'Sponsor',data:{employee_id:'mine'}};
+  assert.equal(visible(member,deduction,rows),true);
+  assert.equal(visible(member,{...deduction,data:{employee_id:'other'}},rows),false);
+  assert.equal(permittedWrite(member,'scheduled_deductions'),false);
+  for(const action of ['create','edit','approve','delete'])assert.equal(permission(member,'scheduled_deductions',action),false);
+  assert.equal(permission({...member,role:'admin'},'scheduled_deductions','edit'),true);
+ }
 });
