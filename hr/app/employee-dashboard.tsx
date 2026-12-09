@@ -1,5 +1,6 @@
 // @ts-nocheck
 'use client';
+import {installSinglePagePrint} from '../lib/single-page-print.mjs';
 import {useMemo,useState} from 'react';
 import {Download,FileText,Search,RefreshCw,Users,Building2,BriefcaseBusiness,CheckCircle2} from 'lucide-react';
 import {companyDisplayName} from '../lib/modules.mjs';
@@ -80,7 +81,7 @@ export default function EmployeeReportsDashboard({rows=[],user,company='',onOpen
   const heading=fields.map(x=>'<th>'+safe(x[1])+'</th>').join('');
   const body=filtered.map(row=>'<tr>'+fields.map(([key])=>'<td>'+safe(fieldValue(row,key))+'</td>').join('')+'</tr>').join('');
   const html='<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كشف موظفي الشركات</title><style>@page{size:A4 landscape;margin:10mm}body{font:11px/1.65 Tahoma,Arial,sans-serif;color:#302b20;direction:rtl}h1{font-size:19px;color:#896a26;margin:0 0 8px}small{color:#666}table{width:100%;border-collapse:collapse;margin-top:16px}th,td{border:1px solid #d8cbaa;padding:6px;text-align:right;word-break:break-word}th{background:#f4eddd}tr:nth-child(even){background:#faf8f3}thead{display:table-header-group}.footer{margin-top:24px;border-top:1px solid #ccc;padding:12px 0;display:flex;justify-content:space-between}.no-print{margin:16px;padding:9px;background:#b08d43;border:0;color:white}@media print{.no-print{display:none}}</style></head><body><h1>كشف موظفي الشركات — '+safe(effectivePreset==='basic'?'مختصر':effectivePreset==='operational'?'وظيفي':effectivePreset==='contact'?'تواصل':'مفصل')+'</h1><small>الشركة: '+safe(companyFilter?companyDisplayName(companyFilter):company?companyDisplayName(company):'جميع الشركات المسموح بها')+' | المشروع: '+safe(projectFilter||'الكل')+' | حالة الموظف: '+safe(statusFilter==='all'?'الكل':statusFilter==='active'?'نشط':'غير نشط')+' | العدد: '+filtered.length+' | تاريخ الاستخراج: '+new Date().toLocaleDateString('ar-SA',{timeZone:'Asia/Riyadh'})+'</small><table><thead><tr>'+heading+'</tr></thead><tbody>'+body+'</tbody></table><div class="footer"><span>إعداد شؤون الموظفين</span><span>توقيع / اعتماد: __________________</span></div><button class="no-print" onclick="window.print()">طباعة / حفظ PDF</button></body></html>';
-  const win=window.open('','_blank');if(!win)return;win.document.open();win.document.write(html);win.document.close();
+  const win=window.open('','_blank');if(!win)return;win.document.open();win.document.write(html);win.document.close();installSinglePagePrint(win,{landscape:true});
  };
  const reset=()=>{setCompanyFilter('');setProjectFilter('');setStatusFilter('all');setSponsorFilter('');setJobFilter('');setTerm('')};
  return <section className="panel" dir="rtl" aria-label="لوحة كشوف موظفي الشركات" style={{padding:15,marginBottom:15,border:'1px solid #d6bf87'}}>

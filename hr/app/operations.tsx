@@ -1,7 +1,8 @@
 // @ts-nocheck
 'use client';
+import {installSinglePagePrint} from '../lib/single-page-print.mjs';
 import {companyLogoPath,companyOfficialName} from '../lib/company-brand.mjs';
-import {useEffect,useRef,useState} from 'react';import {CloudUpload,MapPin,LogIn,LogOut,Pause,Play,Download,FileCheck,AlertCircle} from 'lucide-react';import {unzipSync,strFromU8} from 'fflate';import {fromTables} from '../lib/migration.mjs';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';import {CloudUpload,MapPin,LogIn,LogOut,Pause,Play,Download,FileCheck,AlertCircle} from 'lucide-react';import {unzipSync,strFromU8} from 'fflate';import {fromTables} from '../lib/migration.mjs';
 async function request(url,body,options={}){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',...options.headers},body:typeof body==='string'||body instanceof Uint8Array?body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error||'تعذر الطلب');return d}
 export function CompanyStampUpload({record,notify}){
  const [busy,setBusy]=useState(false);
@@ -51,6 +52,8 @@ setReport({records:records.length,skipped,uploaded,missing,source:payload.source
 return <><section className="panel migration-guide"><div className="panel-head"><h2>نقل بيانات Python V38 ومرفقاتها</h2><CloudUpload size={25}/></div><ol><li>نزّل الملفين أدناه وضعهما بجانب <b>maskan_hr.sqlite3</b> في مجلد المنصة الحالية.</li><li>شغّل <b>PREPARE_V38_TRANSFER.bat</b> لإنشاء حزمة نقل متسقة دون تغيير الأصل.</li><li>ارفع ملف <b>Maskan_V38_Transfer_….zip</b>، وراجع الأعداد ثم أكّد النقل.</li></ol><div className="tools"><a className="button-link" href="/PREPARE_V38_TRANSFER.py" download><Download size={16}/>أداة التجهيز Python</a><a className="button-link" href="/PREPARE_V38_TRANSFER.bat" download><Download size={16}/>مشغل Windows</a><label className="upload"><CloudUpload size={17}/>رفع حزمة نقل V38<input disabled={busy} type="file" accept=".zip" onChange={e=>read(e.target.files?.[0])}/></label></div><p>لا تُنقل كلمات المرور أو مفاتيح الجلسات. يبقى ربط مستخدمي ChatGPT وصلاحياتهم قرارًا لمدير المنصة. حزمة V38 للتحديث ليست بديلاً عن حزمة نقل قاعدة البيانات.</p></section>
 {payload&&<section className="panel"><h2>معاينة النقل</h2><div className="stats">{[['الموظفون',payload.summary.employeeCount],['السجلات',payload.records.length],['الحضور',payload.sessions.length],['المرفقات المرتبطة',payload.fileLinks.length]].map(([k,v])=><div className="stat" key={k}><span>{k}</span><strong>{v}</strong></div>)}</div><p>تُستكمل صفوف الملف الأصلي التي لم تُعدّل من قاعدة V38 الحالية؛ تبقى التعديلات السحابية محفوظة للمراجعة. تحفظ الجداول الأصلية كأرشيف خاص. تُعرض الملفات الناقصة في النتيجة.</p><button className="primary" disabled={busy} onClick={confirm}>تأكيد نقل البيانات والمرفقات</button></section>}{busy&&<section className="panel" role="status">{progress}</section>}{report&&<section className="panel"><h2>نتيجة النقل</h2><p>{report.records} سجل في المصدر · {report.skipped} سجل موجود تم تجاوزه · {report.uploaded} مرفق تم التحقق من بصمته · {report.missing} مرفق غير موجود بالحزمة.</p></section>}<section className="panel"><h2>سجل عمليات النقل ومصدر البيانات</h2><div className="table-wrap"><table><thead><tr><th>المصدر</th><th>التاريخ</th><th>تفاصيل المطابقة</th><th>الأرشيف</th></tr></thead><tbody>{imports.map(r=><tr key={r.id}><td>{r.source}</td><td>{new Date(r.at).toLocaleString('ar-SA')}</td><td>{Object.entries(JSON.parse(r.summary)).filter(([k,v])=>typeof v==='number').map(([k,v])=>({employeeCount:'الموظفون',recordTotal:'السجلات المنقولة',archiveTotal:'صفوف الأرشيف',skipped:'المتجاوز',missingCompany:'شركة تحتاج مراجعة',missingDate:'تاريخ تعيين ناقص',missingCode:'رقم وظيفي ناقص',duplicateCodes:'أرقام وظيفية مكررة'}[k]||k)+': '+v).join(' · ')}{(JSON.parse(r.summary).sourceFiles||[]).map(f=><a key={f.id} href={'/api/files?id='+encodeURIComponent(f.id)} style={{display:'block'}}>{f.name}</a>)}{JSON.parse(r.summary).notCurrentV38&&<b> — ملفات أصلية سابقة؛ ليست قاعدة V38 الحالية</b>}</td><td><a href={'/api/migration?archive='+encodeURIComponent(r.source)}>تنزيل الأرشيف</a></td></tr>)}</tbody></table></div></section></>}
 export function RecordPaper({row,spec,rows,display}){
+ const paperRef=useRef(null);
+ useLayoutEffect(()=>installSinglePagePrint(window,{record:paperRef.current}),[]);
  const employee=rows.find(r=>r.id===row.data.employee_id)||(row.module==='employees'&&row);
  const parentLeave=row.data?.leave_id?rows.find(r=>r.module==='leave'&&r.id===row.data.leave_id&&r.company===row.company):null;
  const profile=rows.find(r=>r.module==='company_profiles'&&r.company===row.company);
@@ -62,7 +65,7 @@ export function RecordPaper({row,spec,rows,display}){
  const directManager=row.data?.direct_manager||row.data?.employee_snapshot&&{name:row.data.employee_snapshot.manager||'',email:row.data.employee_snapshot.manager_email||'',phone:row.data.employee_snapshot.manager_phone||''};
  const projectManager=row.data?.project_manager;
  const amount=v=>Number(v||0).toLocaleString('ar-SA',{maximumFractionDigits:2})+' ر.س';
- return <article className="record-paper maskan-standard-paper" dir="rtl">
+ return <article ref={paperRef} className="record-paper maskan-standard-paper" dir="rtl">
   <div className="paper-letterhead">
    <div className="paper-license">سجل تجاري: <b>{profile?.data.commercial_registration||(row.company==='مسكن الكيان'?'7028881634':'—')}</b></div>
    <div className="paper-identity">

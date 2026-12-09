@@ -1,5 +1,6 @@
 // @ts-nocheck
 'use client';
+import {installSinglePagePrint} from '../lib/single-page-print.mjs';
 import {useEffect,useMemo,useState} from 'react';
 import {companyLogoPath,companyOfficialName} from '../lib/company-brand.mjs';
 import {buildContractsXlsx,parseContractsXlsx,exportContractRows} from '../lib/client-contracts-xlsx.mjs';
@@ -253,7 +254,7 @@ const deleteAttachedContract=async(doc)=>{
    <h3 class="heading" style="text-align:center;padding:9px;margin:22px 0 0">الاعتماد والتوقيع / APPROVAL & SIGNATURE</h3>
    <div class="sign"><div><b>الإعداد</b><p>الاسم:</p><p>التوقيع:</p></div><div><b>مدير المشروع</b><p>${esc(current.project_manager)}</p><p>التوقيع:</p></div><div><b>المراجعة المالية / العميل</b><p>الاسم:</p><p>التوقيع:</p></div></div>
    <footer>${esc(brand)} | ${esc(corporate.phone||corporate.mobile||'')} | ${esc(corporate.email||'')} | طباعة ${esc(today())}</footer><button onclick="window.print()">طباعة / حفظ PDF</button></body></html>`;
-  const win=window.open('','_blank');if(!win){setError('يرجى السماح بفتح نافذة الطباعة');return;}win.document.write(html);win.document.close();
+  const win=window.open('','_blank');if(!win){setError('يرجى السماح بفتح نافذة الطباعة');return;}win.document.write(html);win.document.close();installSinglePagePrint(win);
  };
  const printDoc=(kind,cl)=>{
   if(!current)return;
@@ -315,7 +316,7 @@ const deleteAttachedContract=async(doc)=>{
  </div>
  <div>هاتف: ${esc(corporate.phone||corporate.mobile||'—')} · بريد: ${esc(corporate.email||'—')} · العنوان: ${esc(corporate.address||corporate.city||'—')}</div>
  <div class="notes">مستند صادر من نظام مسكن الكيان — ${esc(current.company)} — تاريخ الطباعة ${esc(today())}. هذه المطالبة ليست فاتورة ضريبية إلا إذا أُصدرت وفق المتطلبات النظامية.</div></div><button onclick="window.print()">طباعة / حفظ PDF</button></body></html>`;
-  const w=window.open('','_blank');if(!w){setError('اسمح بالنوافذ المنبثقة للطباعة');return;}w.document.write(html);w.document.close();
+  const w=window.open('','_blank');if(!w){setError('اسمح بالنوافذ المنبثقة للطباعة');return;}w.document.write(html);w.document.close();installSinglePagePrint(w);
  };
  return <section className="client-finance" dir="rtl">
   <div className="cf-title"><div><span className="cf-kicker">إدارة العقود والذمم المدينة</span><h2>المطالبات المالية واستحقاقات العملاء</h2><p>سجل مستقل لكل شركة، مع احتساب ضريبة القيمة المضافة والمستحقات تلقائيًا</p></div><div className="cf-actions" style={{display:'flex',flexWrap:'wrap',gap:8}}>
