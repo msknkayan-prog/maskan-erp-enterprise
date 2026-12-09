@@ -1012,6 +1012,29 @@ if(body.action==='delete_leave_request'){
  if(!result[0]?.meta?.changes)throw Error('تعذر الحذف لوجود بيان مستحقات أو محضر مباشرة مرتبط، أو لتغير الطلب. حدّث السجل.');
  return json({ok:true,deleted:true});
 }
+if(body.action==='amend_suspension'){
+ const grants=typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{};
+ if(mod!=='work_suspensions'||!old||!permittedWrite(u,mod)||(u.role!=='admin'&&grants['approved_suspension:edit']!==true))throw Error('403');
+ const previous=JSON.parse(old.data||'{}');
+ if(old.status!=='approved'||previous._deleted||previous._archived)throw Error('التعديل متاح لقرار إيقاف ساري فقط');
+ const changes:any={};
+ for(const field of ['date','start_date','notes','salary_instruction']){
+  if(typeof body[field]!=='string')throw Error('بيانات القرار غير مكتملة');
+  changes[field]=body[field].trim();
+ }
+ for(const day of [changes.date,changes.start_date]){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day))||new Date(day).toISOString().slice(0,10)!==day)throw Error('أدخل تاريخًا صحيحًا');
+ }
+ if(!changes.notes||changes.notes.length>5000||changes.salary_instruction.length>5000)throw Error('أكمل نص الخطاب في حدود ٥٠٠٠ حرف لكل حقل');
+ const before=Object.fromEntries(Object.keys(changes).map(k=>[k,previous[k]||'']));
+ if(Object.keys(changes).every(k=>changes[k]===before[k]))return json({ok:true});
+ const result=await db.batch([
+  db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='work_suspensions' AND status='approved' AND revision=?").bind(JSON.stringify({...previous,...changes,salary_review_required:true}),now,mutation,old.id,old.revision),
+  db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,old.id,'amend_suspension',now,JSON.stringify({before,after:changes}),old.id,mutation)
+ ]);
+ if(!result[0]?.meta?.changes)throw Error('تغير القرار؛ حدّث الصفحة قبل إعادة التعديل');
+ return json({ok:true});
+}
 if(body.action==='delete_suspension_request'){
  if(mod!=='work_suspensions'||!old||!permittedWrite(u,mod)||!permission(u,mod,'delete'))throw Error('403');
  if(!['draft','rejected','completed'].includes(old.status))throw Error('ارفع الإيقاف الساري قبل حذف الطلب');
