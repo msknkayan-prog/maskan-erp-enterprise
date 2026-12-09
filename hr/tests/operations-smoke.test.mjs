@@ -3110,3 +3110,18 @@ test('payroll employee insertion and audit require the successful request mutati
  assert.match(exclude,/INSERT INTO audit[^\n]+WHERE EXISTS\(SELECT 1 FROM records WHERE id=\? AND module='payroll' AND mutation=\?\)/);
  assert.match(exclude,/reason\}\),employee\.id,mutation\)/);
 });
+
+
+test('deduction synchronization validates all row revisions and the batch before writing or auditing',()=>{
+ const source=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
+ const sync=source.slice(source.indexOf("if(action==='sync_deductions')"),source.indexOf("if(action==='add_employee')"));
+ assert.match(sync,/updates\.push\(\{id:row\.id,revision:row\.revision,data:JSON\.stringify\(updated\)\}\)/);
+ assert.match(sync,/r\.module='payroll' AND r\.revision=p\.revision AND r\.data::jsonb->>'batch_id'=\?/);
+ assert.match(sync,/b\.module='payroll_batches' AND b\.revision=\?\s+AND b\.status IN \('draft','manager_review'\)/);
+ assert.match(sync,/\(SELECT count\(\*\) FROM eligible\)=\(SELECT count\(\*\) FROM payload\)/);
+ assert.match(sync,/AND EXISTS\(SELECT 1 FROM guard\) RETURNING r\.id/);
+ assert.match(sync,/jsonb_build_object\('month',\?::text,'updated',count\(\*\)\)::text\s+FROM saved HAVING count\(\*\)>0/);
+ assert.match(sync,/Number\(result\?\.changed\)!==updates\.length/);
+ assert.match(sync,/cents\(d\.net\)===cents\(net\)&&String\(d\.project_id\|\|''\)===employeeProjectId/);
+ assert.doesNotMatch(sync,/await db\.batch\(statements\)/);
+});
