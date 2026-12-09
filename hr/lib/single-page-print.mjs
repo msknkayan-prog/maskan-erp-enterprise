@@ -1,3 +1,29 @@
+// Paint the already-loaded brand into the print sheet. A fresh <img> can
+// still be waiting to decode when the browser captures its print snapshot.
+function copyRecordForPrint(node) {
+  const doc = node.ownerDocument;
+  if (node.nodeType === 1 && node.matches('img[data-print-brand]')) {
+    if (node.style.display === 'none') return doc.createDocumentFragment();
+    if (!node.complete || !node.naturalWidth || !node.naturalHeight) {
+      throw Error('لم يكتمل تحميل صور النموذج. افتح «معاينة الطباعة» ثم اضغط «طباعة / حفظ PDF» بعد اكتمال التحميل.');
+    }
+    const bitmap = doc.createElement('canvas');
+    const scale = Math.min(1, 2000 / Math.max(node.naturalWidth, node.naturalHeight));
+    bitmap.width = Math.max(1, Math.round(node.naturalWidth * scale));
+    bitmap.height = Math.max(1, Math.round(node.naturalHeight * scale));
+    const context = bitmap.getContext('2d');
+    if (!context) throw Error('تعذر تجهيز صور النموذج للطباعة. أعد فتح المعاينة.');
+    context.drawImage(node, 0, 0, bitmap.width, bitmap.height);
+    bitmap.dataset.printBrand = node.dataset.printBrand;
+    bitmap.setAttribute('role', 'img');
+    bitmap.setAttribute('aria-label', node.alt);
+    return bitmap;
+  }
+  const copy = node.cloneNode(false);
+  for (const child of node.childNodes) copy.appendChild(copyRecordForPrint(child));
+  return copy;
+}
+
 // Measure at the final paper width before the browser paginates the document.
 export function installSinglePagePrint(target, {record, landscape = false} = {}) {
   const doc = target.document;
@@ -17,8 +43,16 @@ export function installSinglePagePrint(target, {record, landscape = false} = {})
     sheet.className = 'single-print-sheet';
     const content = doc.createElement('div');
     content.className = 'single-print-content';
-    if (record) content.append(record.cloneNode(true));
-    else for (const child of Array.from(source.children)) {
+    if (record) {
+      try {
+        content.append(copyRecordForPrint(record));
+      } catch (error) {
+        const message = doc.createElement('p');
+        message.dir = 'rtl';
+        message.textContent = error.message;
+        content.append(message);
+      }
+    } else for (const child of Array.from(source.children)) {
       if (!child.matches('button, script, style')) content.append(child.cloneNode(true));
     }
     sheet.append(content);
