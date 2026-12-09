@@ -55,13 +55,14 @@ export function RecordPaper({row,spec,rows,display}){
  const paperRef=useRef(null);
  useLayoutEffect(()=>installSinglePagePrint(window,{record:paperRef.current}),[]);
  const employee=rows.find(r=>r.id===row.data.employee_id)||(row.module==='employees'&&row);
+ const recipientName=employee?.data?.name||row.data.employee_snapshot?.name||row.data.employee_snapshot?.employee_name||row.data.employee_name;
  const parentLeave=row.data?.leave_id?rows.find(r=>r.module==='leave'&&r.id===row.data.leave_id&&r.company===row.company):null;
  const profile=rows.find(r=>r.module==='company_profiles'&&r.company===row.company);
  const brand=companyOfficialName(row.company,rows);
  const companyLogo=companyLogoPath(row.company,rows);
  const docNo=row.data?.document_no||row.data?.reference||row.code||row.id?.slice(0,8)||'سجل جديد';
  const docDate=row.data.date||row.data.created_at||(row.created_at?String(row.created_at).slice(0,10):'—');
- const signatureLabels=row.module==='payroll'?['إعداد شؤون الموظفين','اعتماد مدير إدارة المشاريع','مراجعة الإدارة المالية']:['إعداد شؤون الموظفين','مدير المشروع','الجهة المختصة','الاعتماد'];
+ const signatureLabels=row.module==='payroll'?['إعداد شؤون الموظفين','اعتماد مدير إدارة المشاريع','مراجعة الإدارة المالية']:['إعداد شؤون الموظفين','مدير المشروع','الاعتماد'];
  const directManager=row.data?.direct_manager||row.data?.employee_snapshot&&{name:row.data.employee_snapshot.manager||'',email:row.data.employee_snapshot.manager_email||'',phone:row.data.employee_snapshot.manager_phone||''};
  const projectManager=row.data?.project_manager;
  const amount=v=>Number(v||0).toLocaleString('ar-SA',{maximumFractionDigits:2})+' ر.س';
@@ -73,7 +74,8 @@ export function RecordPaper({row,spec,rows,display}){
     <div className="paper-brand"><strong>{brand}</strong><span>{row.company==='مسكن الكيان'?'MASKAN ALKAYAN CONTRACTING CO.':row.company}</span></div>
    </div>
   </div>
-  <div className="paper-party-line"><span>السادة: <b>{brand}</b></span><span>المحترمون</span></div>
+  {recipientName?<div className="paper-party-line"><span>السيد / <b>{recipientName}</b> المحترم</span></div>:
+   !row.data.employee_id&&<div className="paper-party-line"><span>السادة: <b>{brand}</b></span><span>المحترمون</span></div>}
   <table className="paper-metadata"><tbody>
    <tr className="paper-key-row"><th>رقم النموذج<br/><small>Document No.</small></th><th>التاريخ<br/><small>Date</small></th><th>النوع<br/><small>Type</small></th><th rowSpan={2} className="paper-main-heading"><strong>{spec.singular}</strong><span>{spec.label}</span></th><th>حالة الطلب<br/><small>Status</small></th></tr>
    <tr><td>{docNo}</td><td>{docDate}</td><td>{spec.label}</td><td>{row.module==='scheduled_deductions'?({approved:row.data.finance_approval_at?'معتمد ماليًا للقيد':'مقيد سابقًا — بانتظار توثيق المالية',finance:'بانتظار اعتماد المالية',rejected:'مرفوض',draft:'بانتظار اعتماد إدارة المشاريع'}[row.status]||row.status):row.status||'—'}</td></tr>
