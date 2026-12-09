@@ -59,7 +59,9 @@ export function RecordPaper({row,spec,rows,display}){
  const parentLeave=row.data?.leave_id?rows.find(r=>r.module==='leave'&&r.id===row.data.leave_id&&r.company===row.company):null;
  const profile=rows.find(r=>r.module==='company_profiles'&&r.company===row.company);
  const brand=companyOfficialName(row.company,rows);
- const companyLogo=companyLogoPath(row.company,rows);
+ const brandUrl=kind=>'/api/files?brand='+kind+'&document='+encodeURIComponent(row.id);
+ const companyLogo=row.id?brandUrl('logo'):companyLogoPath(row.company,rows);
+ const signed=['approved','paid','finance_approved','completed'].includes(row.status);
  const docNo=row.data?.document_no||row.data?.reference||row.code||row.id?.slice(0,8)||'سجل جديد';
  const docDate=row.data.date||row.data.created_at||(row.created_at?String(row.created_at).slice(0,10):'—');
  const signatureLabels=row.module==='payroll'?['إعداد شؤون الموظفين','اعتماد مدير إدارة المشاريع','مراجعة الإدارة المالية']:['إعداد شؤون الموظفين','مدير المشروع','الاعتماد'];
@@ -70,7 +72,7 @@ export function RecordPaper({row,spec,rows,display}){
   <div className="paper-letterhead">
    <div className="paper-license">سجل تجاري: <b>{profile?.data.commercial_registration||(row.company==='مسكن الكيان'?'7028881634':'—')}</b></div>
    <div className="paper-identity">
-    {companyLogo?<img src={companyLogo} alt={'شعار '+brand}/>:<div className="paper-logo-placeholder" aria-label="شعار الشركة غير مرفوع"><span>هوية الشركة</span></div>}
+    {companyLogo?<img src={companyLogo} data-print-brand="logo" data-fallback={row.company==='مسكن الكيان'?'/maskan-logo.jpg':''} alt={'شعار '+brand}/>:<div className="paper-logo-placeholder" aria-label="شعار الشركة غير مرفوع"><span>هوية الشركة</span></div>}
     <div className="paper-brand"><strong>{brand}</strong><span>{row.company==='مسكن الكيان'?'MASKAN ALKAYAN CONTRACTING CO.':row.company}</span></div>
    </div>
   </div>
@@ -95,7 +97,7 @@ export function RecordPaper({row,spec,rows,display}){
   {['leave','advances'].includes(row.module)&&<div className="paper-approval-heading">التسلسل: إعداد الطلب ← مدير المشروع ← إدارة المشاريع ← شؤون الموظفين ← المالية</div>}
    <div className="paper-approval-heading">الاعتماد والتوقيع / APPROVAL & SIGNATURE</div>
   <div className="paper-signatures">{signatureLabels.map(label=><div key={label}><b>{label}</b><div className="paper-approval-line"><span>الاسم</span></div><div className="paper-approval-line"><span>التوقيع</span></div><div className="paper-approval-line"><span>الختم / التاريخ</span></div></div>)}</div>
-  <div style={{width:"48mm",minHeight:"30mm",border:"1px solid #999",borderRadius:4,textAlign:"center",marginBlock:"3mm",breakInside:"avoid"}}>ختم الشركة للاعتماد</div>
+  <div style={{width:"48mm",minHeight:"30mm",border:"1px solid #999",borderRadius:4,textAlign:"center",marginBlock:"3mm",breakInside:"avoid"}}>ختم الشركة للاعتماد{signed&&row.id&&<img data-print-brand="stamp" src={brandUrl('stamp')} alt="" style={{display:'block',width:'44mm',height:'22mm',objectFit:'contain',margin:'auto'}}/>}</div>
   <p className="paper-note">هذا النموذج صادر من منصة شؤون الموظفين. الاعتمادات الإلكترونية وسجل القرارات المعتمدة محفوظة في النظام، ولا يُعد هذا النموذج وحده إثباتًا للصرف.</p>
   <div className="paper-footer">{[profile?.data.phone,profile?.data.mobile,profile?.data.email,profile?.data.website,profile?.data.address].filter(Boolean).join(' · ')||brand+' | إدارة شؤون الموظفين'}</div>
  </article>

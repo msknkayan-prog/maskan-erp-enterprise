@@ -1,8 +1,24 @@
 // @ts-nocheck
-import {env} from './runtime.ts';import {identity} from './erp.ts';import {canRead,visible,permission} from './modules.mjs';
+import {env} from './runtime.ts';import {identity} from './erp.ts';import {canRead,visible,permission,permittedRead} from './modules.mjs';
 export const dynamic='force-dynamic';const json=(o:any,status=200)=>Response.json(o,{status,headers:{'Cache-Control':'no-store'}});
 async function recordAccess(u:any,id:string){const db=env.DB!;const rows=(await db.prepare('SELECT * FROM records').all()).results.map((r:any)=>({...r,data:JSON.parse(r.data)}));const row=rows.find((r:any)=>r.id===id);if(!permission(u,'salary_data','view')&&row?.module!=='company_profiles')throw Error('403');if(row?.module==='payroll_batches'&&!permission(u,'payroll','view'))throw Error('403');if(row?.module==='employees'&&!['admin','hr','finance'].includes(u.role))throw Error('403');if(!row||!canRead(u.role,row.module)||!permission(u,row.module,'view')||!visible(u,row,rows))throw Error('403');return row;}
-export async function GET(req:Request){try{const u=await identity();const q=new URL(req.url).searchParams;const id=q.get('id');if(id){const f=await env.DB!.prepare('SELECT * FROM files WHERE id=?').bind(id).first<any>();if(!f)throw Error('الملف غير موجود');await recordAccess(u,f.record_id);const object=await env.BUCKET!.get(f.key);if(!object)throw Error('بايتات الملف غير متاحة');const isCompanyLogo=q.get('logo')==='1'&&['image/png','image/jpeg','image/webp'].includes(f.mime);
+export async function GET(req:Request){try{const u=await identity();const q=new URL(req.url).searchParams;if(q.has('brand')){
+ const kind=q.get('brand');
+ if(kind!=='logo'&&kind!=='stamp')throw Error('403');
+ const rows=(await env.DB!.prepare("SELECT id,module,company,data,status FROM records").all()).results.map((r:any)=>({...r,data:JSON.parse(r.data)}));
+ const document=rows.find((r:any)=>r.id===q.get('document'));
+ if(!document||document.data._deleted||!permittedRead(u,document.module)||!permission(u,document.module,'print')||!visible(u,document,rows))throw Error('403');
+ const empty=()=>new Response(null,{status:204,headers:{'Cache-Control':'private, no-store'}});
+ if(kind==='stamp'&&!['approved','paid','finance_approved','completed'].includes(document.status))return empty();
+ const profile=rows.find((r:any)=>r.module==='company_profiles'&&r.company===document.company&&!r.data._deleted&&!r.data._archived);
+ if(!profile)return empty();
+ const file=kind==='logo'?await env.DB!.prepare('SELECT key,mime FROM files WHERE id=? AND record_id=?').bind(profile.data.logo_file_id||'',profile.id).first<any>():await env.DB!.prepare("SELECT key,mime FROM files WHERE record_id=? AND name LIKE 'COMPANY-STAMP-%' AND mime IN ('image/png','image/jpeg','image/webp') ORDER BY at DESC,id DESC LIMIT 1").bind(profile.id).first<any>();
+ if(!file||!['image/png','image/jpeg','image/webp'].includes(file.mime))return empty();
+ const object=await env.BUCKET!.get(file.key);
+ if(!object)throw Error('صورة هوية الشركة غير متاحة');
+ return new Response(object.body,{headers:{'Content-Type':file.mime,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+}
+const id=q.get('id');if(id){const f=await env.DB!.prepare('SELECT * FROM files WHERE id=?').bind(id).first<any>();if(!f)throw Error('الملف غير موجود');await recordAccess(u,f.record_id);const object=await env.BUCKET!.get(f.key);if(!object)throw Error('بايتات الملف غير متاحة');const isCompanyLogo=q.get('logo')==='1'&&['image/png','image/jpeg','image/webp'].includes(f.mime);
 if(isCompanyLogo){
  const record=await env.DB!.prepare("SELECT module,data FROM records WHERE id=?").bind(f.record_id).first<any>();
  if(record?.module!=='company_profiles'||JSON.parse(record.data).logo_file_id!==id)throw Error('403');

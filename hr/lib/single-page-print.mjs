@@ -61,3 +61,26 @@ export function installSinglePagePrint(target, {record, landscape = false} = {})
     reset();
   };
 }
+
+export async function printRecordWithBrand() {
+  const paper = document.querySelector('.modal .record-paper');
+  if (!paper) return;
+  const printedImages = Array.from(paper.querySelectorAll('img[data-print-brand]'));
+  await Promise.all(printedImages.map(async img => {
+    const source = img.getAttribute('src');
+    if (!source || source.startsWith('data:')) return;
+    let response = await fetch(source, {cache:'no-store'});
+    if (response.status === 204 && img.dataset.fallback) response = await fetch(img.dataset.fallback);
+    if (response.status === 204) { img.style.display = 'none'; return; }
+    if (!response.ok) throw Error('تعذر تحميل '+(img.dataset.printBrand==='stamp'?'ختم الشركة':'شعار الشركة')+' للطباعة');
+    const blob = await response.blob();
+    const reader = new FileReader();
+    img.src = await new Promise((resolve,reject)=>{
+      reader.onload=()=>resolve(reader.result);
+      reader.onerror=()=>reject(Error('تعذرت قراءة صورة الشركة'));
+      reader.readAsDataURL(blob);
+    });
+    await img.decode();
+  }));
+  if (paper.isConnected) window.print();
+}

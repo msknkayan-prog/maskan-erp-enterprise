@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {suspensionReasons} from '../lib/suspension-reasons.mjs';
 
-export default function SuspensionReasonPicker({currentText,applyText}){
+export default function SuspensionReasonPicker({currentText,applyText,employeeId,decisionDate,startDate,salaryInstruction,applyFinancial}){
  const [selected,setSelected]=useState('');
  const [status,setStatus]=useState('');
  const [instructions,setInstructions]=useState('');
@@ -16,19 +16,22 @@ export default function SuspensionReasonPicker({currentText,applyText}){
   setSelected(key);
   setStatus('');
   if(!reason&&!custom){setBusy(false);return;}
-  if(!custom)applyText(reason.draft,currentText);
+  const probation=key==='probation_end';
+  if(probation&&!employeeId){setBusy(false);setStatus('اختر الموظف أولًا لقراءة تاريخ انتهاء التجربة من سجله.');return;}
+  if(!custom&&!probation)applyText(reason.draft,currentText);
   setBusy(true);
   const controller=new AbortController();
   active.current=controller;
   setStatus('جارٍ صياغة السبب…');
   try{
-   const response=await fetch('/api/suspension-reason',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reason:key,...(custom?{instructions:instructions.trim()}:{})}),signal:controller.signal});
+   const response=await fetch('/api/suspension-reason',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reason:key,...(probation?{employeeId,decisionDate,startDate,salaryInstruction}:{}),...(custom?{instructions:instructions.trim()}:{})}),signal:controller.signal});
    const result=await response.json();
    if(!response.ok)throw Error(result.error||'تعذرت صياغة الخطاب');
    if(controller.signal.aborted)return;
    if(typeof result.text!=='string'||!result.text.trim())throw Error();
-   applyText(result.text,custom?currentText:reason.draft);
-   setStatus('');
+   applyText(result.text,custom||probation?currentText:reason.draft);
+   if(probation&&result.financial)applyFinancial(result.financial);
+   setStatus(result.notice||'');
   }catch(error){
    if(!controller.signal.aborted)setStatus(error.message||'تعذرت صياغة الخطاب');
   }finally{if(!controller.signal.aborted)setBusy(false)}

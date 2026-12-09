@@ -1,3 +1,4 @@
+import {probationLetter,financialReview} from '../../../lib/probation-letter.mjs';
 import {cookies} from 'next/headers';
 import {suspensionReasons} from '../../../lib/suspension-reasons.mjs';
 
@@ -17,6 +18,27 @@ export async function POST(request:Request){
   const proof=await fetch(process.env.SUPABASE_URL+'/functions/v1/maskan-hr/erp?module=suspension_drafting',{headers:{Authorization:'Bearer '+token,apikey:process.env.SUPABASE_PUBLISHABLE_KEY!},cache:'no-store',signal:AbortSignal.timeout(6000)});
   if(!proof.ok||(await proof.json()).allowed!==true)return reply({error:'تعذّر التحقق من صلاحية إعداد القرار'},403);
   const key=process.env.AI_GATEWAY_API_KEY||process.env.VERCEL_OIDC_TOKEN;
+  if(input.reason==='probation_end'){
+   if(typeof input.employeeId!=='string'||!input.employeeId)return reply({error:'اختر الموظف أولًا'},400);
+   const record=await fetch(process.env.SUPABASE_URL+'/functions/v1/maskan-hr/erp?module=probation_letter&employee='+encodeURIComponent(input.employeeId),{headers:{Authorization:'Bearer '+token,apikey:process.env.SUPABASE_PUBLISHABLE_KEY!},cache:'no-store',signal:AbortSignal.timeout(6000)});
+   if(!record.ok)return reply({error:'تعذرت قراءة سجل الموظف ضمن صلاحياتك'},record.status);
+   const employee=await record.json();
+   if(!employee.name||!/^\d{4}-\d{2}-\d{2}$/.test(employee.probation_end||''))return reply({error:'أكمل اسم الموظف وتاريخ انتهاء فترة التجربة في سجل الموظف ثم أعد اختيار السبب.'},422);
+   const day=(value:unknown)=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)?value:'';
+   const decision={decisionDate:day(input.decisionDate),startDate:day(input.startDate)};
+   const financial=String(input.salaryInstruction||'').trim().slice(0,5000)||financialReview;
+   const fallback=probationLetter(employee,decision,'يرجى التنسيق مع مديركم المباشر لتسليم الأعمال والعهد المسندة إليكم إن وجدت. ونشكر لكم جهودكم.',financial);
+   const local=()=>reply({text:fallback,financial,notice:'تم ملء الخطاب من سجل الموظف بالقالب المعتمد لتعذّر الصياغة الآلية.'});
+   if(!key)return local();
+   try{
+    const model=await fetch('https://ai-gateway.vercel.sh/v1/responses',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},signal:AbortSignal.timeout(14000),body:JSON.stringify({model:process.env.CONTRACT_AI_MODEL||'google/gemini-3-flash',store:false,max_output_tokens:650,input:[{role:'system',content:'اكتب خطاب إيقاف عربي رسمي موجز وفق التعليمات. أعد فقرتين إحداهما توجّه الموظف للتنسيق مع مديره لتسليم الأعمال والعهد إن وجدت، والثانية خاتمة شكر. الاسم والتواريخ والبيانات المالية ستضاف آلياً. لا تضف أسماء أو تواريخ أو أحكاماً قانونية أو مالية أو إنهاء خدمة.'},{role:'user',content:instructions||'انتهاء فترة التجربة؛ يرجى صياغة بند التسليم والخاتمة.'}]})});
+    if(!model.ok)return local();
+    const generated=await model.json();
+    const body=String(generated.output_text||generated.output?.flatMap((o:any)=>(o.content||[]).filter((c:any)=>c.type==='output_text').map((c:any)=>c.text)).join(' ')||'').trim();
+    if(!body||body.length>1600||!/[ء-ي]/.test(body)||/[0-9٠-٩]/.test(body))return local();
+    return reply({text:probationLetter(employee,decision,body,financial),financial});
+   }catch{return local()}
+  }
   if(!key)return reply({error:'خدمة الصياغة غير مهيأة'},503);
 
   const response=await fetch('https://ai-gateway.vercel.sh/v1/responses',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},signal:AbortSignal.timeout(18000),body:JSON.stringify({
