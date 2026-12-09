@@ -142,8 +142,21 @@ export function RecordPaper({row,spec,rows,display}){
   </tbody></table>
   {['leave','advances'].includes(row.module)&&<div className="paper-approval-heading">التسلسل: إعداد الطلب ← مدير المشروع ← إدارة المشاريع ← شؤون الموظفين ← المالية</div>}
    <div className="paper-approval-heading">الاعتماد والتوقيع / APPROVAL & SIGNATURE</div>
-  <div className="paper-signatures">{signatureLabels.map(label=><div key={label}><b>{label}</b><div className="paper-approval-line"><span>الاسم</span></div><div className="paper-approval-line"><span>التوقيع</span>{row.module==='work_suspensions'&&row.status==='approved'&&label==='الاعتماد'&&<img data-print-brand="signature" src={brandUrl('signature')} alt="" style={{width:'32mm',height:'13mm',objectFit:'contain',verticalAlign:'middle'}}/>}</div><div className="paper-approval-line"><span>{label==='الاعتماد'&&row.module==='work_suspensions'?'تاريخ إعداد الطلب: '+(preparedDate||'—'):'الختم / التاريخ'}</span></div></div>)}</div>
-  <div style={{width:"48mm",minHeight:"30mm",border:"1px solid #999",borderRadius:4,textAlign:"center",marginBlock:"3mm",breakInside:"avoid"}}>{row.module==='company_profiles'?'ختم الشركة المحفوظ':'ختم الشركة للاعتماد'}{showStamp&&row.id&&<img data-print-brand="stamp" src={brandUrl('stamp')} alt="" style={{display:'block',width:'44mm',height:'22mm',objectFit:'contain',margin:'auto'}}/>}</div>
+  <div className="paper-signatures">{signatureLabels.map(label=>
+   <div className="paper-signature-column" key={label}>
+    <b>{label}</b>
+    <div className="paper-approval-line"><span>الاسم</span></div>
+    <div className="paper-approval-line paper-signature-line">
+     <span>التوقيع</span>
+     {row.module==='work_suspensions'&&row.status==='approved'&&label==='الاعتماد'&&
+      <img data-print-brand="signature" src={brandUrl('signature')} alt="توقيع الاعتماد"/>}
+    </div>
+    <div className="paper-approval-line"><span>{label==='الاعتماد'&&row.module==='work_suspensions'?'تاريخ إعداد الطلب: '+(preparedDate||'—'):'الختم / التاريخ'}</span></div>
+   </div>)}</div>
+  <div className="paper-stamp-box">
+   <span>{row.module==='company_profiles'?'ختم الشركة المحفوظ':'ختم الشركة للاعتماد'}</span>
+   {showStamp&&row.id&&<img data-print-brand="stamp" src={brandUrl('stamp')} alt="ختم الشركة"/>}
+  </div>
   <p className="paper-note">هذا النموذج صادر من منصة شؤون الموظفين. الاعتمادات الإلكترونية وسجل القرارات المعتمدة محفوظة في النظام، ولا يُعد هذا النموذج وحده إثباتًا للصرف.</p>
   <div className="paper-footer">{[profile?.data.phone,profile?.data.mobile,profile?.data.email,profile?.data.website,profile?.data.address].filter(Boolean).join(' · ')||brand+' | إدارة شؤون الموظفين'}</div>
  </article>
