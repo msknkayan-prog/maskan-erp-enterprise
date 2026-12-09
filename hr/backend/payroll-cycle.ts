@@ -378,8 +378,8 @@ export async function POST(req){
    const newBatch={...batch.data,employee_count:Number(batch.data.employee_count)+1};
    const result=await db.batch([
     db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll_batches' AND status='draft' AND revision=?").bind(JSON.stringify(newBatch),now,mutation,batch.id,batch.revision),
-    db.prepare("INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation) SELECT ?, 'payroll', ?, ?, ?, 'draft',1,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND module='payroll_batches' AND status='draft' AND revision=?)").bind(rowId,batch.company,employeeId+':'+batch.data.month+':'+batch.id,JSON.stringify(data),u.email,now,now,mutation,batch.id,batch.revision+1),
-    db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),u.email,rowId,'payroll_employee_add',now,JSON.stringify({batch_id:batch.id,month:batch.data.month,employee_id:employeeId}))
+    db.prepare("INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation) SELECT ?, 'payroll', ?, ?, ?, 'draft',1,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND module='payroll_batches' AND status='draft' AND revision=? AND mutation=?)").bind(rowId,batch.company,employeeId+':'+batch.data.month+':'+batch.id,JSON.stringify(data),u.email,now,now,mutation,batch.id,batch.revision+1,mutation),
+    db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND module='payroll' AND mutation=?)").bind(crypto.randomUUID(),u.email,rowId,'payroll_employee_add',now,JSON.stringify({batch_id:batch.id,month:batch.data.month,employee_id:employeeId}),rowId,mutation)
    ]);
    if(!result[0].meta.changes||!result[1].meta.changes)throw Error('تعارض في تحديث المسير؛ أعد التحميل');
    return response({ok:true,row_id:rowId,needs_review:mismatch});
@@ -402,8 +402,8 @@ export async function POST(req){
    const results=await db.batch([
     db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND module='payroll' AND EXISTS(SELECT 1 FROM records b WHERE b.id=? AND b.status='draft')")
       .bind(JSON.stringify(updated),now,mutation,employee.id,employee.revision,batch.id),
-    db.prepare('INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)')
-      .bind(crypto.randomUUID(),u.email,employee.id,excluding?'payroll_employee_exclude':'payroll_employee_restore',now,JSON.stringify({batch_id:batch.id,month:batch.data.month,reason}))
+    db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND module='payroll' AND mutation=?)")
+      .bind(crypto.randomUUID(),u.email,employee.id,excluding?'payroll_employee_exclude':'payroll_employee_restore',now,JSON.stringify({batch_id:batch.id,month:batch.data.month,reason}),employee.id,mutation)
    ]);
    if(!results[0].meta.changes)throw Error('تعذر تعديل المسير، حدّث الصفحة');
    return response({ok:true,excluded:excluding});
