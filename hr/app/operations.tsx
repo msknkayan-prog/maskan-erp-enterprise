@@ -151,7 +151,7 @@ export function RecordPaper({row,spec,rows,display}){
      {row.module==='work_suspensions'&&row.status==='approved'&&label==='الاعتماد'&&
       <img data-print-brand="signature" src={brandUrl('signature')} alt="توقيع الاعتماد"/>}
     </div>
-    <div className="paper-approval-line"><span>{label==='الاعتماد'&&row.module==='work_suspensions'?'تاريخ إعداد الطلب: '+(preparedDate||'—'):'الختم / التاريخ'}</span></div>
+    <div className="paper-approval-line"><span>{label==='الاعتماد'&&row.module==='work_suspensions'?(preparedDate||''):'الختم / التاريخ'}</span></div>
    </div>)}</div>
   <div className="paper-stamp-box">
    <span>{row.module==='company_profiles'?'ختم الشركة المحفوظ':'ختم الشركة للاعتماد'}</span>
