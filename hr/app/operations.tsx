@@ -4,6 +4,23 @@ import {installSinglePagePrint} from '../lib/single-page-print.mjs';
 import {companyLogoPath,companyOfficialName} from '../lib/company-brand.mjs';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';import {CloudUpload,MapPin,LogIn,LogOut,Pause,Play,Download,FileCheck,AlertCircle} from 'lucide-react';import {unzipSync,strFromU8} from 'fflate';import {fromTables} from '../lib/migration.mjs';
 async function request(url,body,options={}){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',...options.headers},body:typeof body==='string'||body instanceof Uint8Array?body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error||'تعذر الطلب');return d}
+export function ApprovalSignatureUpload({row,notify}){
+ const [busy,setBusy]=useState(false);
+ async function attach(event){
+  const input=event.currentTarget,file=input.files?.[0];input.value='';
+  if(!file)return;
+  if(!['image/png','image/jpeg'].includes(file.type)||file.size>1024*1024){notify('أرفق صورة توقيع PNG أو JPG حتى 1 ميجابايت');return;}
+  if(!window.confirm('إضافة توقيعك الشخصي إلى نسخة قرار الإيقاف '+(row.data.document_no||row.code||'')+' المعروضة؟'))return;
+  setBusy(true);
+  try{
+   const data=new FormData();data.set('purpose','suspension_signature');data.set('record',row.id);data.set('revision',String(row.revision));data.set('file',file);
+   const response=await fetch('/api/files',{method:'POST',body:data}),result=await response.json();
+   if(!response.ok||!result.ok)throw Error(result.error||'تعذر حفظ التوقيع');
+   notify('تم حفظ توقيعك في خانة الاعتماد لهذا القرار');
+  }catch(error){notify(error.message)}finally{setBusy(false)}
+ }
+ return <label className="no-print">توقيعي في خانة الاعتماد (PNG أو JPG)<input type="file" accept="image/png,image/jpeg" disabled={busy} onChange={attach}/></label>;
+}
 export function CompanyStampUpload({record,notify}){
  const [busy,setBusy]=useState(false);
  const [stamps,setStamps]=useState([]);
@@ -63,6 +80,8 @@ export function RecordPaper({row,spec,rows,display}){
  const companyLogo=row.id?brandUrl('logo'):companyLogoPath(row.company,rows);
  const showStamp=row.module==='company_profiles'||['approved','paid','finance_approved','completed'].includes(row.status);
  const docNo=row.data?.document_no||row.data?.reference||row.code||row.id?.slice(0,8)||'سجل جديد';
+ const createdTime=new Date(row.created_at||row.data.created_at||'');
+ const preparedDate=Number.isFinite(createdTime.getTime())?new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(createdTime):row.data.date||'';
  const docDate=row.data.date||row.data.created_at||(row.created_at?String(row.created_at).slice(0,10):'—');
  const signatureLabels=row.module==='payroll'?['إعداد شؤون الموظفين','اعتماد مدير إدارة المشاريع','مراجعة الإدارة المالية']:['إعداد شؤون الموظفين','مدير المشروع','الاعتماد'];
  const directManager=row.data?.direct_manager||row.data?.employee_snapshot&&{name:row.data.employee_snapshot.manager||'',email:row.data.employee_snapshot.manager_email||'',phone:row.data.employee_snapshot.manager_phone||''};
@@ -96,7 +115,7 @@ export function RecordPaper({row,spec,rows,display}){
   </tbody></table>
   {['leave','advances'].includes(row.module)&&<div className="paper-approval-heading">التسلسل: إعداد الطلب ← مدير المشروع ← إدارة المشاريع ← شؤون الموظفين ← المالية</div>}
    <div className="paper-approval-heading">الاعتماد والتوقيع / APPROVAL & SIGNATURE</div>
-  <div className="paper-signatures">{signatureLabels.map(label=><div key={label}><b>{label}</b><div className="paper-approval-line"><span>الاسم</span></div><div className="paper-approval-line"><span>التوقيع</span></div><div className="paper-approval-line"><span>الختم / التاريخ</span></div></div>)}</div>
+  <div className="paper-signatures">{signatureLabels.map(label=><div key={label}><b>{label}</b><div className="paper-approval-line"><span>الاسم</span></div><div className="paper-approval-line"><span>التوقيع</span>{row.module==='work_suspensions'&&row.status==='approved'&&label==='الاعتماد'&&<img data-print-brand="signature" src={brandUrl('signature')} alt="" style={{width:'32mm',height:'13mm',objectFit:'contain',verticalAlign:'middle'}}/>}</div><div className="paper-approval-line"><span>{label==='الاعتماد'&&row.module==='work_suspensions'?'تاريخ إعداد الطلب: '+(preparedDate||'—'):'الختم / التاريخ'}</span></div></div>)}</div>
   <div style={{width:"48mm",minHeight:"30mm",border:"1px solid #999",borderRadius:4,textAlign:"center",marginBlock:"3mm",breakInside:"avoid"}}>{row.module==='company_profiles'?'ختم الشركة المحفوظ':'ختم الشركة للاعتماد'}{showStamp&&row.id&&<img data-print-brand="stamp" src={brandUrl('stamp')} alt="" style={{display:'block',width:'44mm',height:'22mm',objectFit:'contain',margin:'auto'}}/>}</div>
   <p className="paper-note">هذا النموذج صادر من منصة شؤون الموظفين. الاعتمادات الإلكترونية وسجل القرارات المعتمدة محفوظة في النظام، ولا يُعد هذا النموذج وحده إثباتًا للصرف.</p>
   <div className="paper-footer">{[profile?.data.phone,profile?.data.mobile,profile?.data.email,profile?.data.website,profile?.data.address].filter(Boolean).join(' · ')||brand+' | إدارة شؤون الموظفين'}</div>

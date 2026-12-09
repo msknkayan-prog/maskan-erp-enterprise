@@ -4,11 +4,26 @@ export const dynamic='force-dynamic';const json=(o:any,status=200)=>Response.jso
 async function recordAccess(u:any,id:string){const db=env.DB!;const rows=(await db.prepare('SELECT * FROM records').all()).results.map((r:any)=>({...r,data:JSON.parse(r.data)}));const row=rows.find((r:any)=>r.id===id);if(!permission(u,'salary_data','view')&&row?.module!=='company_profiles')throw Error('403');if(row?.module==='payroll_batches'&&!permission(u,'payroll','view'))throw Error('403');if(row?.module==='employees'&&!['admin','hr','finance'].includes(u.role))throw Error('403');if(!row||!canRead(u.role,row.module)||!permission(u,row.module,'view')||!visible(u,row,rows))throw Error('403');return row;}
 export async function GET(req:Request){try{const u=await identity();const q=new URL(req.url).searchParams;if(q.has('brand')){
  const kind=q.get('brand');
- if(kind!=='logo'&&kind!=='stamp')throw Error('403');
- const rows=(await env.DB!.prepare("SELECT id,module,company,data,status FROM records").all()).results.map((r:any)=>({...r,data:JSON.parse(r.data)}));
+ if(kind!=='logo'&&kind!=='stamp'&&kind!=='signature')throw Error('403');
+ const rows=(await env.DB!.prepare("SELECT id,module,company,data,status,revision FROM records").all()).results.map((r:any)=>({...r,data:JSON.parse(r.data)}));
  const document=rows.find((r:any)=>r.id===q.get('document'));
  if(!document||document.data._deleted||!permittedRead(u,document.module)||!permission(u,document.module,'print')||!visible(u,document,rows))throw Error('403');
  const empty=()=>new Response(null,{status:204,headers:{'Cache-Control':'private, no-store'}});
+ if(kind==='signature'){
+  if(document.module!=='work_suspensions'||document.status!=='approved')return empty();
+  const saved=await env.DB!.prepare("SELECT details FROM audit WHERE record_id=? AND action='suspension_signature' AND lower(actor)=lower(?) AND details::jsonb->>'revision'=? ORDER BY at DESC,id DESC LIMIT 1").bind(document.id,document.data.projects_approval_by||'',String(document.revision)).first<any>();
+  const signer=document.data.projects_approval_by||'';
+  const companySignature=saved?null:await env.DB!.prepare(`SELECT a.details FROM audit a JOIN records p ON p.id=a.record_id
+   WHERE p.module='company_profiles' AND p.company=? AND a.action='company_approval_signature' AND lower(a.actor)=lower(?)
+   AND EXISTS(SELECT 1 FROM audit v WHERE v.record_id=? AND v.action='work_suspension_approve' AND lower(v.actor)=lower(a.actor)
+    AND NOT EXISTS(SELECT 1 FROM audit m WHERE m.record_id=v.record_id AND m.at>=v.at AND m.action='amend_suspension' AND lower(m.actor)<>lower(v.actor)))
+   ORDER BY a.at DESC,a.id DESC LIMIT 1`).bind(document.company,signer,document.id).first<any>();
+  if(!saved&&!companySignature)return empty();
+  const details=JSON.parse((saved||companySignature).details);
+  const object=await env.BUCKET!.get(details.key);
+  if(!object)throw Error('تعذر تحميل توقيع الاعتماد');
+  return new Response(object.body,{headers:{'Content-Type':details.mime,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+ }
  if(kind==='stamp'&&document.module!=='company_profiles'&&!['approved','paid','finance_approved','completed'].includes(document.status))return empty();
  const profile=document.module==='company_profiles'?document:rows.find((r:any)=>r.module==='company_profiles'&&r.company===document.company&&!r.data._deleted&&!r.data._archived);
  if(!profile)return empty();
@@ -30,4 +45,22 @@ export async function POST(req:Request){try{
 const origin=req.headers.get('origin');
 const publicUrl=Deno.env.get('SUPABASE_URL');
 if(origin!==new URL(req.url).origin&&(!publicUrl||origin!==new URL(publicUrl).origin))throw Error('403');
-const u:any=await identity();if(!['admin','hr','finance','project_manager'].includes(u.role))throw Error('403');const form=await req.formData();const record=String(form.get('record')||'');await recordAccess(u,record);const f=form.get('file');if(!(f instanceof File)||f.size===0||f.size>4*1024*1024)throw Error('اختر ملفاً حتى 4 ميجابايت');const name=f.name.replace(/[\r\n/\\]/g,'_').slice(0,200);const bytes=await f.arrayBuffer();const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).map(v=>v.toString(16).padStart(2,'0')).join('');const id=crypto.randomUUID(),key='attachments/'+id;const mime=['application/pdf','image/png','image/jpeg','image/webp','text/plain','text/csv','application/zip','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(f.type)?f.type:'application/octet-stream';await env.BUCKET!.put(key,bytes,{httpMetadata:{contentType:mime}});try{await env.DB!.batch([env.DB!.prepare('INSERT INTO files VALUES(?,?,?,?,?,?,?,?,?)').bind(id,record,name,key,mime,f.size,sha,u.email,new Date().toISOString()),env.DB!.prepare('INSERT INTO audit VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.email,record,'attachment',new Date().toISOString(),JSON.stringify({name,size:f.size,sha}))])}catch(e){await env.BUCKET!.delete(key);throw e}return json({ok:true,id});}catch(e:any){return json({error:e.message==='403'?'غير مصرح':e.message},['401','403'].includes(e.message)?Number(e.message):400)}}
+const u:any=await identity();const form=await req.formData();const record=String(form.get('record')||'');if(form.get('purpose')==='suspension_signature'){
+ const records=(await env.DB!.prepare("SELECT id,module,company,status,revision,data FROM records WHERE module IN ('work_suspensions','employees','projects')").all()).results.map((r:any)=>({...r,data:JSON.parse(r.data)}));
+ const row=records.find((r:any)=>r.id===record&&r.module==='work_suspensions');
+ if(!row||!['admin','projects_director'].includes(u.role)||!permittedRead(u,row.module)||!permission(u,row.module,'approve')||!visible(u,row,records)||row.data._deleted||row.data._archived||row.status!=='approved'||String(row.data.projects_approval_by||'').toLowerCase()!==u.email.toLowerCase())throw Error('403');
+ if(String(row.revision)!==form.get('revision'))throw Error('تغير القرار؛ حدّث الصفحة قبل التوقيع');
+ const file=form.get('file');
+ if(!(file instanceof File)||!file.size||file.size>1024*1024)throw Error('أرفق صورة توقيع حتى 1 ميجابايت');
+ const bytes=new Uint8Array(await file.arrayBuffer());
+ const mime=bytes.length>=8&&[137,80,78,71,13,10,26,10].every((n,i)=>bytes[i]===n)?'image/png':bytes[0]===255&&bytes[1]===216&&bytes[2]===255?'image/jpeg':'';
+ if(!mime)throw Error('أرفق صورة توقيع بصيغة PNG أو JPG');
+ const key='approval-signatures/'+crypto.randomUUID();
+ await env.BUCKET!.put(key,bytes);
+ try{
+  const logged=await env.DB!.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,id,'suspension_signature',?,? FROM records WHERE id=? AND revision=? AND status='approved' AND EXISTS(SELECT 1 FROM audit WHERE record_id=? AND action='work_suspension_approve' AND lower(actor)=lower(?))").bind(crypto.randomUUID(),u.email,new Date().toISOString(),JSON.stringify({key,mime,revision:row.revision}),record,row.revision,record,u.email).run();
+  if(!logged.meta?.changes)throw Error('تعذر مطابقة نسخة القرار واعتماد الحساب؛ حدّث الصفحة');
+ }catch(error){await env.BUCKET!.delete(key);throw error}
+ return json({ok:true});
+}
+if(!['admin','hr','finance','project_manager'].includes(u.role))throw Error('403');await recordAccess(u,record);const f=form.get('file');if(!(f instanceof File)||f.size===0||f.size>4*1024*1024)throw Error('اختر ملفاً حتى 4 ميجابايت');const name=f.name.replace(/[\r\n/\\]/g,'_').slice(0,200);const bytes=await f.arrayBuffer();const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).map(v=>v.toString(16).padStart(2,'0')).join('');const id=crypto.randomUUID(),key='attachments/'+id;const mime=['application/pdf','image/png','image/jpeg','image/webp','text/plain','text/csv','application/zip','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(f.type)?f.type:'application/octet-stream';await env.BUCKET!.put(key,bytes,{httpMetadata:{contentType:mime}});try{await env.DB!.batch([env.DB!.prepare('INSERT INTO files VALUES(?,?,?,?,?,?,?,?,?)').bind(id,record,name,key,mime,f.size,sha,u.email,new Date().toISOString()),env.DB!.prepare('INSERT INTO audit VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.email,record,'attachment',new Date().toISOString(),JSON.stringify({name,size:f.size,sha}))])}catch(e){await env.BUCKET!.delete(key);throw e}return json({ok:true,id});}catch(e:any){return json({error:e.message==='403'?'غير مصرح':e.message},['401','403'].includes(e.message)?Number(e.message):400)}}
