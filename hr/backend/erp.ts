@@ -1,3 +1,4 @@
+import {missingPaidLeavePayrollRows} from './payroll-cycle.ts';
 import {payrollAttendanceFromRecords} from '../lib/payroll-month-bridges.mjs';
 import {isFullyPaidLeave} from '../lib/paid-leave.mjs';
 import {managerPayrollScope} from '../lib/manager-payroll-scope.mjs';
@@ -1210,10 +1211,13 @@ if(mod==='leave'&&current==='hr'&&JSON.parse(old.data).leave_type==='sick'&&next
  balanceCondition=` AND (COALESCE((SELECT SUM(GREATEST(0,COALESCE(CAST(json_extract(data,'$.paid_days') AS NUMERIC),COALESCE(CAST(json_extract(data,'$.days') AS NUMERIC),0)-COALESCE(CAST(json_extract(data,'$.unpaid_days') AS NUMERIC),0)))) FROM records WHERE module='leave' AND status='approved' AND company=? AND json_extract(data,'$.employee_id')=? AND COALESCE(json_extract(data,'$._deleted'),'false') NOT IN ('true','1') AND COALESCE(json_extract(data,'$.leave_type'),'annual') NOT IN ('sick','annual_personal_day') AND COALESCE(json_extract(data,'$.balance_deducted'),CASE WHEN COALESCE(json_extract(data,'$.leave_type'),'annual')='annual' THEN 1 ELSE 0 END)=1 AND COALESCE(NULLIF(json_extract(data,'$.end'),''),?)>=?),0)+?<=?)`;
  balanceArgs=[old.company,details.employee_id,restart,restart,charge,available];
 }}
+const coveredApproval=mod==='leave'&&next==='approved'&&isFullyPaidLeave(details.leave_type);
+const saveTransition=async()=>{
 const paidLeaveUpdates=[];
-if(mod==='leave'&&next==='approved'&&isFullyPaidLeave(details.leave_type)){
+if(coveredApproval){
  const attendanceRows=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns') AND json_extract(data,'$.employee_id')=?").bind(details.employee_id).all()).results.map(parse);
  const afterApproval=attendanceRows.map(row=>row.id===old.id?{...row,status:next,data:details}:row);
+ paidLeaveUpdates.push(...await missingPaidLeavePayrollRows({id:old.id,data:details},afterApproval,now,u.email,mutation));
  const openRows=(await db.prepare(`SELECT p.id,p.data,p.revision FROM records p JOIN records b ON b.id=p.data::jsonb->>'batch_id'
  WHERE p.module='payroll' AND b.module='payroll_batches' AND b.status IN ('draft','manager_review')
  AND p.data::jsonb->>'employee_id'=? AND p.data::jsonb->>'month' BETWEEN ? AND ?`).bind(details.employee_id,details.start.slice(0,7),details.end.slice(0,7)).all()).results;
@@ -1240,7 +1244,10 @@ if(mod==='leave'&&next==='approved'&&isFullyPaidLeave(details.leave_type)){
   paidLeaveUpdates.push(db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,row.id,'paid_leave_payroll_adjustment',now,JSON.stringify({leave_id:old.id,credited_days:restore,credited_amount:credit}),row.id,mutation));
  }
 }
-const result=await db.batch([db.prepare('UPDATE records SET status=?,data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=?'+balanceCondition).bind(next,JSON.stringify(details),now,mutation,old.id,old.revision,...balanceArgs),...paidLeaveUpdates,db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,old.id,'transition',now,JSON.stringify({from:current,to:next,note:String(body.note||'').slice(0,2000),...(mod==='advances'&&details.project_assignment_exception?{project_assignment_exception:details.project_assignment_exception}:{})}),old.id,mutation)]);if(!result[0].meta.changes)throw Error('تغير السجل أو الرصيد؛ حدّث الصفحة وأعد المحاولة');return json({ok:true});}
+const result=await db.batch([db.prepare('UPDATE records SET status=?,data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=?'+balanceCondition).bind(next,JSON.stringify(details),now,mutation,old.id,old.revision,...balanceArgs),...paidLeaveUpdates,db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,old.id,'transition',now,JSON.stringify({from:current,to:next,note:String(body.note||'').slice(0,2000),...(mod==='advances'&&details.project_assignment_exception?{project_assignment_exception:details.project_assignment_exception}:{})}),old.id,mutation)]);if(!result[0].meta.changes)throw Error('تغير السجل أو الرصيد؛ حدّث الصفحة وأعد المحاولة');return json({ok:true});
+};
+return await (coveredApproval?db.transaction(saveTransition):saveTransition());
+}
 if(mod==='employees'&&['archive_employee','restore_employee'].includes(body.action)){
  if(!permission(u,mod,body.action==='restore_employee'?'edit':'delete'))throw Error('403');
  if(!permittedWrite(u,'employees')||!permission(u,'employees','edit')||!['admin','hr'].includes(u.role))throw Error('403');
