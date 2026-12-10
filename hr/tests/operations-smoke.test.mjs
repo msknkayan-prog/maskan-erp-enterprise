@@ -30,7 +30,7 @@ test('Musab receives finance requests across projects, while other project data 
  const records=[worker,project,atFinance,atDirector];
  assert.equal(visible(musab,atFinance,records),true);
  assert.equal(visible(musab,atDirector,records),false);
- assert.equal(visible(musab,worker,records),true);
+ assert.equal(visible(musab,worker,records),false);
  assert.equal(visible(musab,project,records),false);
  assert.equal(visible(other,atFinance,records),false); // Financial requests no longer route to the project owner.
  assert.equal(visible(musab,{...worker,id:'not-in-finance',data:{project_id:'project2'}},records),false);
@@ -110,7 +110,7 @@ test('Magdi onboarding and project approval preserve the general manager role in
  assert.match(backend,/const adminMagdi=isMagdiGeneralManagerAccount\(existing,name\)/);
  assert.match(backend,/\}else if\(!adminMagdi\)\{/);
  assert.match(backend,/isAuthorizedProjectManagerAccount\(manager,data\.manager_name/);
- assert.match(backend,/const managerEmail=String\(employeeData\.delegated_manager_email\|\|employeeData\.manager_email/);
+ assert.match(backend,/const managerEmail=employeeRequestManager\(assignment,details\.direct_manager\?\.email\)/);
  assert.match(backend,/if\(!adminMagdi&&manager\.projects!=='\*'/);
 });
 
@@ -850,10 +850,10 @@ test('request workflow requires an assigned active manager before routing and ch
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.match(backend,/current==='draft'\|\|current==='project_manager'/);
  assert.match(backend,/المدير المباشر للموظف لا يمتلك بريد اعتماد/);
- assert.match(backend,/const managerEmail=String\(employeeData\.delegated_manager_email\|\|employeeData\.manager_email/);
+ assert.match(backend,/const managerEmail=employeeRequestManager\(assignment,details\.direct_manager\?\.email\)/);
  assert.match(backend,/current==='project_manager'/);
  assert.match(backend,/هذا الطلب بانتظار اعتماد المدير المباشر المحدد/);
- assert.match(backend,/const managerEmail=String\(employeeData\.delegated_manager_email\|\|employeeData\.manager_email/);
+ assert.match(backend,/const managerEmail=employeeRequestManager\(assignment,details\.direct_manager\?\.email\)/);
  assert.match(ui,/module==='projects'&&f\.key==='manager_email'/);
  assert.match(ui,/directManagerChoices\(rows,members,edit\.company\)/);
 });
@@ -1696,7 +1696,7 @@ test('project manager may also be verified HR approver without changing the acco
  assert.equal(isAuthorizedProjectManagerAccount({...manager,is_active:false}),false);
  const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  assert.match(erp,/const isManager=actorEmail===managerEmail/);
- assert.match(erp,/!adminOverride&&!employeeData\.delegated_manager_email&&manager\?\.role==='project_manager'&&manager.projects/);
+ assert.match(erp,/!adminOverride&&assignment\.source==='project'&&manager\?\.role==='project_manager'&&manager.projects/);
 });
 test('loan disbursement automatically recalculates draft payroll, preserves approval/review locks',()=>{
  const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
@@ -2291,7 +2291,7 @@ test('employee requests are assigned to project owner, and director cannot appro
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const {requestApprovalStages}=await import('../lib/request-approval.mjs');
  assert.equal(requestApprovalStages[0].title,'اعتماد المدير المباشر');
- assert.match(backend,/const managerEmail=String\(employeeData\.delegated_manager_email\|\|employeeData\.manager_email/);
+ assert.match(backend,/const managerEmail=employeeRequestManager\(assignment,details\.direct_manager\?\.email\)/);
  assert.match(backend,/details\.direct_manager=\{name:managerName/);
  assert.match(backend,/هذا الطلب بانتظار اعتماد المدير المباشر المحدد/);
  assert.match(backend,/current==='finance'&&routedRequest&&!\['admin','hr'\].includes\(u.role\)/);
@@ -2429,7 +2429,7 @@ test('advance actions are horizontal, director approves and employee prints link
  assert.match(ui,/className="advance-row-actions"/);
  assert.match(ui,/flexDirection:'row',alignItems:'center',flexWrap:'nowrap'/);
  assert.match(ui,/onClick=\{\(\)=>advanceReceipt\(row\)\}/);
- assert.match(backend,/const managerEmail=String\(employeeData\.delegated_manager_email\|\|employeeData\.manager_email/);
+ assert.match(backend,/const managerEmail=employeeRequestManager\(assignment,details\.direct_manager\?\.email\)/);
  assert.match(backend,/details\.direct_manager=\{name:managerName/);
  assert.match(backend,/body.action==='gm_approve_advance'/);
  assert.match(backend,/payment_reference:reference/);
@@ -3261,5 +3261,28 @@ test('payroll excludes approved paid days even when an earlier return overlaps t
   assert.equal(wages([paid]),0);
   assert.equal(wages([earlier,paid]),600);
   assert.equal(wages([earlier,{...paid,status:'rejected'}]),800);
+ }
+});
+
+test('transferring an employee changes all manager lists including earlier requests and linked settlements',async()=>{
+ const company='مسكن الكيان',a={role:'project_manager',email:'first@example.test',companies:'*',projects:'*'};
+ const b={...a,email:'second@example.test'};
+ const project={module:'projects',id:'p',company,data:{manager_email:a.email}};
+ const directory={module:'project_managers',id:'m',company,data:{email:b.email}};
+ const e={module:'employees',id:'e',company,data:{project_id:'p',manager_email:a.email}};
+ const detail={employee_id:'e',project_id:'p',direct_manager:{email:a.email}};
+ const dependents=['leave','returns','warnings','appointments','terminations','resignations','advances','scheduled_deductions','payroll'].map(module=>({module,id:module,company,status:'draft',data:{...detail,batch_id:'b'}}));
+ dependents.push({module:'leave_dues',company,data:{leave_id:'leave',project_id:'p'}},{module:'repayments',company,data:{advance_id:'advances',project_id:'p'}});
+ const records=[project,directory,e,...dependents];
+ for(const path of ['../lib/modules.mjs','../backend/modules.mjs']){
+  const {visible}=await import(path);
+  for(const variant of [{manager_email:a.email},{manager_email:a.email,delegated_manager_email:b.email},{direct_manager_id:'m'}]){
+   e.data={project_id:'p',...variant};
+   const owner=variant.delegated_manager_email||variant.direct_manager_id?b:a,other=owner===a?b:a;
+   for(const row of [e,...dependents]){
+    assert.equal(visible(owner,row,records,true),true,path+' owner '+row.module);
+    assert.equal(visible(other,row,records),false,path+' former manager '+row.module);
+   }
+  }
  }
 });

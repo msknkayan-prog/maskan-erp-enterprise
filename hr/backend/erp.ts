@@ -1,3 +1,4 @@
+import {employeeManagerAssignment,employeeRequestManager} from '../lib/employee-manager-scope.mjs';
 import {missingPaidLeavePayrollRows} from './payroll-cycle.ts';
 import {payrollAttendanceFromRecords} from '../lib/payroll-month-bridges.mjs';
 import {isFullyPaidLeave} from '../lib/paid-leave.mjs';
@@ -167,7 +168,11 @@ if(!permission(u,'salary_data','view')){if(r.module==='employees'){const allowed
  if(safe.direct_manager&&typeof safe.direct_manager==='object'){const d:any=safe.direct_manager;safe.direct_manager={name:d.name,email:d.email};}
  return {...r,data:safe};
 } if(!['projects','project_managers','company_profiles'].includes(r.module))return {...r,data:{}};}
-if(!['project_manager','projects_director'].includes(u.role))return r;if(r.module==='employees')return {...r,data:{...(r.can_edit_employee_profile?{phone:r.data.phone||''}:{}),name:r.data.name,code:r.data.code,job:r.data.job,project_id:r.data.project_id,cost_allocations:r.data.cost_allocations||[],delegated_manager_email:r.data.delegated_manager_email||'',manager:r.data.manager||'',employment_status:r.data.employment_status,employee_status:r.data.employee_status,_archived:r.data._archived,sponsorship:r.data.sponsorship,sponsor_company:r.data.sponsor_company,working_company:r.data.working_company,department:r.data.department,nationality:r.data.nationality,gender:r.data.gender,iqama_expiry:r.data.iqama_expiry,health_insurance_expiry:r.data.health_insurance_expiry,contract_expiry:r.data.contract_expiry}};if(r.data?.employee_snapshot){const {employee_snapshot,...safeData}=r.data;return {...r,data:safeData};}return r;});return json({user:{name:u.username||u.displayName,email:u.email,role:u.role,employee_id:u.employee_id,companies:u.companies,projects:u.projects,permissions:u.permissions},rows,companies});}catch(e:any){return json({error:e.message==='401'?'يرجى تسجيل الدخول':e.message==='403'?'الحساب غير مخوّل':'تعذر قراءة البيانات'},['401','403'].includes(e.message)?Number(e.message):500);}}
+if(!['project_manager','projects_director'].includes(u.role))return r;if(r.module==='employees')return {...r,data:{...(r.can_edit_employee_profile?{phone:r.data.phone||''}:{}),name:r.data.name,code:r.data.code,job:r.data.job,project_id:r.data.project_id,cost_allocations:r.data.cost_allocations||[],delegated_manager_email:r.data.delegated_manager_email||'',manager:r.data.manager||'',employment_status:r.data.employment_status,employee_status:r.data.employee_status,_archived:r.data._archived,sponsorship:r.data.sponsorship,sponsor_company:r.data.sponsor_company,working_company:r.data.working_company,department:r.data.department,nationality:r.data.nationality,gender:r.data.gender,iqama_expiry:r.data.iqama_expiry,health_insurance_expiry:r.data.health_insurance_expiry,contract_expiry:r.data.contract_expiry}};if(r.data?.employee_snapshot){const {employee_snapshot,...safeData}=r.data;return {...r,data:safeData};}return r;}).map(r=>{
+ if(u.role!=='project_manager'||!isRequestFinanceActor(u)||!['leave','advances'].includes(r.module)||r.assigned_for_review)return r;
+ const worker=all.find(e=>e.module==='employees'&&e.id===r.data?.employee_id);
+ return worker?{...r,data:{...r.data,employee_snapshot:{name:worker.data.name,code:worker.data.code||worker.code}}}:r;
+});return json({user:{name:u.username||u.displayName,email:u.email,role:u.role,employee_id:u.employee_id,companies:u.companies,projects:u.projects,permissions:u.permissions},rows,companies});}catch(e:any){return json({error:e.message==='401'?'يرجى تسجيل الدخول':e.message==='403'?'الحساب غير مخوّل':'تعذر قراءة البيانات'},['401','403'].includes(e.message)?Number(e.message):500);}}
 export async function POST(req:Request){try{// Same-origin CSRF checks occur at the Next.js proxy before forwarding.
 // Supabase edge routing rewrites req.url, so its origin is not the browser origin.
 // JWT, active session, and module/role permission checks remain mandatory.
@@ -819,7 +824,7 @@ if(body.action==='record_opening_advance_repayment'){
    resolved=await resolveEmployeeDirectManager(db,canonicalCompany(original.working_company||old.company),String(projectData.manager_email||''),String(projectData.manager_name||''),false);
   }
   const updated={...original};setEmployeeDirectManager(updated,resolved,mode==='selected');
-  if(String(original.manager_email||'').trim().toLowerCase()!==resolved.email||normalizeManagerName(original.manager)!==normalizeManagerName(resolved.name))delete updated.delegated_manager_email;
+  if(String(original.delegated_manager_email||'').trim().toLowerCase()!==resolved.email)delete updated.delegated_manager_email;
   const result=await db.batch([
    db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='employees' AND revision=?")
     .bind(JSON.stringify(updated),now,mutation,old.id,old.revision),
@@ -1138,17 +1143,19 @@ if(routedRequest&&details.employee_id&&(current==='draft'||current==='project_ma
   else delete details.project_assignment_exception;
  }
  // Approval follows the employee's explicitly assigned direct manager, independently of the project manager.
- const managerEmail=String(employeeData.delegated_manager_email||employeeData.manager_email||employeeData.supervisor_account||details.direct_manager?.email||'').trim().toLowerCase();
- const managerName=employeeData.delegated_manager_email?'':String(employeeData.manager||details.direct_manager?.name||'').trim();
+ const directory=(await db.prepare("SELECT id,module,company,data FROM records WHERE module IN ('projects','project_managers')").all()).results.map(parse);
+ const assignment=employeeManagerAssignment({...employeeRecord,data:employeeData},directory);
+ const managerEmail=employeeRequestManager(assignment,details.direct_manager?.email);
+ const managerName=assignment.source==='delegated'?'':String(employeeData.manager||'').trim();
  const adminOverride=u.role==='admin'&&u.is_active!==false;
  if(!managerEmail&&!adminOverride)throw Error('المدير المباشر للموظف لا يمتلك بريد اعتماد محدداً؛ حدّث سجل الموظف');
  const manager=managerEmail?await db.prepare('SELECT email,role,is_active,companies,projects,username FROM members WHERE lower(email)=?').bind(managerEmail).first<any>():null;
  if(!adminOverride&&(!manager||manager.is_active===false||!['project_manager','hr','admin','projects_director'].includes(manager.role)))throw Error('المدير المباشر لا يملك حساب اعتماد نشطاً');
  if(!adminOverride&&manager?.companies&&manager.companies!=='*'){
   let scope:any=[];try{scope=JSON.parse(manager.companies)}catch{}
-  if(!Array.isArray(scope)||!scope.includes(mod==='advances'?employeeRecord.company:old.company))throw Error('المدير المباشر لا يملك صلاحية شركة الموظف');
+  if(!Array.isArray(scope)||!scope.some(co=>canonicalCompany(co)===assignment.company))throw Error('المدير المباشر لا يملك صلاحية شركة الموظف');
  }
- if(!adminOverride&&!employeeData.delegated_manager_email&&manager?.role==='project_manager'&&manager.projects&&manager.projects!=='*'){
+ if(!adminOverride&&assignment.source==='project'&&manager?.role==='project_manager'&&manager.projects&&manager.projects!=='*'){
   let scope:any=[];try{scope=JSON.parse(manager.projects)}catch{}
   if(!Array.isArray(scope)||!scope.includes(projectId))throw Error('المدير المباشر لا يملك صلاحية مشروع الموظف');
  }

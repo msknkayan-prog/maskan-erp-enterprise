@@ -43,6 +43,11 @@ export function employeeManagerAssignment(employee,records){
  return {email,source,project,validProject,company,directName};
 }
 
+export function employeeRequestManager(assignment,snapshotEmail){
+ if(assignment.source==='project'&&assignment.email!==account(snapshotEmail))return '';
+ return assignment.email;
+}
+
 export function managerRegisterIncludes(member,employee,assignment){
  if(!assignment.email||assignment.email!==account(member.email)||!scopeIncludes(member.companies,assignment.company,canonicalCompany))return false;
  return assignment.source!=='project'||scopeIncludes(member.projects,employee.data.project_id);
