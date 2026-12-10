@@ -24,12 +24,22 @@ async function assertUmrahAvailable(db:any,employeeId:string,excludeId:string=''
  const records=(await db.prepare("SELECT id,status,data FROM records WHERE module='leave' AND status NOT IN ('rejected','cancelled')").all()).results;
  if(records.some((r:any)=>{const d=JSON.parse(r.data||'{}');return r.id!==excludeId&&!d._deleted&&!d._archived&&d.employee_id===employeeId&&d.leave_type==='umrah'}))throw Error('إجازة العمرة متاحة مرة واحدة طوال الخدمة؛ يوجد طلب قائم أو معتمد لهذا الموظف');
 }
-async function calculateAnnualLeaveSplit(db:any,employeeId:string,company:string,total:number){
+function departmentSupervisor(user,employeeId,employee){
+ if(!user||user.role!=='project_manager'||user.employee_id===employeeId||employee._archived||employee._deleted)return false;
+ const grants=typeof user.permissions==='string'?JSON.parse(user.permissions||'{}'):user.permissions||{};
+ const department=grants.department_request_submission;
+ const direct=String(employee.delegated_manager_email||employee.manager_email||employee.supervisor_account||'').toLowerCase();
+ return typeof department==='string'&&!!department&&department===employee.department&&direct===user.email.toLowerCase();
+}
+async function calculateAnnualLeaveSplit(db:any,employeeId:string,company:string,total:number,draftActor=null){
  const record=await db.prepare("SELECT data FROM records WHERE id=? AND module='employees' AND company=?").bind(employeeId,company).first<any>();
  if(!record)throw Error('الموظف المحدد غير موجود');
  const e=JSON.parse(record.data||'{}');
  const entitled=leaveEntitlement(e);
- if(entitled===null)throw Error('أكمل تاريخ التعيين أو اعتمد رصيد الإجازات المرحّل');
+ if(entitled===null){
+  if(departmentSupervisor(draftActor,employeeId,e))return null;
+  throw Error('أكمل تاريخ التعيين أو اعتمد رصيد الإجازات المرحّل');
+ }
  const used=await usedAnnualLeave(db,employeeId,company,e.leave_restart_date);
  const available=Math.max(0,entitled-used);
  const paid=Math.min(total,Math.floor(available+1e-8)),unpaid=total-paid;
@@ -151,7 +161,7 @@ if(!permission(u,'salary_data','view')){if(r.module==='employees'){const allowed
  return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([key])=>fields.includes(key)))};
 } if(['leave','resignations'].includes(r.module)&&permittedRead(u,r.module)){
  const fields=(modules as any)[r.module].fields.map((f:any)=>f.key);
- const allowed=new Set([...fields,'document_no','project_id','direct_manager','manager_approved_at','projects_approved_at','hr_approved_at','balance_deducted']);
+ const allowed=new Set([...fields,'document_no','project_id','direct_manager','manager_approved_at','projects_approved_at','hr_approved_at','balance_deducted','annual_balance_pending']);
  const safe=Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.has(k)));
  if(safe.direct_manager&&typeof safe.direct_manager==='object'){const d:any=safe.direct_manager;safe.direct_manager={name:d.name,email:d.email};}
  return {...r,data:safe};
@@ -1102,7 +1112,8 @@ if(body.action==='transition'&&mod==='scheduled_deductions'){
  if(!result[0]?.meta?.changes)throw Error('تغير السجل؛ حدّث الصفحة');
  return json({ok:true,status:next});
 }
-if(body.action==='transition'){if(mod==='leave_dues')throw Error('مستحقات الإجازة تعتمد حصريًا من المدير العام قبل المالية');if(['payroll','payroll_batches'].includes(mod))throw Error('اعتماد المسيرات الشهرية يتم حصريًا من نافذة المسير الشهري');if(!permission(u,mod,'approve'))throw Error('403');if(!old)throw Error('السجل غير موجود');if(operationalModules.includes(mod)||['repayments'].includes(mod))throw Error('هذا السجل لا يتطلب مسار اعتماد');const current=old.status;const routedRequest=['leave','advances','resignations'].includes(mod);let next=mod==='payroll'?(current==='draft'?'hr':current==='hr'?'finance':current==='finance'?'approved':null):(routedRequest&&current==='finance'?'approved':current==='draft'?workflow[1]:workflow[workflow.indexOf(current)+1]);const decision=body.decision||'approve';if(decision==='return')next='draft';if(decision==='reject')next='rejected';if(!['approve','return','reject'].includes(decision))throw Error('قرار غير صالح');if(decision!=='approve'&&!String(body.note||'').trim())throw Error('سبب الإعادة أو الرفض مطلوب');if(!next)throw Error('السجل مغلق');if(current==='draft'&&decision!=='approve')throw Error('القرار غير متاح للمسودة');if(current==='draft'){if(!permittedWrite(u,mod))throw Error('403');}else if(current==='finance'&&routedRequest&&!['admin','hr'].includes(u.role))throw Error('هذه مرحلة قديمة؛ ترحيل الطلب متاح لشؤون الموظفين أو المدير العام فقط');else if(current==='finance'&&!routedRequest&&!isRequestFinanceActor(u))throw Error('403');else if(routedRequest?(u.role!=='admin'&&!isRequestStageActor(u,current)):(u.role!=='admin'&&u.role!==current))throw Error('403');const details=JSON.parse(old.data);
+if(body.action==='transition'){if(mod==='leave_dues')throw Error('مستحقات الإجازة تعتمد حصريًا من المدير العام قبل المالية');if(['payroll','payroll_batches'].includes(mod))throw Error('اعتماد المسيرات الشهرية يتم حصريًا من نافذة المسير الشهري');const departmentDraft=old?.status==='draft'&&['leave','advances','resignations'].includes(mod)&&u.role==='project_manager'&&(body.decision||'approve')==='approve'&&permittedWrite(u,mod);
+ if(!permission(u,mod,'approve')&&!departmentDraft)throw Error('403');if(!old)throw Error('السجل غير موجود');if(operationalModules.includes(mod)||['repayments'].includes(mod))throw Error('هذا السجل لا يتطلب مسار اعتماد');const current=old.status;const routedRequest=['leave','advances','resignations'].includes(mod);let next=mod==='payroll'?(current==='draft'?'hr':current==='hr'?'finance':current==='finance'?'approved':null):(routedRequest&&current==='finance'?'approved':current==='draft'?workflow[1]:workflow[workflow.indexOf(current)+1]);const decision=body.decision||'approve';if(decision==='return')next='draft';if(decision==='reject')next='rejected';if(!['approve','return','reject'].includes(decision))throw Error('قرار غير صالح');if(decision!=='approve'&&!String(body.note||'').trim())throw Error('سبب الإعادة أو الرفض مطلوب');if(!next)throw Error('السجل مغلق');if(current==='draft'&&decision!=='approve')throw Error('القرار غير متاح للمسودة');if(current==='draft'){if(!permittedWrite(u,mod))throw Error('403');}else if(current==='finance'&&routedRequest&&!['admin','hr'].includes(u.role))throw Error('هذه مرحلة قديمة؛ ترحيل الطلب متاح لشؤون الموظفين أو المدير العام فقط');else if(current==='finance'&&!routedRequest&&!isRequestFinanceActor(u))throw Error('403');else if(routedRequest?(u.role!=='admin'&&!isRequestStageActor(u,current)):(u.role!=='admin'&&u.role!==current))throw Error('403');const details=JSON.parse(old.data);
 if(routedRequest&&!details.employee_id)throw Error('لا يمكن توجيه طلب دون موظف مرتبط بمشروع');
 
 if(routedRequest&&details.employee_id&&(current==='draft'||current==='project_manager')){
@@ -1110,13 +1121,16 @@ if(routedRequest&&details.employee_id&&(current==='draft'||current==='project_ma
  if(!employeeRecord)throw Error('الموظف المرتبط بالطلب غير موجود');
  if(mod==='advances'&&!visible(u,parse({...employeeRecord,module:'employees'}),[]))throw Error('سجل الموظف خارج نطاق صلاحياتك');
  const employeeData=JSON.parse(employeeRecord.data||'{}');
+ const officeSubmission=departmentDraft&&departmentSupervisor(u,details.employee_id,employeeData);
+ if(!permission(u,mod,'approve')&&!officeSubmission)throw Error('403');
  if(employeeData._archived||employeeData._deleted)throw Error('الموظف مؤرشف أو محذوف');
  const projectId=String(employeeData.project_id||details.project_id||'').trim();
  const allowUnassignedAdvance=mod==='advances'&&u.role==='admin'&&u.is_active!==false&&decision==='approve';
  if(!projectId&&!allowUnassignedAdvance)throw Error('يجب تحديد مشروع الموظف ومركز تكلفته');
- const projectRecord=projectId?(mod==='advances'?await db.prepare("SELECT id,company,data FROM records WHERE id=? AND module='projects'").bind(projectId).first<any>():await db.prepare("SELECT id,company,data FROM records WHERE id=? AND module='projects' AND company=?").bind(projectId,old.company).first<any>()):null;
+ const projectRecord=projectId?(mod==='advances'||officeSubmission?await db.prepare("SELECT id,company,data FROM records WHERE id=? AND module='projects'").bind(projectId).first<any>():await db.prepare("SELECT id,company,data FROM records WHERE id=? AND module='projects' AND company=?").bind(projectId,old.company).first<any>()):null;
  if(!projectRecord&&!allowUnassignedAdvance)throw Error('مشروع الموظف غير موجود');
  const projectData=projectRecord?JSON.parse(projectRecord.data||'{}'):{};
+ if(officeSubmission&&(projectId!==employeeData.project_id||projectData._archived||projectData._deleted))throw Error('راجع المشروع المرتبط بسجل الموظف');
  if(mod==='advances'&&projectRecord&&(projectData._deleted||projectData._archived||!visible(u,parse({...projectRecord,module:'projects'}),[parse({...employeeRecord,module:'employees'})])))throw Error('المشروع غير نشط أو خارج نطاق صلاحياتك');
  if(mod==='advances'&&decision==='approve'){
   if(!projectRecord)details.project_assignment_exception={reason:projectId?'missing_project_reference':'unassigned_project',original_project_id:projectId,actor:u.email,at:now,requires_cost_center_review:true};
@@ -1182,6 +1196,7 @@ if(mod==='leave'&&next==='approved'&&isFullyPaidLeave(details.leave_type)){
 }
 if(mod==='leave'&&next==='approved'&&details.leave_type==='annual'){
  const split=await calculateAnnualLeaveSplit(db,details.employee_id,old.company,Number(details.days||0));
+ delete details.annual_balance_pending;
  Object.assign(details,{paid_days:split.paid_days,unpaid_days:split.unpaid_days,leave_payment:split.leave_payment,balance_deducted:split.balance_deducted});
 }
 let balanceCondition='';let balanceArgs:any[]=[];
@@ -1452,8 +1467,11 @@ const cents=x=>Math.round(Number(x||0)*100);
 if(cents(data.cash_amount)+cents(data.bank_amount)!==cents(data.net))throw Error('مجموع الكاش والتحويل البنكي يجب أن يساوي صافي الراتب');
 data.method=cents(data.cash_amount)>0&&cents(data.bank_amount)>0?'mixed':cents(data.cash_amount)>0?'cash':'bank';}}}
 if(mod==='leave'&&data.leave_type==='annual'){
- const split=await calculateAnnualLeaveSplit(db,data.employee_id,body.company,Number(data.days||0));
- Object.assign(data,{paid_days:split.paid_days,unpaid_days:split.unpaid_days,leave_payment:split.leave_payment,balance_deducted:split.balance_deducted});
+ const split=await calculateAnnualLeaveSplit(db,data.employee_id,body.company,Number(data.days||0),u);
+ if(split){
+  delete data.annual_balance_pending;
+  Object.assign(data,{paid_days:split.paid_days,unpaid_days:split.unpaid_days,leave_payment:split.leave_payment,balance_deducted:split.balance_deducted});
+ }else Object.assign(data,{annual_balance_pending:true,paid_days:0,unpaid_days:0,leave_payment:'',balance_deducted:false});
 }
 // Persist a compact historical snapshot from the canonical employee record,
 // not from values supplied by the browser. Reviewable payout fields stay editable.
