@@ -143,3 +143,69 @@
   .follow-up-state,.app .follow-up-list li>button {grid-column:2;justify-self:end}
   .follow-up-date,.app .follow-up-list li>button {grid-row:2}
 }
+
+@media screen {
+ .performance-register {padding:clamp(12px,2vw,22px);min-width:0}
+ .performance-register h2,.performance-register button,.review-actions {display:flex;align-items:center;gap:7px}
+ .review-filters,.review-notes {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:10px;margin:12px 0}
+ .review-filters label,.review-notes label,.review-profile {display:grid;gap:4px}
+ .review-counts,.review-score,.review-endorsements {display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+ .review-counts>span,.review-score>span,.review-endorsements>span {padding:6px 11px;background:#eff4ef;color:#294b39;border-radius:6px}
+ .performance-register td small,.review-criterion label span {display:block;color:var(--hr-muted);font-weight:400}
+ .performance-register .table-wrap {overflow:auto}
+ .app .performance-editor {width:min(860px,96vw);max-width:96vw;padding:clamp(12px,2.4vw,24px)}
+ .performance-editor fieldset {border:0;padding:0;margin:0;min-width:0}
+ .review-criteria {margin-block:12px}
+ .review-criteria h3 {padding:8px 10px;background:#eaf0e9;color:#23463c}
+ .review-criterion {display:grid;grid-template-columns:minmax(0,1fr) minmax(130px,210px);align-items:center;gap:8px;border-bottom:1px solid var(--hr-line);padding:8px 0}
+ .review-criterion small {color:#765d2c}
+ .review-notes {grid-template-columns:1fr 1fr}
+ .review-actions {flex-wrap:wrap;border-top:1px solid var(--hr-line);padding-top:10px}
+ .review-feedback {padding:9px;border-inline-start:3px solid #ad863d;background:#fcf6e7}
+ .review-paper-layer {position:fixed;z-index:9999;inset:0;overflow:auto;overscroll-behavior:contain;background:#17251ecc;padding:15px}
+ .review-sheet-window {width:min(210mm,100%);margin:auto;background:white;border-radius:10px;padding:15px}
+ .review-sheet-window .record-print-controls {position:sticky;top:0;z-index:2;background:white}
+ .review-sheet-window .performance-paper {display:block!important}
+ .review-paper-title {text-align:center}
+}
+@media screen and (max-width:600px){
+ .review-criterion,.review-notes {grid-template-columns:1fr}
+ .review-paper-layer {padding:4px}
+ .review-sheet-window {padding:8px}
+}
+.performance-paper .review-paper-title {text-align:center;border-block-end:1px solid #b39247;padding:6px}
+.performance-paper .review-paper-title h1 {margin:0}
+.performance-paper .review-rating-table {width:100%;table-layout:fixed;border-collapse:collapse}
+.performance-paper .review-rating-table :is(td,th) {white-space:normal;overflow-wrap:anywhere;border:1px solid #d8ceba;padding:4px;text-align:start}
+.performance-paper .review-rating-table th:nth-child(1) {width:26%!important}
+.performance-paper .review-rating-table th:nth-child(2) {width:52%!important}
+.performance-paper .review-rating-table th:nth-child(n+3) {width:11%!important}
+.performance-paper .review-paper-total {font-weight:bold;border-bottom:1px solid #ad925b;padding-block:6px}
+.performance-paper .review-signer-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border:1px solid #b6a06b}
+.performance-paper .review-signer-grid>div {display:grid;gap:4px;padding:7px;border:1px solid #ddd2b8}
+.performance-paper .review-stamp {margin:8px 0;padding:14px;width:40%;border:1px dashed #a89261;text-align:center}
+.performance-paper .paper-data-table td {white-space:pre-wrap;overflow-wrap:anywhere}
+@media print {
+ body:has(>.review-paper-layer)>:not(.review-paper-layer) {display:none!important}
+ body>.review-paper-layer,.review-sheet-window,.review-sheet-window>.performance-paper {position:static!important;display:block!important;width:100%!important;max-width:none!important;max-height:none!important;overflow:visible!important;margin:0!important;padding:0!important}
+ .review-paper-layer .record-print-controls {display:none!important}
+ .review-sheet-window .review-paper-plan {break-before:page;page-break-before:always}
+ .review-sheet-window .review-signatures {break-inside:avoid}
+ .review-sheet-window .performance-paper .review-rating-table :is(td,th) {padding:5px!important;line-height:1.5!important}
+ .review-sheet-window .performance-paper .paper-data-table td {white-space:pre-wrap!important}
+ .review-sheet-window .performance-paper table {margin-block:6px!important}
+ .review-sheet-window .performance-paper .review-signer-grid span {font-size:11px!important}
+}
+@media screen {
+ .review-blank {padding:8px 0;color:var(--hr-pine)}
+ .review-blank summary {cursor:pointer}
+ .review-blank>div,.review-permissions {display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin:8px 0}
+ .review-blank label {display:grid;gap:4px}
+}
+.performance-paper .review-plan-reference {display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:2px solid #b39247;padding-block:6px}
+.performance-paper .review-paper-group th {background:#eee7d6!important;color:#293c32!important;text-align:start!important}
+@media print {
+ .review-sheet-window .performance-paper .review-paper-plan .paper-data-table td {height:14mm!important}
+ .review-sheet-window .performance-paper .review-signer-grid>div {min-height:24mm}
+ .review-sheet-window .performance-paper .review-weight-rule {font-size:11px!important}
+}

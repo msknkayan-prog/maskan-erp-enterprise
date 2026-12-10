@@ -145,3 +145,21 @@ CREATE TABLE hr.gm_delegations (
 CREATE INDEX gm_delegations_deputy ON hr.gm_delegations (deputy_id, ends_on) WHERE revoked_at IS NULL;
 ALTER TABLE hr.gm_delegations ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON hr.gm_delegations FROM PUBLIC, anon, authenticated;
+CREATE TABLE hr.performance_reviews (
+ id uuid PRIMARY KEY,
+ employee_id text NOT NULL REFERENCES hr.records(id) ON DELETE RESTRICT,
+ period text NOT NULL CHECK (period ~ '^20[0-9]{2}-H[12]$'),
+ company text NOT NULL,
+ version integer NOT NULL DEFAULT 1 CHECK (version=1),
+ revision integer NOT NULL DEFAULT 1 CHECK (revision>0),
+ status text NOT NULL CHECK (status IN ('draft','hr_review','gm_review','approved')),
+ snapshot jsonb NOT NULL,
+ form jsonb NOT NULL,
+ endorsements jsonb NOT NULL DEFAULT '{}'::jsonb,
+ return_note text NOT NULL DEFAULT '',
+ updated_at timestamptz NOT NULL DEFAULT now(),
+ UNIQUE(employee_id,period)
+);
+CREATE INDEX performance_reviews_period ON hr.performance_reviews(period,company);
+ALTER TABLE hr.performance_reviews ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON hr.performance_reviews FROM PUBLIC, anon, authenticated;

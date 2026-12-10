@@ -3,7 +3,7 @@ import {leaveNextDate} from './modules.mjs';
 import {returnToWorkRegister} from './return-to-work.mjs';
 
 export const workspaceTerms = {
-  overview:'HR Dashboard', employees:'Employee Directory', leave:'Leave Requests',
+  overview:'HR Dashboard', performance_reviews:'Performance Reviews', employees:'Employee Directory', leave:'Leave Requests',
   returns:'Return to Work', advances:'Salary Advances', resignations:'Resignations',
   payroll:'Payroll', payroll_batches:'Payroll Batches', pending_requests:'Pending Requests',
   leave_dues:'Leave Entitlements', projects:'Projects & Cost Centers', settlements:'Final Settlements',

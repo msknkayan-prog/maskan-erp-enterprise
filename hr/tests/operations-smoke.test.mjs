@@ -3345,3 +3345,18 @@ test('return follow-up includes overdue and seven-day expected returns, excludin
   leave('override','2026-12-03','paid',{expected_return:'2026-12-15'}),leave('no-day','')];
  assert.deepEqual(upcomingReturns(rows,'2026-12-10').map(e=>[e.row.id,e.days]),[['legacy',-2],['due',0],['override',5],['week',7]]);
 });
+
+test('semiannual reviews fix calendar boundaries, weighted grades and profile-specific evidence',async()=>{
+ const {criteria,currentPeriod,periodBounds,emptyReview,results,validateForm}=await import('../lib/performance-review.mjs');
+ assert.equal(currentPeriod('2026-06-30'),'2026-H1');assert.equal(currentPeriod('2026-07-01'),'2026-H2');
+ assert.equal(periodBounds('2026-H2').end,'2026-12-31');assert.equal(periodBounds('2026-H3'),null);
+ for(const profile of ['site','technical','office']){
+  const rubric=criteria(profile);assert.equal(rubric.filter(c=>c.group==='فني').reduce((n,c)=>n+c.weight,0),60);
+  const draft={...emptyReview(),profile};assert.equal(results(draft).total,null);
+  for(const c of rubric)draft.scores[c.key]=c.group==='فني'?5:3;
+  assert.deepEqual(results(draft),{answered:9,technical:60,behavioral:24,total:84});
+  assert.throws(()=>validateForm(draft,true));draft.evidence='شاهد';draft.goal='هدف';draft.measure='مؤشر';draft.owner='المشرف';draft.due='2027-02-28';assert.equal(validateForm(draft,true).scores.quality,5);
+  assert.throws(()=>validateForm({...draft,due:'2027-02-30'}));assert.throws(()=>validateForm({...draft,scores:{quality:5.5}}));
+ }
+ assert.notEqual(criteria('site')[0].guide,criteria('technical')[0].guide);
+});

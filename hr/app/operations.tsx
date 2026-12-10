@@ -94,6 +94,15 @@ export function RecordPrintControls({onClose}){
   {status==='error'&&<><span role="alert">{error}</span><button type="button" onClick={()=>{setStatus('loading');setAttempt(value=>value+1)}}>إعادة المحاولة</button></>}
  </header>
 }
+export function CompanyLetterhead({company,brand,profile,companyLogo}){
+ return <div className="paper-letterhead">
+   <div className="paper-license">سجل تجاري: <b>{profile?.data.commercial_registration||(company==='مسكن الكيان'?'7028881634':'—')}</b></div>
+   <div className="paper-identity">
+    {companyLogo?<img src={companyLogo} data-print-brand="logo" data-fallback={company==='مسكن الكيان'?'/maskan-logo.jpg':''} alt={'شعار '+brand}/>:<div className="paper-logo-placeholder" aria-label="شعار الشركة غير مرفوع"><span>هوية الشركة</span></div>}
+    <div className="paper-brand"><strong>{brand}</strong><span>{company==='مسكن الكيان'?'MASKAN ALKAYAN CONTRACTING CO.':company}</span></div>
+   </div>
+  </div>;
+}
 export function RecordPaper({row,spec,rows,display}){
  const paperRef=useRef(null);
  useLayoutEffect(()=>installSinglePagePrint(window,{record:paperRef.current}),[]);
@@ -114,13 +123,7 @@ export function RecordPaper({row,spec,rows,display}){
  const projectManager=row.data?.project_manager;
  const amount=v=>Number(v||0).toLocaleString('ar-SA',{maximumFractionDigits:2})+' ر.س';
  return <article ref={paperRef} className="record-paper maskan-standard-paper" dir="rtl">
-  <div className="paper-letterhead">
-   <div className="paper-license">سجل تجاري: <b>{profile?.data.commercial_registration||(row.company==='مسكن الكيان'?'7028881634':'—')}</b></div>
-   <div className="paper-identity">
-    {companyLogo?<img src={companyLogo} data-print-brand="logo" data-fallback={row.company==='مسكن الكيان'?'/maskan-logo.jpg':''} alt={'شعار '+brand}/>:<div className="paper-logo-placeholder" aria-label="شعار الشركة غير مرفوع"><span>هوية الشركة</span></div>}
-    <div className="paper-brand"><strong>{brand}</strong><span>{row.company==='مسكن الكيان'?'MASKAN ALKAYAN CONTRACTING CO.':row.company}</span></div>
-   </div>
-  </div>
+  <CompanyLetterhead company={row.company} brand={brand} profile={profile} companyLogo={companyLogo}/>
   {recipientName?<div className="paper-party-line"><span>السيد / <b>{recipientName}</b> المحترم</span></div>:
    !row.data.employee_id&&<div className="paper-party-line"><span>السادة: <b>{brand}</b></span><span>المحترمون</span></div>}
   <table className="paper-metadata"><tbody>
