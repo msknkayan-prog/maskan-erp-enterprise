@@ -3406,7 +3406,7 @@ test('assigned managers send reviews to projects management for a separate final
 test('residential review criteria follow duties and preserve technical and behavioral weights across versions',async()=>{
  const {departmentForm,reviewCriteria,results,validateForm}=await import('../lib/performance-review.mjs');
  const employee={department:'قسم التشطيبات',job:'مهندس موقع'};
- const form=departmentForm(employee);
+ const form=departmentForm(employee,3);
  const rows=reviewCriteria(form),extra=rows.filter(c=>c.optional),tech=rows.filter(c=>c.group==='فني');
  assert.equal(form.rubric,3);assert.equal(rows.length,15);assert.equal(tech.length,11);
  assert.deepEqual(extra.map(c=>c.key),['inspection','supply','waste','coordination','interfaces','handover']);
@@ -3425,10 +3425,37 @@ test('residential review criteria follow duties and preserve technical and behav
  assert.throws(()=>validateForm({...form,scores:{...form.scores,inspection:5}},true));
  const legacy=departmentForm(employee,2);assert.equal(reviewCriteria(legacy).length,9);
  assert.equal(reviewCriteria(legacy)[0].weight,20);
- for(const job of ['حارس','أخصائي الموارد البشرية'])assert.equal(reviewCriteria(departmentForm({...employee,job})).length,9);
- const desc=(section,job,key)=>reviewCriteria(departmentForm({department:section,job})).find(c=>c.key===key).guide;
+ for(const job of ['حارس','أخصائي الموارد البشرية'])assert.equal(reviewCriteria(departmentForm({...employee,job},3)).length,9);
+ const desc=(section,job,key)=>reviewCriteria(departmentForm({department:section,job},3)).find(c=>c.key===key).guide;
  assert.match(desc('قسم الحسابات','محاسب','inspection'),/المستخلص/);
  assert.match(desc('قسم التكييف','فني تكييف','supply'),/المشرف/);
  assert.match(desc('المشتريات','مندوب مشتريات','supply'),/أمر الشراء/);
  assert.match(desc('المكتب الفني','رسام كهرباء','interfaces'),/الفتحات/);
+});
+
+test('job-specific reviews distinguish occupations within the same department and validate custom duties',async()=>{
+ const {departmentForm,reviewCriteria,results,validateForm,periodBounds}=await import('../lib/performance-review.mjs');
+ const form=(department,job)=>departmentForm({department,job});
+ const cases=[['قسم الحسابات','محاسب','رئيس حسابات'],['المكتب الفني','رسام كهرباء','مهندس أي تي'],['قسم التشطيبات','مهندس معماري','حارس ليلي'],['قسم التكييف','مشرف','فني تكييف'],['قسم السباكة والكهرباء','مهندس كهرباء','أمين مستودع'],['القسم الإنشائي','مدير سفتي','مهندس إنشائي']];
+ for(const [d,first,second] of cases){
+  const a=reviewCriteria(form(d,first)),b=reviewCriteria(form(d,second));
+  assert.notDeepEqual(a.filter(c=>c.group==='فني').map(c=>c.label),b.filter(c=>c.group==='فني').map(c=>c.label));
+  for(const rubric of [a,b]){
+   assert.equal(rubric.filter(c=>c.group==='فني').reduce((sum,c)=>sum+c.weight,0),60);
+   assert.equal(rubric.filter(c=>c.group==='سلوكي').reduce((sum,c)=>sum+c.weight,0),40);
+   assert.equal(new Set(rubric.map(c=>c.key)).size,rubric.length);
+  }
+ }
+ assert.ok(!reviewCriteria(form('قسم الحسابات','محاسب')).some(c=>c.key==='waste'||c.key==='inspection'));
+ const custom=form('المكتب الفني','وظيفة مستحدثة');
+ Object.assign(custom,{duties:'تكليف موثق',goal:'تحسين الأداء',owner:'المدير',measure:'إنجاز هدف',evidence:'سجل الموظف',due:'2027-01-20'});
+ for(const c of reviewCriteria(custom))custom.scores[c.key]=4;
+ assert.throws(()=>validateForm(custom,true),/أربع مهام/);
+ custom.jobDuties=Object.fromEntries(['a','b','c','d'].map((_,i)=>['duty_'+(i+1),{label:'مهمة '+i,guide:'محضر تنفيذ '+i}]));
+ assert.equal(results(validateForm(custom,true)).total,80);
+ custom.jobDuties.duty_2.label=custom.jobDuties.duty_1.label;
+ assert.throws(()=>validateForm(custom,true),/مختلفة/);
+ assert.deepEqual(periodBounds('2026-A'),{start:'2026-01-01',end:'2026-12-31',type:'سنوي',label:'يناير – ديسمبر 2026'});
+ assert.equal(periodBounds('2026-H1').type,'نصف سنوي');assert.equal(periodBounds('2026-H2').start,'2026-07-01');
+ for(const invalid of ['2026-Y','2026-A1','2026-H3','A',null])assert.equal(periodBounds(invalid),null);
 });

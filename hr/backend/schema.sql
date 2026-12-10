@@ -148,9 +148,9 @@ REVOKE ALL ON hr.gm_delegations FROM PUBLIC, anon, authenticated;
 CREATE TABLE hr.performance_reviews (
  id uuid PRIMARY KEY,
  employee_id text NOT NULL REFERENCES hr.records(id) ON DELETE RESTRICT,
- period text NOT NULL CHECK (period ~ '^20[0-9]{2}-H[12]$'),
+ period text NOT NULL CHECK (period ~ '^20[0-9]{2}-(H[12]|A)$'),
  company text NOT NULL,
- version integer NOT NULL DEFAULT 1 CHECK (version IN (1,2,3)),
+ version integer NOT NULL DEFAULT 1 CHECK (version IN (1,2,3,4)),
  revision integer NOT NULL DEFAULT 1 CHECK (revision>0),
  status text NOT NULL CHECK (status IN ('draft','projects_review','hr_review','gm_review','approved')),
  snapshot jsonb NOT NULL,

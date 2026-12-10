@@ -1,3 +1,4 @@
+import {jobCriteria,jobModel,customKeys} from './job-review.mjs';
 import {residentialTechnical} from './residential-review.mjs';
 import {departmentNames,jobContext,reviewDepartment} from './department-review.mjs';
 // Version 1 is immutable so historical evaluations keep their original criteria and weights.
@@ -44,7 +45,8 @@ const conduct=[
  ['communication','التواصل المهني',10,'يقدّم تقارير دقيقة في وقتها ويصغي للملاحظات ويتعامل باحترام.'],
  ['learning','المبادرة والتطوير',10,'يطبّق التغذية الراجعة ويقترح تحسينًا يمكن التحقق من أثره.']
 ];
-export function criteria(profile,job='',version=2){
+export function criteria(profile,job='',version=2,duties={}){
+ if(version===4)return jobCriteria(profile,job,duties);
  if(Object.hasOwn(departmentNames,profile)){
   const behavior=conduct.map(([key,label,weight,guide])=>({key,label,weight,guide,group:'سلوكي'}));
   const context=jobContext(profile,job);
@@ -55,22 +57,23 @@ export function criteria(profile,job='',version=2){
 }
 export const currentPeriod=day=>day.slice(0,4)+(day.slice(5,7)<='06'?'-H1':'-H2');
 export function periodBounds(period){
- if(!/^20\d\d-H[12]$/.test(period))return null;
- const year=period.slice(0,4),first=period.endsWith('1');
- return {start:year+(first?'-01-01':'-07-01'),end:year+(first?'-06-30':'-12-31'),label:(first?'يناير – يونيو ':'يوليو – ديسمبر ')+year};
+ if(typeof period!=='string'||!/^20\d\d-(?:H[12]|A)$/.test(period))return null;
+ const year=period.slice(0,4),annual=period.endsWith('-A'),first=period.endsWith('-H1');
+ return {start:year+(first||annual?'-01-01':'-07-01'),end:year+(first?'-06-30':'-12-31'),
+  type:annual?'سنوي':'نصف سنوي',label:(annual?'يناير – ديسمبر ':first?'يناير – يونيو ':'يوليو – ديسمبر ')+year};
 }
 export const reviewRoles=['admin','hr','project_manager','projects_director'];
 export const validDate=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
 export const noteFields={evidence:'شواهد الأداء خلال الفترة',strengths:'نقاط القوة',goal:'هدف تطوير للدورة المقبلة',measure:'مؤشر النجاح المستهدف',owner:'مسؤول المتابعة',employee_comment:'تعليق الموظف عند المناقشة'};
 export const emptyReview=()=>({profile:'site',scores:{},evidence:'',strengths:'',goal:'',measure:'',owner:'',due:'',employee_comment:''});
 export const departmentNotes={duties:'المهام الفعلية خلال الدورة',...noteFields,work_support:'عوائق بيئة العمل والدعم المطلوب'};
-export const currentRubric=3;
-export const isDepartmentForm=form=>[2,3].includes(form?.rubric);
-export const reviewCriteria=form=>criteria(form.profile,form.job,form.rubric);
-export const isExcluded=(form,c)=>form.rubric===3&&c.optional&&Object.hasOwn(form.notApplicable||{},c.key);
+export const currentRubric=4;
+export const isDepartmentForm=form=>[2,3,4].includes(form?.rubric);
+export const reviewCriteria=form=>criteria(form.profile,form.job,form.rubric,form.jobDuties);
+export const isExcluded=(form,c)=>form.rubric>=3&&c.optional&&Object.hasOwn(form.notApplicable||{},c.key);
 export const fieldsFor=form=>isDepartmentForm(form)?departmentNotes:noteFields;
 export function departmentForm(employee,version=currentRubric){
- return {...emptyReview(),...(version===3?{notApplicable:{}}:{}),rubric:version,profile:reviewDepartment(employee.department),job:employee.job||'',duties:'',work_support:''};
+ return {...emptyReview(),...(version>=3?{notApplicable:{}}:{}),rubric:version,profile:reviewDepartment(employee.department),job:employee.job||'',duties:'',work_support:''};
 }
 export function results(form){
  let technicalPoints=0,behavioralPoints=0,answered=0,technicalWeight=0;
@@ -94,8 +97,20 @@ export function validateForm(raw,complete=false){
   if(typeof raw.job!=='string')throw Error('حدّث بيانات المسمى الوظيفي.');
   Object.assign(form,{rubric:raw.rubric,job:raw.job});
  }
- const rubric=reviewCriteria(raw);
- if(raw.rubric===3){
+ if(raw.rubric===4&&!jobModel(raw.profile,raw.job)){
+  const specs=raw.jobDuties??{};
+  if(typeof specs!=='object'||Array.isArray(specs)||Object.keys(specs).some(k=>!customKeys.includes(k)))throw Error('راجع معايير المهام الوظيفية.');
+  form.jobDuties={};
+  for(const key of customKeys){
+   const item=specs[key]??{},label=item.label??'',guide=item.guide??'';
+   if(typeof label!=='string'||typeof guide!=='string'||label.length>90||guide.length>200)throw Error('راجع اسم المهمة وشاهد إنجازها.');
+   if(complete&&(!label.trim()||!guide.trim()))throw Error('حدّد أربع مهام مختلفة وشاهد إنجاز لكل مهمة قبل الإرسال.');
+   if(label.trim()||guide.trim())form.jobDuties[key]={label:label.trim(),guide:guide.trim()};
+  }
+  if(complete&&new Set(Object.values(form.jobDuties).map(item=>item.label)).size!==4)throw Error('يجب أن تكون المهام الأربع مختلفة.');
+ }
+ const rubric=reviewCriteria(form);
+ if(raw.rubric>=3){
   const excluded=raw.notApplicable??{};
   if(typeof excluded!=='object'||Array.isArray(excluded))throw Error('راجع البنود غير المنطبقة.');
   form.notApplicable={};

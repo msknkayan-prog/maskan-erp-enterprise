@@ -229,3 +229,11 @@
  .review-sheet-window .review-expanded .review-rating-table :is(td,th) {padding:3px 5px!important;font-size:11px!important;line-height:1.35!important}
  .review-sheet-window .review-expanded .review-rating-table tr {break-inside:avoid}
 }
+.review-cycle {margin:8px 0;padding:6px 10px;border-inline-start:3px solid #aa9055;background:#f5f3ed;color:#283c32}
+.review-cycle span {margin-inline-start:18px;font-weight:bold}
+@media screen {
+ .review-custom>div {display:grid;grid-template-columns:1fr 2fr;gap:10px;margin-block:8px}
+ .review-custom label {display:grid;gap:4px}
+}
+@media screen and (max-width:600px){.review-custom>div {grid-template-columns:1fr}}
+@media screen {.review-blank label.review-manual {display:flex;align-items:center;gap:6px}}

@@ -18,7 +18,7 @@ const handleError=e=>send({error:e.status?e.message:'تعذّر تحميل أو 
 const permitted=(u,action)=>permission(u,'performance_reviews',action);
 function checkPeriod(period){
  const bounds=periodBounds(period);
- if(!bounds||period>currentPeriod(saudiDate()))fail(400,'اختر نصف سنة بدأ بالفعل.');
+ if(!bounds||bounds.start>saudiDate())fail(400,'اختر فترة تقييم بدأت بالفعل.');
  return bounds;
 }
 function authorize(u){
@@ -92,8 +92,8 @@ export async function POST(req){
      const template=departmentForm(row?.snapshot||employee.snapshot,expectedVersion);
      if(body.form?.rubric!==expectedVersion||body.form.profile!==template.profile||body.form.job!==template.job)
       fail(409,'تغيّر القسم أو المسمى أو إصدار النموذج. حدّث السجل وافتح التقييم مجددًا.');
-     if(upgrade&&row.version===1&&Object.values(body.form.scores||{}).some(score=>score!=null))
-      fail(400,'احفظ التحويل إلى نموذج القسم أولًا ثم قيّم المعايير الجديدة.');
+     if(upgrade&&(Object.values(body.form.scores||{}).some(score=>score!=null)||Object.keys(body.form.notApplicable||{}).length))
+      fail(400,'احفظ التحويل إلى نموذج الوظيفة أولًا ثم قيّم البنود الجديدة.');
     }else if((body.form?.rubric||1)!==1)fail(400,'أكّد تحويل المسودة أولًا.');
     try{form=validateForm(body.form,a==='submit')}catch(e){fail(400,e.message)}
     if(a==='submit'){status='projects_review';signs={manager:stamp};note=''}
