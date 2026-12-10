@@ -1,3 +1,5 @@
+import {payrollAttendanceFromRecords} from '../lib/payroll-month-bridges.mjs';
+import {isFullyPaidLeave} from '../lib/paid-leave.mjs';
 import {managerPayrollScope} from '../lib/manager-payroll-scope.mjs';
 // @ts-nocheck
 import {saveEmployeeDelegations} from './employee-delegations.mjs';
@@ -1175,6 +1177,9 @@ if(mod==='payroll'&&decision==='approve'){
  if(next==='approved'&&u.role!=='admin'&&u.role!=='finance')throw Error('الاعتماد النهائي للمالية فقط');
 }
 if(mod==='leave'&&details.leave_type==='umrah'&&next!=='rejected'&&next!=='draft'){await assertUmrahAvailable(db,details.employee_id,old.id);details.leave_payment='paid';details.unpaid_days=0;details.balance_deducted=false;details.paid_days=0;}
+if(mod==='leave'&&next==='approved'&&isFullyPaidLeave(details.leave_type)){
+ Object.assign(details,{leave_payment:'paid',unpaid_days:0,paid_days:0,balance_deducted:false});
+}
 if(mod==='leave'&&next==='approved'&&details.leave_type==='annual'){
  const split=await calculateAnnualLeaveSplit(db,details.employee_id,old.company,Number(details.days||0));
  Object.assign(details,{paid_days:split.paid_days,unpaid_days:split.unpaid_days,leave_payment:split.leave_payment,balance_deducted:split.balance_deducted});
@@ -1187,10 +1192,40 @@ if(mod==='leave'&&current==='hr'&&JSON.parse(old.data).leave_type==='sick'&&next
  const used=await usedAnnualLeave(db,details.employee_id,old.company,restart);
  const charge=leaveBalanceCharge(details,restart);
  if(charge>available-used)throw Error('رصيد الإجازة غير كاف');
- balanceCondition=` AND (COALESCE((SELECT SUM(GREATEST(0,COALESCE(CAST(json_extract(data,'$.paid_days') AS NUMERIC),COALESCE(CAST(json_extract(data,'$.days') AS NUMERIC),0)-COALESCE(CAST(json_extract(data,'$.unpaid_days') AS NUMERIC),0)))) FROM records WHERE module='leave' AND status='approved' AND company=? AND json_extract(data,'$.employee_id')=? AND COALESCE(json_extract(data,'$._deleted'),'false') NOT IN ('true','1') AND COALESCE(json_extract(data,'$.balance_deducted'),CASE WHEN COALESCE(json_extract(data,'$.leave_type'),'annual')='annual' THEN 1 ELSE 0 END)=1 AND COALESCE(NULLIF(json_extract(data,'$.end'),''),?)>=?),0)+?<=?)`;
+ balanceCondition=` AND (COALESCE((SELECT SUM(GREATEST(0,COALESCE(CAST(json_extract(data,'$.paid_days') AS NUMERIC),COALESCE(CAST(json_extract(data,'$.days') AS NUMERIC),0)-COALESCE(CAST(json_extract(data,'$.unpaid_days') AS NUMERIC),0)))) FROM records WHERE module='leave' AND status='approved' AND company=? AND json_extract(data,'$.employee_id')=? AND COALESCE(json_extract(data,'$._deleted'),'false') NOT IN ('true','1') AND COALESCE(json_extract(data,'$.leave_type'),'annual') NOT IN ('sick','annual_personal_day') AND COALESCE(json_extract(data,'$.balance_deducted'),CASE WHEN COALESCE(json_extract(data,'$.leave_type'),'annual')='annual' THEN 1 ELSE 0 END)=1 AND COALESCE(NULLIF(json_extract(data,'$.end'),''),?)>=?),0)+?<=?)`;
  balanceArgs=[old.company,details.employee_id,restart,restart,charge,available];
 }}
-const result=await db.batch([db.prepare('UPDATE records SET status=?,data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=?'+balanceCondition).bind(next,JSON.stringify(details),now,mutation,old.id,old.revision,...balanceArgs),db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,old.id,'transition',now,JSON.stringify({from:current,to:next,note:String(body.note||'').slice(0,2000),...(mod==='advances'&&details.project_assignment_exception?{project_assignment_exception:details.project_assignment_exception}:{})}),old.id,mutation)]);if(!result[0].meta.changes)throw Error('تغير السجل أو الرصيد؛ حدّث الصفحة وأعد المحاولة');return json({ok:true});}
+const paidLeaveUpdates=[];
+if(mod==='leave'&&next==='approved'&&isFullyPaidLeave(details.leave_type)){
+ const attendanceRows=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns') AND json_extract(data,'$.employee_id')=?").bind(details.employee_id).all()).results.map(parse);
+ const afterApproval=attendanceRows.map(row=>row.id===old.id?{...row,status:next,data:details}:row);
+ const openRows=(await db.prepare(`SELECT p.id,p.data,p.revision FROM records p JOIN records b ON b.id=p.data::jsonb->>'batch_id'
+ WHERE p.module='payroll' AND b.module='payroll_batches' AND b.status IN ('draft','manager_review')
+ AND p.data::jsonb->>'employee_id'=? AND p.data::jsonb->>'month' BETWEEN ? AND ?`).bind(details.employee_id,details.start.slice(0,7),details.end.slice(0,7)).all()).results;
+ for(const row of openRows){
+  const d=JSON.parse(row.data);
+  if(d.excluded||!Number(d.absence_days))continue;
+  const after=payrollAttendanceFromRecords(afterApproval,details.employee_id,d.month);
+  const before=payrollAttendanceFromRecords(attendanceRows,details.employee_id,d.month);
+  const recorded=Number(d.return_absence_days??(d.return_to_work_at?d.absence_days:0));
+  const restore=Math.min(Number(d.absence_days),recorded-after.absence_days,before.absence_days-after.absence_days);
+  if(!(restore>0))continue;
+  const days=Number(d.absence_days)-restore;
+  const deduction=salaryAbsenceDeduction(d.salary,days);
+  const credit=Math.round((Number(d.absence_deduction)-deduction)*100)/100;
+  if(credit<0)continue;
+  const net=Math.round((Number(d.net)+credit)*100)/100;
+  const updated={...d,absence_days:days,absence_deduction:deduction,return_absence_days:recorded-restore,
+   return_payable_days:30-days,return_parts:after.return_parts,net,cash_amount:Math.round((net-Number(d.bank_amount||0))*100)/100,
+   split_confirmed:false,manager_reviewed:false,reviewed_by:null,reviewed_at:null,manager_reviewed_by:null,manager_reviewed_at:null};
+  // Guard the request and its payroll snapshot in the same transaction.
+  balanceCondition+=" AND EXISTS(SELECT 1 FROM records p JOIN records b ON b.id=p.data::jsonb->>'batch_id' WHERE p.id=? AND p.revision=? AND b.status IN ('draft','manager_review'))";
+  balanceArgs.push(row.id,row.revision);
+  paidLeaveUpdates.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(JSON.stringify(updated),now,mutation,row.id,row.revision,old.id,mutation));
+  paidLeaveUpdates.push(db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,row.id,'paid_leave_payroll_adjustment',now,JSON.stringify({leave_id:old.id,credited_days:restore,credited_amount:credit}),row.id,mutation));
+ }
+}
+const result=await db.batch([db.prepare('UPDATE records SET status=?,data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=?'+balanceCondition).bind(next,JSON.stringify(details),now,mutation,old.id,old.revision,...balanceArgs),...paidLeaveUpdates,db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,old.id,'transition',now,JSON.stringify({from:current,to:next,note:String(body.note||'').slice(0,2000),...(mod==='advances'&&details.project_assignment_exception?{project_assignment_exception:details.project_assignment_exception}:{})}),old.id,mutation)]);if(!result[0].meta.changes)throw Error('تغير السجل أو الرصيد؛ حدّث الصفحة وأعد المحاولة');return json({ok:true});}
 if(mod==='employees'&&['archive_employee','restore_employee'].includes(body.action)){
  if(!permission(u,mod,body.action==='restore_employee'?'edit':'delete'))throw Error('403');
  if(!permittedWrite(u,'employees')||!permission(u,'employees','edit')||!['admin','hr'].includes(u.role))throw Error('403');
@@ -1472,7 +1507,8 @@ if(mod==='returns'){
  if(!employeeRecord)throw Error('تعذر الوصول إلى سجل الموظف المرتبط بالإجازة');
  const employeeData=JSON.parse(employeeRecord.data||'{}');
  const currentPayrollMonth=String(data.actual_return||'').slice(0,7);
- const returnAttendance=returnPeriodAttendance(leaveData,data.actual_return,currentPayrollMonth);
+ const paidPeriods=(await db.prepare("SELECT data FROM records WHERE module='leave' AND status IN ('approved','finance','paid') AND json_extract(data,'$.employee_id')=? AND json_extract(data,'$.leave_type') IN ('sick','annual_personal_day')").bind(data.employee_id).all()).results.map(row=>JSON.parse(row.data)).filter(period=>!period._deleted);
+ const returnAttendance=returnPeriodAttendance(leaveData,data.actual_return,currentPayrollMonth,paidPeriods);
  if(!returnAttendance.valid)throw Error('لا يمكن احتساب المباشرة؛ تحقق من بداية الإجازة ونهايتها وتاريخ العودة الفعلي');
  const referenceSalary=Number(employeeData.salary||Number(employeeData.basic||0)+Number(employeeData.housing||0)+Number(employeeData.transport||0));
  const updatedLeave={...leaveData,return_record_id:id,return_status:'completed',actual_return:data.actual_return,return_recorded_at:now,return_recorded_by:u.email,return_last_updated_by:u.email,return_last_updated_at:now};
@@ -1506,14 +1542,23 @@ if(mod==='returns'){
    data.payroll_sync_status='excluded_needs_restore';returnPayrollSync.status='excluded_needs_restore';
   }else{
    const monthlySalary=Number(prior.basic||0)+Number(prior.housing||0)+Number(prior.transport||0);
-   const newAbsenceDeduction=salaryAbsenceDeduction(monthlySalary,attendance.absence_days);
-   const newNet=Math.round((monthlySalary+Number(prior.bonus||0)+Number(prior.extra_allowance||0)+Number(prior.overtime||0)-newAbsenceDeduction-Number(prior.advance_deduction||0)-Number(prior.deductions||0))*100)/100;
+   let payrollDays=attendance.absence_days;
+   let automaticDays=payrollDays;
+   if(isFullyPaidLeave(leaveData.leave_type)){
+    const history=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns') AND json_extract(data,'$.employee_id')=?").bind(data.employee_id).all()).results.map(parse);
+    const otherHistory=history.filter(r=>r.id!==id&&r.id!==returnLeaveRecord.id);
+    automaticDays=payrollAttendanceFromRecords([...otherHistory,{id:returnLeaveRecord.id,module:'leave',status:returnLeaveRecord.status,data:updatedLeave}],data.employee_id,month).absence_days;
+    const tracked=Number(prior.return_absence_days??(prior.return_to_work_at?prior.absence_days:0));
+    payrollDays=Math.min(30,automaticDays+Math.max(0,Number(prior.absence_days||0)-tracked));
+   }
+   const newAbsenceDeduction=salaryAbsenceDeduction(monthlySalary,payrollDays);
+   const newNet=Math.round((monthlySalary+Number(prior.bonus||0)+Number(prior.extra_allowance||0)+Number(prior.overtime||0)-newAbsenceDeduction-Number(prior.advance_deduction||0)-Number(prior.deductions||0)-Number(prior.scheduled_deduction||0))*100)/100;
    if(newNet<0)throw Error('الخصومات تتجاوز المستحق بعد المباشرة؛ يلزم تصحيح المسير');
    const bank=Math.max(0,Number(prior.bank_amount||0));
    const updated={...prior,employment_status:'active',return_to_work_at:data.actual_return,return_record_id:id,
     cost_project_id:employeeData.project_id||prior.project_id||'',
-    absence_days:attendance.absence_days,absence_deduction:newAbsenceDeduction,
-    return_payable_days:attendance.payable_days,return_unpaid_leave_days:attendance.unpaid_leave_days,
+    absence_days:payrollDays,return_absence_days:automaticDays,absence_deduction:newAbsenceDeduction,
+    return_payable_days:30-payrollDays,return_unpaid_leave_days:attendance.unpaid_leave_days,
     return_late_days:attendance.late_days,net:newNet,bank_amount:bank,cash_amount:Math.round(Math.max(0,newNet-bank)*100)/100,
     split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,
     reviewed_by:null,reviewed_at:null,
@@ -1652,4 +1697,4 @@ const stmt=old
   ?db.prepare(employeeInsertSql).bind(id,body.company,JSON.stringify(data),u.email,now,now,mutation)
   :db.prepare('INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
     .bind(id,mod,body.company,code,JSON.stringify(data),mod==='returns'?'completed':'draft',1,u.email,now,now,mutation);
-const result=await db.batch([...returnSyncUpdates,stmt,...linkedPayrollUpdates,db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,id,old?'update':'create',now,JSON.stringify({module:mod,company:body.company,leave_id:mod==='returns'?data.leave_id:undefined,actual_return:mod==='returns'?data.actual_return:undefined,return_payroll_sync:mod==='returns'?returnPayrollSync:undefined,salary_changed:salaryFieldsChanged,synced_payroll_count:synchronizedMonths.length,...(transferringEmployee?{transfer_from:old.company,transfer_to:body.company,historical_records_preserved:true,linked_account_review_required:linkedAccount}:{})}),id,mutation)]);if(returnSyncUpdates.some((_:any,i:number)=>!result[i]?.meta?.changes)||!result[returnSyncUpdates.length]?.meta?.changes||linkedPayrollUpdates.some((_:any,i:number)=>i%2===0&&!result[returnSyncUpdates.length+1+i]?.meta?.changes))throw Error('تغير سجل الإجازة أو المباشرة أثناء الحفظ؛ حدّث الصفحة وأعد المحاولة');return json({ok:true,id,...(mod==='employees'&&!old?{employee_code:result[0]?.results?.[0]?.code}:{}),payroll_synced:synchronizedMonths.length,return_payroll_sync:mod==='returns'?returnPayrollSync:undefined,company_transferred:transferringEmployee,linked_account_review_required:linkedAccount});}catch(e:any){return json({error:['401','403'].includes(e.message)?'غير مصرح':e.message?.includes('UNIQUE')?'الرقم أو السجل موجود مسبقًا':e.message||'تعذر الحفظ'},['401','403'].includes(e.message)?Number(e.message):400);}}
+const result=await db.batch([...returnSyncUpdates,stmt,...linkedPayrollUpdates,db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,id,old?'update':'create',now,JSON.stringify({module:mod,company:body.company,leave_id:mod==='returns'?data.leave_id:undefined,actual_return:mod==='returns'?data.actual_return:undefined,return_payroll_sync:mod==='returns'?returnPayrollSync:undefined,salary_changed:salaryFieldsChanged,synced_payroll_count:synchronizedMonths.length,...(transferringEmployee?{transfer_from:old.company,transfer_to:body.company,historical_records_preserved:true,linked_account_review_required:linkedAccount}:{})}),id,mutation)]);if(returnSyncUpdates.some((_:any,i:number)=>!result[i]?.meta?.changes)||!result[returnSyncUpdates.length]?.meta?.changes||linkedPayrollUpdates.some((_:any,i:number)=>i%2===0&&!result[returnSyncUpdates.length+1+i]?.meta?.changes))throw Error('تغير سجل الإجازة أو المباشرة أثناء الحفظ؛ حدّث الصفحة وأعد المحاولة');return json({ok:true,id,...(mod==='employees'&&!old?{employee_code:result[0]?.results?.[0]?.code}:{}),payroll_synced:synchronizedMonths.length,return_payroll_sync:mod==='returns'?returnPayrollSync:undefined,company_transferred:transferringEmployee,linked_account_review_required:linkedAccount});}catch(e:any){return json({error:['401','403'].includes(e.message)?'غير مصرح':e.constraint_name==='hr_personal_day_employee_year' || e.message?.includes('hr_personal_day_employee_year')?'يوجد طلب يوم شخصي لهذا الموظف في السنة الميلادية المحددة':e.message?.includes('UNIQUE')?'الرقم أو السجل موجود مسبقًا':e.message||'تعذر الحفظ'},['401','403'].includes(e.message)?Number(e.message):400);}}

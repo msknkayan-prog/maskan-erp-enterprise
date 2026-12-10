@@ -652,7 +652,7 @@ test('air conditioning department is selectable for employees and project manage
 test('payroll generation and manual enrollment use actual work company while preserving legal company',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const backend=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
- assert.match(backend,/all\.filter\(e=>!e\.data\._archived&&!e\.data\._deleted&&canonicalCompany\(e\.data\.working_company\|\|e\.company\)===co/);
+ assert.match(backend,/all\.filter\(e=>canonicalCompany\(e\.data\.working_company\|\|e\.company\)===co&&eligibleForPayroll\(e,paidEmployeeIds\)/);
  assert.match(backend,/source_company:e\.company,working_company:co/);
  assert.match(backend,/canonicalCompany\(d\.working_company\|\|original\.company\)!==batch\.company/);
  assert.match(backend,/source_company:original\.company,working_company:batch\.company/);
@@ -1043,7 +1043,7 @@ test('project serial numbers are generated on server and kept immutable on edit'
 
 test('inactive employees do not appear in current payroll preview or draft roster',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- assert.match(ui,/const payrollEmployees=rows\.filter\(r=>r\.module==='employees'.*\['active','نشط','على رأس العمل','علي راس العمل'\]/);
+ assert.match(ui,/const payrollEmployees=rows\.filter\(r=>r\.module==='employees'.*eligibleForPayroll\(r,paidEmployeeIds\)/);
  assert.match(ui,/const payrollEmployeeIsActive=id=>/);
  assert.match(ui,/const visibleCyclePayroll=cyclePayroll\.filter\(r=>visibleCycleIds\.has\(r\.data\?\.batch_id\)&&cycleRowShouldShow\(r\)\)/);
  assert.match(ui,/const cycleRowShouldShow=row=>\{[^\n]*\(batch\?\.status==='paid'\|\|payrollEmployeeIsActive\(row\.data\?\.employee_id\)\)/);
@@ -1056,7 +1056,7 @@ test('server blocks payroll approval and payment for inactive included employees
  assert.match(server,/\['submit','managers_approve','projects_approve','finance_pay','admin_approve','finance_approve'\]\.includes\(action\)/);
  assert.match(server,/SELECT id,company,data FROM records WHERE module='employees'/);
  assert.match(server,/if\(invalid\)throw Error\('يوجد موظف غير نشط في المسير/);
- assert.match(server,/if\(d\._archived\|\|d\._deleted\|\|!\['active','نشط','على رأس العمل','علي راس العمل'\]\.includes\(status\)\)throw Error\('لا يمكن إدراج موظف غير نشط/);
+ assert.match(server,/if\(!eligibleForPayroll\(original,paidEmployeeIds\)\)throw Error\('لا يمكن إدراج موظف غير نشط/);
 });
 
 test('project manager directory appears as separate management module and requires active project manager account',async()=>{
@@ -2451,7 +2451,7 @@ test('return save computes payroll attendance in its own transaction and suggest
  assert.ok(start>0&&end>start);
  const block=backend.slice(start,end);
  assert.match(block,/const currentPayrollMonth=String\(data.actual_return/);
- assert.match(block,/const returnAttendance=returnPeriodAttendance\(leaveData,data.actual_return,currentPayrollMonth\)/);
+ assert.match(block,/const returnAttendance=returnPeriodAttendance\(leaveData,data.actual_return,currentPayrollMonth,paidPeriods\)/);
  assert.match(block,/const referenceSalary=Number\(employeeData.salary/);
  assert.match(block,/returnSyncUpdates.push\(db.prepare/);
  assert.match(ui,/actual_return:expected&&expected<=today\?expected:''/);
@@ -3209,5 +3209,57 @@ test('manager payroll rows, batch counts and scheduled deductions follow the emp
   assert.equal(permittedWrite(member,'scheduled_deductions'),false);
   for(const action of ['create','edit','approve','delete'])assert.equal(permission(member,'scheduled_deductions',action),false);
   assert.equal(permission({...member,role:'admin'},'scheduled_deductions','edit'),true);
+ }
+});
+
+test('personal day and sick leave preserve annual balance and wages in both rule sets',async()=>{
+ const client=await import('../lib/modules.mjs'),server=await import('../backend/modules.mjs');
+ for(const rules of [client,server]){
+  for(const leave_type of ['annual_personal_day','sick']){
+   const data={employee_id:'A',leave_type,start:'2026-12-31',end:'2026-12-31',days:1,leave_payment:'unpaid',unpaid_days:1};
+   const normalized=rules.normalize('leave',{company:companies[0],data});
+   assert.equal(normalized.leave_payment,'paid');
+   assert.equal(normalized.unpaid_days,0);
+   assert.equal(normalized.balance_deducted,false);
+   assert.equal(rules.leaveBalanceCharge({...data,paid_days:1,balance_deducted:true}),0);
+   const nextYear={...data,end:'2027-01-01',days:2};
+   if(leave_type==='annual_personal_day'){
+    assert.throws(()=>rules.normalize('leave',{company:companies[0],data:nextYear}));
+   }else{
+    assert.equal(rules.normalize('leave',{company:companies[0],data:nextYear}).days,2);
+   }
+  }
+ }
+});
+
+test('approved paid leave keeps the employee on payroll only for covered months',async()=>{
+ const {approvedPaidLeaves,eligibleForPayroll}=await import('../lib/paid-leave.mjs');
+ const employee={id:'A',data:{employment_status:'on_leave'}};
+ for(const leave_type of ['annual_personal_day','sick']){
+  const data={employee_id:'A',leave_type,start:'2026-12-31',end:leave_type==='sick'?'2027-01-02':'2026-12-31'};
+  const row={module:'leave',status:'approved',data};
+  const ids=(rows,month)=>new Set(approvedPaidLeaves(rows,month).map(r=>r.data.employee_id));
+  const eligible=ids([row],'2026-12');
+  assert.equal(eligibleForPayroll(employee,eligible),true);
+  assert.equal(eligibleForPayroll(employee,ids([row],'2027-01')),leave_type==='sick');
+  for(const status of ['draft','hr','rejected','cancelled']){
+   assert.equal(eligibleForPayroll(employee,ids([{...row,status}],'2026-12')),false);
+  }
+  for(const entry of [{...employee,id:'B'},{...employee,data:{employment_status:'inactive'}},{...employee,data:{...employee.data,_archived:true}}]){
+   assert.equal(eligibleForPayroll(entry,eligible),false);
+  }
+  assert.equal(eligibleForPayroll(employee,ids([{...row,data:{...data,_deleted:true}}],'2026-12')),false);
+ }
+});
+
+test('payroll excludes approved paid days even when an earlier return overlaps them',async()=>{
+ const {payrollAttendanceForSalary}=await import('../lib/payroll-month-bridges.mjs');
+ const earlier={module:'leave',id:'earlier',status:'approved',data:{employee_id:'A',leave_type:'annual',start:'2026-12-24',end:'2026-12-25',actual_return:'2026-12-30'}};
+ for(const leave_type of ['annual_personal_day','sick']){
+  const paid={module:'leave',id:'paid',status:'approved',data:{employee_id:'A',leave_type,start:'2026-12-26',end:'2026-12-26',actual_return:'2026-12-27',leave_payment:'unpaid',unpaid_days:1}};
+  const wages=rows=>payrollAttendanceForSalary(rows,'A','2026-12',6000).absence_deduction;
+  assert.equal(wages([paid]),0);
+  assert.equal(wages([earlier,paid]),600);
+  assert.equal(wages([earlier,{...paid,status:'rejected'}]),800);
  }
 });

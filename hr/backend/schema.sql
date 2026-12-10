@@ -122,3 +122,8 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION hr.repayment_limit() FROM PUBLIC,anon,authenticated;
 CREATE TRIGGER repayment_limit BEFORE INSERT OR UPDATE OF data ON hr.records FOR EACH ROW EXECUTE FUNCTION hr.repayment_limit();
+
+CREATE UNIQUE INDEX hr_personal_day_employee_year
+ ON hr.records ((data::jsonb->>'employee_id'), (left(data::jsonb->>'start',4)))
+ WHERE module='leave' AND data::jsonb->>'leave_type'='annual_personal_day'
+ AND status NOT IN ('rejected','cancelled') AND coalesce(data::jsonb->>'_deleted','false') NOT IN ('true','1');

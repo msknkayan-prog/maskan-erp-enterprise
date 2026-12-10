@@ -1,15 +1,23 @@
+import {isFullyPaidLeave} from './paid-leave.mjs';
 // Shared Saudi monthly-payroll absence arithmetic.
 // Days of approved paid leave are never converted to unpaid absence.
 const dateMs=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||''))?Date.parse(value+'T00:00:00Z'):NaN;
 const DAY=86400000;
 export const salaryAbsenceDeduction=(salary,days)=>Math.round(Math.max(0,Number(salary||0))*Math.max(0,Number(days||0))/30*100)/100;
-export function returnPeriodAttendance(leave,actualReturn,month){
+export function returnPeriodAttendance(leave,actualReturn,month,paidPeriods=[]){
  const start=dateMs(leave?.start),end=dateMs(leave?.end),back=dateMs(actualReturn),from=dateMs(month+'-01');
  const y=Number(String(month).slice(0,4)),m=Number(String(month).slice(5,7));
  if(!Number.isFinite(start)||!Number.isFinite(end)||!Number.isFinite(back)||!Number.isFinite(from)||m<1||m>12||end<start||back<start)return {absence_days:0,payable_days:30,unpaid_leave_days:0,late_days:0,valid:false};
  const until=Date.UTC(y,m,1);
- const overlap=(a,b)=>Math.max(0,Math.ceil((Math.min(b,until)-Math.max(a,from))/DAY));
- const unpaid=leave?.leave_type==='unpaid'||leave?.leave_payment==='unpaid'
+ const overlap=(a,b)=>{
+  let count=0;
+  for(let t=Math.max(a,from);t<Math.min(b,until);t+=DAY){
+   const date=new Date(t).toISOString().slice(0,10);
+   if(!paidPeriods.some(period=>period.start<=date&&date<=period.end))count++;
+  }
+  return count;
+ };
+ const unpaid=isFullyPaidLeave(leave?.leave_type)?0:leave?.leave_type==='unpaid'||leave?.leave_payment==='unpaid'
   ?Math.ceil((end-start)/DAY)+1
   :Math.min(Math.max(0,Number(leave?.unpaid_days||0)),Math.ceil((end-start)/DAY)+1);
  // Mixed annual leave: the explicitly unpaid tail of the approved request is deductible.
