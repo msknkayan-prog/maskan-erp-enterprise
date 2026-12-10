@@ -1,7 +1,34 @@
 import {departmentNames,jobContext,reviewDepartment} from './department-review.mjs';
 // Version 1 is immutable so historical evaluations keep their original criteria and weights.
 export const profiles={site:'التنفيذ والإشراف الميداني',technical:'المكتب الفني والهندسة',office:'الوظائف الإدارية والمساندة'};
-export const stages={new:'لم يبدأ',draft:'مسودة',hr_review:'بانتظار مراجعة شؤون الموظفين',gm_review:'بانتظار اعتماد المدير العام',approved:'معتمد'};
+export const stages={new:'لم يبدأ',draft:'مسودة',projects_review:'بانتظار اعتماد إدارة المشاريع',approved:'معتمد'};
+// Pending records from the earlier HR/GM route enter the same projects inbox.
+export function reviewState(state){
+ return ['hr_review','gm_review'].includes(state)?'projects_review':state;
+}
+export function reviewWorkflowRights(user,employeeId,assigned,review,can){
+ const state=reviewState(review?.status);
+ const own=user.employee_id===employeeId;
+ const edit=!own&&can.edit&&(!state?can.create:state==='draft');
+ const sender=review?.endorsements?.manager;
+ const sentByUser=sender?.actor_id
+  ?sender.actor_id===user.userId
+  :Boolean(sender?.name&&[user.username,user.displayName,user.email].includes(sender.name));
+ return {
+  edit,
+  submit:edit&&assigned&&['project_manager','projects_director'].includes(user.role),
+  projects:state==='projects_review'&&!own&&!sentByUser&&user.role==='projects_director'&&can.approve,
+  print:can.print
+ };
+}
+const staffSigners=[['employee','اطّلاع الموظف'],['manager','تقييم المدير المسؤول']];
+export function reviewSigners(review){
+ const signed=review?.endorsements||{};
+ if(review?.status==='approved'&&!signed.projects)return [...staffSigners,['hr','مراجعة شؤون الموظفين'],['gm','اعتماد المدير العام']];
+ const signers=[...staffSigners];
+ if(signed.hr)signers.push(['hr','مراجعة شؤون الموظفين السابقة']);
+ return [...signers,['projects','الاعتماد النهائي · إدارة المشاريع']];
+}
 export const scale=['','يحتاج إلى تحسين جوهري','دون المتوقع','يحقق التوقعات','يتجاوز التوقعات','أداء متميز'];
 const technical=[
  ['quality','جودة المخرجات',20,'مطابقة الأعمال للمخططات والمواصفات وتقليل إعادة التنفيذ.','دقة المخططات والحصر والمستندات المعتمدة وتقليل المراجعات التصحيحية.','دقة المعاملات والسجلات واكتمالها من أول مراجعة.'],

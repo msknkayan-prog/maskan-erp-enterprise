@@ -152,7 +152,7 @@ CREATE TABLE hr.performance_reviews (
  company text NOT NULL,
  version integer NOT NULL DEFAULT 1 CHECK (version IN (1,2)),
  revision integer NOT NULL DEFAULT 1 CHECK (revision>0),
- status text NOT NULL CHECK (status IN ('draft','hr_review','gm_review','approved')),
+ status text NOT NULL CHECK (status IN ('draft','projects_review','hr_review','gm_review','approved')),
  snapshot jsonb NOT NULL,
  form jsonb NOT NULL,
  endorsements jsonb NOT NULL DEFAULT '{}'::jsonb,

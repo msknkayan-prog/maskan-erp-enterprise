@@ -3383,3 +3383,22 @@ test('department reviews use the employee department, title and actual duties wh
  assert.match(first('mep','سباك'),/الصرف/);assert.notEqual(first('hvac','مشرف'),first('hvac','فني تكييف'));
  assert.ok(!('duties' in fieldsFor({profile:'technical'})));assert.match(criteria('technical')[0].guide,/حصر/);
 });
+
+test('assigned managers send reviews to projects management for a separate final signature',async()=>{
+ const {reviewWorkflowRights:actions,reviewState,reviewSigners}=await import('../lib/performance-review.mjs');
+ const can={edit:true,approve:true,create:true,print:true};
+ const manager={role:'project_manager',userId:'manager',employee_id:'manager-employee'},director={role:'projects_director',userId:'director'};
+ const sent={status:'projects_review',endorsements:{manager:{name:'Project Manager',actor_id:manager.userId}}};
+ assert.equal(actions(manager,'worker',true,null,can).submit,true);
+ assert.equal(actions(manager,'worker',false,null,can).submit,false);
+ assert.equal(actions(manager,'manager-employee',true,null,can).submit,false);
+ for(const role of ['project_manager','admin','hr'])assert.equal(actions({role},'worker',true,sent,can).projects,false);
+ assert.equal(actions(director,'worker',false,sent,can).projects,true);
+ assert.equal(actions(director,'worker',false,sent,{...can,approve:false}).projects,false);
+ assert.equal(actions({...manager,role:'projects_director'},'worker',true,sent,can).projects,false);
+ assert.equal(actions({...director,employee_id:'worker'},'worker',false,sent,can).projects,false);
+ assert.equal(actions(director,'worker',false,{...sent,status:'approved'},can).projects,false);
+ for(const state of ['hr_review','gm_review'])assert.equal(reviewState(state),'projects_review');
+ assert.deepEqual(reviewSigners(null).map(s=>s[0]),['employee','manager','projects']);
+ assert.deepEqual(reviewSigners({status:'approved',endorsements:{gm:{}}}).map(s=>s[0]),['employee','manager','hr','gm']);
+});

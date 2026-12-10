@@ -220,3 +220,4 @@
  .workspace-skip {display:none!important}
  .review-sheet-window .performance-paper .review-paper-plan .paper-data-table td {height:11mm!important}
 }
+.performance-paper .review-signer-grid>div:last-child:nth-child(odd) {grid-column:1/-1}
