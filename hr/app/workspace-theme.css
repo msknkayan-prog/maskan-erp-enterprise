@@ -111,3 +111,35 @@
   .app .executive-dashboard>.panel {box-sizing:border-box;min-width:0;max-width:100%}
   .app .executive-dashboard .table-wrap {min-width:0}
 }
+@media screen {
+  .app .page-heading .workspace-term {display:block;width:fit-content;margin-top:2px;color:var(--hr-muted);font:550 12px/1.4 system-ui,sans-serif!important;letter-spacing:.02em}
+  .app .overview-heading .workspace-term {color:#e6dcc1}
+  .app .form-grid label .admin-field-term {display:inline-block;width:fit-content;margin-inline:4px;color:var(--hr-muted);font:500 11px/1.4 system-ui,sans-serif!important}
+  .app .dashboard-follow-up {padding:clamp(12px,2vw,20px)}
+  .follow-up-heading,.follow-up-options,.follow-up-options button,.follow-up-list li>button {display:flex;align-items:center;gap:8px}
+  .follow-up-heading {justify-content:space-between;flex-wrap:wrap}
+  .follow-up-heading h2 {color:var(--hr-ink);margin:0}
+  .follow-up-heading small,.follow-up-record small,.follow-up-date {color:var(--hr-muted)}
+  .follow-up-options {margin-block:14px 8px;flex-wrap:wrap;gap:6px}
+  .app .follow-up-options button {min-height:39px;box-shadow:none;padding:5px 11px;color:#3d4e44;background:#fff;border:1px solid var(--hr-line);border-radius:8px}
+  .app .follow-up-options button[aria-pressed=true] {background:#25483a!important;border-color:#25483a!important;color:#fff!important}
+  .follow-up-options button b {padding-inline:5px;min-width:21px;background:#edf1ed;color:#33483c;border-radius:5px;text-align:center}
+  .follow-up-description {margin:6px 0 12px;color:var(--hr-muted)}
+  .follow-up-list {list-style:none;margin:0;padding:0}
+  .follow-up-list li {display:grid;grid-template-columns:minmax(8em,1fr) auto minmax(8em,auto) auto;align-items:center;gap:8px 14px;border-block-start:1px solid var(--hr-line);padding-block:9px}
+  .follow-up-record {display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}
+  .follow-up-date {grid-column:3}
+  .follow-up-date time {display:inline-block;font-variant-numeric:tabular-nums;color:#36493e}
+  .app .follow-up-state {width:fit-content;padding:2px 7px;border-radius:5px;background:#eef3ef;color:#345b45;font-size:12px!important}
+  .app .follow-up-state.urgent {color:#863e2e;background:#f9eee8}
+  .app .follow-up-list li>button {grid-column:4;background:#fff;border:1px solid var(--hr-line);padding:6px 10px;color:var(--hr-pine);min-height:36px;justify-content:center}
+  .follow-up-empty {background:#f4f7f4;color:#41584a;padding:12px;border-radius:8px;margin:8px 0 0}
+  .follow-up-more {margin-top:8px}
+}
+@media screen and (max-width:720px) {
+  .app .follow-up-options button {flex:1 1 auto;justify-content:center}
+  .follow-up-list li {grid-template-columns:minmax(0,1fr) auto;gap:6px;padding-block:10px}
+  .follow-up-record,.follow-up-date {grid-column:1}
+  .follow-up-state,.app .follow-up-list li>button {grid-column:2;justify-self:end}
+  .follow-up-date,.app .follow-up-list li>button {grid-row:2}
+}

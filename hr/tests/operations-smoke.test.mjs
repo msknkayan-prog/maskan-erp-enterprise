@@ -2613,7 +2613,8 @@ test('Dashboard navigation and compact executive layout do not expose recent act
  assert.match(ui,/aria-current=\{i.active\?'page':undefined\}/);
  assert.match(ui,/البحث في التبويبات المتاحة/);
  assert.match(ui,/allowed\.filter\(k=>modules\[k\]\.group===g/);
- assert.match(ui,/overview:'Dashboard \| لوحة المؤشرات'/);
+ assert.match(ui,/overview:'لوحة المؤشرات'/);
+ assert.match(ui,/className="workspace-term" lang="en" dir="ltr"/);
  assert.match(dashboard,/dashboard-company-summary/);
  assert.match(dashboard,/ملخص الشركات/);
  assert.match(dashboard,/الملخص التنفيذي/);
@@ -3324,4 +3325,23 @@ test('HR writing assistant shares only the selected letter facts and requires a 
  assert.equal(draftKindFor('resignations','handover'),'comment');
  assert.equal(isDraftField('address'),false);
  assert.equal(isDraftField('deduction_reason'),true);
+});
+
+test('health insurance follow-up counts expiry through day 30 and respects the live employee register',async()=>{
+ const {insuranceRenewals}=await import('../lib/dashboard-follow-up.mjs');
+ const employee=(id,date,extra={})=>({id,module:'employees',data:{health_insurance_expiry:date,...extra}});
+ const rows=[employee('far','2027-01-10'),employee('limit','2027-01-09'),employee('past','2026-12-08'),employee('today','2026-12-10'),
+  employee('bad','2026-11-31'),employee('blank',''),employee('archived','2026-12-08',{_archived:true}),
+  employee('inactive','2026-12-08',{employment_status:'inactive'}),{...employee('outside','2026-12-08'),in_manager_register:false}];
+ assert.deepEqual(insuranceRenewals(rows,'2026-12-10').map(e=>[e.row.id,e.days]),[['past',-2],['today',0],['limit',30]]);
+});
+
+test('return follow-up includes overdue and seven-day expected returns, excluding closed or unapproved leave',async()=>{
+ const {upcomingReturns}=await import('../lib/dashboard-follow-up.mjs');
+ const leave=(id,end,status='approved',data={})=>({module:'leave',id,status,company:'A',data:{employee_id:'e',end,...data}});
+ const rows=[leave('legacy','2026-12-07','finance'),leave('due','2026-12-09'),leave('week','2026-12-16'),leave('later','2026-12-17'),
+  leave('closed','2026-12-08'),{module:'returns',id:'r',company:'A',data:{leave_id:'closed',actual_return:'2026-12-09'}},
+  leave('linked','2026-12-06','paid',{return_record_id:'r2'}),leave('waiting','2026-12-08','hr'),leave('archived','2026-12-08','approved',{_archived:true}),
+  leave('override','2026-12-03','paid',{expected_return:'2026-12-15'}),leave('no-day','')];
+ assert.deepEqual(upcomingReturns(rows,'2026-12-10').map(e=>[e.row.id,e.days]),[['legacy',-2],['due',0],['override',5],['week',7]]);
 });

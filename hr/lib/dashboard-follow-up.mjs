@@ -1,0 +1,38 @@
+import {iqamaAlert} from './iqama-expiry.mjs';
+import {leaveNextDate} from './modules.mjs';
+import {returnToWorkRegister} from './return-to-work.mjs';
+
+export const workspaceTerms = {
+  overview:'HR Dashboard', employees:'Employee Directory', leave:'Leave Requests',
+  returns:'Return to Work', advances:'Salary Advances', resignations:'Resignations',
+  payroll:'Payroll', payroll_batches:'Payroll Batches', pending_requests:'Pending Requests',
+  leave_dues:'Leave Entitlements', projects:'Projects & Cost Centers', settlements:'Final Settlements',
+  general_delegation:'Delegation of Authority', members:'Access Management', audit:'Audit Trail',
+  work_suspensions:'Work Suspensions', client_finance:'Contracts & Receivables'
+};
+
+export const fieldTerms = {
+  employees:{department:'Department',job:'Job Title',manager:'Line Manager'},
+  leave:{leave_type:'Leave Type'},
+  advances:{amount:'Advance Amount',installments:'Number of Installments'},
+  resignations:{last_day:'Proposed Last Working Day'}
+};
+
+export function insuranceRenewals(employees, today) {
+  return employees.filter(row=>row.module==='employees' && row.in_manager_register!==false && !row.data?._archived && !row.data?._deleted &&
+    !['inactive','غير نشط'].includes(row.data?.employment_status||row.data?.employee_status))
+    .map(row=>({row,date:row.data?.health_insurance_expiry,days:iqamaAlert(row.data?.health_insurance_expiry,today).days}))
+    .filter(item=>item.days<=30)
+    .sort((a,b)=>a.days-b.days || String(a.row.id).localeCompare(String(b.row.id)));
+}
+
+export function upcomingReturns(records, today) {
+  const current=records.filter(row=>!row.data?._archived && !row.data?._deleted);
+  return returnToWorkRegister(current).filter(({leave,returnRecord,completed})=>!completed && (returnRecord || !leave.data.return_record_id) && leave.data.return_status!=='completed')
+    .map(({leave})=>{
+      const date=leave.data.expected_return || leaveNextDate(leave.data.end);
+      return {row:leave,date,days:iqamaAlert(date,today).days};
+    })
+    .filter(item=>item.days<=7)
+    .sort((a,b)=>a.days-b.days || String(a.row.id).localeCompare(String(b.row.id)));
+}
