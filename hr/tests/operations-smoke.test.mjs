@@ -3307,3 +3307,21 @@ test('acting for the general manager is scoped to the selected account and comma
  assert.equal(result[1],deputy);
  assert.equal(operationalActor(deputy),deputy);
 });
+
+test('HR writing assistant shares only the selected letter facts and requires a factual basis',async()=>{
+ const {draftFacts,validDraft,draftKindFor,isDraftField,generationInput}=await import('../lib/hr-draft.mjs');
+ const record={amount:750,installments:3,start:'2026-12-12',end:'2026-12-13',leave_type:'sick',date:'2026-12-10',last_day:'2026-12-31',employee_id:'private-id',name:'private-name',salary:9999,medical_report:'private-report'};
+ for(const kind of ['leave','advances','resignations','work_suspensions','comment']){
+  const facts=draftFacts(kind,record);
+  assert.doesNotMatch(facts,/private|9999/);
+  const input={kind,label:'حقل',instructions:'',original:'',facts};
+  assert.equal(validDraft(input),['leave','advances','resignations'].includes(kind));
+  assert.equal(validDraft({...input,instructions:'سبب كتبه المستخدم'}),true);
+  assert.equal(validDraft({...input,original:'x'.repeat(5001)}),false);
+  assert.equal(validDraft({...input,kind:'unknown'}),false);
+  assert.equal(generationInput({...input,instructions:'تعليمات'})[1].role,'user');
+ }
+ assert.equal(draftKindFor('resignations','handover'),'comment');
+ assert.equal(isDraftField('address'),false);
+ assert.equal(isDraftField('deduction_reason'),true);
+});

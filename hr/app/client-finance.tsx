@@ -1,5 +1,6 @@
 // @ts-nocheck
 'use client';
+import {DraftField} from './draft-field';
 import {installSinglePagePrint} from '../lib/single-page-print.mjs';
 import {useEffect,useMemo,useState} from 'react';
 import {companyLogoPath,companyOfficialName} from '../lib/company-brand.mjs';
@@ -414,7 +415,7 @@ const deleteAttachedContract=async(doc)=>{
      ['customer_vat_no','الرقم الضريبي للعميل','text'],['site_location','موقع المشروع','text'],
      ['contract_subject','وصف نطاق الأعمال','text'],['client_reference','المرجع لدى العميل','text'],
      ['retention_percent','نسبة حجز الضمان %','number'],['notes','ملاحظات العقد','text']
-   ].map(([key,label,type])=><label key={key}>{label}<input type={type} required={['customer','project_name','project_manager','start_date','end_date'].includes(key)} min={type==='number'?0:undefined} max={['retention_percent','vat_rate'].includes(key)?100:undefined} step={type==='number'?'.01':undefined} value={editContract[key]??''} onChange={e=>setEditContract({...editContract,[key]:e.target.value})}/></label>)}
+    ].map(([key,label,type])=>key==='notes'||key==='contract_subject'?<DraftField key={key} label={label} value={editContract[key]||''} onChange={value=>setEditContract(p=>({...p,[key]:value}))}/>:<label key={key}>{label}<input type={type} required={['customer','project_name','project_manager','start_date','end_date'].includes(key)} min={type==='number'?0:undefined} max={['retention_percent','vat_rate'].includes(key)?100:undefined} step={type==='number'?'.01':undefined} value={editContract[key]??''} onChange={e=>setEditContract({...editContract,[key]:e.target.value})}/></label>)}
    <label>نوع العقد<select value={editContract.contract_type} onChange={e=>setEditContract({...editContract,contract_type:e.target.value})}>{kinds.map(k=><option key={k}>{k}</option>)}</select></label>
    <label>حالة العقد<select value={editContract.contract_status} onChange={e=>setEditContract({...editContract,contract_status:e.target.value})}><option value="active">ساري</option><option value="completed">مكتمل</option><option value="suspended">متوقف</option></select></label>
    <div className="cf-full cf-preview">مدة تنفيذ المشروع: <b>{durationLabel(editContract.start_date,editContract.end_date)}</b> · تاريخ توقيع العقد: <b>{editContract.signed_date||'—'}</b></div><div className="cf-full cf-preview">الإجمالي المتوقع شامل الضريبة: <b>{money(n(editContract.base_ex_vat)*(1+n(editContract.vat_rate)/100))} ر.س</b></div>
@@ -428,6 +429,6 @@ const deleteAttachedContract=async(doc)=>{
 <label>موقع المشروع<input value={contract.site_location} onChange={e=>setContract({...contract,site_location:e.target.value})}/></label>
 <label>نسبة حجز الضمان %<input type="number" min="0" max="100" step=".01" value={contract.retention_percent} onChange={e=>setContract({...contract,retention_percent:e.target.value})}/></label>
 <label className="cf-full">وصف نطاق العقد<input value={contract.contract_subject} onChange={e=>setContract({...contract,contract_subject:e.target.value})}/></label>
-<label className="cf-full">إرفاق العقد الأصلي (PDF أو صورة)<input type="file" accept=".pdf,.png,.jpg,.jpeg" onChange={e=>setInitialContractFile(e.target.files?.[0]||null)}/></label><label className="cf-full">ملاحظات العقد<textarea value={contract.notes} onChange={e=>setContract({...contract,notes:e.target.value})}/></label><button className="cf-primary" disabled={busy}>حفظ العقد</button></form></div></div>}
+<label className="cf-full">إرفاق العقد الأصلي (PDF أو صورة)<input type="file" accept=".pdf,.png,.jpg,.jpeg" onChange={e=>setInitialContractFile(e.target.files?.[0]||null)}/></label><DraftField className="cf-full" label="ملاحظات العقد" value={contract.notes} onChange={value=>setContract(p=>({...p,notes:value}))}/><button className="cf-primary" disabled={busy}>حفظ العقد</button></form></div></div>}
  </section>;
 }

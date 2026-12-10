@@ -31,7 +31,7 @@ export async function POST(request:Request){
    const local=()=>reply({text:fallback,financial,notice:'تم ملء الخطاب من سجل الموظف بالقالب المعتمد لتعذّر الصياغة الآلية.'});
    if(!key)return local();
    try{
-    const model=await fetch('https://ai-gateway.vercel.sh/v1/responses',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},signal:AbortSignal.timeout(14000),body:JSON.stringify({model:process.env.CONTRACT_AI_MODEL||'google/gemini-3-flash',store:false,max_output_tokens:650,input:[{role:'system',content:'اكتب خطاب إيقاف عربي رسمي موجز وفق التعليمات. أعد فقرتين إحداهما توجّه الموظف للتنسيق مع مديره لتسليم الأعمال والعهد إن وجدت، والثانية خاتمة شكر. الاسم والتواريخ والبيانات المالية ستضاف آلياً. لا تضف أسماء أو تواريخ أو أحكاماً قانونية أو مالية أو إنهاء خدمة.'},{role:'user',content:instructions||'انتهاء فترة التجربة؛ يرجى صياغة بند التسليم والخاتمة.'}]})});
+    const model=await fetch('https://ai-gateway.vercel.sh/v1/responses',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},signal:AbortSignal.timeout(14000),body:JSON.stringify({model:process.env.HR_DRAFT_MODEL||'google/gemini-2.5-flash-lite',store:false,max_output_tokens:650,input:[{role:'system',content:'اكتب خطاب إيقاف عربي رسمي موجز وفق التعليمات. أعد فقرتين إحداهما توجّه الموظف للتنسيق مع مديره لتسليم الأعمال والعهد إن وجدت، والثانية خاتمة شكر. الاسم والتواريخ والبيانات المالية ستضاف آلياً. لا تضف أسماء أو تواريخ أو أحكاماً قانونية أو مالية أو إنهاء خدمة.'},{role:'user',content:instructions||'انتهاء فترة التجربة؛ يرجى صياغة بند التسليم والخاتمة.'}]})});
     if(!model.ok)return local();
     const generated=await model.json();
     const body=String(generated.output_text||generated.output?.flatMap((o:any)=>(o.content||[]).filter((c:any)=>c.type==='output_text').map((c:any)=>c.text)).join(' ')||'').trim();
@@ -42,7 +42,7 @@ export async function POST(request:Request){
   if(!key)return reply({error:'خدمة الصياغة غير مهيأة'},503);
 
   const response=await fetch('https://ai-gateway.vercel.sh/v1/responses',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},signal:AbortSignal.timeout(18000),body:JSON.stringify({
-   model:process.env.CONTRACT_AI_MODEL||'google/gemini-3-flash',store:false,max_output_tokens:instructions?850:240,
+   model:process.env.HR_DRAFT_MODEL||'google/gemini-2.5-flash-lite',store:false,max_output_tokens:instructions?850:240,
    input:[{role:'system',content:instructions?'اكتب متن خطاب إيقاف رسمي موجّه إلى الموظف في فقرات عربية قصيرة وفق التعليمات والسبب المرفقين. استخدم فقط الوقائع المقدمة. لا تخترع أسماء أو تواريخ أو سنداً نظامياً أو مستحقات أو عقوبات. لا تضف ترويسة أو تحية أو توقيعاً لأن النموذج يضيفها. أعد نص الخطاب فقط.':'أعد صياغة السبب المحدد في جملة إدارية عربية موجزة ومحايدة لحقل سبب الإيقاف. التزم حصراً بالوقائع الواردة. لا تقرر إيقاف الموظف ولا تضف اتهاماً أو مادة نظامية أو مرجعاً أو تاريخاً أو حكماً على الأجر أو الاستحقاق. أعد الجملة وحدها.'},{role:'user',content:[selected?.draft,instructions].filter(Boolean).join('\n')}]
   })});
   if(!response.ok)return reply({error:'تعذّر اتصال خدمة الصياغة'},502);

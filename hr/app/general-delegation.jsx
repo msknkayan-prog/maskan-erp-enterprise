@@ -1,4 +1,5 @@
 'use client';
+import {DraftField} from './draft-field';
 import {useCallback,useEffect,useRef,useState} from 'react';
 
 const states={active:'سارٍ',scheduled:'مجدول',ended:'انتهى',revoked:'ملغى',unavailable:'متوقف'};
@@ -72,7 +73,7 @@ export default function GeneralDelegation(){
   {approvalGrant&&<section className="panel"><h2>طلبات تنتظر اعتمادك بالنيابة</h2>{!view.approvals.length?<p>لا توجد طلبات بانتظار الاعتماد.</p>:view.approvals.map(r=>{
    const decide=decision=>act({action:'execute',grant_id:approvalGrant.id,operation:'decision',target:r.id,revision:r.revision,decision,note:note[r.id]||''},'تم تسجيل القرار باسمك نيابةً عن المدير العام');
    return <article key={r.id}><h3>{types[r.module]} · {r.name||r.company}</h3><p>{[r.company,r.code,r.month,r.start&&('من '+r.start),r.end&&('إلى '+r.end),r.days&&r.days+' يوم',r.amount!=null&&r.amount+' ر.س',r.count&&r.count+' موظف',r.reason].filter(Boolean).join(' · ')}</p>
-    <label>ملاحظة القرار<input value={note[r.id]||''} maxLength={1000} onChange={e=>setNote({...note,[r.id]:e.target.value})}/></label><div className="row-actions">
+    <DraftField label="ملاحظة القرار" value={note[r.id]||''} maxLength={1000} onChange={value=>setNote(prev=>({...prev,[r.id]:value}))}/><div className="row-actions">
     <button className="primary" disabled={busy} onClick={()=>{if(window.confirm('اعتماد '+types[r.module]+' نيابةً عن المدير العام؟'))decide('approve')}}>اعتماد بالنيابة</button>
     {!['work_suspensions','scheduled_deductions'].includes(r.module)&&<button disabled={busy||!note[r.id]?.trim()} onClick={()=>decide('return')}>إعادة للمراجعة</button>}{r.module!=='payroll_batches'&&<button disabled={busy||!note[r.id]?.trim()} onClick={()=>decide('reject')}>رفض الطلب</button>}</div></article>
   })}</section>}
