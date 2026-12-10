@@ -1276,3 +1276,11 @@ body{line-height:1.55}
 .manager-employee-item{display:grid;gap:.2rem;padding:.55rem .25rem;border-top:1px solid #ece7dd}
 .manager-employee-item>label{display:flex;align-items:center;gap:.4rem}
 .manager-employee-item input[type=checkbox]{width:auto}
+
+.gm-delegation { display:grid; gap:1rem }
+.gm-delegation .panel { padding:1rem }
+.gm-delegation fieldset { display:grid; gap:.8rem; min-width:0; margin:.6rem 0; padding:.8rem; border:1px solid #ded9cf; border-radius:.5rem }
+.gm-delegation label { display:block }
+.gm-delegation input[type=checkbox] { width:auto; margin-inline-end:.45rem }
+.gm-delegation article { padding:.8rem 0; border-bottom:1px solid #ded9cf }
+.gm-delegation .row-actions { margin-top:.6rem }

@@ -3286,3 +3286,24 @@ test('transferring an employee changes all manager lists including earlier reque
   }
  }
 });
+
+test('acting for the general manager is scoped to the selected account and command',async()=>{
+ const {operationalActor,runGrantedCommand}=await import('../backend/gm-execution.mjs');
+ const deputy={userId:'fixture-deputy',role:'project_manager',email:'deputy@example.test',companies:'["A"]'};
+ const other={...deputy,userId:'fixture-other'};
+ assert.equal(operationalActor(deputy),deputy);
+ const result=await Promise.all([
+  runGrantedCommand(deputy,async()=>{
+   await Promise.resolve();
+   assert.equal(operationalActor(other),other);
+   const actor=operationalActor(deputy);
+   assert.equal(actor.email,deputy.email);
+   assert.equal(actor.role,'admin');
+   return actor.userId;
+  }),
+  Promise.resolve().then(()=>operationalActor(deputy))
+ ]);
+ assert.equal(result[0],deputy.userId);
+ assert.equal(result[1],deputy);
+ assert.equal(operationalActor(deputy),deputy);
+});

@@ -9,6 +9,7 @@ import {employeeProjectCompanyMatches} from '../lib/employee-project-company.mjs
 import {mayAssignEmployee,saveManagerAssignment} from './manager-project-assignment.mjs';
 import {scheduledDeductionContext} from './scheduled-deductions.mjs';
 import {leaveEntitlement,leaveBalanceCharge} from '../lib/modules.mjs';
+import {operationalActor} from './gm-execution.mjs';
 import {env} from './runtime.ts';
 import {currentUser} from './runtime.ts';
 import {validatedProjectAllocation} from './project-allocation.mjs';
@@ -172,11 +173,13 @@ if(!['project_manager','projects_director'].includes(u.role))return r;if(r.modul
  if(u.role!=='project_manager'||!isRequestFinanceActor(u)||!['leave','advances'].includes(r.module)||r.assigned_for_review)return r;
  const worker=all.find(e=>e.module==='employees'&&e.id===r.data?.employee_id);
  return worker?{...r,data:{...r.data,employee_snapshot:{name:worker.data.name,code:worker.data.code||worker.code}}}:r;
-});return json({user:{name:u.username||u.displayName,email:u.email,role:u.role,employee_id:u.employee_id,companies:u.companies,projects:u.projects,permissions:u.permissions},rows,companies});}catch(e:any){return json({error:e.message==='401'?'يرجى تسجيل الدخول':e.message==='403'?'الحساب غير مخوّل':'تعذر قراءة البيانات'},['401','403'].includes(e.message)?Number(e.message):500);}}
+});
+const hasDelegation=u.role!=='admin'&&u.userId&&Boolean(await db.prepare("SELECT 1 FROM gm_delegations WHERE deputy_id=?::uuid AND revoked_at IS NULL AND ends_on>=?::date LIMIT 1").bind(u.userId,saudiDate()).first());
+return json({user:{has_gm_delegation:!!hasDelegation,name:u.username||u.displayName,email:u.email,role:u.role,employee_id:u.employee_id,companies:u.companies,projects:u.projects,permissions:u.permissions},rows,companies});}catch(e:any){return json({error:e.message==='401'?'يرجى تسجيل الدخول':e.message==='403'?'الحساب غير مخوّل':'تعذر قراءة البيانات'},['401','403'].includes(e.message)?Number(e.message):500);}}
 export async function POST(req:Request){try{// Same-origin CSRF checks occur at the Next.js proxy before forwarding.
 // Supabase edge routing rewrites req.url, so its origin is not the browser origin.
 // JWT, active session, and module/role permission checks remain mandatory.
-const u=await identity();const db=env.DB!;const raw=await req.text();if(raw.length>1000000)throw Error('الطلب كبير');const body=JSON.parse(raw);const now=new Date().toISOString();const mutation=crypto.randomUUID();
+const u=operationalActor(await identity());const db=env.DB!;const raw=await req.text();if(raw.length>1000000)throw Error('الطلب كبير');const body=JSON.parse(raw);const now=new Date().toISOString();const mutation=crypto.randomUUID();
 if(body.action==='save_manager_employee_profile'){
  if(!['project_manager','projects_director'].includes(u.role)||!permission(u,'manager_employee_profile','edit'))throw Error('403');
  const records=(await db.prepare("SELECT id,module,company,data,revision FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse);

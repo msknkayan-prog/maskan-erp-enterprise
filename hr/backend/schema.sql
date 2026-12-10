@@ -127,3 +127,21 @@ CREATE UNIQUE INDEX hr_personal_day_employee_year
  ON hr.records ((data::jsonb->>'employee_id'), (left(data::jsonb->>'start',4)))
  WHERE module='leave' AND data::jsonb->>'leave_type'='annual_personal_day'
  AND status NOT IN ('rejected','cancelled') AND coalesce(data::jsonb->>'_deleted','false') NOT IN ('true','1');
+CREATE TABLE hr.gm_delegations (
+ id uuid PRIMARY KEY,
+ owner_id uuid NOT NULL,
+ deputy_id uuid NOT NULL,
+ owner_email text NOT NULL,
+ deputy_email text NOT NULL,
+ starts_on date NOT NULL,
+ ends_on date NOT NULL,
+ leave_id text,
+ approvals boolean NOT NULL,
+ management boolean NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ revoked_at timestamptz,
+ CHECK (owner_id <> deputy_id AND starts_on <= ends_on AND (approvals OR management))
+);
+CREATE INDEX gm_delegations_deputy ON hr.gm_delegations (deputy_id, ends_on) WHERE revoked_at IS NULL;
+ALTER TABLE hr.gm_delegations ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON hr.gm_delegations FROM PUBLIC, anon, authenticated;

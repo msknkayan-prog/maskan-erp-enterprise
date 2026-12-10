@@ -3,6 +3,7 @@ import {approvedPaidLeaves,eligibleForPayroll} from '../lib/paid-leave.mjs';
 // @ts-nocheck
 // Monthly payroll is a company/month batch, immutable after approval except by explicit return.
 // No bank transfer or actual cash payment is performed by this service.
+import {operationalActor} from './gm-execution.mjs';
 import {env} from './runtime.ts';
 import {identity} from './erp.ts';
 import {companies,canonicalCompany,permission,isRequestFinanceActor,payrollCompanyScopeAllows} from './modules.mjs';
@@ -118,7 +119,7 @@ export async function POST(req){
   // Supabase edge routing can rewrite req.url, so comparing that internal URL
   // with the public Origin incorrectly blocks authorized payroll generation.
   // All mutations still require verified JWT, active session, role and scope.
-  const u=await identity();
+  const u=operationalActor(await identity());
   const body=await req.json();
   const action=String(body.action||'');
   // Project managers submit only explicitly granted monthly inputs through ERP.

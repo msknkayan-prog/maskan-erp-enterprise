@@ -2,7 +2,8 @@
 import {context,env,sessionActive} from './runtime.ts';
 import * as clientFinance from './client-finance.ts';
 import * as erp from './erp.ts';import * as attendance from './attendance.ts';import * as files from './files.ts';import * as migration from './migration.ts';import * as payrollCycle from './payroll-cycle.ts';
-const handlers={erp,attendance,files,migration,'payroll-cycle':payrollCycle,'client-finance':clientFinance};
+import * as generalDelegation from './general-delegation.ts';
+const handlers={'general-delegation':generalDelegation,erp,attendance,files,migration,'payroll-cycle':payrollCycle,'client-finance':clientFinance};
 Deno.serve(async req=>{try{if(req.method==='GET'&&new URL(req.url).pathname.endsWith('/health')){await env.DB.prepare('SELECT 1 AS ready').first();return Response.json({ok:true,build:'HR-INDEPENDENT-R1'});}if(req.method==='POST'&&new URL(req.url).pathname.endsWith('/login-username')){
  const input=await req.json().catch(()=>({}));
  const username=String(input.username||'').trim().replace(/\s+/g,' ').toLowerCase();
