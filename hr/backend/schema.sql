@@ -150,7 +150,7 @@ CREATE TABLE hr.performance_reviews (
  employee_id text NOT NULL REFERENCES hr.records(id) ON DELETE RESTRICT,
  period text NOT NULL CHECK (period ~ '^20[0-9]{2}-H[12]$'),
  company text NOT NULL,
- version integer NOT NULL DEFAULT 1 CHECK (version IN (1,2)),
+ version integer NOT NULL DEFAULT 1 CHECK (version IN (1,2,3)),
  revision integer NOT NULL DEFAULT 1 CHECK (revision>0),
  status text NOT NULL CHECK (status IN ('draft','projects_review','hr_review','gm_review','approved')),
  snapshot jsonb NOT NULL,

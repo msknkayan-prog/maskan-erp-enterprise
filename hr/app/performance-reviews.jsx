@@ -4,40 +4,40 @@ import {createPortal} from 'react-dom';
 import {ClipboardList,Printer,RefreshCw} from 'lucide-react';
 import {companyDisplayName,saudiDate} from '../lib/modules.mjs';
 import {companyLogoPath,companyOfficialName} from '../lib/company-brand.mjs';
-import {profiles,stages,scale,criteria,currentPeriod,periodBounds,departmentForm,results,fieldsFor,validateForm,reviewSigners} from '../lib/performance-review.mjs';
+import {profiles,stages,scale,reviewCriteria,isExcluded,isDepartmentForm,currentRubric,currentPeriod,periodBounds,departmentForm,results,fieldsFor,validateForm,reviewSigners} from '../lib/performance-review.mjs';
 import {departmentNames,reviewDepartment,normalizeReviewText,jobContext,departmentPermissionKey} from '../lib/department-review.mjs';
 import {DraftField} from './draft-field';
 import {CompanyLetterhead,RecordPrintControls} from './operations';
 
-const profileName=form=>form.rubric===2?departmentNames[form.profile]:profiles[form.profile];
+const profileName=form=>isDepartmentForm(form)?departmentNames[form.profile]:profiles[form.profile];
 const num=value=>value==null?'—':value.toLocaleString('ar-SA');
 const shortDay=value=>String(value||'').slice(0,10);
 const docNumber=review=>review?'PR-'+review.period+'-'+review.id.slice(0,8).toUpperCase():'نموذج فارغ';
 function Score({form}){
  const {answered,technical,behavioral,total}=results(form);
- return <div className="review-score" role="status"><span>المعايير المكتملة <b>{num(answered)} / ٩</b></span><span>الفني <b>{num(technical)} / ٦٠</b></span><span>السلوكي <b>{num(behavioral)} / ٤٠</b></span><span>النتيجة النهائية <b>{total===null?'بعد اكتمال الدرجات':num(total)+'٪'}</b></span></div>;
+ return <div className="review-score" role="status"><span>المعايير المكتملة <b>{num(answered)} / {num(reviewCriteria(form).filter(c=>!isExcluded(form,c)).length)}</b></span><span>الفني <b>{num(technical)} / ٦٠</b></span><span>السلوكي <b>{num(behavioral)} / ٤٠</b></span><span>النتيجة النهائية <b>{total===null?'بعد اكتمال الدرجات':num(total)+'٪'}</b></span></div>;
 }
 function ReviewPaper({item,period,rows,onClose}){
  const {employee,review}=item,form=review?.form||departmentForm(employee),scores=results(form),bounds=periodBounds(period);
  const company=employee.company,brand=companyOfficialName(company,rows),info=rows.find(r=>r.module==='company_profiles'&&r.company===company);
- const labels=criteria(form.profile,form.job);
+ const labels=reviewCriteria(form);
  return createPortal(<div className="review-paper-layer" role="dialog" aria-modal="true" aria-label="معاينة تقييم الأداء"><section className="record-print-preview review-sheet-window">
-  <RecordPrintControls onClose={onClose}/><article dir="rtl" className="record-paper maskan-standard-paper performance-paper">
+  <RecordPrintControls onClose={onClose}/><article dir="rtl" className={'record-paper maskan-standard-paper performance-paper'+(form.rubric===3?' review-expanded':'')}>
    <CompanyLetterhead company={company} brand={brand} profile={info} companyLogo={companyLogoPath(company,rows)}/>
-   <div className="review-paper-title"><h1>تقييم أداء الموظف نصف السنوي{form.rubric===2?' · '+(form.profile==='other'?employee.department||departmentNames.other:departmentNames[form.profile]):''}</h1><small lang="en" dir="ltr">Semiannual Performance Review</small></div>
+   <div className="review-paper-title"><h1>تقييم أداء الموظف نصف السنوي{isDepartmentForm(form)?' · '+(form.profile==='other'?employee.department||departmentNames.other:departmentNames[form.profile]):''}</h1><small lang="en" dir="ltr">Semiannual Performance Review</small></div>
    <table className="paper-metadata"><tbody>
     <tr><th>رقم النموذج</th><td dir="ltr">{docNumber(review)}</td><th>الدورة</th><td>{bounds.label}</td></tr>
     <tr><th>الموظف / الرقم</th><td>{employee.name} · {employee.code||'—'}</td><th>المسمى / القسم</th><td>{[employee.job,employee.department].filter(Boolean).join(' · ')||'—'}</td></tr>
-    <tr><th>المشروع / المدير</th><td>{[employee.project,employee.manager].filter(Boolean).join(' · ')||'—'}</td><th>مسار التقييم</th><td>{form.rubric===2?jobContext(form.profile,form.job).label:profiles[form.profile]}</td></tr>
+    <tr><th>المشروع / المدير</th><td>{[employee.project,employee.manager].filter(Boolean).join(' · ')||'—'}</td><th>مسار التقييم</th><td>{isDepartmentForm(form)?jobContext(form.profile,form.job).label:profiles[form.profile]}</td></tr>
     <tr><th>حالة النموذج</th><td>{review?stages[review.status]:'للتعبئة اليدوية'}</td><th>آخر تحديث</th><td>{shortDay(review?.updated_at)||'—'}</td></tr>
    </tbody></table>
    <div className="paper-approval-heading">معايير التقييم ودرجاتها</div>
    <p className="review-scale">{scale.slice(1).map((v,i)=>num(i+1)+' '+v).join(' · ')}</p>
    <table className="review-rating-table"><thead><tr><th>المعيار</th><th>السلوك أو المخرج القابل للملاحظة</th><th>الوزن</th><th>الدرجة / ٥</th></tr></thead>
-    <tbody>{['فني','سلوكي'].map(group=><Fragment key={group}><tr className="review-paper-group"><th colSpan={4}>{group==='فني'?'الأداء الفني والوظيفي · ٦٠٪':'السلوك المهني والتعاون · ٤٠٪'}</th></tr>{labels.filter(c=>c.group===group).map(c=><tr key={c.key}><td>{c.label}</td><td>{c.guide}</td><td>{num(c.weight)}٪</td><td>{form.scores[c.key]!=null?num(form.scores[c.key]):'____'}</td></tr>)}</Fragment>)}</tbody></table>
-   <p className="review-weight-rule">نقاط المعيار = الدرجة ÷ ٥ × وزن المعيار. النتيجة النهائية هي مجموع النقاط.</p>
+    <tbody>{['فني','سلوكي'].map(group=><Fragment key={group}><tr className="review-paper-group"><th colSpan={4}>{group==='فني'?'الأداء الفني والوظيفي · ٦٠٪':'السلوك المهني والتعاون · ٤٠٪'}</th></tr>{labels.filter(c=>c.group===group).map(c=><tr key={c.key}><td>{c.label}</td><td>{c.guide}{isExcluded(form,c)&&<div>سبب عدم الانطباق: {form.notApplicable[c.key]||'—'}</div>}</td><td>{num(c.weight)}٪</td><td>{isExcluded(form,c)?'غير منطبق':form.scores[c.key]!=null?num(form.scores[c.key]):'____'}</td></tr>)}</Fragment>)}</tbody></table>
+   <p className="review-weight-rule">نقاط المعيار = الدرجة ÷ ٥ × وزنه.{form.rubric===3&&' يُوزّع وزن البنود غير المنطبقة على بقية البنود الفنية بنسبة أوزانها.'} النتيجة النهائية هي مجموع النقاط.</p>
    <p className="review-paper-total">الفني {num(scores.answered?scores.technical:null)} / ٦٠ · السلوكي {num(scores.answered?scores.behavioral:null)} / ٤٠ · النتيجة النهائية {scores.total===null?'____ / ١٠٠':num(scores.total)+'٪'}</p>
-   <div className="review-paper-plan"><div className="review-plan-reference"><b>{brand}</b><span>{docNumber(review)}</span></div><div className="paper-approval-heading">خطة التطوير والتوقيعات · {employee.name} · {bounds.label}{form.rubric===2&&' · '+[employee.department,employee.job].filter(Boolean).join(' / ')}</div>
+   <div className="review-paper-plan"><div className="review-plan-reference"><b>{brand}</b><span>{docNumber(review)}</span></div><div className="paper-approval-heading">خطة التطوير والتوقيعات · {employee.name} · {bounds.label}{isDepartmentForm(form)&&' · '+[employee.department,employee.job].filter(Boolean).join(' / ')}</div>
    <table className="paper-data-table"><tbody>{Object.entries(fieldsFor(form)).map(([key,label])=><tr key={key}><th>{label}</th><td>{form[key]||'……………………………………………………………'}</td></tr>)}<tr><th>تاريخ المتابعة</th><td>{form.due||'____ / ____ / ______'}</td></tr></tbody></table></div>
    <div className="review-signatures"><strong>التوقيعات / Signatures</strong><p>توقيع الموظف يفيد الاطّلاع والمناقشة. يُسجَّل رأيه في خانة التعليق.</p>
     <div className="review-signer-grid">{reviewSigners(review).map(([key,label])=>{const sign=review?.endorsements?.[key];return <div key={key}><b>{label}</b><span>الاسم: {sign?.name||(key==='employee'?employee.name:key==='manager'?employee.manager:'')||'____________'}</span><span>تاريخ الإجراء: {shortDay(sign?.at)||'____________'}</span><span>التوقيع: ______________</span></div>})}</div>
@@ -53,14 +53,24 @@ function Editor({item,period,onClose,onSaved,onPrint}){
  const dirty=JSON.stringify(form)!==original.current;
  function close(){if(!pending.current&&(!dirty||window.confirm('إغلاق التقييم وترك التعديلات غير المحفوظة؟')))onClose()}
  function change(key,value){setForm(prev=>({...prev,[key]:value}))}
+ function grade(c,value){
+  setForm(prev=>{
+   const scores={...prev.scores};
+   if(prev.rubric!==3)return {...prev,scores:{...scores,[c.key]:value?Number(value):null}};
+   const notApplicable={...prev.notApplicable};
+   if(value==='na'){delete scores[c.key];notApplicable[c.key]=''}
+   else{delete notApplicable[c.key];scores[c.key]=value?Number(value):null}
+   return {...prev,scores,notApplicable};
+  });
+ }
  async function act(action,convert=false){
   if(pending.current)return;
   setError('');
   try{
    let payload=form;
    if(convert){
-    if(!window.confirm('تحويل المسودة إلى نموذج القسم؟ ستُحفظ الملاحظات وتُمسح الدرجات حتى تعيد تقييم المعايير الجديدة.'))return;
-    payload={...form,...departmentForm(employee),...Object.fromEntries(Object.keys(fieldsFor(form)).map(k=>[k,form[k]])),due:form.due};
+    if(!window.confirm(form.rubric===2?'تحديث المسودة إلى المعايير الجديدة؟ تُنقل الدرجات الحالية وتتغير أوزانها، وتُستكمل البنود المضافة قبل الإرسال.':'تحويل المسودة إلى نموذج القسم؟ ستُحفظ الملاحظات وتُمسح الدرجات حتى تعيد تقييم المعايير الجديدة.'))return;
+    payload={...departmentForm(employee),scores:form.rubric===2?{...form.scores}:{},...Object.fromEntries(Object.keys(fieldsFor(form)).map(k=>[k,form[k]])),due:form.due};
    }
    if(['submit','save'].includes(action))validateForm(payload,action==='submit');
    if(action==='return'&&!note.trim())throw Error('اكتب سبب الإعادة.');
@@ -76,14 +86,16 @@ function Editor({item,period,onClose,onSaved,onPrint}){
   <p>{[employee.code,employee.job,employee.department,employee.project,employee.manager&&'المدير المباشر '+employee.manager].filter(Boolean).join(' · ')}</p>
   {review?.status==='projects_review'&&<p className="review-feedback">أرسل المدير المسؤول هذا التقييم إلى إدارة المشاريع للاعتماد النهائي.</p>}
   {review?.return_note&&<p className="review-feedback">سبب الإعادة: {review.return_note}</p>}
-  <div className="review-context"><strong>{profileName(form)}</strong><span>{form.rubric===2?jobContext(form.profile,form.job).label:'نموذج الدورة السابق'}</span>
-   {form.rubric!==2&&rights.edit&&<button type="button" disabled={busy} onClick={()=>act('save',true)}>تحويل المسودة إلى نموذج القسم</button>}
+  <div className="review-context"><strong>{profileName(form)}</strong><span>{isDepartmentForm(form)?jobContext(form.profile,form.job).label:'نموذج الدورة السابق'}</span>
+   {form.rubric!==currentRubric&&rights.edit&&<button type="button" disabled={busy} onClick={()=>act('save',true)}>{form.rubric===2?'تحديث بنود المسودة':'تحويل المسودة إلى نموذج القسم'}</button>}
   </div>
-  {form.rubric===2&&(!employee.job||form.profile==='other')&&<p className="review-feedback">راجِع القسم والمسمى في سجل الموظف، ودوّن المهام الفعلية التي يستند إليها التقييم.</p>}
-  {form.rubric===2&&<fieldset disabled={!rights.edit||busy}><DraftField label={fieldsFor(form).duties} value={form.duties} rows={2} maxLength={600} onChange={value=>change('duties',value)}/></fieldset>}
+  {isDepartmentForm(form)&&(!employee.job||form.profile==='other')&&<p className="review-feedback">راجِع القسم والمسمى في سجل الموظف، ودوّن المهام الفعلية التي يستند إليها التقييم.</p>}
+  {isDepartmentForm(form)&&<fieldset disabled={!rights.edit||busy}><DraftField label={fieldsFor(form).duties} value={form.duties} rows={2} maxLength={600} onChange={value=>change('duties',value)}/></fieldset>}
   <fieldset disabled={!rights.edit||busy}>
+   {reviewCriteria(form).some(c=>c.optional)&&<p>للبند الذي لم يُكلّف به الموظف، اختر «غير منطبق» ودوّن السبب. يُوزّع وزنه داخل المحور الفني.</p>}
    <p className="review-scale">{scale.slice(1).map((v,i)=>num(i+1)+' '+v).join(' · ')}</p>
-   {['فني','سلوكي'].map(group=><section className="review-criteria" key={group}><h3>{group==='فني'?'الأداء الفني والوظيفي · ٦٠٪':'السلوك المهني والتعاون · ٤٠٪'}</h3>{criteria(form.profile,form.job).filter(c=>c.group===group).map(c=><div className="review-criterion" key={c.key}><label htmlFor={'grade-'+c.key}><b>{c.label}</b> <small>{num(c.weight)}٪</small><span>{c.guide}</span></label><select id={'grade-'+c.key} value={form.scores[c.key]??''} onChange={e=>{const value=e.target.value;setForm(p=>({...p,scores:{...p.scores,[c.key]:value?Number(value):null}}))}}><option value="">اختر الدرجة</option>{scale.slice(1).map((name,i)=><option key={i} value={i+1}>{num(i+1)} · {name}</option>)}</select></div>)}</section>)}
+   {['فني','سلوكي'].map(group=><section className="review-criteria" key={group}><h3>{group==='فني'?'الأداء الفني والوظيفي · ٦٠٪':'السلوك المهني والتعاون · ٤٠٪'}</h3>{reviewCriteria(form).filter(c=>c.group===group).map(c=><div className="review-criterion" key={c.key}><label htmlFor={'grade-'+c.key}><b>{c.label}</b> <small>{num(c.weight)}٪</small><span>{c.guide}</span></label><div className="review-grade"><select id={'grade-'+c.key} value={isExcluded(form,c)?'na':form.scores[c.key]??''} onChange={e=>grade(c,e.target.value)}><option value="">اختر الدرجة</option>{scale.slice(1).map((name,i)=><option key={i} value={i+1}>{num(i+1)} · {name}</option>)}{c.optional&&<option value="na">غير منطبق على مهام الموظف</option>}</select>
+    {isExcluded(form,c)&&<label>سبب عدم الانطباق<input maxLength={180} value={form.notApplicable[c.key]} onChange={e=>{const reason=e.target.value;setForm(p=>({...p,notApplicable:{...p.notApplicable,[c.key]:reason}}))}}/></label>}</div></div>)}</section>)}
   </fieldset><Score form={form}/>
   <fieldset disabled={!rights.edit||busy}><h3>الشواهد وخطة التطوير</h3><div className="review-notes">{Object.entries(fieldsFor(form)).filter(([key])=>key!=='duties').map(([key,label])=><DraftField key={key} label={label} value={form[key]} rows={2} maxLength={600} onChange={val=>change(key,val)}/>)}<label>تاريخ المتابعة<input type="date" value={form.due} onChange={e=>change('due',e.target.value)}/></label></div></fieldset>
   {review?.endorsements&&<div className="review-endorsements">{reviewSigners(review).filter(([key])=>review.endorsements[key]).map(([key,label])=><span key={key}>{label} · {review.endorsements[key].name} · {shortDay(review.endorsements[key].at)}</span>)}</div>}

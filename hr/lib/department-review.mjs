@@ -83,6 +83,6 @@ export function jobContext(department,job){
   subjects=['رسومات اللوحات '+discipline+' وأبعادها ورموزها',...subjects.slice(1)];
  }
  const actions=verbs[role]||verbs.assigned;
- return {label:roleTitles[role],criteria:departmentWeights.map(([key,label,weight],i)=>({key,label,weight,group:'فني',guide:actions[i]+' '+subjects[i]+'.'}))};
+ return {role,label:roleTitles[role],criteria:departmentWeights.map(([key,label,weight],i)=>({key,label,weight,group:'فني',guide:actions[i]+' '+subjects[i]+'.'}))};
 }
 export function departmentPermissionKey(department){return 'review_department_'+department+':view'}

@@ -3366,7 +3366,7 @@ test('department reviews use the employee department, title and actual duties wh
  const {departmentForm,validateForm,criteria,results,fieldsFor}=await import('../lib/performance-review.mjs');
  for(const [code,name] of Object.entries(departmentNames)){
   assert.equal(reviewDepartment(name),code);
-  const form=departmentForm({department:name,job:'مهندس'});
+  const form=departmentForm({department:name,job:'مهندس'},2);
   assert.equal(form.profile,code);assert.equal(criteria(code,form.job).length,9);
   assert.match(departmentPermissionKey(code),/^[a-z_]+:view$/);
   for(const c of criteria(code,form.job)){assert.ok(c.guide);form.scores[c.key]=5}
@@ -3401,4 +3401,34 @@ test('assigned managers send reviews to projects management for a separate final
  for(const state of ['hr_review','gm_review'])assert.equal(reviewState(state),'projects_review');
  assert.deepEqual(reviewSigners(null).map(s=>s[0]),['employee','manager','projects']);
  assert.deepEqual(reviewSigners({status:'approved',endorsements:{gm:{}}}).map(s=>s[0]),['employee','manager','hr','gm']);
+});
+
+test('residential review criteria follow duties and preserve technical and behavioral weights across versions',async()=>{
+ const {departmentForm,reviewCriteria,results,validateForm}=await import('../lib/performance-review.mjs');
+ const employee={department:'قسم التشطيبات',job:'مهندس موقع'};
+ const form=departmentForm(employee);
+ const rows=reviewCriteria(form),extra=rows.filter(c=>c.optional),tech=rows.filter(c=>c.group==='فني');
+ assert.equal(form.rubric,3);assert.equal(rows.length,15);assert.equal(tech.length,11);
+ assert.deepEqual(extra.map(c=>c.key),['inspection','supply','waste','coordination','interfaces','handover']);
+ assert.equal(tech.reduce((n,c)=>n+c.weight,0),60);
+ Object.assign(form,{duties:'تسليم التشطيبات',evidence:'محضر استلام',goal:'إغلاق الملاحظات',measure:'خلال أسبوع',owner:'مدير المشروع',due:'2027-03-10'});
+ for(const c of rows)form.scores[c.key]=c.group==='فني'?5:3;
+ assert.equal(results(validateForm(form,true)).total,84);
+ delete form.scores.inspection;
+ assert.equal(results(form).total,null);assert.throws(()=>validateForm(form,true));
+ form.notApplicable.inspection='';
+ assert.throws(()=>validateForm(form,true),/سبب عدم انطباق/);
+ form.notApplicable.inspection='الاستلام من مسؤولية مهندس آخر.';
+ form.scores.waste=1;
+ assert.deepEqual(results(validateForm(form,true)),{answered:14,technical:54.46,behavioral:24,total:78.46});
+ assert.throws(()=>validateForm({...form,notApplicable:{quality:'test'}},true));
+ assert.throws(()=>validateForm({...form,scores:{...form.scores,inspection:5}},true));
+ const legacy=departmentForm(employee,2);assert.equal(reviewCriteria(legacy).length,9);
+ assert.equal(reviewCriteria(legacy)[0].weight,20);
+ for(const job of ['حارس','أخصائي الموارد البشرية'])assert.equal(reviewCriteria(departmentForm({...employee,job})).length,9);
+ const desc=(section,job,key)=>reviewCriteria(departmentForm({department:section,job})).find(c=>c.key===key).guide;
+ assert.match(desc('قسم الحسابات','محاسب','inspection'),/المستخلص/);
+ assert.match(desc('قسم التكييف','فني تكييف','supply'),/المشرف/);
+ assert.match(desc('المشتريات','مندوب مشتريات','supply'),/أمر الشراء/);
+ assert.match(desc('المكتب الفني','رسام كهرباء','interfaces'),/الفتحات/);
 });

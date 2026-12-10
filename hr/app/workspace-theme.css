@@ -221,3 +221,11 @@
  .review-sheet-window .performance-paper .review-paper-plan .paper-data-table td {height:11mm!important}
 }
 .performance-paper .review-signer-grid>div:last-child:nth-child(odd) {grid-column:1/-1}
+@media screen {
+ .review-grade,.review-grade label {display:grid;gap:4px;min-width:0}
+ .review-grade :is(select,input) {width:100%;min-width:0}
+}
+@media print {
+ .review-sheet-window .review-expanded .review-rating-table :is(td,th) {padding:3px 5px!important;font-size:11px!important;line-height:1.35!important}
+ .review-sheet-window .review-expanded .review-rating-table tr {break-inside:avoid}
+}

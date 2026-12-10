@@ -1,3 +1,4 @@
+import {residentialTechnical} from './residential-review.mjs';
 import {departmentNames,jobContext,reviewDepartment} from './department-review.mjs';
 // Version 1 is immutable so historical evaluations keep their original criteria and weights.
 export const profiles={site:'التنفيذ والإشراف الميداني',technical:'المكتب الفني والهندسة',office:'الوظائف الإدارية والمساندة'};
@@ -43,10 +44,11 @@ const conduct=[
  ['communication','التواصل المهني',10,'يقدّم تقارير دقيقة في وقتها ويصغي للملاحظات ويتعامل باحترام.'],
  ['learning','المبادرة والتطوير',10,'يطبّق التغذية الراجعة ويقترح تحسينًا يمكن التحقق من أثره.']
 ];
-export function criteria(profile,job=''){
+export function criteria(profile,job='',version=2){
  if(Object.hasOwn(departmentNames,profile)){
   const behavior=conduct.map(([key,label,weight,guide])=>({key,label,weight,guide,group:'سلوكي'}));
-  return [...jobContext(profile,job).criteria,...behavior];
+  const context=jobContext(profile,job);
+  return [...(version===3?residentialTechnical(profile,context):context.criteria),...behavior];
  }
  const index={site:3,technical:4,office:5}[profile];
  return [...technical.map(row=>({key:row[0],label:row[1],weight:row[2],guide:row[index],group:'فني'})),...conduct.map(([key,label,weight,guide])=>({key,label,weight,guide,group:'سلوكي'}))];
@@ -62,29 +64,48 @@ export const validDate=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Nu
 export const noteFields={evidence:'شواهد الأداء خلال الفترة',strengths:'نقاط القوة',goal:'هدف تطوير للدورة المقبلة',measure:'مؤشر النجاح المستهدف',owner:'مسؤول المتابعة',employee_comment:'تعليق الموظف عند المناقشة'};
 export const emptyReview=()=>({profile:'site',scores:{},evidence:'',strengths:'',goal:'',measure:'',owner:'',due:'',employee_comment:''});
 export const departmentNotes={duties:'المهام الفعلية خلال الدورة',...noteFields,work_support:'عوائق بيئة العمل والدعم المطلوب'};
-export const fieldsFor=form=>form.rubric===2?departmentNotes:noteFields;
-export function departmentForm(employee){
- return {...emptyReview(),rubric:2,profile:reviewDepartment(employee.department),job:employee.job||'',duties:'',work_support:''};
+export const currentRubric=3;
+export const isDepartmentForm=form=>[2,3].includes(form?.rubric);
+export const reviewCriteria=form=>criteria(form.profile,form.job,form.rubric);
+export const isExcluded=(form,c)=>form.rubric===3&&c.optional&&Object.hasOwn(form.notApplicable||{},c.key);
+export const fieldsFor=form=>isDepartmentForm(form)?departmentNotes:noteFields;
+export function departmentForm(employee,version=currentRubric){
+ return {...emptyReview(),...(version===3?{notApplicable:{}}:{}),rubric:version,profile:reviewDepartment(employee.department),job:employee.job||'',duties:'',work_support:''};
 }
 export function results(form){
- let technical=0,behavioral=0,answered=0;
- for(const c of criteria(form.profile,form.job)){
+ let technicalPoints=0,behavioralPoints=0,answered=0,technicalWeight=0;
+ const applicable=reviewCriteria(form).filter(c=>!isExcluded(form,c));
+ for(const c of applicable){
+  if(c.group==='فني')technicalWeight+=c.weight;
   const score=form.scores?.[c.key];
   if(!Number.isInteger(score)||score<1||score>5)continue;
   answered++;
-  if(c.group==='فني')technical+=score*c.weight/5;else behavioral+=score*c.weight/5;
+  if(c.group==='فني')technicalPoints+=score*c.weight;else behavioralPoints+=score*c.weight;
  }
- return {answered,technical,behavioral,total:answered===9?technical+behavioral:null};
+ const technical=Math.round(technicalPoints*60*100/(5*technicalWeight))/100;
+ const behavioral=behavioralPoints/5;
+ return {answered,technical,behavioral,total:answered===applicable.length?Math.round((technical+behavioral)*100)/100:null};
 }
 export function validateForm(raw,complete=false){
- const current=raw?.rubric===2;
- if(!raw||!Object.hasOwn(current?departmentNames:profiles,raw.profile)||!raw.scores||typeof raw.scores!=='object'||Array.isArray(raw.scores))throw Error('اختر مسار التقييم وراجع الدرجات.');
+ const current=isDepartmentForm(raw);
+ if(!raw||(!current&&raw.rubric!=null&&raw.rubric!==1)||!Object.hasOwn(current?departmentNames:profiles,raw.profile)||!raw.scores||typeof raw.scores!=='object'||Array.isArray(raw.scores))throw Error('اختر مسار التقييم وراجع الدرجات.');
  const form=emptyReview();form.profile=raw.profile;
  if(current){
   if(typeof raw.job!=='string')throw Error('حدّث بيانات المسمى الوظيفي.');
-  Object.assign(form,{rubric:2,job:raw.job});
+  Object.assign(form,{rubric:raw.rubric,job:raw.job});
  }
- for(const c of criteria(raw.profile,raw.job)){
+ const rubric=reviewCriteria(raw);
+ if(raw.rubric===3){
+  const excluded=raw.notApplicable??{};
+  if(typeof excluded!=='object'||Array.isArray(excluded))throw Error('راجع البنود غير المنطبقة.');
+  form.notApplicable={};
+  for(const [key,reason] of Object.entries(excluded)){
+   if(!rubric.some(c=>c.key===key&&c.optional)||raw.scores[key]!=null&&raw.scores[key]!=='')throw Error('راجع استبعاد البند ودرجته.');
+   if(typeof reason!=='string'||reason.trim().length>180||(complete&&!reason.trim()))throw Error('دوّن سبب عدم انطباق كل بند في ١٨٠ حرفًا أو أقل.');
+   form.notApplicable[key]=reason.trim();
+  }
+ }
+ for(const c of rubric){
   const value=raw.scores[c.key];
   if(value==null||value==='')continue;
   if(!Number.isInteger(value)||value<1||value>5)throw Error('درجة كل معيار عدد صحيح من ١ إلى ٥.');
@@ -98,6 +119,6 @@ export function validateForm(raw,complete=false){
  form.due=raw.due||'';
  if(form.due&&!validDate(form.due))throw Error('أدخل تاريخ متابعة صحيحًا.');
  if(complete&&current&&!form.duties)throw Error('دوّن المهام الفعلية التي كُلّف بها الموظف خلال هذه الدورة.');
- if(complete&&(results(form).total===null||['evidence','goal','measure','owner','due'].some(key=>!form[key])))throw Error('أكمل الدرجات التسع وشواهد الأداء والهدف ومؤشر النجاح ومسؤول المتابعة وتاريخها قبل الإرسال.');
+ if(complete&&(results(form).total===null||['evidence','goal','measure','owner','due'].some(key=>!form[key])))throw Error('أكمل درجات البنود المنطبقة وشواهد الأداء والهدف ومؤشر النجاح ومسؤول المتابعة وتاريخها قبل الإرسال.');
  return form;
 }
