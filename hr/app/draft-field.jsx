@@ -11,7 +11,7 @@ function Dialog({title,onCancel,children}) {
     element.showModal();
     return ()=>element.close();
   },[]);
-  return createPortal(<dialog ref={ref} className="writing-dialog" dir="rtl" aria-labelledby={heading} onCancel={event=>{event.preventDefault();onCancel()}} onClick={event=>event.stopPropagation()}>
+  return createPortal(<dialog ref={ref} className="writing-dialog" dir="rtl" aria-labelledby={heading} onCancel={event=>{event.preventDefault();event.stopPropagation();onCancel()}} onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();onCancel()}}} onClick={event=>event.stopPropagation()}>
     <div className="writing-dialog-head"><h2 id={heading}>{title}</h2><button type="button" aria-label="إغلاق" onClick={onCancel}><X size={18}/></button></div>
     {children}
   </dialog>,document.body);
