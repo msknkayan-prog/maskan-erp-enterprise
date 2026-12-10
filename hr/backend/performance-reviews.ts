@@ -1,10 +1,16 @@
 // @ts-nocheck
 import {env} from './runtime.ts';
 import {identity} from './erp.ts';
-import {canonicalCompany,permittedRead,permission,saudiDate,visible} from './modules.mjs';
+import {canonicalCompany,permittedRead,permission,permissionChoices,saudiDate,visible} from './modules.mjs';
 import {employeeManagerAssignment,managerRegisterIncludes,scopeIncludes} from '../lib/employee-manager-scope.mjs';
-import {currentPeriod,periodBounds,reviewRoles,validateForm} from '../lib/performance-review.mjs';
+import {currentPeriod,periodBounds,reviewRoles,validateForm,departmentForm} from '../lib/performance-review.mjs';
 
+import {departmentPermissionKey,reviewDepartment} from '../lib/department-review.mjs';
+
+function inDepartment(user,name){
+ if(user.role!=='project_manager')return true;
+ return permissionChoices(user.permissions)[departmentPermissionKey(reviewDepartment(name))]!==false;
+}
 const db=env.DB;
 const send=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status})};
@@ -22,7 +28,7 @@ async function roster(u){
  const all=(await db.prepare("SELECT id,module,company,code,data FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(row=>({...row,data:JSON.parse(row.data)}));
  return all.filter(r=>r.module==='employees').flatMap(r=>{
   const assignment=employeeManagerAssignment(r,all),company=assignment.company;
-  if(u.role==='project_manager'&&!managerRegisterIncludes(u,r,assignment))return [];
+  if(u.role==='project_manager'&&(!managerRegisterIncludes(u,r,assignment)||!inDepartment(u,r.data.department)))return [];
   if(u.role!=='admin'&&!visible(u,{...r,company},all))return [];
   const d=r.data;
   const direct=all.find(x=>x.module==='project_managers'&&!x.data._deleted&&!x.data._archived&&canonicalCompany(x.company)===company&&assignment.email&&String(x.data.email||'').trim().toLowerCase()===assignment.email);
@@ -33,7 +39,7 @@ async function roster(u){
  });
 }
 function scopeReview(u,row){
- return !row||u.role==='admin'||scopeIncludes(u.companies,row.company,canonicalCompany);
+ return !row||u.role==='admin'||(scopeIncludes(u.companies,row.company,canonicalCompany)&&inDepartment(u,row.snapshot.department));
 }
 function rights(u,id,state){
  const self=u.employee_id===id, edit=!self&&permitted(u,'edit'),approve=!self&&permitted(u,'approve');
@@ -76,6 +82,14 @@ export async function POST(req){
    let form=row?.form,status=row?.status||'draft',note=row?.return_note||'',signs={...(row?.endorsements||{})};
    const stamp={name:u.username||u.displayName||u.email,at:new Date().toISOString()};
    if(a==='save'||a==='submit'){
+    const upgrade=row?.version===1&&body.upgrade===true;
+    if(!row||row.version===2||upgrade){
+     const template=departmentForm(row?.snapshot||employee.snapshot);
+     if(body.form?.rubric!==2||body.form.profile!==template.profile||body.form.job!==template.job)
+      fail(409,'تغيّر القسم أو المسمى أو إصدار النموذج. حدّث السجل وافتح التقييم مجددًا.');
+     if(upgrade&&(a!=='save'||Object.values(body.form.scores||{}).some(score=>score!=null)))
+      fail(400,'احفظ التحويل إلى نموذج القسم أولًا ثم قيّم المعايير الجديدة.');
+    }else if(body.form?.rubric===2)fail(400,'أكّد تحويل المسودة إلى نموذج القسم أولًا.');
     try{form=validateForm(body.form,a==='submit')}catch(e){fail(400,e.message)}
     if(a==='submit'){status='hr_review';signs={manager:stamp};note=''}
    }else if(a==='return'){
@@ -84,9 +98,9 @@ export async function POST(req){
     status='draft';signs={};
    }else if(a==='review'){status='gm_review';signs.hr=stamp}
    else{status='approved';signs.gm=stamp}
-   const recordId=row?.id||crypto.randomUUID(),args=[JSON.stringify(form),status,JSON.stringify(signs),note];
-   if(row)await db.prepare('UPDATE performance_reviews SET form=?::jsonb,status=?,endorsements=?::jsonb,return_note=?,revision=revision+1,updated_at=now() WHERE id=?::uuid').bind(...args,recordId).run();
-   else await db.prepare('INSERT INTO performance_reviews(id,employee_id,period,company,snapshot,form,status,endorsements,return_note) VALUES(?::uuid,?,?,?,?::jsonb,?::jsonb,?,?::jsonb,?)').bind(recordId,id,body.period,employee.snapshot.company,JSON.stringify(employee.snapshot),...args).run();
+   const recordId=row?.id||crypto.randomUUID(),args=[form.rubric===2?2:1,JSON.stringify(form),status,JSON.stringify(signs),note];
+   if(row)await db.prepare('UPDATE performance_reviews SET version=?,form=?::jsonb,status=?,endorsements=?::jsonb,return_note=?,revision=revision+1,updated_at=now() WHERE id=?::uuid').bind(...args,recordId).run();
+   else await db.prepare('INSERT INTO performance_reviews(id,employee_id,period,company,snapshot,version,form,status,endorsements,return_note) VALUES(?::uuid,?,?,?,?::jsonb,?,?::jsonb,?,?::jsonb,?)').bind(recordId,id,body.period,employee.snapshot.company,JSON.stringify(employee.snapshot),...args).run();
    await db.prepare('INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.email,recordId,'performance_'+a,stamp.at,JSON.stringify({employee_id:id,period:body.period,status,revision:(row?.revision||0)+1,...(a==='return'?{reason:note}:{})})).run();
    const saved=await db.prepare('SELECT * FROM performance_reviews WHERE id=?::uuid').bind(recordId).first();
    return send({review:publicRow(saved),rights:rights(u,id,status)});

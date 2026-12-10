@@ -3360,3 +3360,26 @@ test('semiannual reviews fix calendar boundaries, weighted grades and profile-sp
  }
  assert.notEqual(criteria('site')[0].guide,criteria('technical')[0].guide);
 });
+
+test('department reviews use the employee department, title and actual duties while keeping historical scoring',async()=>{
+ const {departmentNames,reviewDepartment,jobContext,departmentPermissionKey}=await import('../lib/department-review.mjs');
+ const {departmentForm,validateForm,criteria,results,fieldsFor}=await import('../lib/performance-review.mjs');
+ for(const [code,name] of Object.entries(departmentNames)){
+  assert.equal(reviewDepartment(name),code);
+  const form=departmentForm({department:name,job:'مهندس'});
+  assert.equal(form.profile,code);assert.equal(criteria(code,form.job).length,9);
+  assert.match(departmentPermissionKey(code),/^[a-z_]+:view$/);
+  for(const c of criteria(code,form.job)){assert.ok(c.guide);form.scores[c.key]=5}
+  assert.equal(results(form).total,100);
+  Object.assign(form,{evidence:'محضر',goal:'تقليل المدة',measure:'يومان',owner:'المشرف',due:'2027-03-31'});
+  assert.throws(()=>validateForm(form,true),/المهام الفعلية/);form.duties='مراجعة مستندات القسم';
+  assert.deepEqual(validateForm(form,true),form);
+ }
+ assert.equal(reviewDepartment('قسم الانشائي'),'structure');assert.equal(reviewDepartment('الاداره العامه'),'administration');assert.equal(reviewDepartment(' قسم السباكه والكهرباء '),'mep');
+ assert.equal(reviewDepartment('قسم مستحدث'),'other');
+ const first=(dept,title)=>jobContext(dept,title).criteria[0].guide;
+ assert.match(first('finishes','حارس ليلي'),/الحراسة/);assert.match(first('mep','أمين مستودع'),/المواد المستلمة/);
+ assert.match(first('design','رسام كهرباء'),/رسومات اللوحات الكهربائية/);assert.match(first('mep','مهندس كهرباء'),/الكابلات/);
+ assert.match(first('mep','سباك'),/الصرف/);assert.notEqual(first('hvac','مشرف'),first('hvac','فني تكييف'));
+ assert.ok(!('duties' in fieldsFor({profile:'technical'})));assert.match(criteria('technical')[0].guide,/حصر/);
+});

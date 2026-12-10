@@ -209,3 +209,14 @@
  .review-sheet-window .performance-paper .review-signer-grid>div {min-height:24mm}
  .review-sheet-window .performance-paper .review-weight-rule {font-size:11px!important}
 }
+
+@media screen {
+ .workspace-skip {position:fixed;inset-block-start:8px;inset-inline-start:8px;z-index:10000;padding:8px 14px;background:#fff;color:#183f2d;border:2px solid #24573c;border-radius:6px;transform:translateY(-160%)}
+ .workspace-skip:focus {transform:none}
+ .review-context {display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;margin-block:12px;background:#eef4ef;border-inline-start:3px solid #648270;padding:9px 12px}
+ .review-due {color:#80511e;font-weight:600}
+}
+@media print {
+ .workspace-skip {display:none!important}
+ .review-sheet-window .performance-paper .review-paper-plan .paper-data-table td {height:11mm!important}
+}

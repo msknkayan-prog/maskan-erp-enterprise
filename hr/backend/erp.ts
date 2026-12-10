@@ -320,7 +320,15 @@ if(body.action==='update_member'){
  const username=String(body.username||'').trim().replace(/\s+/g,' ').toLowerCase();
  if(username&&(!/^[\p{L}][\p{L}\p{N} ._-]{2,63}$/u.test(username)||username.includes('  ')))throw Error('اسم المستخدم من 3 إلى 64 حرفًا، ويمكن استخدام الاسم العربي أو الإنجليزي مع المسافات');
  if(!['hr','administrative_assistant','finance','procurement','administrative_manager','project_manager','projects_director','employee'].includes(body.role))throw Error('الدور غير صالح');
- if(body.permissions&&(typeof body.permissions!=='object'||Array.isArray(body.permissions)||Object.entries(body.permissions).some(([k,v])=>typeof v!=='boolean'||!/^([a-z_]+):(view|create|edit|delete|approve|print|export)$/.test(k))))throw Error('صلاحيات غير صالحة');
+ // Department request delegation is server-managed and may already exist on this account.
+ const existingGrants=typeof row.permissions==='string'?JSON.parse(row.permissions||'{}'):row.permissions||{};
+ if(body.permissions&&(typeof body.permissions!=='object'||Array.isArray(body.permissions)))throw Error('صلاحيات غير صالحة');
+ const editableGrants={...(body.permissions||{})};
+ if(Object.hasOwn(editableGrants,'department_request_submission')&&editableGrants.department_request_submission!==existingGrants.department_request_submission)throw Error('لا يمكن تغيير تفويض القسم من صلاحيات التقييم.');
+ delete editableGrants.department_request_submission;
+ if(Object.entries(editableGrants).some(([k,v])=>typeof v!=='boolean'||!/^([a-z_]+):(view|create|edit|delete|approve|print|export)$/.test(k)))throw Error('صلاحيات غير صالحة');
+ if(body.role==='project_manager'&&existingGrants.department_request_submission)editableGrants.department_request_submission=existingGrants.department_request_submission;
+ body.permissions=editableGrants;
  if(body.companies!=='*'&&(!Array.isArray(body.companies)||body.companies.some(c=>!companies.includes(c))))throw Error('نطاق الشركات غير صالح');
  if(body.projects!=='*'&&(!Array.isArray(body.projects)||body.projects.some(id=>typeof id!=='string')))throw Error('نطاق المشاريع غير صالح');
  if(body.role==='project_manager'&&body.projects!=='*'){

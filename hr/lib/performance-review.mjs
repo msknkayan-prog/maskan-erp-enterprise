@@ -1,3 +1,4 @@
+import {departmentNames,jobContext,reviewDepartment} from './department-review.mjs';
 // Version 1 is immutable so historical evaluations keep their original criteria and weights.
 export const profiles={site:'التنفيذ والإشراف الميداني',technical:'المكتب الفني والهندسة',office:'الوظائف الإدارية والمساندة'};
 export const stages={new:'لم يبدأ',draft:'مسودة',hr_review:'بانتظار مراجعة شؤون الموظفين',gm_review:'بانتظار اعتماد المدير العام',approved:'معتمد'};
@@ -15,7 +16,11 @@ const conduct=[
  ['communication','التواصل المهني',10,'يقدّم تقارير دقيقة في وقتها ويصغي للملاحظات ويتعامل باحترام.'],
  ['learning','المبادرة والتطوير',10,'يطبّق التغذية الراجعة ويقترح تحسينًا يمكن التحقق من أثره.']
 ];
-export function criteria(profile){
+export function criteria(profile,job=''){
+ if(Object.hasOwn(departmentNames,profile)){
+  const behavior=conduct.map(([key,label,weight,guide])=>({key,label,weight,guide,group:'سلوكي'}));
+  return [...jobContext(profile,job).criteria,...behavior];
+ }
  const index={site:3,technical:4,office:5}[profile];
  return [...technical.map(row=>({key:row[0],label:row[1],weight:row[2],guide:row[index],group:'فني'})),...conduct.map(([key,label,weight,guide])=>({key,label,weight,guide,group:'سلوكي'}))];
 }
@@ -29,9 +34,14 @@ export const reviewRoles=['admin','hr','project_manager','projects_director'];
 export const validDate=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
 export const noteFields={evidence:'شواهد الأداء خلال الفترة',strengths:'نقاط القوة',goal:'هدف تطوير للدورة المقبلة',measure:'مؤشر النجاح المستهدف',owner:'مسؤول المتابعة',employee_comment:'تعليق الموظف عند المناقشة'};
 export const emptyReview=()=>({profile:'site',scores:{},evidence:'',strengths:'',goal:'',measure:'',owner:'',due:'',employee_comment:''});
+export const departmentNotes={duties:'المهام الفعلية خلال الدورة',...noteFields,work_support:'عوائق بيئة العمل والدعم المطلوب'};
+export const fieldsFor=form=>form.rubric===2?departmentNotes:noteFields;
+export function departmentForm(employee){
+ return {...emptyReview(),rubric:2,profile:reviewDepartment(employee.department),job:employee.job||'',duties:'',work_support:''};
+}
 export function results(form){
  let technical=0,behavioral=0,answered=0;
- for(const c of criteria(form.profile)){
+ for(const c of criteria(form.profile,form.job)){
   const score=form.scores?.[c.key];
   if(!Number.isInteger(score)||score<1||score>5)continue;
   answered++;
@@ -40,21 +50,27 @@ export function results(form){
  return {answered,technical,behavioral,total:answered===9?technical+behavioral:null};
 }
 export function validateForm(raw,complete=false){
- if(!raw||!Object.hasOwn(profiles,raw.profile)||!raw.scores||typeof raw.scores!=='object'||Array.isArray(raw.scores))throw Error('اختر مسار التقييم وراجع الدرجات.');
+ const current=raw?.rubric===2;
+ if(!raw||!Object.hasOwn(current?departmentNames:profiles,raw.profile)||!raw.scores||typeof raw.scores!=='object'||Array.isArray(raw.scores))throw Error('اختر مسار التقييم وراجع الدرجات.');
  const form=emptyReview();form.profile=raw.profile;
- for(const c of criteria(raw.profile)){
+ if(current){
+  if(typeof raw.job!=='string')throw Error('حدّث بيانات المسمى الوظيفي.');
+  Object.assign(form,{rubric:2,job:raw.job});
+ }
+ for(const c of criteria(raw.profile,raw.job)){
   const value=raw.scores[c.key];
   if(value==null||value==='')continue;
   if(!Number.isInteger(value)||value<1||value>5)throw Error('درجة كل معيار عدد صحيح من ١ إلى ٥.');
   form.scores[c.key]=value;
  }
- for(const [key,label] of Object.entries(noteFields)){
+ for(const [key,label] of Object.entries(fieldsFor(form))){
   if(raw[key]!=null&&typeof raw[key]!=='string')throw Error('راجع حقل '+label);
   form[key]=(raw[key]||'').trim();
   if(form[key].length>600)throw Error('الحد الأقصى لكل ملاحظة ٦٠٠ حرف.');
  }
  form.due=raw.due||'';
  if(form.due&&!validDate(form.due))throw Error('أدخل تاريخ متابعة صحيحًا.');
+ if(complete&&current&&!form.duties)throw Error('دوّن المهام الفعلية التي كُلّف بها الموظف خلال هذه الدورة.');
  if(complete&&(results(form).total===null||['evidence','goal','measure','owner','due'].some(key=>!form[key])))throw Error('أكمل الدرجات التسع وشواهد الأداء والهدف ومؤشر النجاح ومسؤول المتابعة وتاريخها قبل الإرسال.');
  return form;
 }

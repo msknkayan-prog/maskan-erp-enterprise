@@ -4,10 +4,12 @@ import {createPortal} from 'react-dom';
 import {ClipboardList,Printer,RefreshCw} from 'lucide-react';
 import {companyDisplayName,saudiDate} from '../lib/modules.mjs';
 import {companyLogoPath,companyOfficialName} from '../lib/company-brand.mjs';
-import {profiles,stages,scale,criteria,currentPeriod,periodBounds,emptyReview,results,noteFields,validateForm} from '../lib/performance-review.mjs';
+import {profiles,stages,scale,criteria,currentPeriod,periodBounds,departmentForm,results,fieldsFor,validateForm} from '../lib/performance-review.mjs';
+import {departmentNames,reviewDepartment,normalizeReviewText,jobContext,departmentPermissionKey} from '../lib/department-review.mjs';
 import {DraftField} from './draft-field';
 import {CompanyLetterhead,RecordPrintControls} from './operations';
 
+const profileName=form=>form.rubric===2?departmentNames[form.profile]:profiles[form.profile];
 const num=value=>value==null?'—':value.toLocaleString('ar-SA');
 const shortDay=value=>String(value||'').slice(0,10);
 const docNumber=review=>review?'PR-'+review.period+'-'+review.id.slice(0,8).toUpperCase():'نموذج فارغ';
@@ -16,18 +18,18 @@ function Score({form}){
  const {answered,technical,behavioral,total}=results(form);
  return <div className="review-score" role="status"><span>المعايير المكتملة <b>{num(answered)} / ٩</b></span><span>الفني <b>{num(technical)} / ٦٠</b></span><span>السلوكي <b>{num(behavioral)} / ٤٠</b></span><span>النتيجة النهائية <b>{total===null?'بعد اكتمال الدرجات':num(total)+'٪'}</b></span></div>;
 }
-function ReviewPaper({item,period,rows,profile,onClose}){
- const {employee,review}=item,form=review?.form||{...emptyReview(),profile},scores=results(form),bounds=periodBounds(period);
+function ReviewPaper({item,period,rows,onClose}){
+ const {employee,review}=item,form=review?.form||departmentForm(employee),scores=results(form),bounds=periodBounds(period);
  const company=employee.company,brand=companyOfficialName(company,rows),info=rows.find(r=>r.module==='company_profiles'&&r.company===company);
- const labels=criteria(form.profile);
+ const labels=criteria(form.profile,form.job);
  return createPortal(<div className="review-paper-layer" role="dialog" aria-modal="true" aria-label="معاينة تقييم الأداء"><section className="record-print-preview review-sheet-window">
   <RecordPrintControls onClose={onClose}/><article dir="rtl" className="record-paper maskan-standard-paper performance-paper">
    <CompanyLetterhead company={company} brand={brand} profile={info} companyLogo={companyLogoPath(company,rows)}/>
-   <div className="review-paper-title"><h1>تقييم أداء الموظف نصف السنوي</h1><small lang="en" dir="ltr">Semiannual Performance Review</small></div>
+   <div className="review-paper-title"><h1>تقييم أداء الموظف نصف السنوي{form.rubric===2?' · '+(form.profile==='other'?employee.department||departmentNames.other:departmentNames[form.profile]):''}</h1><small lang="en" dir="ltr">Semiannual Performance Review</small></div>
    <table className="paper-metadata"><tbody>
     <tr><th>رقم النموذج</th><td dir="ltr">{docNumber(review)}</td><th>الدورة</th><td>{bounds.label}</td></tr>
     <tr><th>الموظف / الرقم</th><td>{employee.name} · {employee.code||'—'}</td><th>المسمى / القسم</th><td>{[employee.job,employee.department].filter(Boolean).join(' · ')||'—'}</td></tr>
-    <tr><th>المشروع / المدير</th><td>{[employee.project,employee.manager].filter(Boolean).join(' · ')||'—'}</td><th>مسار التقييم</th><td>{profiles[form.profile]}</td></tr>
+    <tr><th>المشروع / المدير</th><td>{[employee.project,employee.manager].filter(Boolean).join(' · ')||'—'}</td><th>مسار التقييم</th><td>{form.rubric===2?jobContext(form.profile,form.job).label:profiles[form.profile]}</td></tr>
     <tr><th>حالة النموذج</th><td>{review?stages[review.status]:'للتعبئة اليدوية'}</td><th>آخر تحديث</th><td>{shortDay(review?.updated_at)||'—'}</td></tr>
    </tbody></table>
    <div className="paper-approval-heading">معايير التقييم ودرجاتها</div>
@@ -36,8 +38,8 @@ function ReviewPaper({item,period,rows,profile,onClose}){
     <tbody>{['فني','سلوكي'].map(group=><Fragment key={group}><tr className="review-paper-group"><th colSpan={4}>{group==='فني'?'الأداء الفني والوظيفي · ٦٠٪':'السلوك المهني والتعاون · ٤٠٪'}</th></tr>{labels.filter(c=>c.group===group).map(c=><tr key={c.key}><td>{c.label}</td><td>{c.guide}</td><td>{num(c.weight)}٪</td><td>{form.scores[c.key]!=null?num(form.scores[c.key]):'____'}</td></tr>)}</Fragment>)}</tbody></table>
    <p className="review-weight-rule">نقاط المعيار = الدرجة ÷ ٥ × وزن المعيار. النتيجة النهائية هي مجموع النقاط.</p>
    <p className="review-paper-total">الفني {num(scores.answered?scores.technical:null)} / ٦٠ · السلوكي {num(scores.answered?scores.behavioral:null)} / ٤٠ · النتيجة النهائية {scores.total===null?'____ / ١٠٠':num(scores.total)+'٪'}</p>
-   <div className="review-paper-plan"><div className="review-plan-reference"><b>{brand}</b><span>{docNumber(review)}</span></div><div className="paper-approval-heading">خطة التطوير والتوقيعات · {employee.name} · {bounds.label}</div>
-   <table className="paper-data-table"><tbody>{Object.entries(noteFields).map(([key,label])=><tr key={key}><th>{label}</th><td>{form[key]||'……………………………………………………………'}</td></tr>)}<tr><th>تاريخ المتابعة</th><td>{form.due||'____ / ____ / ______'}</td></tr></tbody></table></div>
+   <div className="review-paper-plan"><div className="review-plan-reference"><b>{brand}</b><span>{docNumber(review)}</span></div><div className="paper-approval-heading">خطة التطوير والتوقيعات · {employee.name} · {bounds.label}{form.rubric===2&&' · '+[employee.department,employee.job].filter(Boolean).join(' / ')}</div>
+   <table className="paper-data-table"><tbody>{Object.entries(fieldsFor(form)).map(([key,label])=><tr key={key}><th>{label}</th><td>{form[key]||'……………………………………………………………'}</td></tr>)}<tr><th>تاريخ المتابعة</th><td>{form.due||'____ / ____ / ______'}</td></tr></tbody></table></div>
    <div className="review-signatures"><strong>التوقيعات / Signatures</strong><p>توقيع الموظف يفيد الاطّلاع والمناقشة. يُسجَّل رأيه في خانة التعليق.</p>
     <div className="review-signer-grid">{signers.map(([key,label])=>{const sign=review?.endorsements?.[key];return <div key={key}><b>{label}</b><span>الاسم: {sign?.name||(key==='employee'?employee.name:key==='manager'?employee.manager:'')||'____________'}</span><span>تاريخ الإجراء: {shortDay(sign?.at)||'____________'}</span><span>التوقيع: ______________</span></div>})}</div>
     <div className="review-stamp">مكان ختم الشركة</div>
@@ -47,19 +49,24 @@ function ReviewPaper({item,period,rows,profile,onClose}){
 
 function Editor({item,period,onClose,onSaved,onPrint}){
  const {employee,review,rights}=item;
- const [form,setForm]=useState(()=>review?.form||emptyReview()),[note,setNote]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const [form,setForm]=useState(()=>review?.form||departmentForm(employee)),[note,setNote]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const original=useRef(JSON.stringify(form)),pending=useRef(false);
  const dirty=JSON.stringify(form)!==original.current;
  function close(){if(!pending.current&&(!dirty||window.confirm('إغلاق التقييم وترك التعديلات غير المحفوظة؟')))onClose()}
  function change(key,value){setForm(prev=>({...prev,[key]:value}))}
- async function act(action){
+ async function act(action,convert=false){
   if(pending.current)return;
   setError('');
   try{
-   if(['submit','save'].includes(action))validateForm(form,action==='submit');
+   let payload=form;
+   if(convert){
+    if(!window.confirm('تحويل المسودة إلى نموذج القسم؟ ستُحفظ الملاحظات وتُمسح الدرجات حتى تعيد تقييم المعايير الجديدة.'))return;
+    payload={...form,...departmentForm(employee),...Object.fromEntries(Object.keys(fieldsFor(form)).map(k=>[k,form[k]])),due:form.due};
+   }
+   if(['submit','save'].includes(action))validateForm(payload,action==='submit');
    if(action==='return'&&!note.trim())throw Error('اكتب سبب الإعادة.');
    pending.current=true;setBusy(true);
-   const response=await fetch('/api/performance-reviews',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,employee_id:employee.id,period,revision:review?.revision||0,...(['submit','save'].includes(action)?{form}:{}),...(action==='return'?{note}:{})})});
+   const response=await fetch('/api/performance-reviews',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,employee_id:employee.id,period,revision:review?.revision||0,...(['submit','save'].includes(action)?{form:payload,upgrade:convert}:{}),...(action==='return'?{note}:{})})});
    const result=await response.json();
    if(!response.ok)throw Error(result.error||'تعذّر حفظ التقييم.');
    onSaved(result,employee);
@@ -69,18 +76,23 @@ function Editor({item,period,onClose,onSaved,onPrint}){
   <div className="modal-head"><div><h2>{employee.name} · تقييم الأداء</h2><small>{periodBounds(period).label} · {stages[review?.status||'new']} · {companyDisplayName(employee.company)}</small></div><button type="button" disabled={busy} onClick={close}>إغلاق</button></div>
   <p>{[employee.code,employee.job,employee.department,employee.project,employee.manager&&'المدير المباشر '+employee.manager].filter(Boolean).join(' · ')}</p>
   {review?.return_note&&<p className="review-feedback">سبب الإعادة: {review.return_note}</p>}
-  <fieldset disabled={!rights.edit||busy}><label className="review-profile">مسار التقييم<select value={form.profile} onChange={e=>{const profile=e.target.value;if(Object.keys(form.scores).length&&!window.confirm('تغيير المسار ومسح الدرجات لإعادة تقييم المعايير؟'))return;setForm(p=>({...p,profile,scores:{}}))}}>{Object.entries(profiles).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+  <div className="review-context"><strong>{profileName(form)}</strong><span>{form.rubric===2?jobContext(form.profile,form.job).label:'نموذج الدورة السابق'}</span>
+   {form.rubric!==2&&rights.edit&&<button type="button" disabled={busy} onClick={()=>act('save',true)}>تحويل المسودة إلى نموذج القسم</button>}
+  </div>
+  {form.rubric===2&&(!employee.job||form.profile==='other')&&<p className="review-feedback">راجِع القسم والمسمى في سجل الموظف، ودوّن المهام الفعلية التي يستند إليها التقييم.</p>}
+  {form.rubric===2&&<fieldset disabled={!rights.edit||busy}><DraftField label={fieldsFor(form).duties} value={form.duties} rows={2} maxLength={600} onChange={value=>change('duties',value)}/></fieldset>}
+  <fieldset disabled={!rights.edit||busy}>
    <p className="review-scale">{scale.slice(1).map((v,i)=>num(i+1)+' '+v).join(' · ')}</p>
-   {['فني','سلوكي'].map(group=><section className="review-criteria" key={group}><h3>{group==='فني'?'الأداء الفني والوظيفي · ٦٠٪':'السلوك المهني والتعاون · ٤٠٪'}</h3>{criteria(form.profile).filter(c=>c.group===group).map(c=><div className="review-criterion" key={c.key}><label htmlFor={'grade-'+c.key}><b>{c.label}</b> <small>{num(c.weight)}٪</small><span>{c.guide}</span></label><select id={'grade-'+c.key} value={form.scores[c.key]??''} onChange={e=>{const value=e.target.value;setForm(p=>({...p,scores:{...p.scores,[c.key]:value?Number(value):null}}))}}><option value="">اختر الدرجة</option>{scale.slice(1).map((name,i)=><option key={i} value={i+1}>{num(i+1)} · {name}</option>)}</select></div>)}</section>)}
+   {['فني','سلوكي'].map(group=><section className="review-criteria" key={group}><h3>{group==='فني'?'الأداء الفني والوظيفي · ٦٠٪':'السلوك المهني والتعاون · ٤٠٪'}</h3>{criteria(form.profile,form.job).filter(c=>c.group===group).map(c=><div className="review-criterion" key={c.key}><label htmlFor={'grade-'+c.key}><b>{c.label}</b> <small>{num(c.weight)}٪</small><span>{c.guide}</span></label><select id={'grade-'+c.key} value={form.scores[c.key]??''} onChange={e=>{const value=e.target.value;setForm(p=>({...p,scores:{...p.scores,[c.key]:value?Number(value):null}}))}}><option value="">اختر الدرجة</option>{scale.slice(1).map((name,i)=><option key={i} value={i+1}>{num(i+1)} · {name}</option>)}</select></div>)}</section>)}
   </fieldset><Score form={form}/>
-  <fieldset disabled={!rights.edit||busy}><h3>الشواهد وخطة التطوير</h3><div className="review-notes">{Object.entries(noteFields).map(([key,label])=><DraftField key={key} label={label} value={form[key]} rows={2} maxLength={600} onChange={val=>change(key,val)}/>)}<label>تاريخ المتابعة<input type="date" value={form.due} onChange={e=>change('due',e.target.value)}/></label></div></fieldset>
+  <fieldset disabled={!rights.edit||busy}><h3>الشواهد وخطة التطوير</h3><div className="review-notes">{Object.entries(fieldsFor(form)).filter(([key])=>key!=='duties').map(([key,label])=><DraftField key={key} label={label} value={form[key]} rows={2} maxLength={600} onChange={val=>change(key,val)}/>)}<label>تاريخ المتابعة<input type="date" value={form.due} onChange={e=>change('due',e.target.value)}/></label></div></fieldset>
   {review?.endorsements&&<div className="review-endorsements">{signers.filter(([key])=>review.endorsements[key]).map(([key,label])=><span key={key}>{label} · {review.endorsements[key].name} · {shortDay(review.endorsements[key].at)}</span>)}</div>}
   {(rights.hr||rights.gm)&&<DraftField label="سبب الإعادة للتعديل" value={note} maxLength={600} onChange={setNote}/>}
   {error&&<p role="alert" className="error-box">{error}</p>}
   <div className="review-actions">{rights.edit&&<button disabled={busy} onClick={()=>act('save')}>حفظ مسودة</button>}{rights.submit&&<button className="primary" disabled={busy} onClick={()=>act('submit')}>إرسال إلى شؤون الموظفين</button>}
    {rights.hr&&<button className="primary" disabled={busy} onClick={()=>act('review')}>مراجعة وإرسال للمدير العام</button>}{rights.gm&&<button className="primary" disabled={busy} onClick={()=>act('approve')}>اعتماد نهائي</button>}
    {(rights.hr||rights.gm)&&<button disabled={busy||!note.trim()} onClick={()=>act('return')}>إعادة للتعديل</button>}
-   {rights.print&&<button disabled={busy||Boolean(review&&dirty)} title={review&&dirty?'احفظ التغييرات قبل الطباعة':undefined} onClick={()=>onPrint(form.profile)}><Printer size={15}/>{review?'طباعة النسخة المحفوظة':'طباعة نموذج فارغ'}</button>}
+   {rights.print&&<button disabled={busy||Boolean(review&&dirty)} title={review&&dirty?'احفظ التغييرات قبل الطباعة':undefined} onClick={()=>onPrint()}><Printer size={15}/>{review?'طباعة النسخة المحفوظة':'طباعة نموذج فارغ'}</button>}
   </div>
  </section></div>;
 }
@@ -88,12 +100,18 @@ function Editor({item,period,onClose,onSaved,onPrint}){
 export function ReviewPermissions({role,values,setValues,disabled=false}){
  if(!['hr','project_manager','projects_director'].includes(role))return null;
  const actions=[['view','عرض'],['create','إنشاء'],['edit','تعديل وإرسال'],...(role==='hr'?[['approve','مراجعة شؤون الموظفين']]:[]),['print','طباعة']];
- return <fieldset className="permission-grid"><legend>تقييم أداء الموظفين</legend><div className="review-permissions">{actions.map(([key,label])=><label key={key}><input type="checkbox" disabled={disabled} checked={values['performance_reviews:'+key]!==false} onChange={e=>setValues(prev=>({...prev,['performance_reviews:'+key]:e.target.checked}))}/>{label}</label>)}</div></fieldset>;
+ return <fieldset className="permission-grid"><legend>تقييم أداء الموظفين</legend><div className="review-permissions">{actions.map(([key,label])=><label key={key}><input type="checkbox" disabled={disabled} checked={values['performance_reviews:'+key]!==false} onChange={e=>setValues(prev=>({...prev,['performance_reviews:'+key]:e.target.checked}))}/>{label}</label>)}</div>
+  {role==='project_manager'&&<details><summary>الأقسام المتاحة لتقييم الموظفين التابعين للمدير</summary><div className="review-permissions">
+   {Object.entries(departmentNames).map(([id,label])=>{const key=departmentPermissionKey(id);return <label key={key}><input type="checkbox" disabled={disabled} checked={values[key]!==false} onChange={e=>setValues(prev=>({...prev,[key]:e.target.checked}))}/>{label}</label>})}
+  </div></details>}
+ </fieldset>;
 }
-export default function PerformanceReviews({company,rows}){
+export default function PerformanceReviews({company,rows,role}){
  const now=currentPeriod(saudiDate());
  const [period,setPeriod]=useState(now),[query,setQuery]=useState(''),[stage,setStage]=useState(''),[data,setData]=useState(null),[retry,setRetry]=useState(0);
- const [error,setError]=useState(''),[busy,setBusy]=useState(true),[item,setItem]=useState(null),[print,setPrint]=useState(null),[message,setMessage]=useState(''),[blankProfile,setBlankProfile]=useState('site');
+ const [error,setError]=useState(''),[busy,setBusy]=useState(true),[item,setItem]=useState(null),[print,setPrint]=useState(null),[message,setMessage]=useState(''),[blankProfile,setBlankProfile]=useState(''),[blankJob,setBlankJob]=useState('');
+ const [department,setDepartment]=useState(''),[focus,setFocus]=useState('');
+ useEffect(()=>{setDepartment('');setBlankProfile('');setBlankJob('');setItem(null);setPrint(null)},[company]);
  useEffect(()=>{
   const controller=new AbortController();setBusy(true);setError('');setData(null);
   (async()=>{try{const r=await fetch('/api/performance-reviews?period='+period,{signal:controller.signal,cache:'no-store'});const result=await r.json();if(!r.ok)throw Error(result.error||'تعذّر فتح التقييمات.');if(!controller.signal.aborted)setData(result)}
@@ -101,7 +119,19 @@ export default function PerformanceReviews({company,rows}){
   return ()=>controller.abort();
  },[period,retry]);
  const scoped=(data?.period===period?data.employees:[]).filter(e=>!company||e.employee.company===company);
- const entries=scoped.filter(e=>(!stage||(e.review?.status||'new')===stage)&&(!query||[e.employee.name,e.employee.code,e.employee.department,e.employee.project].join(' ').includes(query.trim()))).sort((a,b)=>a.employee.name.localeCompare(b.employee.name,'ar'));
+ const departments=[...new Set(scoped.map(e=>reviewDepartment(e.employee.department)))];
+ const allowedBlank=role==='project_manager'?departments.filter(d=>scoped.some(e=>e.rights.print&&reviewDepartment(e.employee.department)===d)):Object.keys(departmentNames);
+ const blank=allowedBlank.includes(blankProfile)?blankProfile:allowedBlank[0]||'';
+ const selectedDepartment=departments.includes(department)?department:'';
+ const today=saudiDate();
+ const needsAction=e=>Boolean(e.rights.edit||e.rights.hr||e.rights.gm);
+ const followUp=e=>e.review?.status==='approved'&&e.review.form?.due&&e.review.form.due<=today;
+ const team=scoped.filter(e=>!selectedDepartment||reviewDepartment(e.employee.department)===selectedDepartment);
+ const search=normalizeReviewText(query);
+ const entries=team.filter(e=>(!stage||(e.review?.status||'new')===stage)&&
+  (focus==='action'?needsAction(e):focus==='followup'?followUp(e):true)&&
+  (!search||normalizeReviewText([e.employee.name,e.employee.code,e.employee.department,e.employee.job,e.employee.project].join(' ')).includes(search))
+ ).sort((a,b)=>a.employee.name.localeCompare(b.employee.name,'ar'));
  const changePeriod=p=>{if(periodBounds(p)&&p<=now){setPeriod(p);setMessage('')}};
  const chosenYear=Number(period.slice(0,4)),years=Array.from({length:Number(now.slice(0,4))-2000+1},(_,i)=>Number(now.slice(0,4))-i);
  function saved(result,employee){
@@ -110,11 +140,15 @@ export default function PerformanceReviews({company,rows}){
   setItem(null);setMessage('حُفظ تقييم '+employee.name+' · '+stages[result.review.status]);
  }
  return <section dir="rtl" className="panel performance-register"><div className="panel-head"><div><h2><ClipboardList size={19}/> سجل تقييم الأداء نصف السنوي</h2><small>دورة يناير – يونيو ودورة يوليو – ديسمبر لكل موظف.</small></div><button disabled={busy} onClick={()=>setRetry(n=>n+1)}><RefreshCw size={15}/> تحديث السجل</button></div>
-  <div className="review-filters"><label>السنة<select value={chosenYear} onChange={e=>{const y=e.target.value;changePeriod(y+period.slice(4)>now?now:y+period.slice(4))}}>{years.map(y=><option key={y}>{y}</option>)}</select></label><label>الفترة<select value={period.slice(-2)} onChange={e=>changePeriod(chosenYear+'-'+e.target.value)}><option value="H1">يناير – يونيو</option><option value="H2" disabled={chosenYear+'-H2'>now}>يوليو – ديسمبر</option></select></label><label>حالة التقييم<select value={stage} onChange={e=>setStage(e.target.value)}><option value="">جميع الحالات</option>{Object.entries(stages).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label><label>بحث باسم الموظف أو رقمه<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label></div>
-  {company&&scoped.some(e=>e.rights.print)&&<details className="review-blank"><summary>نموذج فارغ للتعبئة اليدوية</summary><div><label>مسار النموذج<select value={blankProfile} onChange={e=>setBlankProfile(e.target.value)}>{Object.entries(profiles).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label><button type="button" onClick={()=>setPrint({item:{employee:{company,name:'________________',code:'________'},review:null},profile:blankProfile})}><Printer size={15}/> طباعة نموذج الشركة الفارغ</button></div></details>}
-  {error&&<p role="alert">{error}</p>}{message&&<p role="status">{message}</p>}{busy?<p role="status">جارٍ تحميل دورة التقييم…</p>:data&&<><div className="review-counts"><span>ضمن الدورة <b>{num(scoped.length)}</b></span><span>لم يبدأ <b>{num(scoped.filter(i=>!i.review).length)}</b></span><span>قيد الإعداد والمراجعة <b>{num(scoped.filter(i=>i.review&&i.review.status!=='approved').length)}</b></span><span>معتمد <b>{num(scoped.filter(i=>i.review?.status==='approved').length)}</b></span></div>
-  <div className="table-wrap"><table><thead><tr>{['الموظف','شركة العمل','المشروع / القسم','حالة التقييم','النتيجة','الإجراء'].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{entries.map(e=><tr key={e.employee.id}><td>{e.employee.name}<small>{e.employee.code}</small></td><td>{companyDisplayName(e.employee.company)}</td><td>{[e.employee.project,e.employee.department].filter(Boolean).join(' · ')||'—'}</td><td>{stages[e.review?.status||'new']}</td><td>{e.review&&results(e.review.form).total!==null?num(results(e.review.form).total)+'٪':'—'}</td><td><button onClick={()=>{setMessage('');setItem(e)}}>{e.review?'فتح التقييم':e.rights.edit?'بدء التقييم':'عرض النموذج'}</button></td></tr>)}</tbody></table></div>{!entries.length&&<p>لا يوجد موظفون مطابقون للفترة والفلاتر المحددة.</p>}</>}
-  {item&&<Editor key={item.employee.id} item={item} period={period} onClose={()=>setItem(null)} onSaved={saved} onPrint={profile=>setPrint({item,profile})}/>}
-  {print&&<ReviewPaper item={print.item} profile={print.profile} period={period} rows={rows} onClose={()=>setPrint(null)}/>}
+  <div className="review-filters"><label>السنة<select value={chosenYear} onChange={e=>{const y=e.target.value;changePeriod(y+period.slice(4)>now?now:y+period.slice(4))}}>{years.map(y=><option key={y}>{y}</option>)}</select></label><label>الفترة<select value={period.slice(-2)} onChange={e=>changePeriod(chosenYear+'-'+e.target.value)}><option value="H1">يناير – يونيو</option><option value="H2" disabled={chosenYear+'-H2'>now}>يوليو – ديسمبر</option></select></label><label>حالة التقييم<select value={stage} onChange={e=>setStage(e.target.value)}><option value="">جميع الحالات</option>{Object.entries(stages).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label><label>القسم<select aria-label="القسم" value={selectedDepartment} onChange={e=>setDepartment(e.target.value)}><option value="">جميع أقسام فريقي</option>{departments.map(d=><option key={d} value={d}>{departmentNames[d]}</option>)}</select></label><label>المتابعة<select aria-label="المتابعة" value={focus} onChange={e=>setFocus(e.target.value)}><option value="">جميع التقييمات</option><option value="action">تتطلب إجراءً مني</option><option value="followup">حلّ موعد متابعة التطوير</option></select></label><label>بحث بالاسم أو الرقم أو المسمى أو المشروع<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label></div>
+  {company&&blank&&scoped.some(e=>e.rights.print)&&<details className="review-blank"><summary>نموذج فارغ للتعبئة اليدوية</summary><div>
+   <label>قسم النموذج<select value={blank} onChange={e=>setBlankProfile(e.target.value)}>{allowedBlank.map(key=><option key={key} value={key}>{departmentNames[key]}</option>)}</select></label>
+   <label>المسمى الوظيفي للنموذج<input value={blankJob} maxLength={120} onChange={e=>setBlankJob(e.target.value)} placeholder="مثال: رسام كهرباء"/></label>
+   <button type="button" onClick={()=>setPrint({item:{employee:{company,name:'________________',code:'________',department:departmentNames[blank],job:blankJob.trim()},review:null}})}><Printer size={15}/> طباعة نموذج الشركة الفارغ</button>
+  </div></details>}
+  {error&&<p role="alert">{error}</p>}{message&&<p role="status">{message}</p>}{busy?<p role="status">جارٍ تحميل دورة التقييم…</p>:data&&<><div className="review-counts"><span>ضمن الدورة <b>{num(team.length)}</b></span><span>لم يبدأ <b>{num(team.filter(i=>!i.review).length)}</b></span><span>قيد الإعداد والمراجعة <b>{num(team.filter(i=>i.review&&i.review.status!=='approved').length)}</b></span><span>معتمد <b>{num(team.filter(i=>i.review?.status==='approved').length)}</b></span></div>
+  <div className="table-wrap"><table><thead><tr>{['الموظف / المسمى','شركة العمل','المشروع / القسم','حالة التقييم','النتيجة','متابعة التطوير','الإجراء'].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{entries.map(e=><tr key={e.employee.id}><td>{e.employee.name}<small>{[e.employee.code,e.employee.job].filter(Boolean).join(' · ')}</small></td><td>{companyDisplayName(e.employee.company)}</td><td>{[e.employee.project,e.employee.department].filter(Boolean).join(' · ')||'—'}</td><td>{stages[e.review?.status||'new']}</td><td>{e.review&&results(e.review.form).total!==null?num(results(e.review.form).total)+'٪':'—'}</td><td>{e.review?.status==='approved'&&e.review.form.due?<span className={followUp(e)?'review-due':''}>{followUp(e)?'حلّ الموعد · ':''}<time dir="ltr">{e.review.form.due}</time></span>:'—'}</td><td><button onClick={()=>{setMessage('');setItem(e)}}>{e.review?'فتح التقييم':e.rights.edit?'بدء التقييم':'عرض النموذج'}</button></td></tr>)}</tbody></table></div>{!entries.length&&<p>لا يوجد موظفون مطابقون للفترة والفلاتر المحددة.</p>}</>}
+  {item&&<Editor key={item.employee.id} item={item} period={period} onClose={()=>setItem(null)} onSaved={saved} onPrint={()=>setPrint({item})}/>}
+  {print&&<ReviewPaper item={print.item} period={period} rows={rows} onClose={()=>setPrint(null)}/>}
  </section>;
 }
