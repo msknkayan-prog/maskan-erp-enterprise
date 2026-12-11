@@ -116,7 +116,7 @@
   .app .overview-heading .workspace-term {color:#e6dcc1}
   .app .form-grid label .admin-field-term {display:inline-block;width:fit-content;margin-inline:4px;color:var(--hr-muted);font:500 11px/1.4 system-ui,sans-serif!important}
   .app .dashboard-follow-up {padding:clamp(12px,2vw,20px)}
-  .follow-up-heading,.follow-up-options,.follow-up-options button,.follow-up-list li>button {display:flex;align-items:center;gap:8px}
+  .follow-up-heading,.follow-up-options,.follow-up-options button,.follow-up-actions button {display:flex;align-items:center;gap:8px}
   .follow-up-heading {justify-content:space-between;flex-wrap:wrap}
   .follow-up-heading h2 {color:var(--hr-ink);margin:0}
   .follow-up-heading small,.follow-up-record small,.follow-up-date {color:var(--hr-muted)}
@@ -132,7 +132,8 @@
   .follow-up-date time {display:inline-block;font-variant-numeric:tabular-nums;color:#36493e}
   .app .follow-up-state {width:fit-content;padding:2px 7px;border-radius:5px;background:#eef3ef;color:#345b45;font-size:12px!important}
   .app .follow-up-state.urgent {color:#863e2e;background:#f9eee8}
-  .app .follow-up-list li>button {grid-column:4;background:#fff;border:1px solid var(--hr-line);padding:6px 10px;color:var(--hr-pine);min-height:36px;justify-content:center}
+  .follow-up-actions {grid-column:4;display:flex;gap:6px;flex-wrap:wrap}
+  .app .follow-up-actions button:not(.primary) {background:#fff;border:1px solid var(--hr-line);padding:6px 10px;color:var(--hr-pine);min-height:36px;justify-content:center}
   .follow-up-empty {background:#f4f7f4;color:#41584a;padding:12px;border-radius:8px;margin:8px 0 0}
   .follow-up-more {margin-top:8px}
 }
@@ -140,8 +141,10 @@
   .app .follow-up-options button {flex:1 1 auto;justify-content:center}
   .follow-up-list li {grid-template-columns:minmax(0,1fr) auto;gap:6px;padding-block:10px}
   .follow-up-record,.follow-up-date {grid-column:1}
-  .follow-up-state,.app .follow-up-list li>button {grid-column:2;justify-self:end}
-  .follow-up-date,.app .follow-up-list li>button {grid-row:2}
+  .follow-up-state,.follow-up-actions {grid-column:2;justify-self:end}
+  .follow-up-date,.follow-up-actions {grid-row:2}
+  .follow-up-actions.with-return {grid-column:1/-1;grid-row:3;justify-self:stretch}
+  .follow-up-actions.with-return button {flex:1;min-height:42px;justify-content:center}
 }
 
 @media screen {

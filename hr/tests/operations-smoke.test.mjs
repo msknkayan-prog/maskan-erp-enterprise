@@ -3512,3 +3512,17 @@ test('sync refreshes corrected return dates and stale net without replaying unch
  assert.equal(check({...row,return_to_work_at:'2026-12-02'},records),true);
  assert.equal(check({...row,return_record_id:'unrelated'},records),false);
 });
+
+test('dashboard permits a prior-month return until recorded and excludes future or duplicate entries',async()=>{
+ const {upcomingReturns}=await import('../lib/dashboard-follow-up.mjs');
+ const leave={module:'leave',status:'approved',id:'L',company:'A',data:{employee_id:'E',start:'2026-10-01',end:'2026-10-19'}};
+ const today='2026-12-11';
+ const [late]=upcomingReturns([leave],today);
+ assert.equal(late.date,'2026-10-20');
+ assert.equal(late.canRegister,true);
+ assert.equal(upcomingReturns([leave],late.date)[0].canRegister,true);
+ assert.equal(upcomingReturns([leave],'2026-10-18')[0].canRegister,false);
+ const record={module:'returns',id:'R',company:'A',data:{leave_id:'L',actual_return:'2026-10-22'}};
+ assert.deepEqual(upcomingReturns([leave,record],today),[]);
+ assert.deepEqual(upcomingReturns([{...leave,status:'draft'}],today),[]);
+});

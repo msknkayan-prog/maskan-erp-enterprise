@@ -7,7 +7,7 @@ import {insuranceRenewals,upcomingReturns} from '../lib/dashboard-follow-up.mjs'
 const number=value=>value.toLocaleString('ar-SA');
 const syncTime=new Intl.DateTimeFormat('ar-SA-u-ca-gregory',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:'Asia/Riyadh'});
 
-export default function DashboardFollowUp({employees,records,notices,showApprovals,showReturns,showInsurance,employeeName,onNotice,onLeave,onEmployee,lastSync,syncIssue,today}) {
+export default function DashboardFollowUp({employees,records,notices,showApprovals,showReturns,showInsurance,employeeName,onNotice,onLeave,onReturn,onEmployee,lastSync,syncIssue,today}) {
   const [selection,setSelection]=useState(''),[limit,setLimit]=useState(5);
   const groups=[];
   if(showApprovals) groups.push({
@@ -23,9 +23,10 @@ export default function DashboardFollowUp({employees,records,notices,showApprova
     key:'returns',title:'مباشرات الإجازة',icon:CalendarDays,
     description:'طلبات الإجازة المعتمدة التي حلّ موعد مباشرتها أو يحلّ خلال ٧ أيام ولم تُسجّل مباشرتها.',
     empty:'لا توجد مباشرات مستحقة أو متوقعة خلال ٧ أيام ضمن النطاق المختار.',
-    items:upcomingReturns(records,today).map(({row,date,days})=>({
+    items:upcomingReturns(records,today).map(({row,date,days,canRegister})=>({
+      register:canRegister && onReturn ? ()=>onReturn(row,date) : null,
       row,title:employeeName(row),detail:companyDisplayName(row.company),date,dateLabel:'المباشرة المتوقعة',
-      status:days<0?'فات موعد التسجيل':days===0?'موعدها اليوم':'قريبة',urgent:days<0,label:'فتح طلب الإجازة',onOpen:onLeave
+      status:days<0?'بانتظار تسجيل المباشرة':days===0?'موعدها اليوم':'قريبة',urgent:days<0,label:'فتح طلب الإجازة',onOpen:onLeave
     }))
   });
   if(showInsurance) groups.push({
@@ -51,7 +52,10 @@ export default function DashboardFollowUp({employees,records,notices,showApprova
       <li key={item.row.id}><div className="follow-up-record"><strong>{item.title}</strong><small>{item.detail}</small></div>
         {item.status&&<span className={'follow-up-state'+(item.urgent?' urgent':'')}>{item.status}</span>}
         <span className="follow-up-date">{item.date&&<>{item.dateLabel} <time dir="ltr" dateTime={item.date}>{item.date}</time></>}</span>
-        <button type="button" aria-label={item.label+' · '+item.title} onClick={()=>item.onOpen(item.row)}>{item.label}<ArrowUpLeft size={15} aria-hidden="true"/></button></li>
+        <div className={item.register?'follow-up-actions with-return':'follow-up-actions'}>
+          {item.register&&<button type="button" className="primary" aria-label={'تسجيل المباشرة · '+item.title} onClick={item.register}>تسجيل المباشرة</button>}
+          <button type="button" aria-label={item.label+' · '+item.title} onClick={()=>item.onOpen(item.row)}>{item.label}<ArrowUpLeft size={15} aria-hidden="true"/></button>
+        </div></li>
     )}</ul>:<p className="follow-up-empty">{group.empty}</p>}
     {group.items.length>limit&&<button type="button" className="follow-up-more" onClick={()=>setLimit(limit+10)}>عرض المزيد ({number(group.items.length-limit)})</button>}
   </section>;

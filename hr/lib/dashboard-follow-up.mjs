@@ -29,9 +29,12 @@ export function insuranceRenewals(employees, today) {
 export function upcomingReturns(records, today) {
   const current=records.filter(row=>!row.data?._archived && !row.data?._deleted);
   return returnToWorkRegister(current).filter(({leave,returnRecord,completed})=>!completed && (returnRecord || !leave.data.return_record_id) && leave.data.return_status!=='completed')
-    .map(({leave})=>{
+    .map(({leave,returnRecord})=>{
       const date=leave.data.expected_return || leaveNextDate(leave.data.end);
-      return {row:leave,date,days:iqamaAlert(date,today).days};
+      const days=iqamaAlert(date,today).days;
+      const canRegister=days<=0 && Boolean(leave.data.start && leave.data.start<=today)
+        && !returnRecord && !leave.data.return_record_id && !leave.data.actual_return;
+      return {row:leave,date,days,canRegister};
     })
     .filter(item=>item.days<=7)
     .sort((a,b)=>a.days-b.days || String(a.row.id).localeCompare(String(b.row.id)));
