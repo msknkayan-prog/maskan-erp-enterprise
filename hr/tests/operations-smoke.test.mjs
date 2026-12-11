@@ -3459,3 +3459,35 @@ test('job-specific reviews distinguish occupations within the same department an
  assert.equal(periodBounds('2026-H1').type,'نصف سنوي');assert.equal(periodBounds('2026-H2').start,'2026-07-01');
  for(const invalid of ['2026-Y','2026-A1','2026-H3','A',null])assert.equal(periodBounds(invalid),null);
 });
+
+
+test('company overview counts explicitly non-sponsored employees by working company within visible records',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const source=name=>{const line=ui.split('\n').find(l=>l.trimStart().startsWith('const '+name+'='));assert.ok(line,name);return line;};
+ const calculate=(rows,company='')=>runInNewContext(['allDashboardEmployees','dashboardWorkCompany','isActive','companyStats'].map(source).join('\n')+'\ncompanyStats', {rows,company,scoped:rows,companies:['Company A','Company B'],canonicalCompany:s=>String(s||'').trim()});
+ const employee=(id,company,working_company,sponsorship,extra={},visible=true)=>({id,module:'employees',company,in_manager_register:visible,data:{working_company,sponsorship,employment_status:'active',...extra}});
+ const rows=[
+  employee('1','Company A','Company B','no'),
+  employee('2','Company A','Company B','yes'),
+  employee('3','Company B','Company A','unknown'),
+  employee('4','Company B','Company A','no'),
+  employee('5','Company B','Company A','no',{_archived:true}),
+  employee('6','Company A','Company B','no',{_deleted:true}),
+  employee('7','Company A','Company B','no',{},false),
+  employee('8','Company B','','no',{employment_status:'inactive'}),
+  employee('9','Company B','Company A',''),
+ ];
+ const stats=calculate(rows);
+ const a=stats.find(x=>x.name==='Company A'),b=stats.find(x=>x.name==='Company B');
+ assert.equal(a.total,3);assert.equal(a.outside,1);assert.equal(a.sponsored,1);
+ assert.equal(b.total,3);assert.equal(b.outside,2);assert.equal(b.sponsored,0);assert.equal(b.active,2);
+ assert.equal(calculate(rows,'Company B').length,1);
+ assert.equal(calculate(rows,'Company B')[0].outside,2);
+ const moved=rows.map(r=>r.id==='1'?{...r,data:{...r.data,working_company:'Company A'}}:r);
+ assert.equal(calculate(moved,'Company A')[0].outside,2);
+ assert.equal(calculate(moved,'Company B')[0].outside,1);
+ const summary=ui.slice(ui.indexOf('ملخص الشركات'),ui.indexOf('ملخص رواتب كل شركة'));
+ assert.ok(summary.includes('<th>الموظفون على الكفالة</th><th>الموظفون خارج الكفالة</th><th>النشطون</th>'));
+ assert.ok(summary.includes('<td>{c.sponsored}</td><td>{c.outside}</td><td>{c.active}</td>'));
+ assert.ok(summary.includes('colSpan={7}'));
+});
