@@ -3491,3 +3491,24 @@ test('company overview counts explicitly non-sponsored employees by working comp
  assert.ok(summary.includes('<td>{c.sponsored}</td><td>{c.outside}</td><td>{c.active}</td>'));
  assert.ok(summary.includes('colSpan={7}'));
 });
+
+test('sync refreshes corrected return dates and stale net without replaying unchanged payroll',()=>{
+ const source=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
+ const start=source.indexOf('    const linkedReturn=d.return_record_id');
+ const end=source.indexOf('    const updated=',start);
+ assert.ok(start>0&&end>start);
+ const check=new Function('d','attendanceRecords',`
+ const attendance={return_parts:[],absence_days:0,return_to_work_at:null};
+ const oldReturnDays=0,absence_days=1,net=2900,employeeProjectId='p',costProjectId='p';
+ const cents=x=>Math.round(Number(x||0)*100);
+ const overtime=0,advance_deduction=0,absence_deduction=100;
+ const splitChanged=false,identityChanged=false,scheduledMatches=()=>true,approved={},current='[]',upcoming='[]';
+ ${source.slice(start,end).replace(')continue;',')return false;')}
+ return true;`);
+ const row={employee_id:'e',return_record_id:'r',return_to_work_at:'2026-12-03',net:2900,project_id:'p',cost_project_id:'p',absence_days:1,absence_deduction:100};
+ const records=[{module:'returns',id:'r',data:{employee_id:'e',actual_return:'2026-12-03'}}];
+ assert.equal(check(row,records),false);
+ assert.equal(check({...row,net:2800},records),true);
+ assert.equal(check({...row,return_to_work_at:'2026-12-02'},records),true);
+ assert.equal(check({...row,return_record_id:'unrelated'},records),false);
+});

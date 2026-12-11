@@ -306,9 +306,24 @@ export async function POST(req){
     const employee_name=String(master?.name||master?.employee_name||d.employee_name||'');
     const employee_number=String(master?.code||master?.employee_number||d.employee_number||'');
     const identityChanged=employee_name!==String(d.employee_name||'')||employee_number!==String(d.employee_number||'');
-    if(!splitChanged&&!identityChanged&&scheduledMatches(approved,d)&&cents(d.overtime)===cents(overtime)&&cents(d.advance_deduction)===cents(advance_deduction)&&cents(d.absence_deduction)===cents(absence_deduction)&&Number(d.absence_days||0)===absence_days&&current===upcoming&&cents(d.net)===cents(net)&&String(d.project_id||'')===employeeProjectId&&String(d.cost_project_id||'')===costProjectId)continue;
+    const linkedReturn=d.return_record_id&&attendanceRecords.find(record=>
+      record.module==='returns'&&record.id===d.return_record_id&&!record.data._deleted&&record.data.employee_id===d.employee_id);
+    const returnDate=linkedReturn?.data?.actual_return||attendance.return_to_work_at||d.return_to_work_at||null;
+    const parts=attendance.return_parts;
+    const unpaidDays=parts.reduce((sum,part)=>sum+part.unpaid_leave_days,0);
+    const lateDays=parts.reduce((sum,part)=>sum+part.late_days,0);
+    const attendanceChanged=(d.return_to_work_at||null)!==returnDate
+      ||oldReturnDays!==attendance.absence_days||Number(d.absence_days||0)!==absence_days
+      ||Number(d.return_payable_days??(30-absence_days))!==30-absence_days
+      ||Number(d.return_unpaid_leave_days||0)!==unpaidDays||Number(d.return_late_days||0)!==lateDays
+      ||JSON.stringify(d.return_parts||[])!==JSON.stringify(parts);
+    const samePayroll=cents(d.net)===cents(net)&&String(d.project_id||'')===employeeProjectId
+      &&String(d.cost_project_id||'')===costProjectId&&cents(d.overtime)===cents(overtime)
+      &&cents(d.advance_deduction)===cents(advance_deduction)&&cents(d.absence_deduction)===cents(absence_deduction);
+    if(!splitChanged&&!identityChanged&&!attendanceChanged&&samePayroll&&scheduledMatches(approved,d)&&current===upcoming)continue;
     const updated={...d,...approved,employee_name,employee_number,cost_project_id:costProjectId,project_id:employeeProjectId,advance_deduction,advance_allocations:scheduled,absence_days,absence_deduction,return_absence_days:attendance.absence_days,
-      return_payable_days:30-absence_days,return_parts:attendance.return_parts,return_to_work_at:attendance.return_to_work_at||d.return_to_work_at||null,
+      return_payable_days:30-absence_days,return_parts:parts,return_to_work_at:returnDate,
+      return_unpaid_leave_days:unpaidDays,return_late_days:lateDays,
       overtime,net,bank_amount:bank,cash_amount:rounded(Math.max(0,net-bank)),method:bank===0&&net>0?'cash':bank<net?'mixed':'bank',split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,
       reviewed_by:null,reviewed_at:null,review_reason:[d.review_reason,'مزامنة آلية للخصومات المعتمدة والإضافي والسلف والغياب؛ يلزم إعادة مراجعة توزيع الراتب'].filter(Boolean).join('؛ '),
       payroll_deductions_synced_at:now};
