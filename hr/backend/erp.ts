@@ -34,9 +34,11 @@ function departmentSupervisor(user,employeeId,employee){
  const direct=String(employee.delegated_manager_email||employee.manager_email||employee.supervisor_account||'').toLowerCase();
  return typeof department==='string'&&!!department&&department===employee.department&&direct===user.email.toLowerCase();
 }
-async function calculateAnnualLeaveSplit(db:any,employeeId:string,company:string,total:number,draftActor=null){
+async function calculateAnnualLeaveSplit(db:any,employeeId:string,company:string,total:number,payment:string,draftActor=null){
+ if(!['paid','unpaid'].includes(payment))throw Error('اختر إجازة مدفوعة الأجر أو مخصومة من الراتب');
  const record=await db.prepare("SELECT data FROM records WHERE id=? AND module='employees' AND company=?").bind(employeeId,company).first<any>();
  if(!record)throw Error('الموظف المحدد غير موجود');
+ if(payment==='unpaid')return {paid_days:0,unpaid_days:total,leave_payment:'unpaid',balance_deducted:false};
  const e=JSON.parse(record.data||'{}');
  const entitled=leaveEntitlement(e);
  if(entitled===null){
@@ -45,8 +47,8 @@ async function calculateAnnualLeaveSplit(db:any,employeeId:string,company:string
  }
  const used=await usedAnnualLeave(db,employeeId,company,e.leave_restart_date);
  const available=Math.max(0,entitled-used);
- const paid=Math.min(total,Math.floor(available+1e-8)),unpaid=total-paid;
- return {paid_days:paid,unpaid_days:unpaid,leave_payment:unpaid===0?'paid':paid===0?'unpaid':'mixed',balance_deducted:paid>0,available:entitled-used};
+ if(total>Math.floor(available+1e-8))throw Error('رصيد الإجازة غير كافٍ؛ قلل المدة أو اختر إجازة مخصومة من الراتب بعد الموافقة');
+ return {paid_days:total,unpaid_days:0,leave_payment:'paid',balance_deducted:true,available:entitled-used};
 }
 async function validateAdvanceRetroMonth(db,employeeId,month,referenceMonth){
  if(!month||month>=referenceMonth)return false;
@@ -1215,7 +1217,7 @@ if(mod==='leave'&&next==='approved'&&isFullyPaidLeave(details.leave_type)){
  Object.assign(details,{leave_payment:'paid',unpaid_days:0,paid_days:0,balance_deducted:false});
 }
 if(mod==='leave'&&next==='approved'&&details.leave_type==='annual'){
- const split=await calculateAnnualLeaveSplit(db,details.employee_id,old.company,Number(details.days||0));
+ const split=await calculateAnnualLeaveSplit(db,details.employee_id,old.company,Number(details.days||0),details.leave_payment||'paid');
  delete details.annual_balance_pending;
  Object.assign(details,{paid_days:split.paid_days,unpaid_days:split.unpaid_days,leave_payment:split.leave_payment,balance_deducted:split.balance_deducted});
 }
@@ -1328,7 +1330,8 @@ if(mod==='employees'&&(!permission(u,'salary_data','view')||!permission(u,'cost_
 if(mod==='employees'&&!old)body.data={...(body.data||{}),code:'AUTO'};
 if(mod==='projects'&&!old)body.data={...(body.data||{}),code:'AUTO'};
 const allowRetroAdvance=mod==='advances'&&await validateAdvanceRetroMonth(db,String(body.data?.employee_id||''),String(body.data?.first_month||''),String(body.data?.date||'').slice(0,7));
-const data={...(previous||{}),...normalize(mod,body,allowRetroAdvance)};
+if(mod==='leave'&&body.data?.leave_type==='annual'&&!['paid','unpaid'].includes(body.data.leave_payment))throw Error('اختر إجازة مدفوعة الأجر أو مخصومة من الراتب');
+ const data={...(previous||{}),...normalize(mod,body,allowRetroAdvance)};
 if(mod==='leave'&&data.leave_type==='umrah'){await assertUmrahAvailable(db,data.employee_id,old?.id||'');data.leave_payment='paid';data.unpaid_days=0;data.balance_deducted=false;data.paid_days=0;data.ticket='no';data.ticket_due_date='';}
 if(mod==='advances')data.retro_payroll_month=allowRetroAdvance?data.first_month:null;
 if(mod==='employees'&&previous&&!Object.hasOwn(body.data||{},'leave_restart_date'))data.leave_restart_date=previous.leave_restart_date||'';
@@ -1493,11 +1496,11 @@ const cents=x=>Math.round(Number(x||0)*100);
 if(cents(data.cash_amount)+cents(data.bank_amount)!==cents(data.net))throw Error('مجموع الكاش والتحويل البنكي يجب أن يساوي صافي الراتب');
 data.method=cents(data.cash_amount)>0&&cents(data.bank_amount)>0?'mixed':cents(data.cash_amount)>0?'cash':'bank';}}}
 if(mod==='leave'&&data.leave_type==='annual'){
- const split=await calculateAnnualLeaveSplit(db,data.employee_id,body.company,Number(data.days||0),u);
+ const split=await calculateAnnualLeaveSplit(db,data.employee_id,body.company,Number(data.days||0),data.leave_payment,u);
  if(split){
   delete data.annual_balance_pending;
   Object.assign(data,{paid_days:split.paid_days,unpaid_days:split.unpaid_days,leave_payment:split.leave_payment,balance_deducted:split.balance_deducted});
- }else Object.assign(data,{annual_balance_pending:true,paid_days:0,unpaid_days:0,leave_payment:'',balance_deducted:false});
+ }else Object.assign(data,{annual_balance_pending:true,paid_days:0,unpaid_days:0,leave_payment:'paid',balance_deducted:false});
 }
 // Persist a compact historical snapshot from the canonical employee record,
 // not from values supplied by the browser. Reviewable payout fields stay editable.
