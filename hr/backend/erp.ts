@@ -23,9 +23,11 @@ async function usedAnnualLeave(db:any,employeeId:string,company:string,restart:s
  const approved=(await db.prepare("SELECT data FROM records WHERE module='leave' AND status='approved' AND company=? AND json_extract(data,'$.employee_id')=?").bind(company,employeeId).all()).results;
  return approved.reduce((sum:number,row:any)=>sum+leaveBalanceCharge(JSON.parse(row.data||'{}'),restart),0);
 }
-async function assertUmrahAvailable(db:any,employeeId:string,excludeId:string=''){
+async function assertUmrahAvailable(db:any,employeeId:string,start:string,excludeId:string=''){
+ const year=String(start||'').slice(0,4);
+ if(!/^\d{4}$/.test(year))throw Error('حدد تاريخ إجازة العمرة');
  const records=(await db.prepare("SELECT id,status,data FROM records WHERE module='leave' AND status NOT IN ('rejected','cancelled')").all()).results;
- if(records.some((r:any)=>{const d=JSON.parse(r.data||'{}');return r.id!==excludeId&&!d._deleted&&!d._archived&&d.employee_id===employeeId&&d.leave_type==='umrah'}))throw Error('إجازة العمرة متاحة مرة واحدة طوال الخدمة؛ يوجد طلب قائم أو معتمد لهذا الموظف');
+ if(records.some((r:any)=>{const d=JSON.parse(r.data||'{}');return r.id!==excludeId&&!d._deleted&&!d._archived&&d.employee_id===employeeId&&d.leave_type==='umrah'&&String(d.start||'').slice(0,4)===year}))throw Error('إجازة العمرة متاحة مرة واحدة في السنة الميلادية؛ يوجد طلب قائم أو معتمد لهذا الموظف');
 }
 function departmentSupervisor(user,employeeId,employee){
  if(!user||user.role!=='project_manager'||user.employee_id===employeeId||employee._archived||employee._deleted)return false;
@@ -1212,7 +1214,7 @@ if(mod==='payroll'&&decision==='approve'){
  if(!Number.isFinite(Number(details.net))||rounded(details.cash_amount)+rounded(details.bank_amount)!==rounded(details.net))throw Error('لا يمكن اعتماد مسير غير موزع بالكامل بين الكاش والتحويل البنكي');
  if(next==='approved'&&u.role!=='admin'&&u.role!=='finance')throw Error('الاعتماد النهائي للمالية فقط');
 }
-if(mod==='leave'&&details.leave_type==='umrah'&&next!=='rejected'&&next!=='draft'){await assertUmrahAvailable(db,details.employee_id,old.id);details.leave_payment='paid';details.unpaid_days=0;details.balance_deducted=false;details.paid_days=0;}
+if(mod==='leave'&&details.leave_type==='umrah'&&next!=='rejected'&&next!=='draft'){await assertUmrahAvailable(db,details.employee_id,details.start,old.id);details.leave_payment='paid';details.unpaid_days=0;details.balance_deducted=false;details.paid_days=0;}
 if(mod==='leave'&&next==='approved'&&isFullyPaidLeave(details.leave_type)){
  Object.assign(details,{leave_payment:'paid',unpaid_days:0,paid_days:0,balance_deducted:false});
 }
@@ -1229,7 +1231,7 @@ if(mod==='leave'&&current==='hr'&&JSON.parse(old.data).leave_type==='sick'&&next
  const used=await usedAnnualLeave(db,details.employee_id,old.company,restart);
  const charge=leaveBalanceCharge(details,restart);
  if(charge>available-used)throw Error('رصيد الإجازة غير كاف');
- balanceCondition=` AND (COALESCE((SELECT SUM(GREATEST(0,COALESCE(CAST(json_extract(data,'$.paid_days') AS NUMERIC),COALESCE(CAST(json_extract(data,'$.days') AS NUMERIC),0)-COALESCE(CAST(json_extract(data,'$.unpaid_days') AS NUMERIC),0)))) FROM records WHERE module='leave' AND status='approved' AND company=? AND json_extract(data,'$.employee_id')=? AND COALESCE(json_extract(data,'$._deleted'),'false') NOT IN ('true','1') AND COALESCE(json_extract(data,'$.leave_type'),'annual') NOT IN ('sick','annual_personal_day') AND COALESCE(json_extract(data,'$.balance_deducted'),CASE WHEN COALESCE(json_extract(data,'$.leave_type'),'annual')='annual' THEN 1 ELSE 0 END)=1 AND COALESCE(NULLIF(json_extract(data,'$.end'),''),?)>=?),0)+?<=?)`;
+ balanceCondition=` AND (COALESCE((SELECT SUM(GREATEST(0,COALESCE(CAST(json_extract(data,'$.paid_days') AS NUMERIC),COALESCE(CAST(json_extract(data,'$.days') AS NUMERIC),0)-COALESCE(CAST(json_extract(data,'$.unpaid_days') AS NUMERIC),0)))) FROM records WHERE module='leave' AND status='approved' AND company=? AND json_extract(data,'$.employee_id')=? AND COALESCE(json_extract(data,'$._deleted'),'false') NOT IN ('true','1') AND COALESCE(json_extract(data,'$.leave_type'),'annual') NOT IN ('sick','annual_personal_day','umrah') AND COALESCE(json_extract(data,'$.balance_deducted'),CASE WHEN COALESCE(json_extract(data,'$.leave_type'),'annual')='annual' THEN 1 ELSE 0 END)=1 AND COALESCE(NULLIF(json_extract(data,'$.end'),''),?)>=?),0)+?<=?)`;
  balanceArgs=[old.company,details.employee_id,restart,restart,charge,available];
 }}
 const coveredApproval=mod==='leave'&&next==='approved'&&isFullyPaidLeave(details.leave_type);
@@ -1332,7 +1334,7 @@ if(mod==='projects'&&!old)body.data={...(body.data||{}),code:'AUTO'};
 const allowRetroAdvance=mod==='advances'&&await validateAdvanceRetroMonth(db,String(body.data?.employee_id||''),String(body.data?.first_month||''),String(body.data?.date||'').slice(0,7));
 if(mod==='leave'&&body.data?.leave_type==='annual'&&!['paid','unpaid'].includes(body.data.leave_payment))throw Error('اختر إجازة مدفوعة الأجر أو مخصومة من الراتب');
  const data={...(previous||{}),...normalize(mod,body,allowRetroAdvance)};
-if(mod==='leave'&&data.leave_type==='umrah'){await assertUmrahAvailable(db,data.employee_id,old?.id||'');data.leave_payment='paid';data.unpaid_days=0;data.balance_deducted=false;data.paid_days=0;data.ticket='no';data.ticket_due_date='';}
+if(mod==='leave'&&data.leave_type==='umrah'){await assertUmrahAvailable(db,data.employee_id,data.start,old?.id||'');data.leave_payment='paid';data.unpaid_days=0;data.balance_deducted=false;data.paid_days=0;data.ticket='no';data.ticket_due_date='';}
 if(mod==='advances')data.retro_payroll_month=allowRetroAdvance?data.first_month:null;
 if(mod==='employees'&&previous&&!Object.hasOwn(body.data||{},'leave_restart_date'))data.leave_restart_date=previous.leave_restart_date||'';
 if(mod==='employees' && (data.leave_restart_date||'')!==(previous?.leave_restart_date||'')){
@@ -1554,7 +1556,7 @@ if(mod==='returns'){
  if(!employeeRecord)throw Error('تعذر الوصول إلى سجل الموظف المرتبط بالإجازة');
  const employeeData=JSON.parse(employeeRecord.data||'{}');
  const currentPayrollMonth=String(data.actual_return||'').slice(0,7);
- const paidPeriods=(await db.prepare("SELECT data FROM records WHERE module='leave' AND status IN ('approved','finance','paid') AND json_extract(data,'$.employee_id')=? AND json_extract(data,'$.leave_type') IN ('sick','annual_personal_day')").bind(data.employee_id).all()).results.map(row=>JSON.parse(row.data)).filter(period=>!period._deleted);
+ const paidPeriods=(await db.prepare("SELECT data FROM records WHERE module='leave' AND status IN ('approved','finance','paid') AND json_extract(data,'$.employee_id')=? AND json_extract(data,'$.leave_type') IN ('sick','annual_personal_day','umrah')").bind(data.employee_id).all()).results.map(row=>JSON.parse(row.data)).filter(period=>!period._deleted);
  const returnAttendance=returnPeriodAttendance(leaveData,data.actual_return,currentPayrollMonth,paidPeriods);
  if(!returnAttendance.valid)throw Error('لا يمكن احتساب المباشرة؛ تحقق من بداية الإجازة ونهايتها وتاريخ العودة الفعلي');
  const referenceSalary=Number(employeeData.salary||Number(employeeData.basic||0)+Number(employeeData.housing||0)+Number(employeeData.transport||0));
