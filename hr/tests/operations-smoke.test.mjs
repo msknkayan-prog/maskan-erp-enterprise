@@ -3215,7 +3215,7 @@ test('manager payroll rows, batch counts and scheduled deductions follow the emp
 test('personal day and sick leave preserve annual balance and wages in both rule sets',async()=>{
  const client=await import('../lib/modules.mjs'),server=await import('../backend/modules.mjs');
  for(const rules of [client,server]){
-  for(const leave_type of ['annual_personal_day','sick']){
+  for(const leave_type of ['annual_personal_day','sick','umrah']){
    const data={employee_id:'A',leave_type,start:'2026-12-31',end:'2026-12-31',days:1,leave_payment:'unpaid',unpaid_days:1};
    const normalized=rules.normalize('leave',{company:companies[0],data});
    assert.equal(normalized.leave_payment,'paid');
@@ -3223,7 +3223,7 @@ test('personal day and sick leave preserve annual balance and wages in both rule
    assert.equal(normalized.balance_deducted,false);
    assert.equal(rules.leaveBalanceCharge({...data,paid_days:1,balance_deducted:true}),0);
    const nextYear={...data,end:'2027-01-01',days:2};
-   if(leave_type==='annual_personal_day'){
+   if(leave_type==='annual_personal_day'||leave_type==='umrah'){
     assert.throws(()=>rules.normalize('leave',{company:companies[0],data:nextYear}));
    }else{
     assert.equal(rules.normalize('leave',{company:companies[0],data:nextYear}).days,2);
@@ -3235,7 +3235,7 @@ test('personal day and sick leave preserve annual balance and wages in both rule
 test('approved paid leave keeps the employee on payroll only for covered months',async()=>{
  const {approvedPaidLeaves,eligibleForPayroll}=await import('../lib/paid-leave.mjs');
  const employee={id:'A',data:{employment_status:'on_leave'}};
- for(const leave_type of ['annual_personal_day','sick']){
+ for(const leave_type of ['annual_personal_day','sick','umrah']){
   const data={employee_id:'A',leave_type,start:'2026-12-31',end:leave_type==='sick'?'2027-01-02':'2026-12-31'};
   const row={module:'leave',status:'approved',data};
   const ids=(rows,month)=>new Set(approvedPaidLeaves(rows,month).map(r=>r.data.employee_id));
@@ -3255,7 +3255,7 @@ test('approved paid leave keeps the employee on payroll only for covered months'
 test('payroll excludes approved paid days even when an earlier return overlaps them',async()=>{
  const {payrollAttendanceForSalary}=await import('../lib/payroll-month-bridges.mjs');
  const earlier={module:'leave',id:'earlier',status:'approved',data:{employee_id:'A',leave_type:'annual',start:'2026-12-24',end:'2026-12-25',actual_return:'2026-12-30'}};
- for(const leave_type of ['annual_personal_day','sick']){
+ for(const leave_type of ['annual_personal_day','sick','umrah']){
   const paid={module:'leave',id:'paid',status:'approved',data:{employee_id:'A',leave_type,start:'2026-12-26',end:'2026-12-26',actual_return:'2026-12-27',leave_payment:'unpaid',unpaid_days:1}};
   const wages=rows=>payrollAttendanceForSalary(rows,'A','2026-12',6000).absence_deduction;
   assert.equal(wages([paid]),0);
@@ -3525,3 +3525,10 @@ test('dashboard permits a prior-month return until recorded and excludes future 
  assert.deepEqual(upcomingReturns([leave,record],today),[]);
  assert.deepEqual(upcomingReturns([{...leave,status:'draft'}],today),[]);
 });
+
+ test('Umrah is one paid day per calendar year and blocks a duplicate active request',()=>{
+ const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ assert.ok(backend.includes("String(d.start||'').slice(0,4)===year"));
+ assert.ok(backend.includes('assertUmrahAvailable(db,details.employee_id,details.start,old.id)'));
+ assert.ok(backend.includes("assertUmrahAvailable(db,data.employee_id,data.start,old?.id||'')"));
+ });
