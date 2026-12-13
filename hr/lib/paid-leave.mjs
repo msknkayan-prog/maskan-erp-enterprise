@@ -1,6 +1,6 @@
 import {employeeOnLeave,isReturnEligibleLeave} from './return-to-work.mjs';
 
-export const isFullyPaidLeave=type=>type==='sick'||type==='annual_personal_day';
+export const isFullyPaidLeave=type=>type==='sick'||type==='annual_personal_day'||type==='umrah';
 
 export function approvedPaidLeaves(records,month) {
  return records.filter(r=>r.module==='leave'&&isReturnEligibleLeave(r)&&isFullyPaidLeave(r.data.leave_type)
