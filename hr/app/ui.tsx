@@ -647,8 +647,11 @@ async function deleteProjectManager(row){
    if(module==='employees'){const days=employeeProbationDays(edit.data.probation_start,edit.data.probation_end);if(days!==null)payload.data={...payload.data,probation:String(days)+' يومًا'};}
    if(module==='leave'&&edit.data?.leave_type==='annual'){
     const split=automaticLeaveSplit(edit.data,edit.data.employee_id,edit.company);
-    if(!split&&!departmentRequestEmployee(rows.find(e=>e.id===edit.data.employee_id)))throw Error('يتعذر احتساب رصيد الإجازات؛ أكمل بيانات الموظف قبل الحفظ');
-    if(split)payload.data={...payload.data,...split};
+    if(!split)throw Error('اختر إجازة مدفوعة الأجر أو مخصومة من الراتب');
+    const balance=leaveBalanceFor(edit.data.employee_id,edit.company);
+    if(split.leave_payment==='paid'&&balance.remaining!==null&&split.paid_days>Math.max(0,Math.floor(balance.remaining+1e-8)))throw Error('رصيد الإجازة غير كافٍ؛ قلل المدة أو اختر إجازة مخصومة من الراتب بعد الموافقة');
+    if(split.leave_payment==='paid'&&balance.remaining===null&&!departmentRequestEmployee(rows.find(e=>e.id===edit.data.employee_id)))throw Error('يتعذر احتساب رصيد الإجازات؛ أكمل بيانات الموظف قبل الحفظ');
+    payload.data={...payload.data,...split};
    }
   if(managerChanged){
    await post({action:'assign_project_manager',project_id:edit.id,manager_email:managerEmail,revision:edit.revision});
@@ -1023,6 +1026,7 @@ const display=(row,f)=>{
  }
  if(row.module==='leave'&&f.key==='leave_payment'&&data.annual_balance_pending)return 'بانتظار استكمال رصيد الإجازة';
  if(row.module==='leave'&&f.key==='leave_payment'&&isFullyPaidLeave(data.leave_type))return 'مدفوعة بالكامل';
+ if(row.module==='leave'&&f.key==='leave_payment'&&data.leave_type==='annual'&&data.leave_payment==='mixed')return 'مدفوعة جزئيًا (سجل سابق)';
  if(relationModules[f.type])return name(data[f.key]);
  if(f.type==='number')return money(data[f.key]);
  if(enumOptions[f.type])return enumOptions[f.type].find(o=>o[0]===data[f.key])?.[1]||'—';
@@ -1062,11 +1066,9 @@ const leaveBalanceFor=(employeeId,companyName,request=null)=>{
 const automaticLeaveSplit=(data,employeeId,companyName)=>{
  const total=Math.max(0,Math.trunc(Number(data?.days||0)));
  if(data?.leave_type!=='annual')return null;
- const balance=leaveBalanceFor(employeeId,companyName);
- if(balance.remaining===null)return null;
- const paid=Math.min(total,Math.max(0,Math.floor(balance.remaining+1e-8)));
- const unpaid=total-paid;
- return {leave_payment:unpaid===0?'paid':paid===0?'unpaid':'mixed',unpaid_days:String(unpaid),paid_days:paid,balance_deducted:paid>0};
+ if(data.leave_payment==='unpaid')return {leave_payment:'unpaid',unpaid_days:String(total),paid_days:0,balance_deducted:false};
+ if(data.leave_payment!=='paid')return null;
+ return {leave_payment:'paid',unpaid_days:'0',paid_days:total,balance_deducted:true};
 };
 // Keep the email stored for approval routing, but display the assigned manager's name.
 const projectManagerName=row=>{
@@ -1373,6 +1375,7 @@ function applyLeaveToForm(leaveId){
 }
 function applyLeaveField(key,value){
  const next={...edit.data,[key]:value};
+ if(key==='leave_type'&&value==='annual'&&edit.data.leave_type!=='annual'){next.leave_payment='';next.unpaid_days='0'}
  if(key==='leave_type'&&value==='unpaid'){next.leave_payment='unpaid';next.unpaid_days=String(next.days||0)}
  if(key==='leave_type'&&value!=='annual'&&value!=='unpaid'){next.leave_payment='paid';next.unpaid_days='0'}
  if(key==='leave_payment'){next.unpaid_days=value==='unpaid'?String(next.days||0):value==='paid'?'0':String(next.unpaid_days==='0'?'1':next.unpaid_days||1)}
@@ -1426,7 +1429,7 @@ function startEdit(row){
  // A genuinely new employee must never inherit an existing record id, revision, or transfer details.
  const defaultData=Object.fromEntries(spec.fields.map(f=>[f.key,f.type==='number'?'0':f.type==='date'?saudiDate():f.type==='month'?saudiDate().slice(0,7):f.key==='opening_leave_confirmed'?'no':f.type==='sponsorship'?'yes':f.type==='method'?'bank':f.type==='employment'?'active':f.type==='leave_type'?'annual':f.type==='warning_type'?'first':f.type==='case_status'?'draft':'']));
  if(module==='employees'){defaultData.leave_restart_date='';defaultData.working_company=company;defaultData.leave_balance_mode='auto';defaultData.contract_expiry_mode='auto';defaultData.manual_leave_entitlement='';defaultData.opening_leave='0';defaultData.opening_leave_confirmed='no';}
- if(module==='leave'){defaultData.holiday_policy='include';defaultData.holiday_dates='';defaultData.leave_payment='paid';defaultData.unpaid_days='0';defaultData.days='1';defaultData.ticket='no';defaultData.ticket_due_date='';defaultData.expected_return=leaveNextDate(defaultData.end);}if(module==='advances'){defaultData.installments='1';defaultData.first_month=saudiDate().slice(0,7);defaultData.schedule_mode='auto';}setLeaveHolidayCandidate('');setEdit({company,data:defaultData});
+ if(module==='leave'){defaultData.holiday_policy='include';defaultData.holiday_dates='';defaultData.leave_payment='';defaultData.unpaid_days='0';defaultData.days='1';defaultData.ticket='no';defaultData.ticket_due_date='';defaultData.expected_return=leaveNextDate(defaultData.end);}if(module==='advances'){defaultData.installments='1';defaultData.first_month=saudiDate().slice(0,7);defaultData.schedule_mode='auto';}setLeaveHolidayCandidate('');setEdit({company,data:defaultData});
 }
 function exportRows(){const fields=module==='employees'?tableFields:projectRegisterFields,extras=[...new Set(list.flatMap(r=>Object.keys(r.data.extra_fields||{})))];const financial=false;const headers=['الشركة',...fields.map(f=>f.label),...(financial?['الراتب الأساسي (65%)','بدل السكن (25%)','بدل الترحيل (10%)','الاستحقاق السنوي الحالي','الرصيد المتبقي الحالي']:[]),...extras,'مرحلة الاعتماد'];const data=list.map(r=>{const used=rows.filter(x=>x.module==='leave'&&x.status==='approved'&&!isFullyPaidLeave(x.data.leave_type)&&(x.data.balance_deducted??(!x.data.leave_type||x.data.leave_type==='annual'))&&x.data.employee_id===r.id).reduce((n,x)=>n+Number(x.data.days),0);const service=annualLeave(r.data.hire_date);const balance=service||r.data.opening_leave_confirmed==='yes'?(service?.accrued||0)+(r.data.opening_leave_confirmed==='yes'?Number(r.data.opening_leave||0):0)-used:'أكمل تاريخ التعيين';return [r.company,...fields.map(f=>module==='employees'&&f.key==='contract_expiry'&&r.data?.contract_expiry_mode!=='manual'?nextContractExpiry(r.data?.hire_date,today):module==='employees'?employeeRegisterValue(r,f.key,rows):module==='projects'?projectRegisterValue(r,f.key,rows):r.data[f.key]??''),...(financial?[Number(r.data.basic||0),Number(r.data.housing||0),Number(r.data.transport||0),r.data.sponsorship==='yes'?(service?.annual??''):r.data.annual_days||'',balance]:[]),...extras.map(k=>r.data.extra_fields?.[k]??''),states[r.status]||r.status]});const bytes=workbookBytes([headers,...data]);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));a.download=module+'-export.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 
@@ -2567,7 +2570,7 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
  <input type="text" aria-label="رمز المشروع التسلسلي" value={edit.id?(edit.data.code||''):'يُولّد تلقائيًا عند الحفظ'} readOnly disabled={!edit.id} style={{direction:'ltr',textAlign:'center'}}/>
  <small>رمز مختصر من 4 أرقام، فريد على مستوى المنصة، ولا يُغيّر يدويًا.</small>
  </div>:module==='employees'&&!edit.id&&f.key==='code'?<input type="text" value="يُولّد تلقائيًا عند الحفظ" disabled aria-label="الرقم الوظيفي يُولّد تلقائيًا عند الحفظ"/>:
-module==='leave'&&edit.data.leave_type==='annual'&&f.key==='leave_payment'?<div><input readOnly value="تقسيم تلقائي حسب الرصيد المتاح"/><small>يحسب النظام الأيام المدفوعة وغير المدفوعة تلقائيًا، ولا يسمح بتجاوز الرصيد المدفوع.</small></div>:
+module==='leave'&&edit.data.leave_type==='annual'&&f.key==='leave_payment'?<div><select required value={['paid','unpaid'].includes(edit.data.leave_payment)?edit.data.leave_payment:''} onChange={e=>applyLeaveField('leave_payment',e.target.value)}><option value="" disabled>اختر التصنيف</option><option value="paid">مدفوعة الأجر من الرصيد السنوي</option><option value="unpaid">مخصومة من الراتب (غير مدفوعة)</option></select><small>الإجازة المدفوعة تخصم من الرصيد فقط؛ غير المدفوعة تخصم من الراتب فقط. لا يتم التحويل تلقائيًا عند نقص الرصيد.</small></div>:
  module==='leave'&&edit.data.leave_type==='annual'&&f.key==='unpaid_days'?<div><input type="number" readOnly value={automaticLeaveSplit(edit.data,edit.data.employee_id,edit.company)?.unpaid_days??''}/><small>أيام غير مدفوعة لا تخصم من رصيد الإجازة السنوية ولا تدخل في مستحقاتها.</small></div>:
  module==='employees'&&f.key==='department'?<><input type="search" list="employee-department-choices" placeholder="ابحث أو اختر القسم" autoComplete="off" value={edit.data.department||''} onChange={e=>setEdit({...edit,data:{...edit.data,department:e.target.value}})}/><datalist id="employee-department-choices">{[...new Set([...rows.filter(r=>r.module==='employees'&&r.company===edit.company).map(r=>String(r.data.department||'').trim()),'قسم التكييف'].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ar')).map(value=><option key={value} value={value}/>)}</datalist></>:
 module==='employees'&&f.key==='probation'?<div><input aria-label="مدة فترة التجربة المحسوبة" readOnly value={employeeProbationDays(edit.data.probation_start,edit.data.probation_end)!==null?employeeProbationDays(edit.data.probation_start,edit.data.probation_end)+' يومًا':edit.data.probation_start&&edit.data.probation_end?'راجع ترتيب التاريخين':edit.data.probation||''}/><small>تحسب تلقائيًا من تاريخ البداية والنهاية شاملًا اليومين.</small></div>:
