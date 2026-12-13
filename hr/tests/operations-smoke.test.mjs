@@ -2354,24 +2354,23 @@ test('leave dues require general manager approval before finance payout with imm
  assert.match(schema,/f\('other_description','تفاصيل الإضافات'\)/);
 });
 
-test('V86 annual leave automatically splits paid days and unpaid days in UI and backend',()=>{
+test('Annual leave preserves explicit paid or unpaid selection and validates balance at approval',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
- const register=readFileSync(new URL('../lib/employee-register.mjs',import.meta.url),'utf8');
- assert.match(ui,/const automaticLeaveSplit=/);
- assert.match(ui,/Math\.floor\(balance\.remaining\+1e-8\)/);
- assert.match(ui,/leave_type==='annual'&&f\.key==='unpaid_days'/);
- assert.match(ui,/payload\.data=\{\.\.\.payload\.data,\.\.\.split\}/);
- assert.match(backend,/async function calculateAnnualLeaveSplit/);
- assert.match(backend,/if\(mod==='leave'&&next==='approved'&&details\.leave_type==='annual'\)/);
- assert.match(backend,/if\(mod==='leave'&&data\.leave_type==='annual'\)/);
- assert.match(backend,/leaveEntitlement\(e\)/);
- assert.match(register,/leaveBalanceCharge\(item\.data,data\.leave_restart_date\)/);
- const split=(available,days)=>{const paid=Math.min(days,Math.max(0,Math.floor(available+1e-8)));return {paid,unpaid:days-paid}};
- assert.deepEqual(split(21,30),{paid:21,unpaid:9});
- assert.deepEqual(split(0,30),{paid:0,unpaid:30});
- assert.deepEqual(split(50,30),{paid:30,unpaid:0});
- assert.deepEqual(split(5,30),{paid:5,unpaid:25});
+ const match=ui.match(/const automaticLeaveSplit=\(data,employeeId,companyName\)=>\{[\s\S]*?\n\s*\};/);
+ assert.ok(match);
+ const classify=runInNewContext(match[0]+' automaticLeaveSplit;');
+ assert.equal(classify({leave_type:'annual',leave_payment:'paid',days:3},'A','C').paid_days,3);
+ assert.equal(classify({leave_type:'annual',leave_payment:'paid',days:3},'A','C').unpaid_days,'0');
+ assert.equal(classify({leave_type:'annual',leave_payment:'unpaid',days:3},'A','C').paid_days,0);
+ assert.equal(classify({leave_type:'annual',leave_payment:'unpaid',days:3},'A','C').unpaid_days,'3');
+ assert.equal(classify({leave_type:'annual',leave_payment:'mixed',days:3},'A','C'),null);
+ assert.equal(classify({leave_type:'annual',leave_payment:'',days:3},'A','C'),null);
+ assert.ok(backend.includes("if(!['paid','unpaid'].includes(payment))"));
+ assert.ok(backend.includes('if(total>Math.floor(available+1e-8))'));
+ assert.ok(backend.includes("details.leave_payment||'paid'"));
+ assert.ok(backend.includes('data.leave_payment,u'));
+ assert.ok(ui.includes('لا يتم التحويل تلقائيًا'));
 });
 
 test('V87 manual contract date accrues leave from hire date, not saved manual 84 days',()=>{
