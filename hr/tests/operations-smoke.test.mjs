@@ -3567,3 +3567,18 @@ test('contract opening collections and dated receipts are separate, with scoped 
  const parsed=parseContractsXlsx(buildContractsXlsx(values));assert.equal(parsed.errors.length,0);assert.equal(parsed.rows[0].opening_received,'25000');assert.equal(parsed.rows[0].opening_received_date,'2026-12-10');
  const bad=parseContractsXlsx(buildContractsXlsx(exportContractRows([{...c,opening_received_date:''}],()=>({}))));assert.ok(bad.errors.some(e=>e.includes('تاريخ الرصيد الافتتاحي')));
 });
+
+test('project manager finance scope requires current assignment and configured project access',async()=>{
+ const api=readFileSync(new URL('../backend/client-finance.ts',import.meta.url),'utf8');
+ const start=api.indexOf('const managerProjectScope=');const end=api.indexOf('const openingValues=',start);
+ const fn=new Function('unique',api.slice(start,end)+';return managerProjectScope;')(r=>r.results||[]);
+ const db={prepare:()=>({all:async()=>({results:[{id:'p1',company:'A',data:JSON.stringify({name:'P',manager_email:'manager@example.com'})}]})})};
+ const u={role:'project_manager',email:'manager@example.com',projects:'["p1"]'};
+ const c={company:'A',project_name:'P'};
+ assert.equal((await fn(db,u))(c),true);
+ assert.equal((await fn(db,{...u,email:'other@example.com'}))(c),false);
+ assert.equal((await fn(db,{...u,projects:'[]'}))(c),false);
+ assert.equal((await fn(db,{...u,projects:'*'}))(c),true);
+ assert.equal((await fn(db,u))({...c,company:'B'}),false);
+ assert.ok(api.includes('return await db.transaction(async()=>{'));
+});
