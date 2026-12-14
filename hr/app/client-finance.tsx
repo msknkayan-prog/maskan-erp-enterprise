@@ -73,7 +73,7 @@ export default function ClientFinance({user,company,profiles,companyList,project
   const paid=sum(data.receipts.filter(x=>x.contract_id===c.id).map(x=>x.amount_inc_vat));
   const scheduled=sum(data.installments.filter(x=>x.contract_id===c.id&&x.status!=='cancelled').map(x=>x.amount_ex_vat));
   const b={ex,vat,all,paid,remaining:all-paid,scheduled,unscheduled:ex-scheduled};
-  return {...b,...projectMetrics(c,b)};
+  return {...b,...projectMetrics(c,b),contract_attachment_count:data.documents.filter(d=>d.contract_id===c.id&&d.document_type==='contract').length};
  };
  const readiness=(c)=>{
   if(!c)return [];
