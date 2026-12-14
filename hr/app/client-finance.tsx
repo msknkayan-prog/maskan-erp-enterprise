@@ -6,6 +6,7 @@ import {useEffect,useMemo,useState} from 'react';
 import {companyLogoPath,companyOfficialName} from '../lib/company-brand.mjs';
 import {buildContractsXlsx,parseContractsXlsx,exportContractRows} from '../lib/client-contracts-xlsx.mjs';
 import {validateAISchedule} from '../lib/contract-ai.mjs';
+import {projectMetrics} from '../lib/contract-project-metrics.mjs';
 const kinds=['سباكة وكهرباء','تشطيبات عامة','أعمال عظم','أعمال تكييف','أعمال دفاع مدني'];
 const n=x=>Number(x||0);
 const dateOnly=v=>String(v??'').slice(0,10);
@@ -21,7 +22,11 @@ const projectDuration=(start,end)=>{
 const durationLabel=(start,end)=>{const days=projectDuration(start,end);return days===null?'حدد تاريخي البداية والنهاية':days+' يوم تقويمي (شامل يوم البداية والنهاية)';};
 const documentLabels={contract:'العقد الأساسي',contract_appendix:'ملحق العقد',extra:'مستند الأعمال الإضافية',deduction:'مرفق الخصم',claim:'مرفق المطالبة المالية',receipt:'سند استلام الدفعة',other:'مستند آخر'};
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
-const blank={company:'',customer:'',project_name:'',project_manager:'',contract_no:'',contract_type:kinds[0],start_date:today(),end_date:today(),signed_date:today(),base_ex_vat:'',vat_rate:'15',customer_phone:'',customer_email:'',customer_vat_no:'',site_location:'',contract_subject:'',client_reference:'',retention_percent:'0',contract_status:'active',notes:''};
+const blank={company:'',customer:'',project_name:'',project_manager:'',contract_no:'',contract_type:kinds[0],start_date:today(),end_date:today(),signed_date:today(),base_ex_vat:'',vat_rate:'15',customer_phone:'',customer_email:'',customer_vat_no:'',site_location:'',contract_subject:'',client_reference:'',retention_percent:'0',contract_status:'active',notes:'',project_progress_percent:'',closure_date:'',unit_count:'',unit_type:'',actual_project_cost:'',maintenance_percent:'0.005'};
+const projectStatusLabels={active:'ساري',completed:'مكتمل',suspended:'متوقف',archived:'مؤرشف'};
+const unitTypes=['فيلا','شقة','دور','مكتب','مسطح','أخرى'];
+const metricFields=[['project_progress_percent','نسبة الإنجاز الفعلية %','number',100,'.01'],['closure_date','تاريخ الإغلاق','date'],['unit_count','عدد الوحدات','number',undefined,'1'],['actual_project_cost','التكلفة الفعلية للمشروع قبل الضريبة (ر.س)','number',undefined,'.01'],['maintenance_percent','نسبة خصم الصيانة من التكلفة %','number',100,'.00001']];
+function ProjectFields({value,onChange,includeStatus=false}){return <>{includeStatus&&<label>حالة المشروع<select value={value.contract_status||'active'} onChange={e=>onChange('contract_status',e.target.value)}>{Object.entries(projectStatusLabels).filter(([k])=>k!=='archived').map(([k,t])=><option key={k} value={k}>{t}</option>)}</select></label>}{metricFields.map(([key,label,type,max,step])=><label key={key}>{label}<input type={type} min={type==='number'?(key==='unit_count'?1:0):undefined} max={max} step={step} value={value[key]??''} onChange={e=>onChange(key,e.target.value)}/></label>)}<label>نوع الوحدة<select value={value.unit_type??''} onChange={e=>onChange('unit_type',e.target.value)}><option value="">غير محدد</option>{unitTypes.map(x=><option key={x}>{x}</option>)}</select></label><small className="cf-full">نسبة الصيانة 0.005% حسب المرفق، قابلة للتعديل. أدخل التكلفة دون الصيانة المحتسبة هنا لتجنب ازدواج الخصم. تُترك البيانات غير المتاحة فارغة.</small></>}
 const p0={title:'',description:'',amount_ex_vat:'',payment_percent:'',due_date:today(),progress_percent:'0',milestone_type:'contractual'};
 const item0={installment_id:'',item_code:'',description:'',quantity:'1',unit:'بند',unit_price_ex_vat:''};
 const a0={kind:'extra',description:'',amount_ex_vat:'',approved_at:today()};
@@ -32,7 +37,7 @@ export default function ClientFinance({user,company,profiles,companyList,project
  const [selected,setSelected]=useState(''),[newOpen,setNewOpen]=useState(false),[contract,setContract]=useState(blank);
  const [tab,setTab]=useState('installments'),[installment,setInstallment]=useState(p0),[item,setItem]=useState(item0),[adjustment,setAdjustment]=useState(a0),[receipt,setReceipt]=useState(r0);
  const [contractEditOpen,setContractEditOpen]=useState(false),[editContract,setEditContract]=useState(blank),[approvalEdit,setApprovalEdit]=useState(null);
- const [search,setSearch]=useState(''),[showArchived,setShowArchived]=useState(false);
+ const [search,setSearch]=useState(''),[showArchived,setShowArchived]=useState(false),[statusFilter,setStatusFilter]=useState(''),[registerOpen,setRegisterOpen]=useState(true);
  const [documentLink,setDocumentLink]=useState({document_type:'contract',adjustment_id:'',claim_id:'',receipt_id:''}),[initialContractFile,setInitialContractFile]=useState(null);
  const [pendingDocumentFile,setPendingDocumentFile]=useState(null),[replaceDocumentId,setReplaceDocumentId]=useState('');
  const [importPreview,setImportPreview]=useState(null),[importOpen,setImportOpen]=useState(false);
@@ -54,7 +59,7 @@ export default function ClientFinance({user,company,profiles,companyList,project
  const reload=async()=>{setLoading(true);try{const response=await fetch('/api/client-finance',{cache:'no-store'});const result=await response.json();if(!response.ok)throw Error(result.error||'تعذر تحميل المطالبات');setData(result);setError('');}catch(e){setError(e.message)}finally{setLoading(false)}};
  useEffect(()=>{reload()},[]);
  const userCompanies=(()=>{try{return user?.companies==='*'||!user?.companies?companyList:JSON.parse(user.companies)}catch{return []}})();
- const contracts=data.contracts.filter(c=>(showArchived||c.contract_status!=='archived')&&(!company||c.company===company)&&[c.customer,c.project_name,c.contract_no,c.project_manager].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
+ const contracts=data.contracts.filter(c=>(showArchived||c.contract_status!=='archived')&&(!company||c.company===company)&&(!statusFilter||c.contract_status===statusFilter)&&[c.customer,c.project_name,c.contract_no,c.project_manager,c.site_location,c.unit_type,c.contract_type].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
  const current=data.contracts.find(c=>c.id===selected&&(!company||c.company===company));
  const contractFiles=data.documents.filter(d=>d.contract_id===selected&&['contract','contract_appendix'].includes(d.document_type));
  const overdue=data.installments.filter(i=>i.status==='scheduled'&&i.due_date<today()&&data.contracts.some(c=>c.id===i.contract_id&&(!company||c.company===company))&&!data.claims.some(cl=>cl.installment_id===i.id&&cl.status==='issued'));
@@ -67,7 +72,8 @@ export default function ClientFinance({user,company,profiles,companyList,project
   const vat=+(ex*n(c.vat_rate)).toFixed(2),all=ex+vat;
   const paid=sum(data.receipts.filter(x=>x.contract_id===c.id).map(x=>x.amount_inc_vat));
   const scheduled=sum(data.installments.filter(x=>x.contract_id===c.id&&x.status!=='cancelled').map(x=>x.amount_ex_vat));
-  return {ex,vat,all,paid,remaining:all-paid,scheduled,unscheduled:ex-scheduled};
+  const b={ex,vat,all,paid,remaining:all-paid,scheduled,unscheduled:ex-scheduled};
+  return {...b,...projectMetrics(c,b)};
  };
  const readiness=(c)=>{
   if(!c)return [];
@@ -328,8 +334,11 @@ const deleteAttachedContract=async(doc)=>{
  </div></div>
   {error&&<div className="cf-alert">{error}<button onClick={()=>setError('')}>إغلاق</button></div>}{notice&&<div className="cf-ok">{notice}</div>}
   <div className="cf-brief"><div><small>إجمالي المستحق من العملاء</small><strong>{money(totalReceivable)} ر.س</strong></div><div><small>مطالبات جاهزة للإصدار</small><strong>{pendingClaims.length}</strong></div><div><small>دفعات متأخرة دون إصدار</small><strong>{overdue.length}</strong></div><div><small>مستخدم إصدار المطالبات</small><strong>{user?.email||'—'}</strong></div></div>
-  <div className="cf-controls"><label className="cf-show-archived"><input type="checkbox" checked={showArchived} onChange={e=>setShowArchived(e.target.checked)}/> إظهار العقود المؤرشفة</label><label>البحث في العقود<input type="search" placeholder="اسم العميل أو المشروع أو رقم العقد" value={search} onChange={e=>setSearch(e.target.value)}/></label><button onClick={reload} disabled={loading}>تحديث المستحقات</button><span>{contracts.length} عقد</span></div>
+  <div className="cf-controls"><label className="cf-show-archived"><input type="checkbox" checked={showArchived} onChange={e=>setShowArchived(e.target.checked)}/> إظهار العقود المؤرشفة</label><label>البحث في العقود<input type="search" placeholder="اسم العميل أو المشروع أو رقم العقد" value={search} onChange={e=>setSearch(e.target.value)}/></label><label>حالة المشروع<select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="">جميع الحالات</option>{Object.entries(projectStatusLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label><button onClick={reload} disabled={loading}>تحديث المستحقات</button><span>{contracts.length} عقد</span></div>
   {loading&&<p>جارٍ تحميل بيانات العملاء والعقود…</p>}
+  <div className="cf-head"><h3>السجل الموحد للعقود والمشاريع</h3><button type="button" onClick={()=>setRegisterOpen(v=>!v)}>{registerOpen?'طي الجدول':'عرض الجدول'}</button></div>
+  {registerOpen&&<div className="cf-table" style={{overflowX:'auto',maxHeight:420,overflowY:'auto'}}><table style={{minWidth:2650,whiteSpace:'nowrap'}}><thead style={{position:'sticky',top:0,zIndex:1}}><tr>{['اسم العميل','اسم المشروع','رقم العقد','الشركة المنفذة','نوع العقد','حالة المشروع','الموقع','مدير المشروع','قيمة المشروع قبل الضريبة','إجمالي العقد شامل الضريبة','المبلغ الواصل','المتبقي الإجمالي','نسبة الإنجاز','مبلغ الإنجاز المستحق شامل الضريبة','المتبقي حسب الإنجاز','تاريخ الإغلاق','تاريخ البداية','تاريخ النهاية','عدد الوحدات','نوع الوحدة','تكلفة الوحدة','التكلفة الفعلية قبل الضريبة','نسبة الصيانة','خصم الصيانة','صافي الربح المتوقع','نسبة الربح إلى التكلفة','العقد المرفق','فتح'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{contracts.map(c=>{const b=summary(c),fmt=v=>v===null||v===undefined?'—':money(v),pct=v=>v===null||v===undefined?'—':money(v)+'%',files=data.documents.filter(d=>d.contract_id===c.id&&d.document_type==='contract');return <tr key={c.id}><td>{c.customer}</td><td>{c.project_name}</td><td>{c.contract_no}</td><td>{c.company}</td><td>{c.contract_type}</td><td>{projectStatusLabels[c.contract_status]||c.contract_status}</td><td>{c.site_location||'—'}</td><td>{c.project_manager}</td><td>{fmt(b.ex)}</td><td>{fmt(b.all)}</td><td>{fmt(b.paid)}</td><td>{fmt(b.remaining)}</td><td>{pct(b.progress)}</td><td>{fmt(b.earned)}</td><td>{fmt(b.due)}</td><td>{dateOnly(c.closure_date)||'—'}</td><td>{dateOnly(c.start_date)}</td><td>{dateOnly(c.end_date)}</td><td>{c.unit_count??'—'}</td><td>{c.unit_type||'—'}</td><td>{fmt(b.unitCost)}</td><td>{fmt(c.actual_project_cost)}</td><td>{c.maintenance_percent==null?'—':c.maintenance_percent+'%'}</td><td>{fmt(b.maintenance)}</td><td>{fmt(b.profit)}</td><td>{pct(b.profitPercent)}</td><td><button type="button" onClick={()=>{setSelected(c.id);setTab('documents')}}>{files.length?files.length+' مرفق':'غير مرفق'}</button></td><td><button type="button" onClick={()=>{setSelected(c.id);setTab('installments')}}>فتح العقد</button></td></tr>})}</tbody></table></div>}
+  <small>جميع القيم بالريال. قيمة الإنجاز = إجمالي العقد المعدل شامل الضريبة × نسبة الإنجاز. المتبقي حسب الإنجاز = القيمة المستحقة − المقبوضات، والقيمة السالبة تعني تحصيلًا مقدمًا. الربح المتوقع = قيمة العقد قبل الضريبة − التكلفة الفعلية − الصيانة؛ لا يمثل ربحًا محققًا قبل الإغلاق.</small>
   <div className="cf-layout"><div className="cf-contracts">{contracts.map(c=>{const b=summary(c);return <div key={c.id} className="cf-contract-record">
  <button type="button" className={'cf-contract '+(selected===c.id?'selected':'')} onClick={()=>{setSelected(c.id);setTab('installments');setAiPreview(null);setAiDocumentId('');setAiContractFile(null)}}><strong>{c.project_name}{c.contract_status==='archived'?' (مؤرشف)':''}</strong><small>{c.company} · {c.customer}</small><small><b>رقم العقد: {c.contract_no}</b> · {c.project_manager}</small><span>المتبقي: <b>{money(b.remaining)} ر.س</b></span></button>
  <div className="cf-contract-record-actions">{canEdit&&c.contract_status!=='archived'&&<button type="button" disabled={busy} onClick={()=>openEditContract(c)}>تعديل العقد</button>}{canArchive&&c.contract_status!=='archived'&&<button type="button" className="cf-delete-action" disabled={busy} onClick={()=>archiveContract(c)}>حذف العقد</button>}{canArchive&&c.contract_status==='archived'&&<button type="button" disabled={busy} onClick={()=>{setSelected(c.id);execute({action:'restore_contract',contract_id:c.id},'تمت استعادة العقد')}}>استعادة</button>}</div>
@@ -418,6 +427,7 @@ const deleteAttachedContract=async(doc)=>{
     ].map(([key,label,type])=>key==='notes'||key==='contract_subject'?<DraftField key={key} label={label} value={editContract[key]||''} onChange={value=>setEditContract(p=>({...p,[key]:value}))}/>:<label key={key}>{label}<input type={type} required={['customer','project_name','project_manager','start_date','end_date'].includes(key)} min={type==='number'?0:undefined} max={['retention_percent','vat_rate'].includes(key)?100:undefined} step={type==='number'?'.01':undefined} value={editContract[key]??''} onChange={e=>setEditContract({...editContract,[key]:e.target.value})}/></label>)}
    <label>نوع العقد<select value={editContract.contract_type} onChange={e=>setEditContract({...editContract,contract_type:e.target.value})}>{kinds.map(k=><option key={k}>{k}</option>)}</select></label>
    <label>حالة العقد<select value={editContract.contract_status} onChange={e=>setEditContract({...editContract,contract_status:e.target.value})}><option value="active">ساري</option><option value="completed">مكتمل</option><option value="suspended">متوقف</option></select></label>
+   <ProjectFields value={editContract} onChange={(key,value)=>setEditContract(p=>({...p,[key]:value}))}/>
    <div className="cf-full cf-preview">مدة تنفيذ المشروع: <b>{durationLabel(editContract.start_date,editContract.end_date)}</b> · تاريخ توقيع العقد: <b>{editContract.signed_date||'—'}</b></div><div className="cf-full cf-preview">الإجمالي المتوقع شامل الضريبة: <b>{money(n(editContract.base_ex_vat)*(1+n(editContract.vat_rate)/100))} ر.س</b></div>
    <button className="cf-primary" disabled={busy}>حفظ التغييرات</button>
   </form>
@@ -429,6 +439,7 @@ const deleteAttachedContract=async(doc)=>{
 <label>موقع المشروع<input value={contract.site_location} onChange={e=>setContract({...contract,site_location:e.target.value})}/></label>
 <label>نسبة حجز الضمان %<input type="number" min="0" max="100" step=".01" value={contract.retention_percent} onChange={e=>setContract({...contract,retention_percent:e.target.value})}/></label>
 <label className="cf-full">وصف نطاق العقد<input value={contract.contract_subject} onChange={e=>setContract({...contract,contract_subject:e.target.value})}/></label>
+<ProjectFields value={contract} onChange={(key,value)=>setContract(p=>({...p,[key]:value}))} includeStatus/>
 <label className="cf-full">إرفاق العقد الأصلي (PDF أو صورة)<input type="file" accept=".pdf,.png,.jpg,.jpeg" onChange={e=>setInitialContractFile(e.target.files?.[0]||null)}/></label><DraftField className="cf-full" label="ملاحظات العقد" value={contract.notes} onChange={value=>setContract(p=>({...p,notes:value}))}/><button className="cf-primary" disabled={busy}>حفظ العقد</button></form></div></div>}
  </section>;
 }
