@@ -6,6 +6,7 @@ const allowed=(u,action='view')=>{
  const p=typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):(u.permissions||{});
  if(u.role==='admin')return true;
  if(action==='view')return p['client_finance:view']!==false&&(['finance','hr','projects_director'].includes(u.role)||p['client_finance:view']===true);
+ if(u.role==='project_manager')return action==='progress'&&p['client_finance:progress']===true&&p['client_finance:view']===true;
  return p['client_finance:edit']!==false&&(u.role==='finance'||p['client_finance:edit']===true);
 };
 const scope=u=>{if(u.companies==='*'||!u.companies)return null;try{return JSON.parse(u.companies)}catch{return []}};
@@ -24,7 +25,14 @@ const projectMetrics=(b,prior={},start)=>{
  return [num('project_progress_percent',100),closure,num('unit_count',2147483647,true),type,num('actual_project_cost',1e12),num('maintenance_percent',100)];
 };
 const unique=(r)=>r?.results||[];
-const row=async(db,id,u)=>{const r=await db.prepare('SELECT * FROM client_contracts WHERE id=?').bind(id).first();if(!r)throw Error('العقد غير موجود');checkCompany(u,r.company);return r};
+const managerProjectScope=async(db,u)=>{
+ if(u.role!=='project_manager')return null;
+ let ids=[];try{const p=JSON.parse(u.projects||'[]');if(Array.isArray(p))ids=p.map(String);}catch{}
+ const projects=unique(await db.prepare("SELECT id,company,data FROM records WHERE module='projects'").all()).map(r=>({...r,d:JSON.parse(r.data||'{}')})).filter(r=>!r.d._deleted&&!r.d._archived);
+ return c=>{const matches=projects.filter(r=>(r.company===c.company||(r.d._shared_companies||[]).includes(c.company))&&String(r.d.name||'').trim()===String(c.project_name||'').trim());if(matches.length!==1)return false;const p=matches[0];return ids.includes(String(p.id))||String(p.d.manager_email||'').toLowerCase()===String(u.email||'').toLowerCase();};
+};
+const openingValues=(b,c={},total)=>{const raw=b.opening_received===undefined?c.opening_received:b.opening_received;const value=amt(raw||0);const cutoff=b.opening_received_date===undefined?c.opening_received_date:b.opening_received_date;const at=cutoff?date(cutoff):null;if(value>0&&!at)throw Error('حدد تاريخ الرصيد الافتتاحي');if(at&&at>new Date(Date.now()+3*3600000).toISOString().slice(0,10))throw Error('تاريخ الرصيد الافتتاحي في المستقبل');if(value>total+.005)throw Error('الرصيد الافتتاحي يتجاوز قيمة العقد');return [value,at];};
+const row=async(db,id,u)=>{const r=await db.prepare('SELECT * FROM client_contracts WHERE id=?').bind(id).first();if(!r)throw Error('العقد غير موجود');checkCompany(u,r.company);const permitted=await managerProjectScope(db,u);if(permitted&&!permitted(r))throw Error('ليس لديك صلاحية على هذا المشروع');return r};
 const input=async req=>{const b=await req.text();if(b.length>850000)throw Error('ملف الاستيراد كبير جدًا؛ قسم العقود إلى مجموعات لا تتجاوز 500 عقد');return JSON.parse(b||'{}')};
 const fail=e=>json({error:e.message||'تعذر إتمام العملية'},/صلاحية|403/.test(String(e.message))?403:400);
 const addAudit=async(db,u,id,action,details)=>{await db.prepare('INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.email,id,action,new Date().toISOString(),JSON.stringify(details)).run()};
@@ -36,7 +44,8 @@ const checkTotal=async(db,c,additional=0)=>{
  return final;
 };
 const allData=async(db,u)=>{
- const cc=unique(await db.prepare('SELECT * FROM client_contracts ORDER BY created_at DESC LIMIT 5000').all()).filter(c=>{try{checkCompany(u,c.company);return true}catch{return false}});
+ const permitted=await managerProjectScope(db,u);
+ const cc=unique(await db.prepare('SELECT * FROM client_contracts ORDER BY created_at DESC LIMIT 5000').all()).filter(c=>{try{checkCompany(u,c.company);return !permitted||permitted(c)}catch{return false}});
  const ids=new Set(cc.map(x=>x.id));
  const get=async t=>unique(await db.prepare('SELECT * FROM '+t+(t==='client_documents'?' WHERE deleted_at IS NULL':'')+' ORDER BY created_at DESC LIMIT 20000').all()).filter(x=>ids.has(x.contract_id));
  return {contracts:cc,installments:await get('client_installments'),installment_items:await get('client_installment_items'),adjustments:await get('client_adjustments'),claims:await get('client_claims'),receipts:await get('client_receipts'),documents:await get('client_documents')};
@@ -107,7 +116,9 @@ export async function POST(req){
  const perms=typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{};
  const isApproving=action==='approve_adjustment';
  const isDeleting=['archive_contract','delete_contract','restore_contract'].includes(action);
- if(isApproving){
+ if(u.role==='project_manager'&&!(action==='update_project_progress'&&allowed(u,'progress')))throw Error('ليس لديك صلاحية تنفيذ حركة مالية؛ يسمح فقط بتحديث إنجاز مشاريعك عند التفويض');
+ if(action==='update_project_progress'){if(!allowed(u,'progress'))throw Error('ليس لديك صلاحية تحديث الإنجاز');}
+ else if(isApproving){
    if(!(u.role==='admin'||u.role==='projects_director'||perms['client_finance:approve']===true))throw Error('ليس لديك صلاحية اعتماد ملاحق العقود');
  }else if(isDeleting){
    if(!(u.role==='admin'||u.role==='finance'||perms['client_finance:delete']===true))throw Error('ليس لديك صلاحية حذف أو استعادة العقود');
@@ -136,8 +147,8 @@ export async function POST(req){
   keyset.add(signature);
   const id=crypto.randomUUID();
   result.push({id,company,number});
-  statements.push(db.prepare('INSERT INTO client_contracts(id,company,customer,project_name,project_manager,start_date,end_date,contract_no,contract_type,signed_date,base_ex_vat,vat_rate,notes,created_by,customer_phone,customer_email,customer_vat_no,site_location,contract_subject,client_reference,retention_percent,project_progress_percent,closure_date,unit_count,unit_type,actual_project_cost,maintenance_percent,contract_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-    .bind(id,company,customer,project,manager,start,end,number,type,signed,base,vat,str(x.notes,3000),u.email,str(x.customer_phone,50),str(x.customer_email,200),str(x.customer_vat_no,40),str(x.site_location,400),str(x.contract_subject,1000),str(x.client_reference,120),retention,...projectMetrics(x,{},start),['active','completed','suspended'].includes(x.contract_status)?x.contract_status:'active'));
+  statements.push(db.prepare('INSERT INTO client_contracts(id,company,customer,project_name,project_manager,start_date,end_date,contract_no,contract_type,signed_date,base_ex_vat,vat_rate,notes,created_by,customer_phone,customer_email,customer_vat_no,site_location,contract_subject,client_reference,retention_percent,project_progress_percent,closure_date,unit_count,unit_type,actual_project_cost,maintenance_percent,contract_status,opening_received,opening_received_date) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .bind(id,company,customer,project,manager,start,end,number,type,signed,base,vat,str(x.notes,3000),u.email,str(x.customer_phone,50),str(x.customer_email,200),str(x.customer_vat_no,40),str(x.site_location,400),str(x.contract_subject,1000),str(x.client_reference,120),retention,...projectMetrics(x,{},start),['active','completed','suspended'].includes(x.contract_status)?x.contract_status:'active',...openingValues(x,{},base*(1+vat))));
   statements.push(db.prepare('INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)')
     .bind(crypto.randomUUID(),u.email,id,'client_contract_bulk_import',new Date().toISOString(),JSON.stringify({company,contract_no:number})));
  }
@@ -161,12 +172,18 @@ export async function POST(req){
  if(!Number.isFinite(vat)||vat<0||vat>1)throw Error('نسبة الضريبة غير صالحة');
  const id=crypto.randomUUID();
  const retention=amt(b.retention_percent??0);if(retention>100)throw Error('نسبة حجز الضمان لا تتجاوز 100%');
- await db.prepare('INSERT INTO client_contracts(id,company,customer,project_name,project_manager,start_date,end_date,contract_no,contract_type,signed_date,base_ex_vat,vat_rate,notes,created_by,customer_phone,customer_email,customer_vat_no,site_location,contract_subject,client_reference,retention_percent,project_progress_percent,closure_date,unit_count,unit_type,actual_project_cost,maintenance_percent,contract_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+ await db.prepare('INSERT INTO client_contracts(id,company,customer,project_name,project_manager,start_date,end_date,contract_no,contract_type,signed_date,base_ex_vat,vat_rate,notes,created_by,customer_phone,customer_email,customer_vat_no,site_location,contract_subject,client_reference,retention_percent,project_progress_percent,closure_date,unit_count,unit_type,actual_project_cost,maintenance_percent,contract_status,opening_received,opening_received_date) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
  .bind(id,company,customer,project,manager,start,end,number,type,signed,base,vat,str(b.notes,3000),u.email,
- str(b.customer_phone,50),str(b.customer_email,200),str(b.customer_vat_no,40),str(b.site_location,400),str(b.contract_subject,1000),str(b.client_reference,120),retention,...projectMetrics(b,{},start),['active','completed','suspended'].includes(b.contract_status)?b.contract_status:'active').run();
+ str(b.customer_phone,50),str(b.customer_email,200),str(b.customer_vat_no,40),str(b.site_location,400),str(b.contract_subject,1000),str(b.client_reference,120),retention,...projectMetrics(b,{},start),['active','completed','suspended'].includes(b.contract_status)?b.contract_status:'active',...openingValues(b,{},base*(1+vat))).run();
  await addAudit(db,u,id,'client_contract_created',{contract_no:number,company});return json({ok:true,id});
  }
  const c=await row(db,str(b.contract_id),u);
+ if(action==='update_project_progress'){
+  if(c.contract_status==='archived')throw Error('العقد مؤرشف');
+  const progress=Number(b.project_progress_percent);if(b.project_progress_percent===''||b.project_progress_percent===null||!Number.isFinite(progress)||progress<0||progress>100)throw Error('نسبة الإنجاز غير صالحة');
+  await db.prepare('UPDATE client_contracts SET project_progress_percent=?,updated_at=now() WHERE id=?').bind(progress,c.id).run();
+  await addAudit(db,u,c.id,'client_project_progress_updated',{previous:c.project_progress_percent,progress});return json({ok:true});
+ }
  if(action==='delete_document'){
   if(c.contract_status==='archived')throw Error('لا يمكن حذف مرفق من عقد مؤرشف');
   const doc=await db.prepare('SELECT * FROM client_documents WHERE id=? AND contract_id=? AND deleted_at IS NULL').bind(str(b.document_id,40),c.id).first();
@@ -186,14 +203,18 @@ export async function POST(req){
  const payment=await db.prepare('SELECT count(*) AS count FROM client_receipts WHERE contract_id=?').bind(c.id).first();
  const newBase=amt(b.base_ex_vat??c.base_ex_vat),newVat=Number(b.vat_rate===undefined?Number(c.vat_rate)*100:b.vat_rate)/100;
  if(!Number.isFinite(newVat)||newVat<0||newVat>1)throw Error('نسبة ضريبة غير صالحة');
- if((Number(existing?.count)||Number(payment?.count))&&(newBase!==Number(c.base_ex_vat)||Math.abs(newVat-Number(c.vat_rate))>0.00001))throw Error('لا يمكن تغيير القيمة الأساسية أو الضريبة بعد تسجيل دفعات أو تحصيل؛ استخدم ملحقًا معتمدًا');
+ if((Number(existing?.count)||Number(payment?.count)||Number(c.opening_received))&&(newBase!==Number(c.base_ex_vat)||Math.abs(newVat-Number(c.vat_rate))>0.00001))throw Error('لا يمكن تغيير القيمة الأساسية أو الضريبة بعد تسجيل دفعات أو تحصيل؛ استخدم ملحقًا معتمدًا');
  const retention=amt(b.retention_percent??c.retention_percent);if(retention>100)throw Error('نسبة الحجز غير صالحة');
- await db.prepare('UPDATE client_contracts SET customer=?,project_name=?,project_manager=?,start_date=?,end_date=?,signed_date=?,contract_type=?,base_ex_vat=?,vat_rate=?,customer_phone=?,customer_email=?,customer_vat_no=?,site_location=?,contract_subject=?,client_reference=?,retention_percent=?,notes=?,contract_status=?,project_progress_percent=?,closure_date=?,unit_count=?,unit_type=?,actual_project_cost=?,maintenance_percent=?,updated_at=now() WHERE id=?')
+ const opening=openingValues(b,c,(await checkTotal(db,{...c,base_ex_vat:newBase}))*(1+newVat));
+ const receipts=unique(await db.prepare('SELECT paid_at,amount_inc_vat FROM client_receipts WHERE contract_id=?').bind(c.id).all());
+ if(opening[0]>0&&receipts.some(r=>String(r.paid_at).slice(0,10)<=opening[1]))throw Error('توجد دفعات مسجلة حتى تاريخ الرصيد الافتتاحي؛ لا تجمعها مرة أخرى ضمن الرصيد الافتتاحي');
+ if(opening[0]+receipts.reduce((v,r)=>v+Number(r.amount_inc_vat),0)>(await checkTotal(db,{...c,base_ex_vat:newBase}))*(1+newVat)+.02)throw Error('إجمالي التحصيل يتجاوز قيمة العقد');
+ await db.prepare('UPDATE client_contracts SET customer=?,project_name=?,project_manager=?,start_date=?,end_date=?,signed_date=?,contract_type=?,base_ex_vat=?,vat_rate=?,customer_phone=?,customer_email=?,customer_vat_no=?,site_location=?,contract_subject=?,client_reference=?,retention_percent=?,notes=?,contract_status=?,project_progress_percent=?,closure_date=?,unit_count=?,unit_type=?,actual_project_cost=?,maintenance_percent=?,opening_received=?,opening_received_date=?,updated_at=now() WHERE id=?')
  .bind(str(b.customer||c.customer),str(b.project_name||c.project_name),str(b.project_manager||c.project_manager),start,end,signed,str(b.contract_type||c.contract_type),newBase,newVat,
  str(b.customer_phone??c.customer_phone,50),str(b.customer_email??c.customer_email,200),str(b.customer_vat_no??c.customer_vat_no,40),
  str(b.site_location??c.site_location,400),str(b.contract_subject??c.contract_subject,1000),str(b.client_reference??c.client_reference,120),retention,str(b.notes??c.notes,3000),
- ['active','completed','suspended'].includes(b.contract_status)?b.contract_status:c.contract_status,...projectMetrics(b,c,start),c.id).run();
- await addAudit(db,u,c.id,'client_contract_updated',{customer:b.customer,manager:b.project_manager});return json({ok:true});
+ ['active','completed','suspended'].includes(b.contract_status)?b.contract_status:c.contract_status,...projectMetrics(b,c,start),...opening,c.id).run();
+ await addAudit(db,u,c.id,'client_contract_updated',{customer:b.customer,manager:b.project_manager,previous_opening:c.opening_received,opening_received:opening[0],opening_received_date:opening[1]});return json({ok:true});
  }
  if(action==='approve_ai_schedule'){
   const documentId=str(b.document_id,40),doc=await db.prepare('SELECT id,contract_id,mime,document_type FROM client_documents WHERE id=? AND contract_id=?').bind(documentId,c.id).first();
@@ -252,7 +273,7 @@ export async function POST(req){
  const entities=['client_installments','client_adjustments','client_receipts','client_claims','client_documents','client_ai_imports'];
  const counts=await Promise.all(entities.map(t=>db.prepare('SELECT count(*) AS n FROM '+t+' WHERE contract_id=?').bind(c.id).first()));
  const linked=counts.reduce((n,x)=>n+Number(x?.n||0),0);
- if(action==='delete_contract'&&linked===0){
+ if(action==='delete_contract'&&linked===0&&!Number(c.opening_received)){
    await db.prepare('DELETE FROM client_contracts WHERE id=?').bind(c.id).run();
    await addAudit(db,u,c.id,'client_contract_deleted',{contract_no:c.contract_no,company:c.company});
    return json({ok:true,deleted:true});
@@ -306,7 +327,7 @@ export async function POST(req){
  if(approved){
  const newTotal=await checkTotal(db,c,delta);
  const scheduled=unique(await db.prepare("SELECT amount_ex_vat FROM client_installments WHERE contract_id=? AND status='scheduled'").bind(c.id).all()).reduce((n,x)=>n+Number(x.amount_ex_vat),0);
- const paid=unique(await db.prepare('SELECT amount_inc_vat FROM client_receipts WHERE contract_id=?').bind(c.id).all()).reduce((n,x)=>n+Number(x.amount_inc_vat),0);
+ const paid=unique(await db.prepare('SELECT amount_inc_vat FROM client_receipts WHERE contract_id=?').bind(c.id).all()).reduce((n,x)=>n+Number(x.amount_inc_vat),Number(c.opening_received||0));
  if(scheduled>newTotal+0.005)throw Error('الخصم يجعل جدول الدفعات يتجاوز صافي قيمة العقد؛ عدّل الدفعات أولًا');
  if(paid>newTotal*(1+Number(c.vat_rate))+0.02)throw Error('الخصم يجعل المدفوع يتجاوز قيمة العقد بعد التعديل');
  }
@@ -322,7 +343,7 @@ export async function POST(req){
  const amount=Number(a.amount_ex_vat),delta=a.kind==='extra'?amount:-amount;
  const adjustedTotal=await checkTotal(db,c,delta);
  const scheduled=unique(await db.prepare("SELECT amount_ex_vat FROM client_installments WHERE contract_id=? AND status='scheduled'").bind(c.id).all()).reduce((v,x)=>v+Number(x.amount_ex_vat),0);
- const paid=unique(await db.prepare('SELECT amount_inc_vat FROM client_receipts WHERE contract_id=?').bind(c.id).all()).reduce((v,x)=>v+Number(x.amount_inc_vat),0);
+ const paid=unique(await db.prepare('SELECT amount_inc_vat FROM client_receipts WHERE contract_id=?').bind(c.id).all()).reduce((v,x)=>v+Number(x.amount_inc_vat),Number(c.opening_received||0));
  if(scheduled>adjustedTotal+.005||paid>adjustedTotal*(1+Number(c.vat_rate))+.02)throw Error('لا يمكن الاعتماد قبل تسوية جدول الدفعات والتحصيلات');
  await db.prepare('UPDATE client_adjustments SET approved_at=?,approved_by=? WHERE id=? AND approved_at IS NULL').bind(new Date().toISOString().slice(0,10),u.email,a.id).run();
  await addAudit(db,u,c.id,'client_adjustment_approved',{id:a.id});return json({ok:true});
@@ -342,6 +363,9 @@ export async function POST(req){
  await addAudit(db,u,c.id,'client_claim_accepted',{claim_id:cl.id,accepted});return json({ok:true});
  }
  if(action==='add_receipt'){
+ const requestKey=str(b.request_key,40);if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestKey))throw Error('معرف الدفعة غير صالح؛ أعد فتح النافذة');
+ const duplicate=await db.prepare('SELECT id FROM client_receipts WHERE contract_id=? AND request_key=?').bind(c.id,requestKey).first();if(duplicate)return json({ok:true,id:duplicate.id});
+ const paidAt=date(b.paid_at);if(Number(c.opening_received)>0&&c.opening_received_date&&paidAt<=String(c.opening_received_date).slice(0,10))throw Error('تاريخ الدفعة يجب أن يلي تاريخ الرصيد الافتتاحي');
  const amount=amt(b.amount_inc_vat);if(amount<=0)throw Error('مبلغ الدفعة غير صالح');
  const claimId=b.claim_id?str(b.claim_id):null;
  if(claimId){
@@ -351,9 +375,9 @@ export async function POST(req){
   if(Math.round((claimPaid+amount)*100)>Math.round(Number(cl.amount_inc_vat)*100))throw Error('مبلغ التحصيل يتجاوز المتبقي من قيمة المطالبة المرتبطة');
  }
  const total=(await checkTotal(db,c))*(1+Number(c.vat_rate));
- const paid=unique(await db.prepare('SELECT amount_inc_vat FROM client_receipts WHERE contract_id=?').bind(c.id).all()).reduce((n,x)=>n+Number(x.amount_inc_vat),0);
+ const paid=unique(await db.prepare('SELECT amount_inc_vat FROM client_receipts WHERE contract_id=?').bind(c.id).all()).reduce((n,x)=>n+Number(x.amount_inc_vat),Number(c.opening_received||0));
  if(paid+amount>total+0.02)throw Error('إجمالي المدفوع يتجاوز المستحق شامل الضريبة');
- const id=crypto.randomUUID();await db.prepare('INSERT INTO client_receipts(id,contract_id,claim_id,paid_at,amount_inc_vat,method,reference,created_by) VALUES(?,?,?,?,?,?,?,?)').bind(id,c.id,claimId,date(b.paid_at),amount,str(b.method,60)||'تحويل بنكي',str(b.reference,200)||'بدون مرجع',u.email).run();
+ const id=crypto.randomUUID();await db.prepare('INSERT INTO client_receipts(id,contract_id,claim_id,paid_at,amount_inc_vat,method,reference,created_by,request_key) VALUES(?,?,?,?,?,?,?,?,?)').bind(id,c.id,claimId,paidAt,amount,str(b.method,60)||'تحويل بنكي',str(b.reference,200)||'بدون مرجع',u.email,requestKey).run();
  await addAudit(db,u,c.id,'client_payment_received',{amount,id});return json({ok:true,id});
  }
  throw Error('إجراء غير معروف');
