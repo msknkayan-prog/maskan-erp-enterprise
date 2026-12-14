@@ -55,7 +55,7 @@ export default function ClientFinance({user,company,profiles,companyList,project
  const privileges=(()=>{try{return typeof user?.permissions==='string'?JSON.parse(user.permissions||'{}'):user?.permissions||{}}catch{return {}}})();
  const isProjectManager=user?.role==='project_manager';
  const canEdit=!isProjectManager&&(user?.role==='admin'||(user?.role==='finance'&&privileges['client_finance:edit']!==false)||privileges['client_finance:edit']===true);
- const canProgress=isProjectManager&&privileges['client_finance:view']===true&&privileges['client_finance:progress']===true;
+ const canProgress=isProjectManager&&privileges['client_finance:view']===true&&privileges['client_finance_progress:edit']===true;
  const canPrint=!isProjectManager||privileges['client_finance:print']===true;
  const canExport=!isProjectManager||privileges['client_finance:export']===true;
  const canArchive=!isProjectManager&&(user?.role==='admin'||user?.role==='finance'||privileges['client_finance:delete']===true);
