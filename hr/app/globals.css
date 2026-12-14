@@ -1284,3 +1284,24 @@ body{line-height:1.55}
 .gm-delegation input[type=checkbox] { width:auto; margin-inline-end:.45rem }
 .gm-delegation article { padding:.8rem 0; border-bottom:1px solid #ded9cf }
 .gm-delegation .row-actions { margin-top:.6rem }
+
+/* Contract certificates use the same paper, controls and measurement as HR forms. */
+.cf-certificate-backdrop {position:fixed;inset:0;z-index:25000;background:#18231e99;display:grid;place-items:center;padding:8px}
+.cf-certificate-window.modal {background:#fff;width:min(210mm,98vw);max-width:100%;max-height:96dvh;overflow:auto;padding:12px}
+.cf-certificate .paper-data-table th:first-child {width:34%!important}
+.cf-certificate .paper-data-table td,.cf-certificate .paper-data-table th {text-align:center;word-break:normal;white-space:normal}
+.cf-certificate .paper-metadata td,.cf-certificate .paper-approval-line {overflow-wrap:anywhere;white-space:normal}
+.cf-certificate .paper-signatures {display:grid}
+.cf-certificate .cf-basis {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:5px;padding:8px 12px;background:#faf8f1;border:1px solid #b29551;color:#302818;font-size:13px;print-color-adjust:exact}
+.cf-certificate .paper-stamp-box {min-height:19mm}
+.cf-certificate .paper-footer {text-align:center;border-top:2px solid #b29551;padding:6px;font-size:11px}
+.client-finance .cf-due-review {min-width:155px;white-space:normal}
+.cf-due-review label {display:flex;align-items:center;gap:6px;font-weight:600;margin-bottom:8px;cursor:pointer}
+.cf-due-review input[type=checkbox] {width:18px;height:18px;accent-color:#98762e}
+.cf-due-review strong {color:#226145}
+.cf-ai-payment-table textarea {width:100%;min-width:172px;border:1px solid #d7c59f;border-radius:4px;padding:6px;font:inherit}
+.cf-ai-payment-table .cf-stage input {min-width:0;width:auto;vertical-align:middle}
+.cf-ai-payment-table .cf-stage {display:block;white-space:nowrap;font-size:12px;margin-bottom:5px}
+.cf-table .cf-source {display:block;min-width:155px;max-width:290px;white-space:normal;overflow-wrap:anywhere}
+.cf-ai-compact .cf-ai-queue {display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.cf-ai-queue button[aria-pressed=true] {background:#f6eccf;border-color:#b29551}

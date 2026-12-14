@@ -1345,7 +1345,7 @@ test('contract duration, signed date, record printing and categorized attachment
  assert.match(api,/documentType/);
  assert.match(api,/adjustment_id,claim_id,receipt_id/);
  assert.match(api,/b\.signed_date\|\|c\.signed_date/);
- assert.match(api,/client_documents\(id,contract_id,name,mime,size,blob_key,uploaded_by,document_type,adjustment_id,claim_id,receipt_id,replaces_document_id\)/);
+ assert.match(api,/client_documents\(id,contract_id,name,mime,size,blob_key,uploaded_by,document_type,adjustment_id,claim_id,receipt_id,replaces_document_id,content_hash\)/);
 });
 
 test('finance print and attachment quick actions are present and scoped to the selected contract',()=>{
@@ -3581,4 +3581,41 @@ test('project manager finance scope requires current assignment and configured p
  assert.equal((await fn(db,{...u,projects:'*'}))(c),true);
  assert.equal((await fn(db,u))({...c,company:'B'}),false);
  assert.ok(api.includes('return await db.transaction(async()=>{'));
+});
+
+test('contract milestones keep their condition and dates, with separate derived amounts',async()=>{
+ const {proposalForContract,validateAISchedule}=await import('../lib/contract-ai.mjs');
+ const {installments,warnings}=proposalForContract({installments:[
+  {title:'التأسيس',description:'بعد تسليم التأسيس',milestone:true,payment_percent:'٢٥٪',source:'صفحة 3',amount_ex_vat:24000},
+  {title:'التسليم',description:'التسليم النهائي',due_date:'2027-01-03',milestone:true,payment_percent:75}
+ ]},100000);
+ assert.deepEqual(installments.map(p=>p.amount_ex_vat),[25000,75000]);
+ assert.ok(warnings.some(w=>w.includes('24000')));
+ assert.equal(installments[0].due_date,'');
+ assert.equal(installments[0].source,'صفحة 3');
+ assert.equal(installments[1].milestone,false);
+ assert.deepEqual(validateAISchedule(installments,{remaining:100000}),[]);
+ assert.ok(validateAISchedule([{...installments[0],description:''}]).length);
+ assert.ok(validateAISchedule([{...installments[1],due_date:'2027-02-30'}]).length);
+ assert.ok(validateAISchedule([...installments,{...installments[0],title:'أخرى'}]).length);
+});
+
+test('manager certification requires a dedicated grant in addition to project visibility',()=>{
+ const api=readFileSync(new URL('../backend/client-finance.ts',import.meta.url),'utf8');
+ const canCertify=new Function(api.slice(api.indexOf('const canCertify='),api.indexOf('const openingValues='))+';return canCertify')();
+ const p={'client_finance:view':true,'client_finance_progress:edit':true};
+ const actor={role:'project_manager',email:'manager@example.test'};
+ assert.equal(canCertify(actor,p),false);
+ p['client_installments:approve']=true;
+ assert.equal(canCertify(actor,p),true);
+ assert.equal(canCertify({...actor,is_active:false},p),false);
+ assert.equal(canCertify({...actor,role:'finance'},p),false);
+ assert.equal(canCertify(actor,{...p,'client_finance:view':false}),false);
+});
+
+test('certificates use the HR letterhead and one-page print controls, with a durable approval snapshot',()=>{
+ const ui=readFileSync(new URL('../app/payment-certificate.tsx',import.meta.url),'utf8');
+ for(const token of ['CompanyLetterhead','RecordPrintControls','installSinglePagePrint','maskan-standard-paper','claim.certificate_data','claim.certificate_no','paper-stamp-box'])assert.ok(ui.includes(token),token);
+ const api=readFileSync(new URL('../backend/client-finance.ts',import.meta.url),'utf8');
+ for(const token of ['approve_due_installment','pm_approved_at IS NULL','Asia/Riyadh','client_installment_certified','duplicate:true','s.content_hash=d.content_hash','save_ai_draft'])assert.ok(api.includes(token),token);
 });
