@@ -29,7 +29,7 @@ const managerProjectScope=async(db,u)=>{
  if(u.role!=='project_manager')return null;
  let ids=[];try{const p=JSON.parse(u.projects||'[]');if(Array.isArray(p))ids=p.map(String);}catch{}
  const projects=unique(await db.prepare("SELECT id,company,data FROM records WHERE module='projects'").all()).map(r=>({...r,d:JSON.parse(r.data||'{}')})).filter(r=>!r.d._deleted&&!r.d._archived);
- return c=>{const matches=projects.filter(r=>(r.company===c.company||(r.d._shared_companies||[]).includes(c.company))&&String(r.d.name||'').trim()===String(c.project_name||'').trim());if(matches.length!==1)return false;const p=matches[0];return ids.includes(String(p.id))||String(p.d.manager_email||'').toLowerCase()===String(u.email||'').toLowerCase();};
+ return c=>{const matches=projects.filter(r=>(r.company===c.company||(r.d._shared_companies||[]).includes(c.company))&&String(r.d.name||'').trim()===String(c.project_name||'').trim());if(matches.length!==1)return false;const p=matches[0];return (u.projects==='*'||ids.includes(String(p.id)))&&String(p.d.manager_email||'').trim().toLowerCase()===String(u.email||'').trim().toLowerCase();};
 };
 const openingValues=(b,c={},total)=>{const raw=b.opening_received===undefined?c.opening_received:b.opening_received;const value=amt(raw||0);const cutoff=b.opening_received_date===undefined?c.opening_received_date:b.opening_received_date;const at=cutoff?date(cutoff):null;if(value>0&&!at)throw Error('حدد تاريخ الرصيد الافتتاحي');if(at&&at>new Date(Date.now()+3*3600000).toISOString().slice(0,10))throw Error('تاريخ الرصيد الافتتاحي في المستقبل');if(value>total+.005)throw Error('الرصيد الافتتاحي يتجاوز قيمة العقد');return [value,at];};
 const row=async(db,id,u)=>{const r=await db.prepare('SELECT * FROM client_contracts WHERE id=?').bind(id).first();if(!r)throw Error('العقد غير موجود');checkCompany(u,r.company);const permitted=await managerProjectScope(db,u);if(permitted&&!permitted(r))throw Error('ليس لديك صلاحية على هذا المشروع');return r};
@@ -113,6 +113,7 @@ export async function POST(req){
  await addAudit(db,u,c.id,replacingId?'client_contract_file_replaced':'client_contract_file',{id,name,document_type:documentType,adjustment_id:adjustmentId,claim_id:claimId,replaces_document_id:replacingId});return json({ok:true,id});
  }
  const b=await input(req),action=str(b.action,40);
+ return await db.transaction(async()=>{
  const perms=typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{};
  const isApproving=action==='approve_adjustment';
  const isDeleting=['archive_contract','delete_contract','restore_contract'].includes(action);
@@ -381,5 +382,6 @@ export async function POST(req){
  await addAudit(db,u,c.id,'client_payment_received',{amount,id});return json({ok:true,id});
  }
  throw Error('إجراء غير معروف');
+ });
  }catch(e){return fail(e)}
 }
