@@ -12,10 +12,10 @@ export const contractColumns=[
  ['retention_percent','نسبة حجز الضمان %'],['notes','ملاحظات'],
  ['vat_amount','قيمة ضريبة العقد'],['total_inc_vat','قيمة العقد شامل الضريبة'],
  ['amount_paid','المبالغ المستلمة شامل الضريبة'],['amount_remaining','المتبقي شامل الضريبة'],
- ['contract_status','حالة المشروع'],['project_progress_percent','نسبة الإنجاز %'],['closure_date','تاريخ الإغلاق'],['unit_count','عدد الوحدات'],['unit_type','نوع الوحدة'],['actual_project_cost','التكلفة الفعلية قبل الضريبة'],['maintenance_percent','نسبة خصم الصيانة %'],['earned','مبلغ الإنجاز المستحق شامل الضريبة'],['due','المتبقي حسب الإنجاز'],['unitCost','تكلفة الوحدة'],['maintenance','خصم الصيانة'],['profit','صافي الربح المتوقع'],['profitPercent','نسبة الربح إلى التكلفة %'],['contract_attachment_count','عدد مرفقات العقد']
+ ['contract_status','حالة المشروع'],['project_progress_percent','نسبة الإنجاز %'],['closure_date','تاريخ الإغلاق'],['unit_count','عدد الوحدات'],['unit_type','نوع الوحدة'],['actual_project_cost','التكلفة الفعلية قبل الضريبة'],['maintenance_percent','نسبة خصم الصيانة %'],['earned','مبلغ الإنجاز المستحق شامل الضريبة'],['due','المتبقي حسب الإنجاز'],['unitCost','تكلفة الوحدة'],['maintenance','خصم الصيانة'],['profit','صافي الربح المتوقع'],['profitPercent','نسبة الربح إلى التكلفة %'],['contract_attachment_count','عدد مرفقات العقد'],['opening_received','الرصيد الافتتاحي المحصل شامل الضريبة'],['opening_received_date','تاريخ الرصيد الافتتاحي'],['new_received','الدفعات الجديدة المستلمة']
 ];
 const legacyColumnCount=23;
-export const contractImportKeys=[...contractColumns.slice(0,19).map(x=>x[0]),...contractColumns.slice(23,30).map(x=>x[0])];
+export const contractImportKeys=[...contractColumns.slice(0,19).map(x=>x[0]),...contractColumns.slice(23,30).map(x=>x[0]),'opening_received','opening_received_date'];
 const required=['company','contract_no','customer','project_name','project_manager','contract_type','signed_date','start_date','end_date','base_ex_vat'];
 const types=new Set(['سباكة وكهرباء','تشطيبات عامة','أعمال عظم','أعمال تكييف','أعمال دفاع مدني']);
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&apos;');
@@ -68,17 +68,17 @@ export function parseContractsXlsx(bytes,{maxRows=500,maxBytes=5*1024*1024}={}){
  }
  if(!rows.length)throw Error('الملف فارغ');
  const expected=contractColumns.map(x=>x[1]);
- const legacy=rows[0].slice(legacyColumnCount).every(v=>!v);
- if(expected.slice(0,legacy?legacyColumnCount:expected.length).some((h,i)=>rows[0][i]!==h))throw Error('عناوين الأعمدة لا تتطابق مع القالب الرسمي. حمّل القالب أولًا.');
+ const legacy=rows[0].slice(legacyColumnCount).every(v=>!v);const previous=rows[0].slice(expected.length-3).every(v=>!v);
+ if(expected.slice(0,legacy?legacyColumnCount:previous?expected.length-3:expected.length).some((h,i)=>rows[0][i]!==h))throw Error('عناوين الأعمدة لا تتطابق مع القالب الرسمي. حمّل القالب أولًا.');
  const imported=rows.slice(1).filter(row=>row.some(v=>v!=='')).map((values,i)=>({line:i+2,...Object.fromEntries(contractImportKeys.map(key=>[key,values[contractColumns.findIndex(c=>c[0]===key)]]))}));
  // Excel may store dates as serial numbers after users edit a date-formatted cell.
  const excelSerialToDate=s=>{const n=Number(s);if(!Number.isInteger(n)||n<1||n>100000)return s;return new Date(Date.UTC(1899,11,30)+n*86400000).toISOString().slice(0,10)};
- for(const row of imported)for(const key of ['signed_date','start_date','end_date','closure_date'])if(/^\d{4,5}$/.test(row[key]))row[key]=excelSerialToDate(row[key]);
+ for(const row of imported)for(const key of ['signed_date','start_date','end_date','closure_date','opening_received_date'])if(/^\d{4,5}$/.test(row[key]))row[key]=excelSerialToDate(row[key]);
  const errors=[],seen=new Set();
  for(const row of imported){
   for(const key of required)if(!row[key])errors.push('السطر '+row.line+': '+contractColumns.find(c=>c[0]===key)[1]+' مطلوب');
   if(row.contract_type&&!types.has(row.contract_type))errors.push('السطر '+row.line+': نوع العقد غير معتمد');
-  for(const key of ['signed_date','start_date','end_date','closure_date'])if(row[key]&&!/^\d{4}-\d{2}-\d{2}$/.test(row[key]))errors.push('السطر '+row.line+': التاريخ يجب أن يكون YYYY-MM-DD');
+  for(const key of ['signed_date','start_date','end_date','closure_date','opening_received_date'])if(row[key]&&!/^\d{4}-\d{2}-\d{2}$/.test(row[key]))errors.push('السطر '+row.line+': التاريخ يجب أن يكون YYYY-MM-DD');
   if(row.start_date&&row.end_date&&row.end_date<row.start_date)errors.push('السطر '+row.line+': تاريخ النهاية يسبق البداية');
   for(const key of ['base_ex_vat','vat_rate','retention_percent'])if(row[key]!==''&&(!Number.isFinite(Number(row[key]))||Number(row[key])<0))errors.push('السطر '+row.line+': قيمة '+key+' غير صالحة');
   if(row.vat_rate!==''&&Number(row.vat_rate)>100)errors.push('السطر '+row.line+': نسبة الضريبة أكبر من 100%');
@@ -86,6 +86,8 @@ export function parseContractsXlsx(bytes,{maxRows=500,maxBytes=5*1024*1024}={}){
   for(const key of ['project_progress_percent','maintenance_percent','actual_project_cost','unit_count'])if(row[key]!==''&&(!Number.isFinite(Number(row[key]))||Number(row[key])<0||(['project_progress_percent','maintenance_percent'].includes(key)&&Number(row[key])>100)||(key==='unit_count'&&(!Number.isInteger(Number(row[key]))||Number(row[key])<1))))errors.push('السطر '+row.line+': قيمة '+key+' غير صالحة');
   if(row.unit_type&&!['فيلا','شقة','دور','مكتب','مسطح','أخرى'].includes(row.unit_type))errors.push('السطر '+row.line+': نوع الوحدة غير صالح');
   const statusMap={'ساري':'active','مكتمل':'completed','متوقف':'suspended'};if(statusMap[row.contract_status])row.contract_status=statusMap[row.contract_status];if(row.contract_status&&!['active','completed','suspended'].includes(row.contract_status))errors.push('السطر '+row.line+': حالة المشروع غير صالحة');
+  if(row.opening_received!==''&&(!Number.isFinite(Number(row.opening_received))||Number(row.opening_received)<0))errors.push('السطر '+row.line+': الرصيد الافتتاحي غير صالح');
+  if(Number(row.opening_received)>0&&!row.opening_received_date)errors.push('السطر '+row.line+': تاريخ الرصيد الافتتاحي مطلوب');
   const sig=row.company+'::'+row.contract_no;if(seen.has(sig))errors.push('السطر '+row.line+': رقم العقد مكرر داخل الملف');seen.add(sig);
  }
  return {rows:imported,errors};
@@ -93,7 +95,7 @@ export function parseContractsXlsx(bytes,{maxRows=500,maxBytes=5*1024*1024}={}){
 export function exportContractRows(contracts,summary){
  return contracts.map(c=>{
   const b=summary(c);
-  const derived={vat_amount:b.vat,total_inc_vat:b.all,amount_paid:b.paid,amount_remaining:b.remaining,earned:b.earned,due:b.due,unitCost:b.unitCost,maintenance:b.maintenance,profit:b.profit,profitPercent:b.profitPercent,contract_attachment_count:b.contract_attachment_count};
+  const derived={vat_amount:b.vat,total_inc_vat:b.all,amount_paid:b.paid,amount_remaining:b.remaining,earned:b.earned,due:b.due,unitCost:b.unitCost,maintenance:b.maintenance,profit:b.profit,profitPercent:b.profitPercent,contract_attachment_count:b.contract_attachment_count,new_received:b.newPaid};
   return contractColumns.map(([key])=>key==='vat_rate'?Number(c.vat_rate||0)*100:key==='contract_status'?({active:'ساري',completed:'مكتمل',suspended:'متوقف',archived:'مؤرشف'}[c[key]]||''):Object.hasOwn(derived,key)?derived[key]??'':c[key]??'');
  });
 }
