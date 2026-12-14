@@ -6,7 +6,7 @@ const allowed=(u,action='view')=>{
  const p=typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):(u.permissions||{});
  if(u.role==='admin')return true;
  if(action==='view')return p['client_finance:view']!==false&&(['finance','hr','projects_director'].includes(u.role)||p['client_finance:view']===true);
- if(u.role==='project_manager')return action==='progress'&&p['client_finance:progress']===true&&p['client_finance:view']===true;
+ if(u.role==='project_manager')return action==='progress'&&p['client_finance_progress:edit']===true&&p['client_finance:view']===true;
  return p['client_finance:edit']!==false&&(u.role==='finance'||p['client_finance:edit']===true);
 };
 const scope=u=>{if(u.companies==='*'||!u.companies)return null;try{return JSON.parse(u.companies)}catch{return []}};
