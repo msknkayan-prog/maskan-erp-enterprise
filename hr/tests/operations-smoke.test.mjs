@@ -1295,7 +1295,7 @@ test('Excel contract template round-trips and preserves contract IDs as text',as
  const summed=exportContractRows([{contract_no:'000123',company:'مسكن الكيان',vat_rate:.15}],()=>({vat:1500,all:11500,paid:1000,remaining:10500}));
  assert.equal(summed[0].length,contractColumns.length);
  assert.equal(summed[0][10],15);
- assert.equal(summed[0].at(-1),10500);
+ assert.equal(summed[0][contractColumns.findIndex(([k])=>k==='amount_remaining')],10500);
 });
 test('Excel contract import catches duplicates, invalid dates and protects against formulas',async()=>{
  const {buildContractsXlsx,parseContractsXlsx}=await import('../lib/client-contracts-xlsx.mjs');
@@ -3532,3 +3532,18 @@ test('dashboard permits a prior-month return until recorded and excludes future 
  assert.ok(backend.includes('assertUmrahAvailable(db,details.employee_id,details.start,old.id)'));
  assert.ok(backend.includes("assertUmrahAvailable(db,data.employee_id,data.start,old?.id||'')"));
  });
+
+test('contract project metrics distinguish unknowns, progress receivables and estimated profits',async()=>{
+ const {projectMetrics}=await import('../lib/contract-project-metrics.mjs');
+ const b={ex:100000,all:115000,paid:23000};
+ const m=projectMetrics({project_progress_percent:50,actual_project_cost:50000,unit_count:5,maintenance_percent:0.005},b);
+ assert.equal(m.earned,57500);assert.equal(m.due,34500);assert.equal(m.unitCost,10000);
+ assert.equal(m.maintenance,2.5);assert.equal(m.profit,49997.5);assert.equal(m.profitPercent,100);
+ const missing=projectMetrics({},b);assert.equal(missing.earned,null);assert.equal(missing.profit,null);
+ const {buildContractsXlsx,parseContractsXlsx,contractColumns,exportContractRows}=await import('../lib/client-contracts-xlsx.mjs');
+ const c={company:'مسكن الكيان',contract_no:'0004',customer:'عميل',project_name:'مشروع',project_manager:'مدير',contract_type:'أعمال تكييف',signed_date:'2026-12-01',start_date:'2026-12-02',end_date:'2027-02-01',base_ex_vat:100000,vat_rate:.15,contract_status:'active',project_progress_percent:50,unit_count:5,unit_type:'فيلا',actual_project_cost:50000,maintenance_percent:.005};
+ const rows=exportContractRows([c],()=>({...b,...m,vat:15000,remaining:92000}));
+ const parsed=parseContractsXlsx(buildContractsXlsx(rows));assert.equal(parsed.errors.length,0);assert.equal(parsed.rows[0].unit_type,'فيلا');assert.equal(parsed.rows[0].project_progress_percent,'50');assert.equal(parsed.rows[0].maintenance_percent,'0.005');
+ const backend=readFileSync(new URL('../backend/client-finance.ts',import.meta.url),'utf8');
+ assert.ok(backend.includes('...projectMetrics(x,{},start)'));assert.ok(backend.includes('...projectMetrics(b,c,start)'));
+});
