@@ -136,8 +136,8 @@ export async function POST(req){
   keyset.add(signature);
   const id=crypto.randomUUID();
   result.push({id,company,number});
-  statements.push(db.prepare('INSERT INTO client_contracts(id,company,customer,project_name,project_manager,start_date,end_date,contract_no,contract_type,signed_date,base_ex_vat,vat_rate,notes,created_by,customer_phone,customer_email,customer_vat_no,site_location,contract_subject,client_reference,retention_percent,project_progress_percent,closure_date,unit_count,unit_type,actual_project_cost,maintenance_percent) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-    .bind(id,company,customer,project,manager,start,end,number,type,signed,base,vat,str(x.notes,3000),u.email,str(x.customer_phone,50),str(x.customer_email,200),str(x.customer_vat_no,40),str(x.site_location,400),str(x.contract_subject,1000),str(x.client_reference,120),retention,...projectMetrics(x,{},start)));
+  statements.push(db.prepare('INSERT INTO client_contracts(id,company,customer,project_name,project_manager,start_date,end_date,contract_no,contract_type,signed_date,base_ex_vat,vat_rate,notes,created_by,customer_phone,customer_email,customer_vat_no,site_location,contract_subject,client_reference,retention_percent,project_progress_percent,closure_date,unit_count,unit_type,actual_project_cost,maintenance_percent,contract_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .bind(id,company,customer,project,manager,start,end,number,type,signed,base,vat,str(x.notes,3000),u.email,str(x.customer_phone,50),str(x.customer_email,200),str(x.customer_vat_no,40),str(x.site_location,400),str(x.contract_subject,1000),str(x.client_reference,120),retention,...projectMetrics(x,{},start),['active','completed','suspended'].includes(x.contract_status)?x.contract_status:'active'));
   statements.push(db.prepare('INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)')
     .bind(crypto.randomUUID(),u.email,id,'client_contract_bulk_import',new Date().toISOString(),JSON.stringify({company,contract_no:number})));
  }
@@ -161,9 +161,9 @@ export async function POST(req){
  if(!Number.isFinite(vat)||vat<0||vat>1)throw Error('نسبة الضريبة غير صالحة');
  const id=crypto.randomUUID();
  const retention=amt(b.retention_percent??0);if(retention>100)throw Error('نسبة حجز الضمان لا تتجاوز 100%');
- await db.prepare('INSERT INTO client_contracts(id,company,customer,project_name,project_manager,start_date,end_date,contract_no,contract_type,signed_date,base_ex_vat,vat_rate,notes,created_by,customer_phone,customer_email,customer_vat_no,site_location,contract_subject,client_reference,retention_percent,project_progress_percent,closure_date,unit_count,unit_type,actual_project_cost,maintenance_percent) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+ await db.prepare('INSERT INTO client_contracts(id,company,customer,project_name,project_manager,start_date,end_date,contract_no,contract_type,signed_date,base_ex_vat,vat_rate,notes,created_by,customer_phone,customer_email,customer_vat_no,site_location,contract_subject,client_reference,retention_percent,project_progress_percent,closure_date,unit_count,unit_type,actual_project_cost,maintenance_percent,contract_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
  .bind(id,company,customer,project,manager,start,end,number,type,signed,base,vat,str(b.notes,3000),u.email,
- str(b.customer_phone,50),str(b.customer_email,200),str(b.customer_vat_no,40),str(b.site_location,400),str(b.contract_subject,1000),str(b.client_reference,120),retention,...projectMetrics(b,{},start)).run();
+ str(b.customer_phone,50),str(b.customer_email,200),str(b.customer_vat_no,40),str(b.site_location,400),str(b.contract_subject,1000),str(b.client_reference,120),retention,...projectMetrics(b,{},start),['active','completed','suspended'].includes(b.contract_status)?b.contract_status:'active').run();
  await addAudit(db,u,id,'client_contract_created',{contract_no:number,company});return json({ok:true,id});
  }
  const c=await row(db,str(b.contract_id),u);
