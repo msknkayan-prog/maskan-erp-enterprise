@@ -3547,3 +3547,23 @@ test('contract project metrics distinguish unknowns, progress receivables and es
  const backend=readFileSync(new URL('../backend/client-finance.ts',import.meta.url),'utf8');
  assert.ok(backend.includes('...projectMetrics(x,{},start)'));assert.ok(backend.includes('...projectMetrics(b,c,start)'));
 });
+
+test('contract opening collections and dated receipts are separate, with scoped progress permissions',async()=>{
+ const api=readFileSync(new URL('../backend/client-finance.ts',import.meta.url),'utf8');
+ const ui=readFileSync(new URL('../app/client-finance.tsx',import.meta.url),'utf8');
+ const permissions=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.ok(api.includes('Number(c.opening_received||0)'));
+ assert.ok(api.includes('paidAt<=String(c.opening_received_date).slice(0,10)'));
+ assert.ok(api.includes('WHERE contract_id=? AND request_key=?'));
+ assert.ok(api.includes("action==='update_project_progress'&&allowed(u,'progress')"));
+ assert.ok(api.includes('if(matches.length!==1)return false'));
+ assert.ok(api.includes('client_finance_progress:edit'));
+ assert.ok(ui.includes('const paid=opening+newPaid;'));
+ assert.ok(ui.includes("REC-'+saved.id"));
+ assert.ok(permissions.includes('client_finance_progress:edit'));
+ const {buildContractsXlsx,parseContractsXlsx,exportContractRows}=await import('../lib/client-contracts-xlsx.mjs');
+ const c={company:'مسكن الكيان',contract_no:'0005',customer:'عميل',project_name:'مشروع',project_manager:'مدير',contract_type:'أعمال تكييف',signed_date:'2026-12-01',start_date:'2026-12-02',end_date:'2027-02-01',base_ex_vat:100000,vat_rate:.15,opening_received:25000,opening_received_date:'2026-12-10'};
+ const values=exportContractRows([c],()=>({vat:15000,all:115000,paid:30000,newPaid:5000,remaining:85000}));
+ const parsed=parseContractsXlsx(buildContractsXlsx(values));assert.equal(parsed.errors.length,0);assert.equal(parsed.rows[0].opening_received,'25000');assert.equal(parsed.rows[0].opening_received_date,'2026-12-10');
+ const bad=parseContractsXlsx(buildContractsXlsx(exportContractRows([{...c,opening_received_date:''}],()=>({}))));assert.ok(bad.errors.some(e=>e.includes('تاريخ الرصيد الافتتاحي')));
+});
