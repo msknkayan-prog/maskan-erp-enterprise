@@ -132,7 +132,7 @@ export async function POST(req){
   const action=String(body.action||'');
   // Project managers submit only explicitly granted monthly inputs through ERP.
   // A separately designated finance actor retains its existing finance actions.
-  if(u.role==='project_manager'&&!(isFinance(u)&&['finance_pay','return'].includes(action)))return err('هذه العملية ليست ضمن صلاحيات مدير المشروع',403);
+  if(u.role==='project_manager'&&!(isFinance(u)&&['finance_pay','return','return_employee_finance'].includes(action)))return err('هذه العملية ليست ضمن صلاحيات مدير المشروع',403);
   const perms=typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{};
   const restrictedSubmit=action==='submit'&&u.role==='administrative_assistant'&&perms['monthly_submit:approve']===true&&permission(u,'payroll_batches','view');
   if(!restrictedSubmit&&(!permission(u,'salary_data','view')||!permission(u,'payroll','view')))return err('غير مخول بالوصول إلى الرواتب',403);
