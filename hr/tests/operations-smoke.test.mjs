@@ -3502,6 +3502,7 @@ test('sync refreshes corrected return dates and stale net without replaying unch
  const cents=x=>Math.round(Number(x||0)*100);
  const overtime=0,advance_deduction=0,absence_deduction=100;
  const splitChanged=false,identityChanged=false,scheduledMatches=()=>true,approved={},current='[]',upcoming='[]';
+ const suspensionChanged=()=>false;
  ${source.slice(start,end).replace(')continue;',')return false;')}
  return true;`);
  const row={employee_id:'e',return_record_id:'r',return_to_work_at:'2026-12-03',net:2900,project_id:'p',cost_project_id:'p',absence_days:1,absence_deduction:100};
@@ -3618,4 +3619,33 @@ test('certificates use the HR letterhead and one-page print controls, with a dur
  for(const token of ['CompanyLetterhead','RecordPrintControls','installSinglePagePrint','maskan-standard-paper','claim.certificate_data','claim.certificate_no','paper-stamp-box'])assert.ok(ui.includes(token),token);
  const api=readFileSync(new URL('../backend/client-finance.ts',import.meta.url),'utf8');
  for(const token of ['approve_due_installment','pm_approved_at IS NULL','Asia/Riyadh','client_installment_certified','duplicate:true','s.content_hash=d.content_hash','save_ai_draft'])assert.ok(api.includes(token),token);
+});
+
+test('approved unpaid suspension affects payroll across months; paid and pending decisions do not deduct',async()=>{
+ const {payrollAttendanceForSalary,suspensionAttendance}=await import('../lib/payroll-month-bridges.mjs');
+ const record=(id,start_date,salary_treatment,status='approved',resume_date)=>({module:'work_suspensions',id,status,data:{employee_id:'E',start_date,salary_treatment,resume_date}});
+ const first=record('s','2026-12-20','unpaid');
+ const december=payrollAttendanceForSalary([first],'E','2026-12',3000);
+ assert.equal(december.suspension_days,12);assert.equal(december.absence_deduction,1200);
+ assert.equal(payrollAttendanceForSalary([first],'E','2027-01',3000).absence_deduction,3000);
+ assert.equal(payrollAttendanceForSalary([first],'E','2027-02',3000).absence_deduction,3000);
+ const returned=record('s','2026-12-20','unpaid','completed','2026-12-25');
+ assert.equal(payrollAttendanceForSalary([returned],'E','2026-12',3000).absence_deduction,500);
+ assert.equal(payrollAttendanceForSalary([returned],'E','2027-01',3000).absence_deduction,0);
+ assert.equal(payrollAttendanceForSalary([record('p','2026-12-20','paid')],'E','2026-12',3000).absence_deduction,0);
+ const pending=payrollAttendanceForSalary([record('p','2026-12-20','')],'E','2026-12',3000);
+ assert.equal(pending.suspension_pending_days,12);assert.equal(pending.absence_deduction,0);
+ assert.equal(payrollAttendanceForSalary([record('p','2026-12-20','unpaid','draft')],'E','2026-12',3000).absence_deduction,0);
+ assert.equal(payrollAttendanceForSalary([record('p','2026-12-20','unpaid','rejected')],'E','2026-12',3000).absence_deduction,0);
+ const overlapping=record('t','2026-12-23','unpaid','completed','2026-12-28');
+ assert.equal(payrollAttendanceForSalary([returned,overlapping],'E','2026-12',3000).absence_deduction,800);
+ const leave={module:'leave',id:'l',status:'approved',data:{employee_id:'E',start:'2026-12-21',end:'2026-12-23',leave_type:'unpaid',actual_return:'2026-12-24'}};
+ assert.equal(payrollAttendanceForSalary([returned,leave],'E','2026-12',3000).absence_deduction,500);
+ assert.equal(suspensionAttendance([returned],'other','2026-12').days,0);
+ const server=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
+ const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ assert.ok(server.includes('checkSuspensionForApproval(row.data,attendanceRecords,batch.data.month)'));
+ assert.ok(server.includes("b.status IN ('draft','manager_review')"));
+ assert.ok(erp.includes('syncSuspensionPayroll(details.employee_id,now,u.email,mutation)'));
+ assert.ok(erp.includes('resume_date:resumeDate'));
 });
