@@ -3821,3 +3821,39 @@ test('individual approval persists only verified attendance with the selected re
  assert.ok(ui.includes('paidSuspension&&manual>0'));
  assert.ok(ui.includes('إيقاف بأجر وغياب مسجل بشكل منفصل'));
 });
+
+test('employee statement and filtered printing are read-only and scoped before and after finance handoff',async()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.equal(ui.split('{salaryPrintAction(row)}{individualFinanceAction(row)}').length-1,3);
+ assert.ok(ui.includes('onClick={printManagedPayroll}'));
+ const source=ui.slice(ui.indexOf('function canPrintPayroll()'),ui.indexOf('function salaryPrintAction('))+
+   ui.slice(ui.indexOf('function printManagedPayroll()'),ui.indexOf('function cycleReceipt('));
+ assert.doesNotMatch(source,/cyclePost|fetch\(|setSaving|finance_pay|send_employee_finance/);
+ const {permission,permittedRead}=await import('../lib/modules.mjs');
+ const {payrollMonthDays}=await import('../lib/payroll-attendance.mjs');
+ const b={company:'ACME',id:'B',status:'draft',data:{month:'2026-12'}};
+ const entry=(name,id)=>({company:b.company,revision:4,id,data:{batch_id:'B',employee_name:name,employee_number:id,month:b.data.month,net:3377.62,cash_amount:3377.62,overtime:893.75,absence_days:17,absence_deduction:3016.13,individual_finance_sent_at:'sent',individual_finance_revision:4}});
+ const row=entry('One <img onerror=evil>','E1'),another=entry('Second employee','E2'),removed=entry('Removed','E3');
+ removed.data.excluded=true;
+ const html=[],notices=[],printed=[],cyclePayroll=[row,another,removed],before=structuredClone(cyclePayroll);
+ const selected=[row,removed];
+ const scope={user:{role:'admin'},permission,permittedRead,payrollMonthDays,cyclePayroll,rows:[],cycleBatchFor:r=>r.data.batch_id==='B'?b:null,cycleRowIncluded:r=>!r.data.excluded,cycleIndividualSent:r=>r.data.individual_finance_revision===r.revision,cycleIndividualOpen:()=>true,cycleStatus:{draft:'draft'},companyLogoPath:()=>'',companyOfficialName:x=>x,cycleCostProjectName:()=>'',money:String,payrollWholeMoney:Math.round,payrollMonth:b.data.month,payrollManagedFilteredRows:selected,payrollManagedBatch:b,notify:s=>notices.push(s),installSinglePagePrint:(_,opts)=>printed.push(opts?.landscape?'landscape':'portrait'),window:{open:()=>({document:{open(){},write:s=>html.push(s),close(){}}})}};
+ const run=()=>new Function(...Object.keys(scope),source+';return {one:printSalaryStatement,selected:printManagedPayroll}')(...Object.values(scope));
+ const print=run();print.selected();
+ assert.equal(html.length,1);assert.match(html[0],/كشف راتب شهري/);assert.match(html[0],/معتمد فرديًا ومحال للمالية/);
+ assert.match(html[0],/3,377\.62/);assert.match(html[0],/893\.75/);assert.match(html[0],/أيام الاستحقاق<\/th><td>14/);
+ assert.match(html[0],/&lt;img onerror/);assert.doesNotMatch(html[0],/<img onerror|Second employee|Removed|أقر أنا/);
+ selected.push(another);print.selected();
+ assert.match(html[1],/Second employee/);assert.doesNotMatch(html[1],/Removed/);
+ assert.deepEqual(printed,['portrait','landscape']);assert.deepEqual(before,cyclePayroll);
+ print.one(removed);print.one(entry('outside','XX'));
+ for(const key of ['salary_data:view','payroll:view','payroll:print','payroll_batches:print']){
+   scope.user={role:'finance',permissions:{[key]:false}};run().one(row);run().selected();
+ }
+ assert.equal(html.length,2);
+ scope.user={role:'finance',permissions:{'payroll:view':true,'payroll:print':true}};
+ row.data.individual_finance_sent_at=null;row.data.individual_finance_revision=null;
+ run().one(row);
+ assert.equal(html.length,3);assert.doesNotMatch(html[2],/معتمد فرديًا ومحال للمالية/);
+ scope.window.open=()=>null;run().one(row);assert.match(notices.at(-1),/المنبثقة/);
+});
