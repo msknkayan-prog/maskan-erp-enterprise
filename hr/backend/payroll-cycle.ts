@@ -232,6 +232,48 @@ export async function POST(req){
    if(u.projects&&u.projects!=='*'){let scope;try{scope=JSON.parse(u.projects)}catch{return err('نطاق غير صالح',403)};const masters=new Map((await db.prepare("SELECT * FROM records WHERE module='employees'").all()).results.map(parse).map(r=>[r.id,r]));if(!Array.isArray(scope)||monthly.some(r=>!r.data.excluded&&!scope.includes(String(masters.get(r.data.employee_id)?.data?.project_id||''))))return err('المسير يشمل مشاريع خارج نطاقك',403);}
    if(monthly.some(r=>!r.data.excluded&&!r.data.split_confirmed))return err('المسير يحتاج استكمال المراجعة قبل الإرسال',409);
   }
+  // Individual approval is a revision-bound handoff to Finance, not a payment.
+  // The batch workflow stays unchanged. Any subsequent payroll mutation invalidates the handoff.
+  if(['send_employee_finance','return_employee_finance'].includes(action))return await db.transaction(async()=>{
+   const returning=action==='return_employee_finance';
+   if(returning?!isFinance(u):(!isProjectsDirector(u)||!permission(u,'payroll','approve')))return err('لا تملك صلاحية هذا الإجراء',403);
+   const freshBatch=await batchOf(batch.id);
+   if(!['draft','manager_review','projects_review'].includes(freshBatch.status))throw Error('المسير تجاوز مرحلة الاعتماد الفردي');
+   const raw=await db.prepare("SELECT * FROM records WHERE id=? AND module='payroll' AND company=?").bind(String(body.row_id||''),freshBatch.company).first();
+   if(!raw)throw Error('الموظف غير مرتبط بالمسير');
+   const row=parse(raw),d=row.data;
+   if(d.batch_id!==freshBatch.id||row.revision!==Number(body.revision)||d.excluded||d._deleted)throw Error('تغير سجل الموظف أو تم استبعاده؛ حدّث الصفحة');
+   const sent=Number(d.individual_finance_revision||0)===Number(row.revision)&&Boolean(d.individual_finance_sent_at);
+   const note=String(body.note||'').trim().slice(0,1000);
+   if(returning){
+    if(!sent||!note)throw Error('الراتب غير محال للمالية أو سبب الإعادة غير محدد');
+   }else{
+    if(sent)throw Error('سبق إرسال هذه النسخة من الراتب للمالية');
+    if(!d.split_confirmed||d.needs_review&&!d.exception_note||!Number.isFinite(Number(d.net))||Number(d.net)<0||cents(d.cash_amount)+cents(d.bank_amount)!==cents(d.net))throw Error('أكمل مراجعة الراتب وتوزيعه المالي قبل الإرسال');
+    const allAttendance=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions')").all()).results.map(parse);
+    checkSuspensionForApproval(d,allAttendance,freshBatch.data.month);
+    const masterRow=await db.prepare("SELECT * FROM records WHERE id=? AND module='employees'").bind(d.employee_id).first();
+    const master=masterRow?parse(masterRow):null;
+    const paidIds=new Set(approvedPaidLeaves(allAttendance,freshBatch.data.month).map(r=>r.data.employee_id));
+    if(!eligibleForPayroll(master,paidIds)||canonicalCompany(master.data.working_company||master.company)!==canonicalCompany(freshBatch.company))throw Error('راجع حالة الموظف وشركة العمل قبل الإرسال');
+    if(canonicalCompany(d.cost_company||freshBatch.company)!==canonicalCompany(freshBatch.company))throw Error('راجع شركة تحميل الراتب');
+    await validatedProjectAllocation(db,d.cost_allocations,d.cost_project_id||master.data.project_id,canonicalCompany(freshBatch.company),null,master.data);
+    const calculateScheduled=await scheduledDeductionContext(db);
+    assertScheduledDeduction(calculateScheduled,d,freshBatch.data.month);
+    const gross=Number(d.salary??(Number(d.basic||0)+Number(d.housing||0)+Number(d.transport||0)));
+    const cap=Math.max(0,cents(gross)+cents(d.bonus)+cents(d.extra_allowance)+cents(d.overtime)-cents(d.absence_deduction)-cents(d.deductions)-cents(d.bank_amount));
+    const expected=autoAdvanceAllocations(await paidLoanContext(),d.employee_id,freshBatch.data.month,cap);
+    const key=a=>JSON.stringify(a.map(x=>[String(x.advance_id),cents(x.amount)]));
+    if(key(expected)!==key(Array.isArray(d.advance_allocations)?d.advance_allocations:[])||cents(d.advance_deduction)!==expected.reduce((n,x)=>n+cents(x.amount),0))throw Error('زامن أقساط السلف قبل اعتماد الراتب');
+    const attendance=payrollAttendanceForSalary(allAttendance,d.employee_id,freshBatch.data.month,gross);
+    if(Number(d.absence_days||0)<attendance.absence_days||cents(d.absence_deduction)!==cents(salaryAbsenceDeduction(gross,Number(d.absence_days||0))))throw Error('زامن أيام الغياب والإيقاف قبل الإرسال');
+    if(cents(d.net)!==cents(gross)+cents(d.bonus)+cents(d.extra_allowance)+cents(d.overtime)-cents(d.absence_deduction)-cents(d.advance_deduction)-cents(d.deductions)-cents(d.scheduled_deduction))throw Error('صافي الراتب لا يطابق الاستحقاقات والخصومات');
+   }
+   const updated=returning?{...d,individual_finance_sent_at:null,individual_finance_revision:null,individual_finance_returned_at:now,individual_finance_returned_by:u.email,individual_finance_return_note:note,split_confirmed:false,reviewed_by:null,reviewed_at:null}:{...d,individual_finance_sent_at:now,individual_finance_sent_by:u.email,individual_finance_revision:Number(row.revision)+1,individual_finance_return_note:null};
+   const result=await db.batch([db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll' AND revision=? AND EXISTS(SELECT 1 FROM records WHERE id=? AND module='payroll_batches' AND revision=? AND status=?)").bind(JSON.stringify(updated),now,mutation,row.id,row.revision,freshBatch.id,freshBatch.revision,freshBatch.status),db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,row.id,returning?'payroll_employee_finance_return':'payroll_employee_finance_send',now,JSON.stringify({batch_id:freshBatch.id,month:freshBatch.data.month,net:d.net,note:note||null}),row.id,mutation)]);
+   if(!result[0]?.meta?.changes)throw Error('تغير المسير؛ حدّث الصفحة');
+   return response({ok:true,individual_finance_sent:!returning});
+  });
   if(action==='review_matching'){
    if(!prepAllowed||!permission(u,'payroll','edit')||!['draft','manager_review'].includes(batch.status))return err('المراجعة الجماعية للمسير المفتوح فقط',403);
    if(Number(body.batch_revision)!==batch.revision)throw Error('تغير المسير؛ حدّث الصفحة');
