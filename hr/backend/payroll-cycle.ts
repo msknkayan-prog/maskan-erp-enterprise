@@ -10,6 +10,7 @@ import {companies,canonicalCompany,permission,isRequestFinanceActor,payrollCompa
 import {isAuthorizedProjectManagerAccount,magdiProjectManagerName} from './project-manager-roster.mjs';
 import {calculateScheduledAdvances} from '../lib/payroll-advance-schedule.mjs';
 import {scheduledDeductionContext} from './scheduled-deductions.mjs';
+import {calendarPatch} from '../lib/payroll-calendar.mjs';
 import {salaryAbsenceDeduction,payrollMonthDays} from '../lib/payroll-attendance.mjs';
 import {payrollAttendanceForSalary} from '../lib/payroll-month-bridges.mjs';
 import {validatedProjectAllocation} from './project-allocation.mjs';
@@ -142,6 +143,41 @@ export async function POST(req){
   const modern=true; // Enforce the current workflow for all clients.
   const prepAllowed=isPrep(u);
   const now=nowIso(),mutation=crypto.randomUUID();
+  if(action==='sync_calendar'){
+   if(!prepAllowed||!permission(u,'payroll','edit')||!permission(u,'payroll_batches','view'))
+    return err('مزامنة أيام الاستحقاق تتطلب صلاحية إعداد المسير',403);
+   return await db.transaction(async()=>{
+    const batch=await batchOf(String(body.batch_id||''));
+    if(!allowed(u,batch.company))return err('الشركة خارج نطاق الصلاحيات',403);
+    if(!['draft','manager_review'].includes(batch.status)||batch.data._deleted||batch.data._archived||
+       batch.data.paid_at||batch.revision!==Number(body.batch_revision))return err('تغير المسير أثناء المزامنة',409);
+    const rows=(await db.prepare("SELECT * FROM records WHERE module='payroll' AND company=? AND data::jsonb->>'batch_id'=? FOR UPDATE").bind(batch.company,batch.id).all()).results.map(parse);
+    const updates=[];
+    for(const row of rows){
+     const patch=calendarPatch(row,batch);
+     if(!patch)continue;
+     const before=Object.fromEntries(Object.keys(patch).map(k=>[k,row.data[k]??null]));
+     updates.push({id:row.id,rev:row.revision,data:JSON.stringify({...row.data,...patch}),
+      audit_id:crypto.randomUUID(),details:JSON.stringify({month:batch.data.month,batch_id:batch.id,from_revision:row.revision,before,after:patch,mutation})});
+    }
+    if(!updates.length)return response({ok:true,updated:0});
+    const result=await db.prepare(`WITH changes AS (
+     SELECT * FROM jsonb_to_recordset(?::text::jsonb) AS x(id text,rev bigint,data text,audit_id text,details text)
+    ), saved AS (
+     UPDATE records r SET data=c.data,revision=r.revision+1,updated_at=?,mutation=?
+     FROM changes c WHERE r.id=c.id AND r.module='payroll' AND r.revision=c.rev
+      AND r.data::jsonb->>'batch_id'=? AND r.status IN ('draft','manager_review')
+      AND EXISTS(SELECT 1 FROM records b WHERE b.id=? AND b.module='payroll_batches'
+       AND b.status IN ('draft','manager_review') AND b.revision=? AND b.company=r.company)
+     RETURNING r.id
+    ), logged AS (
+     INSERT INTO audit(id,actor,record_id,action,at,details)
+     SELECT c.audit_id,?,c.id,'payroll_calendar_sync',?,c.details FROM changes c JOIN saved s ON s.id=c.id RETURNING id
+    ) SELECT count(*) AS changed FROM logged`).bind(JSON.stringify(updates),now,mutation,batch.id,batch.id,batch.revision,u.email,now).first();
+    if(Number(result?.changed)!==updates.length)throw Error('تغيرت الرواتب أثناء المزامنة، حدّث البيانات');
+    return response({ok:true,updated:updates.length});
+   });
+  }
   if(action==='generate')return await db.transaction(async()=>{
    if(!prepAllowed||!permission(u,'payroll','edit'))return err('غير مخول بالتوليد',403);
    const month=String(body.month||'');

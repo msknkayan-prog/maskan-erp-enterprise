@@ -3720,3 +3720,51 @@ test('individual payroll review is available before confirmation without bypassi
  assert.ok(section.includes('onClick={()=>cycleIndividualFinance(row)}'));
  assert.ok(section.includes('row.data.excluded'));
 });
+
+test('automatic calendar sync is isolated, covers stale days and net, and never invalidates an approval',async()=>{
+ const {calendarBatches,calendarPatch}=await import('../lib/payroll-calendar.mjs');
+ const batch={module:'payroll_batches',company:'A',id:'b',status:'draft',data:{month:'2026-12'}};
+ const row={module:'payroll',company:'A',id:'r',status:'draft',data:{batch_id:'b',month:'2026-12',basic:3575,housing:1375,transport:550,
+  absence_days:0,absence_deduction:0,return_payable_days:30,net:5500,cash_amount:4500,bank_amount:1000}};
+ const set=patch=>({...row,data:{...row.data,...patch}});
+ const days=calendarPatch(row,batch);
+ assert.deepEqual(days,{return_payable_days:31});
+ assert.equal(calendarPatch(set(days),batch),null);
+ const stale=set({absence_days:22,overtime:89.38,absence_deduction:4033.33,net:1556.05,cash_amount:556.05,return_payable_days:8});
+ const corrected=calendarPatch(stale,batch);
+ assert.deepEqual(corrected,{return_payable_days:9,absence_deduction:3903.23,net:1686.15,cash_amount:686.15,method:'mixed'});
+ const netOnly={...stale,data:{...stale.data,absence_deduction:3903.23,return_payable_days:9}};
+ assert.equal(calendarPatch(netOnly,batch).net,1686.15);
+ assert.equal(calendarPatch({...stale,data:{...stale.data,...corrected}},batch),null);
+ assert.equal(stale.data.net,1556.05);
+ for(const key of ['_archived','_deleted','excluded','split_confirmed','reviewed_at','manager_reviewed','individual_finance_sent_at','individual_finance_revision','approved_at','paid_at','suspension_pending_days']){
+  assert.equal(calendarPatch(set({[key]:1}),batch),null,key);
+ }
+ for(const status of ['projects_review','finance_review','paid'])assert.equal(calendarPatch(row,{...batch,status}),null);
+ assert.equal(calendarPatch(set({bank_amount:6000}),batch),null);
+ assert.equal(calendarPatch(set({net:4900,cash_amount:3900}),batch),null);
+ const feb={...batch,id:'b2',company:'B',status:'manager_review',data:{month:'2028-02'}};
+ const febRow={...set({batch_id:'b2',month:'2028-02'}),company:'B'};
+ assert.equal(calendarPatch(febRow,feb).return_payable_days,29);
+ assert.deepEqual(calendarBatches([batch,stale,netOnly,feb,febRow]),[batch,feb]);
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const refresh=ui.slice(ui.indexOf('async function refresh(background=false)'),ui.indexOf('const syncTimer='));
+ assert.ok(refresh.includes("action:'sync_calendar'")&&!refresh.includes("action:'sync_deductions'"));
+ const api=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
+ const action=api.slice(api.indexOf("if(action==='sync_calendar')"),api.indexOf("if(action==='generate')"));
+ for(const guard of ["permission(u,'payroll','edit')","allowed(u,batch.company)",'batch.revision!==Number(body.batch_revision)','db.transaction','FOR UPDATE','calendarPatch(row,batch)','r.revision=c.rev','payroll_calendar_sync'])assert.ok(action.includes(guard),guard);
+});
+
+test('payroll totals round after summing halalas across dashboard and print, without rounding hours, percents or receipts',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const format=new Function(ui.split('\n').find(l=>l.startsWith('const payrollWholeMoney='))+';return payrollWholeMoney')();
+ const sum=new Function(ui.split('\n').find(l=>l.trim().startsWith('const payrollSum='))+';return payrollSum')();
+ const rows=[{data:{net:100.49}},{data:{net:100.49}}];
+ assert.equal(sum(rows,'net'),200.98);
+ assert.equal(format(sum(rows,'net')),format(201));
+ assert.equal(format(1686.15),format(1686));assert.equal(format(3377.62),format(3378));
+ assert.equal(format(0.49999999999999994),format(1));
+ for(const marker of ["payrollWholeMoney(payrollSum(summaryPayroll,'net'))","payrollWholeMoney(cycleTotals.gross)","payrollWholeMoney(total('net'))","payrollWholeMoney(total('salary'))","money(total('overtime_hours'))","money(total)}%"])assert.ok(ui.includes(marker),marker);
+ const receipt=ui.slice(ui.indexOf('function cycleReceipt(row)'),ui.indexOf('const approved=scoped.filter'));
+ assert.ok(!receipt.includes('payrollWholeMoney('));
+});
