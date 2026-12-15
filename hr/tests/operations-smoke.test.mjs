@@ -3502,7 +3502,7 @@ test('sync refreshes corrected return dates and stale net without replaying unch
  const cents=x=>Math.round(Number(x||0)*100);
  const overtime=0,advance_deduction=0,absence_deduction=100;
  const splitChanged=false,identityChanged=false,scheduledMatches=()=>true,approved={},current='[]',upcoming='[]';
- const suspensionChanged=()=>false,payrollMonthDays=()=>31,batch={data:{month:'2026-12'}};
+ const samePayrollParts=(a,b)=>JSON.stringify(a)===JSON.stringify(b),suspensionChanged=()=>false,payrollMonthDays=()=>31,batch={data:{month:'2026-12'}};
  ${source.slice(start,end).replace(')continue;',')return false;')}
  return true;`);
  const row={employee_id:'e',return_record_id:'r',return_to_work_at:'2026-12-03',net:2900,project_id:'p',cost_project_id:'p',absence_days:1,absence_deduction:100};
@@ -3767,4 +3767,57 @@ test('payroll totals round after summing halalas across dashboard and print, wit
  for(const marker of ["payrollWholeMoney(payrollSum(summaryPayroll,'net'))","payrollWholeMoney(cycleTotals.gross)","payrollWholeMoney(total('net'))","payrollWholeMoney(total('salary'))","money(total('overtime_hours'))","money(total)}%"])assert.ok(ui.includes(marker),marker);
  const receipt=ui.slice(ui.indexOf('function cycleReceipt(row)'),ui.indexOf('const approved=scoped.filter'));
  assert.ok(!receipt.includes('payrollWholeMoney('));
+});
+
+test('suspension snapshots survive jsonb key ordering while real changes remain detectable',async()=>{
+ const server=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
+ const helper=server.slice(server.indexOf('const samePayrollParts='),server.indexOf('const scheduledMatches='));
+ const source=server.slice(server.indexOf('const suspensionFields='),server.indexOf('const suspensionBank='));
+ const {salaryAbsenceDeduction,payrollMonthDays}=await import('../lib/payroll-attendance.mjs');
+ const {payrollAttendanceForSalary}=await import('../lib/payroll-month-bridges.mjs');
+ const {check,changed,same}=new Function('payrollAttendanceForSalary','salaryAbsenceDeduction','payrollMonthDays','cents',
+  helper+source+';return {check:checkSuspensionForApproval,changed:suspensionChanged,same:samePayrollParts}')
+  (payrollAttendanceForSalary,salaryAbsenceDeduction,payrollMonthDays,n=>Math.round(Number(n||0)*100));
+ const month='2026-12',decision=(start_date,salary_treatment)=>({id:'S',module:'work_suspensions',status:'approved',data:{employee_id:'E',start_date,salary_treatment}});
+ const paid=[decision('2026-12-15','paid')];
+ const fresh=payrollAttendanceForSalary(paid,'E',month,5500);
+ const original=fresh.suspension_parts[0];
+ const stored={days:17,from:original.from,through:original.through,start_date:original.start_date,resume_date:null,suspension_id:'S',salary_treatment:'paid'};
+ const row={...fresh,employee_id:'E',salary:5500,return_absence_days:0,absence_days:17,absence_deduction:3016.13,return_payable_days:14,suspension_parts:[stored],split_confirmed:true};
+ assert.notEqual(JSON.stringify(original),JSON.stringify(stored));
+ assert.equal(changed(row,fresh),false);
+ assert.deepEqual(check(row,paid,month),{});
+ assert.deepEqual(check(row,paid,month,true),{});
+ assert.ok(same([{deduction_id:'A',amount:30}],[{amount:30,deduction_id:'A'}]));
+ assert.ok(!same([{amount:30}],[{amount:'30'}]));
+ assert.ok(!same([{id:1},{id:2}],[{id:2},{id:2}]));
+ for(const [key,value] of [['start_date','2026-12-16'],['suspension_id','B'],['salary_treatment','unpaid'],['resume_date','2026-12-28']]){
+  assert.equal(changed({...row,suspension_parts:[{...stored,[key]:value}]},fresh),true);
+ }
+ const shifted=[decision('2026-12-16','paid')];
+ const patch=check(row,shifted,month,true);
+ assert.equal(patch.suspension_days,16);assert.equal(patch.return_payable_days,14);
+ for(const k of ['net','bank_amount','cash_amount','split_confirmed','absence_deduction'])assert.ok(!(k in patch));
+ assert.throws(()=>check(row,shifted,month));
+ assert.throws(()=>check(row,[decision('2026-12-15','unpaid')],month,true),/استحقاق/);
+ assert.throws(()=>check(row,[decision('2026-12-15',undefined)],month,true),/معاملة/);
+ assert.throws(()=>check({...row,absence_deduction:0},paid,month,true),/خصم/);
+ const actual=[decision('2026-12-15','unpaid')];
+ const a=payrollAttendanceForSalary(actual,'E',month,5500);
+ assert.deepEqual(check({...row,...a,return_absence_days:17},actual,month,true),{});
+ assert.throws(()=>check({...row,...a,return_absence_days:17},paid,month,true),/استحقاق/);
+ assert.equal(row.split_confirmed,true);
+});
+
+test('individual approval persists only verified attendance with the selected revision and warns about paid suspension and separate absence',()=>{
+ const server=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
+ const handoff=server.slice(server.indexOf("if(['send_employee_finance'"),server.indexOf("if(action==='review_matching')"));
+ assert.ok(handoff.includes('attendancePatch=checkSuspensionForApproval(d,allAttendance,freshBatch.data.month,true)'));
+ assert.ok(handoff.includes('...d,...attendancePatch,individual_finance_sent_at'));
+ assert.ok(handoff.includes('attendance_refreshed:'));
+ assert.ok(!handoff.includes("action:'sync_deductions'"));
+ assert.ok(!handoff.includes('syncSuspensionPayroll('));
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.ok(ui.includes('paidSuspension&&manual>0'));
+ assert.ok(ui.includes('إيقاف بأجر وغياب مسجل بشكل منفصل'));
 });
