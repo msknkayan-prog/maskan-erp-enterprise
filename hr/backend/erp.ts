@@ -1060,13 +1060,14 @@ if(body.action==='amend_suspension'){
  const previous=JSON.parse(old.data||'{}');
  if(old.status!=='approved'||previous._deleted||previous._archived)throw Error('التعديل متاح لقرار إيقاف ساري فقط');
  const changes:any={};
- for(const field of ['date','start_date','notes','salary_instruction']){
+ for(const field of ['date','last_work_day','start_date','notes','salary_instruction']){
   if(typeof body[field]!=='string')throw Error('بيانات القرار غير مكتملة');
   changes[field]=body[field].trim();
  }
- for(const day of [changes.date,changes.start_date]){
+ for(const day of [changes.date,changes.last_work_day,changes.start_date]){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day))||new Date(day).toISOString().slice(0,10)!==day)throw Error('أدخل تاريخًا صحيحًا');
  }
+ if(changes.last_work_day>=changes.start_date)throw Error('تاريخ آخر يوم عمل يجب أن يسبق بداية الإيقاف');
  if(!changes.notes||changes.notes.length>5000||changes.salary_instruction.length>5000)throw Error('أكمل نص الخطاب في حدود ٥٠٠٠ حرف لكل حقل');
  if(body.salary_treatment!==undefined&&body.salary_treatment!==(previous.salary_treatment||'')){
   if(u.role!=='admin'||!['paid','unpaid'].includes(body.salary_treatment))throw Error('تحديد معاملة الراتب للقرار المعتمد من صلاحية المدير العام');
