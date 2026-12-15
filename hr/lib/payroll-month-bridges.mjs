@@ -1,5 +1,5 @@
 import {approvedPaidLeaves} from './paid-leave.mjs';
-import {returnPeriodAttendance,salaryAbsenceDeduction} from './payroll-attendance.mjs';
+import {returnPeriodAttendance,salaryAbsenceDeduction,payrollMonthDays} from './payroll-attendance.mjs';
 const activeLeaveStatus=status=>['approved','paid','finance'].includes(status);
 // Suspension intervals are [start, actual return); open decisions project through the payroll month end.
 // Historical decisions with no explicit wage treatment must be reviewed, never silently deducted.
@@ -23,7 +23,7 @@ export function suspensionAttendance(records,employeeId,month){
   parts.push({suspension_id:row.id,start_date:d.start_date,resume_date:row.status==='completed'?(d.resume_date||String(d.resumed_at||'').slice(0,10)):null,from:new Date(lo).toISOString().slice(0,10),through:new Date(hi-DAY).toISOString().slice(0,10),days:(hi-lo)/DAY,salary_treatment:mode});
  }
  parts.sort((a,b)=>a.from.localeCompare(b.from)||String(a.suspension_id).localeCompare(String(b.suspension_id)));
- const count=set=>set.size===(until-from)/DAY?30:Math.min(30,set.size);
+ const count=set=>Math.min(payrollMonthDays(month),set.size);
  return {days:count(dates),unpaid_days:count(unpaid),pending_days:count(pending),parts,unpaid_dates:[...unpaid].sort()};
 }
 
@@ -47,11 +47,12 @@ export function payrollAttendanceFromRecords(records,employeeId,month){
  const unpaidSuspensionDates=suspension.unpaid_dates.filter(date=>!paidDate(date));
  const combined=new Set([...leaveAbsenceDates,...unpaidSuspensionDates]);
  const additional=unpaidSuspensionDates.filter(date=>!leaveAbsenceDates.has(date)).length;
- const absenceDays=suspension.parts.length?Math.min(30,Math.max(combined.size,suspension.unpaid_days===30&&unpaidSuspensionDates.length===suspension.unpaid_dates.length?30:0)):Math.min(30,parts.reduce((sum,p)=>sum+p.absence_days,0));
- return {absence_days:absenceDays,absence_deduction:0,payable_days:30-absenceDays,return_parts:parts,suspension_days:suspension.days,suspension_unpaid_days:Math.min(absenceDays,additional===suspension.unpaid_dates.length&&suspension.unpaid_days===30?30:additional),suspension_pending_days:suspension.pending_days,suspension_parts:suspension.parts,
+ const monthDays=payrollMonthDays(month);
+ const absenceDays=Math.min(monthDays,combined.size);
+ return {absence_days:absenceDays,absence_deduction:0,payable_days:monthDays-absenceDays,return_parts:parts,suspension_days:suspension.days,suspension_unpaid_days:Math.min(absenceDays,additional),suspension_pending_days:suspension.pending_days,suspension_parts:suspension.parts,
   return_to_work_at:parts.length?parts.map(p=>p.actual_return).sort().at(-1):null};
 }
 export function payrollAttendanceForSalary(records,employeeId,month,salary){
  const x=payrollAttendanceFromRecords(records,employeeId,month);
- return {...x,absence_deduction:salaryAbsenceDeduction(salary,x.absence_days)};
+ return {...x,absence_deduction:salaryAbsenceDeduction(salary,x.absence_days,month)};
 }
