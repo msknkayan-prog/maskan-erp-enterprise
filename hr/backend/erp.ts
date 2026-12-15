@@ -16,7 +16,7 @@ import {validatedProjectAllocation} from './project-allocation.mjs';
 import {modules,companies,canonicalCompany,normalize,workflow,canWrite,canRead,operationalModules,relationModules,visible,permission,saudiDate,permittedRead,permittedWrite,isRequestStageActor,isRequestFinanceActor,requestApprovalOwners} from './modules.mjs';
 import {isReturnEligibleLeave,employeeOnLeave} from '../lib/return-to-work.mjs';
 import {calculateScheduledAdvances,advanceCents} from '../lib/payroll-advance-schedule.mjs';
-import {returnPeriodAttendance,salaryAbsenceDeduction} from '../lib/payroll-attendance.mjs';
+import {returnPeriodAttendance,salaryAbsenceDeduction,payrollMonthDays} from '../lib/payroll-attendance.mjs';
 import {employeeDirectManagerOptions,normalizeManagerName,magdiGeneralManagerEmail,magdiProjectManagerName,isMagdiGeneralManagerAccount,isAuthorizedProjectManagerAccount,preferredManagerForName} from './project-manager-roster.mjs';
 export const dynamic='force-dynamic';
 async function usedAnnualLeave(db:any,employeeId:string,company:string,restart:string){
@@ -225,12 +225,12 @@ if(body.action==='monthly_inputs_list'||body.action==='monthly_inputs_save'){
  const emp=all.find(e=>e.module==='employees'&&e.id===r.data.employee_id);
  return !!emp&&!emp.data?._deleted&&!emp.data?._archived&&visible(u,emp,all);
  });
- if(body.action==='monthly_inputs_list')return json({batches:[...batches.values()].map(b=>{const scoped=rows.filter(r=>r.data.batch_id===b.id);const allIncluded=all.filter(r=>r.module==='payroll'&&r.data?.batch_id===b.id&&!r.data?.excluded&&!r.data?._deleted);return {id:b.id,code:b.code||b.id,revision:b.revision,company:b.company,month:b.data.month,status:b.status,reviewed:scoped.filter(r=>r.data.split_confirmed).length,total:scoped.length,can_submit:u.role==='administrative_assistant'&&perms['monthly_submit:approve']===true&&b.status==='draft'&&scoped.length>0&&scoped.length===allIncluded.length&&scoped.every(r=>r.data.split_confirmed)}}),fields:enabled.map(f=>({key:f[0],label:f[2],max:f[3]})),rows:rows.map(r=>({id:r.id,batch_id:r.data.batch_id,revision:r.revision,company:r.company,month:batches.get(r.data.batch_id).data.month,editable:['draft','manager_review'].includes(batches.get(r.data.batch_id).status),reviewed:!!r.data.split_confirmed,name:all.find(e=>e.module==='employees'&&e.id===r.data.employee_id)?.data?.name||r.data.employee_name||'',data:Object.fromEntries(enabled.map(f=>[f[0],Number(r.data[f[0]]||0)]))}))});
+ if(body.action==='monthly_inputs_list')return json({batches:[...batches.values()].map(b=>{const scoped=rows.filter(r=>r.data.batch_id===b.id);const allIncluded=all.filter(r=>r.module==='payroll'&&r.data?.batch_id===b.id&&!r.data?.excluded&&!r.data?._deleted);return {id:b.id,code:b.code||b.id,revision:b.revision,company:b.company,month:b.data.month,status:b.status,reviewed:scoped.filter(r=>r.data.split_confirmed).length,total:scoped.length,can_submit:u.role==='administrative_assistant'&&perms['monthly_submit:approve']===true&&b.status==='draft'&&scoped.length>0&&scoped.length===allIncluded.length&&scoped.every(r=>r.data.split_confirmed)}}),fields:enabled.map(f=>({key:f[0],label:f[2],max:f[0]==='absence_days'?payrollMonthDays(requestedMonth):f[3]})),rows:rows.map(r=>({id:r.id,batch_id:r.data.batch_id,revision:r.revision,company:r.company,month:batches.get(r.data.batch_id).data.month,editable:['draft','manager_review'].includes(batches.get(r.data.batch_id).status),reviewed:!!r.data.split_confirmed,name:all.find(e=>e.module==='employees'&&e.id===r.data.employee_id)?.data?.name||r.data.employee_name||'',data:Object.fromEntries(enabled.map(f=>[f[0],Number(r.data[f[0]]||0)]))}))});
  const row=rows.find(r=>r.id===body.id);
  if(!row||row.revision!==body.revision)throw Error('السجل غير متاح أو تغير؛ حدّث البيانات');
  const input=body.data||{};
  if(!Object.keys(input).length||Object.keys(input).some(k=>!enabled.some(f=>f[0]===k)))throw Error('403');
- const patch:any={};for(const f of enabled){if(!Object.prototype.hasOwnProperty.call(input,f[0]))continue;const n=Number(input[f[0]]);if(!Number.isFinite(n)||n<0||n>f[3])throw Error('قيمة غير صالحة');patch[f[0]]=Math.round(n*100)/100;}
+ const patch:any={};for(const f of enabled){if(!Object.prototype.hasOwnProperty.call(input,f[0]))continue;const n=Number(input[f[0]]);if(!Number.isFinite(n)||n<0||n>(f[0]==='absence_days'?payrollMonthDays(requestedMonth):f[3]))throw Error('قيمة غير صالحة');patch[f[0]]=Math.round(n*100)/100;}
  const d={...row.data,...patch,split_confirmed:false,needs_review:true,reviewed_by:null,reviewed_at:null,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,monthly_inputs_pending:true,monthly_inputs_updated_at:now};
  const master=all.find(e=>e.module==='employees'&&e.id===row.data.employee_id);
  const primary=master&&all.find(p=>p.module==='projects'&&p.id===master.data.project_id);
@@ -1263,12 +1263,12 @@ if(coveredApproval){
   const restore=Math.min(Number(d.absence_days),recorded-after.absence_days,before.absence_days-after.absence_days);
   if(!(restore>0))continue;
   const days=Number(d.absence_days)-restore;
-  const deduction=salaryAbsenceDeduction(d.salary,days);
+  const deduction=salaryAbsenceDeduction(d.salary,days,d.month);
   const credit=Math.round((Number(d.absence_deduction)-deduction)*100)/100;
   if(credit<0)continue;
   const net=Math.round((Number(d.net)+credit)*100)/100;
   const updated={...d,absence_days:days,absence_deduction:deduction,return_absence_days:recorded-restore,
-   return_payable_days:30-days,return_parts:after.return_parts,net,cash_amount:Math.round((net-Number(d.bank_amount||0))*100)/100,
+   return_payable_days:payrollMonthDays(d.month)-days,return_parts:after.return_parts,net,cash_amount:Math.round((net-Number(d.bank_amount||0))*100)/100,
    split_confirmed:false,manager_reviewed:false,reviewed_by:null,reviewed_at:null,manager_reviewed_by:null,manager_reviewed_at:null};
   // Guard the request and its payroll snapshot in the same transaction.
   balanceCondition+=" AND EXISTS(SELECT 1 FROM records p JOIN records b ON b.id=p.data::jsonb->>'batch_id' WHERE p.id=? AND p.revision=? AND b.status IN ('draft','manager_review'))";
@@ -1549,7 +1549,7 @@ if(mod!=='employees'&&['leave','advances','warnings','resignations','returns','t
   if(!data.iban)data.iban=snapshot.iban;
  }
 }
-if(mod==='payroll'&&(Number(data.absence_days)>31||Number(data.overtime_hours)>300))throw Error('الغياب أو ساعات الإضافي تتجاوز الحدود');if(mod==='settlements'){data.net=Math.round((Number(data.amount)-Number(data.deductions))*100)/100;if(data.net<0)throw Error('الخصم يتجاوز المستحقات');}if(mod==='payroll'&&!old){
+if(mod==='payroll'&&(Number(data.absence_days)>payrollMonthDays(data.month)||Number(data.overtime_hours)>300))throw Error('الغياب أو ساعات الإضافي تتجاوز الحدود');if(mod==='settlements'){data.net=Math.round((Number(data.amount)-Number(data.deductions))*100)/100;if(data.net<0)throw Error('الخصم يتجاوز المستحقات');}if(mod==='payroll'&&!old){
  const duplicate=await db.prepare("SELECT id FROM records WHERE module='payroll' AND company=? AND code=?").bind(body.company,`${data.employee_id}:${data.month}`).first();
  if(duplicate)throw Error('مسير الموظف لهذا الشهر موجود بالفعل؛ افتحه للتعديل بدل إنشاء سجل مكرر');
 }
@@ -1575,7 +1575,7 @@ if(mod==='returns'){
  .bind(JSON.stringify(updatedLeave),now,mutation,returnLeaveRecord.id,returnLeaveRecord.revision,id));
  // Older returns must not overwrite a later actual return on the employee profile.
  if(!employeeData.last_return_date||String(employeeData.last_return_leave_id||'')===String(data.leave_id)||data.actual_return>=employeeData.last_return_date){
-  const updatedEmployee={...employeeData,last_return_date:data.actual_return,last_return_leave_id:data.leave_id,last_return_absence_days:returnAttendance.absence_days,last_return_payable_days:returnAttendance.payable_days,last_return_absence_amount:salaryAbsenceDeduction(referenceSalary,returnAttendance.absence_days),last_return_payroll_month:currentPayrollMonth,employment_status:employeeData.employment_status==='terminated'||employeeData.employment_status==='inactive'?employeeData.employment_status:'active',employee_status:employeeData.employee_status==='terminated'||employeeData.employee_status==='inactive'?employeeData.employee_status:'active',return_recorded_at:now};
+  const updatedEmployee={...employeeData,last_return_date:data.actual_return,last_return_leave_id:data.leave_id,last_return_absence_days:returnAttendance.absence_days,last_return_payable_days:returnAttendance.payable_days,last_return_absence_amount:salaryAbsenceDeduction(referenceSalary,returnAttendance.absence_days,currentPayrollMonth),last_return_payroll_month:currentPayrollMonth,employment_status:employeeData.employment_status==='terminated'||employeeData.employment_status==='inactive'?employeeData.employment_status:'active',employee_status:employeeData.employee_status==='terminated'||employeeData.employee_status==='inactive'?employeeData.employee_status:'active',return_recorded_at:now};
   returnSyncUpdates.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='employees' AND revision=?")
    .bind(JSON.stringify(updatedEmployee),now,mutation,employeeRecord.id,employeeRecord.revision));
  }
@@ -1608,16 +1608,16 @@ if(mod==='returns'){
     const otherHistory=history.filter(r=>r.id!==id&&r.id!==returnLeaveRecord.id);
     automaticDays=payrollAttendanceFromRecords([...otherHistory,{id:returnLeaveRecord.id,module:'leave',status:returnLeaveRecord.status,data:updatedLeave}],data.employee_id,month).absence_days;
     const tracked=Number(prior.return_absence_days??(prior.return_to_work_at?prior.absence_days:0));
-    payrollDays=Math.min(30,automaticDays+Math.max(0,Number(prior.absence_days||0)-tracked));
+    payrollDays=Math.min(payrollMonthDays(month),automaticDays+Math.max(0,Number(prior.absence_days||0)-tracked));
    }
-   const newAbsenceDeduction=salaryAbsenceDeduction(monthlySalary,payrollDays);
+   const newAbsenceDeduction=salaryAbsenceDeduction(monthlySalary,payrollDays,month);
    const newNet=Math.round((monthlySalary+Number(prior.bonus||0)+Number(prior.extra_allowance||0)+Number(prior.overtime||0)-newAbsenceDeduction-Number(prior.advance_deduction||0)-Number(prior.deductions||0)-Number(prior.scheduled_deduction||0))*100)/100;
    if(newNet<0)throw Error('الخصومات تتجاوز المستحق بعد المباشرة؛ يلزم تصحيح المسير');
    const bank=Math.max(0,Number(prior.bank_amount||0));
    const updated={...prior,employment_status:'active',return_to_work_at:data.actual_return,return_record_id:id,
     cost_project_id:employeeData.project_id||prior.project_id||'',
     absence_days:payrollDays,return_absence_days:automaticDays,absence_deduction:newAbsenceDeduction,
-    return_payable_days:30-payrollDays,return_unpaid_leave_days:attendance.unpaid_leave_days,
+    return_payable_days:payrollMonthDays(month)-payrollDays,return_unpaid_leave_days:attendance.unpaid_leave_days,
     return_late_days:attendance.late_days,net:newNet,bank_amount:bank,cash_amount:Math.round(Math.max(0,newNet-bank)*100)/100,
     split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,
     reviewed_by:null,reviewed_at:null,
@@ -1643,8 +1643,8 @@ if(mod==='returns'){
    employee_name:employeeData.name||'',employee_number:employeeData.code||employeeRecord.id,
    employment_status:'active',project_id:employeeData.project_id||'',cost_company:workCompany,cost_project_id:employeeData.project_id||'',
    manager_reviewed:false,manager_notes:'',basic,housing,transport,salary,bonus:0,extra_allowance:0,overtime_hours:0,overtime:0,
-   absence_days:attendance.absence_days,absence_deduction:salaryAbsenceDeduction(salary,attendance.absence_days),return_payable_days:attendance.payable_days,return_unpaid_leave_days:attendance.unpaid_leave_days,return_late_days:attendance.late_days,advance_deduction:loanDeduction,advance_allocations:allocations,deductions:0,
-   net:Math.round((salary-salaryAbsenceDeduction(salary,attendance.absence_days)-loanDeduction)*100)/100,cash_amount:0,bank_amount:0,split_confirmed:false,excluded:false,
+   absence_days:attendance.absence_days,absence_deduction:salaryAbsenceDeduction(salary,attendance.absence_days,month),return_payable_days:attendance.payable_days,return_unpaid_leave_days:attendance.unpaid_leave_days,return_late_days:attendance.late_days,advance_deduction:loanDeduction,advance_allocations:allocations,deductions:0,
+   net:Math.round((salary-salaryAbsenceDeduction(salary,attendance.absence_days,month)-loanDeduction)*100)/100,cash_amount:0,bank_amount:0,split_confirmed:false,excluded:false,
    exception_note:'',needs_review:false,review_reason:'أضيف إلى المسير بعد تسجيل المباشرة؛ راجع استحقاق الشهر والغياب والسلف والتوزيع',
    notes:'',method:'bank',return_to_work_at:data.actual_return,return_record_id:id,
    added_to_batch_at:now,added_to_batch_by:u.email,added_reason:'approved_return_to_work'};
@@ -1697,7 +1697,7 @@ if(mod==='employees'&&old){
   const base=salaryFieldsChanged?Number(data.basic):Number(d.basic),housing=salaryFieldsChanged?Number(data.housing):Number(d.housing),transport=salaryFieldsChanged?Number(data.transport):Number(d.transport),salary=salaryFieldsChanged?Number(data.salary):Number(d.salary);
   const hours=Number(d.overtime_hours||0),bonus=Number(d.bonus||0),additional=Number(d.extra_allowance||0);
   const overtime=salaryFieldsChanged?Math.round(hours*(salary*0.65/30/8*1.5)*100)/100:Number(d.overtime||0);
-  const absence=salaryFieldsChanged?salaryAbsenceDeduction(salary,Number(d.absence_days||0)):Number(d.absence_deduction||0);
+  const absence=salaryFieldsChanged?salaryAbsenceDeduction(salary,Number(d.absence_days||0),d.month):Number(d.absence_deduction||0);
   const net=salaryFieldsChanged?Math.round((salary+bonus+additional+overtime-absence-Number(d.advance_deduction||0)-Number(d.deductions||0)-Number(d.scheduled_deduction||0))*100)/100:Number(d.net);
   const bank=Math.max(0,Number(data.bank_amount??d.bank_amount??0));
   if(!Number.isFinite(net)||!Number.isFinite(bank))throw Error('مبالغ المسير غير صالحة');
