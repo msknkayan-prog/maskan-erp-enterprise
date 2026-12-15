@@ -3649,3 +3649,32 @@ test('approved unpaid suspension affects payroll across months; paid and pending
  assert.ok(erp.includes('syncSuspensionPayroll(details.employee_id,now,u.email,mutation)'));
  assert.ok(erp.includes('resume_date:resumeDate'));
 });
+
+test('suspension records require the actual last working day before the suspension begins',async()=>{
+ const client=await import('../lib/modules.mjs'),server=await import('../backend/modules.mjs');
+ const base={employee_id:'E',date:'2026-12-08',start_date:'2026-12-15',notes:'قرار إيقاف',salary_treatment:'paid'};
+ for(const rules of [client,server]){
+  const norm=data=>rules.normalize('work_suspensions',{company:rules.companies[0],data});
+  assert.equal(norm({...base,last_work_day:'2026-12-14'}).last_work_day,'2026-12-14');
+  assert.throws(()=>norm(base),/آخر يوم عمل/);
+  assert.throws(()=>norm({...base,last_work_day:'2026-12-15'}),/آخر يوم عمل/);
+  assert.throws(()=>norm({...base,last_work_day:'2026-12-16'}),/آخر يوم عمل/);
+ }
+ const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ assert.ok(erp.includes('changes.last_work_day>=changes.start_date'));
+});
+test('individual salary handoff is revision bound, scoped, and never records payment',()=>{
+ const api=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const start=api.indexOf("if(['send_employee_finance','return_employee_finance'].includes(action))");
+ const end=api.indexOf("if(action==='review_matching')",start);
+ assert.ok(start>0&&end>start);
+ const block=api.slice(start,end);
+ for(const x of ['db.transaction','row.revision!==Number(body.revision)','d.batch_id!==freshBatch.id','checkSuspensionForApproval','assertScheduledDeduction','validatedProjectAllocation','individual_finance_revision:Number(row.revision)+1','isProjectsDirector(u)','isFinance(u)'])assert.ok(block.includes(x),x);
+ assert.ok(!block.includes("module='repayments'"));
+ assert.ok(!block.includes('paid_at:now'));
+ const fn=new Function('row','return '+ui.match(/const cycleIndividualSent=row=>([^;]+);/)[1]);
+ const row={revision:5,data:{individual_finance_sent_at:'2026-12-15',individual_finance_revision:5}};
+ assert.equal(fn(row),true);assert.equal(fn({...row,revision:6}),false);
+ assert.ok(ui.includes('رواتب الموظفين المعتمدة فرديًا والمحالة للمالية'));
+});
