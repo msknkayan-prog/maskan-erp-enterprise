@@ -12,6 +12,7 @@ import {projectRegisterFields as projectRegisterBaseFields,projectRegisterValue}
 import {requestApprovalStages,advanceFinanceStage,advanceDisbursementStage,requestStageView,requestStageTimestamp} from '../lib/request-approval.mjs';
 import {approvedPaidLeaves,eligibleForPayroll,isFullyPaidLeave} from '../lib/paid-leave.mjs';
 import {availableReturnLeaves,employeeOnLeave,isReturnEligibleLeave,returnToWorkRegister} from '../lib/return-to-work.mjs';
+import {sentSuspensionView} from '../lib/payroll-month-bridges.mjs';
 import {calendarBatches} from '../lib/payroll-calendar.mjs';
 import {returnPeriodAttendance,salaryAbsenceDeduction,payrollMonthDays} from '../lib/payroll-attendance.mjs';
 import {Bell,LayoutDashboard,Users,Building2,FileText,Wallet,ShoppingCart,CalendarDays,TriangleAlert,ChartNoAxesCombined,Search,Plus,ArrowUpLeft,Cloud,ChevronLeft,Download,Upload,X,Check,ShieldCheck,LogOut,RefreshCw,ArrowRight,MapPin} from 'lucide-react';
@@ -1205,6 +1206,7 @@ async function cycleGenerate(){
  setSaving(true);try{const result=await cyclePost({action:'generate',company:payrollCompany,month:payrollMonth});notify('تم توليد '+result.generated.length+' مسير شهري للمراجعة');await refresh();}catch(e){notify(e.message);}finally{setSaving(false);}
 }
 function cycleEditEmployee(row){
+ if(row.data.individual_finance_sent_at)row=sentSuspensionView(row,rows);
  const b=cycleBatchFor(row);
  if(row.data.excluded){notify('أعد الموظف المستبعد إلى المسير قبل تعديله');return;}
  if(!b||!(['draft','manager_review','projects_review'].includes(b.status)&&['admin','administrative_assistant','projects_director'].includes(user?.role))){notify('التعديل متاح لمخولي إعداد المسير قبل اعتماد إدارة المشاريع');return;}

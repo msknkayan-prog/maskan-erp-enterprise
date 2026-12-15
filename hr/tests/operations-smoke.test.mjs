@@ -3879,3 +3879,40 @@ test('reclassifying the same previously paid interval cannot double a matching m
  assert.ok(server.includes('manualDaysAfterSuspension(d,a,previous)'));
  assert.ok(server.includes('manualDaysAfterSuspension(old,automatic,priorAutomatic,input.absence_days)'));
 });
+
+test('an explicitly linked handoff keeps its exact salary, sent revision and approval checks after reclassification',async()=>{
+ const {payrollAttendanceForSalary,sentSuspensionView}=await import('../lib/payroll-month-bridges.mjs');
+ const {salaryAbsenceDeduction,payrollMonthDays}=await import('../lib/payroll-attendance.mjs');
+ const source=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
+ const checks=source.slice(source.indexOf('const samePayrollParts='),source.indexOf('const scheduledMatches='))+
+   source.slice(source.indexOf('const manualDaysAfterSuspension='),source.indexOf('const suspensionBank='));
+ const check=new Function('payrollAttendanceForSalary','salaryAbsenceDeduction','payrollMonthDays','cents',
+  checks+';return checkSuspensionForApproval')(payrollAttendanceForSalary,salaryAbsenceDeduction,payrollMonthDays,n=>Math.round(Number(n||0)*100));
+ const month='2026-12',last_work_day='2026-12-14';
+ const old={module:'work_suspensions',id:'S',status:'approved',data:{employee_id:'E',start_date:'2026-12-15',last_work_day,salary_treatment:'paid'}};
+ const ref={month,last_work_day,days:17,payroll_id:'R',revision:8};
+ const current={...old,data:{...old.data,salary_treatment:'through_last_work_day',reclassified_absence:ref}};
+ const row={id:'R',revision:8,data:{...payrollAttendanceForSalary([old],'E',month,5500),month,employee_id:'E',salary:5500,absence_days:17,absence_deduction:3016.13,net:3377.62,overtime:893.75,cash_amount:3377.62,bank_amount:0,return_absence_days:0,return_payable_days:14,split_confirmed:true,individual_finance_revision:8,individual_finance_sent_at:'sent'}};
+ const before=structuredClone(row);
+ const view=sentSuspensionView(row,[current]);
+ assert.deepEqual(row,before);
+ assert.deepEqual(check(view.data,[current],month),{});
+ assert.throws(()=>check(row.data,[current],month));
+ for(const key of ['net','absence_days','absence_deduction','return_payable_days','individual_finance_revision','individual_finance_sent_at','cash_amount','bank_amount','overtime','split_confirmed'])assert.equal(view.data[key],row.data[key]);
+ assert.equal(view.data.return_absence_days,17);
+ assert.equal(view.data.suspension_unpaid_days,17);
+ assert.equal(view.revision,8);
+ for(const patch of [{month:'2026-11'},{revision:7},{payroll_id:'X'},{days:16},{last_work_day:'2026-12-13'}]){
+  assert.equal(sentSuspensionView(row,[{...current,data:{...current.data,reclassified_absence:{...ref,...patch}}}]),row);
+ }
+ assert.equal(sentSuspensionView(row,[old]),row);
+ for(const patch of [{individual_finance_sent_at:null},{individual_finance_revision:7},{absence_days:15},{absence_deduction:90},{return_absence_days:2},{split_confirmed:false}]){
+  const stale={...row,data:{...row.data,...patch}};
+  assert.equal(sentSuspensionView(stale,[current]),stale);
+ }
+ assert.throws(()=>check(view.data,[{...current,status:'completed',data:{...current.data,resume_date:'2026-12-23'}}],month));
+ assert.throws(()=>check(view.data,[{...current,data:{...current.data,last_work_day:'2026-12-13'}}],month));
+ assert.throws(()=>check({...view.data,absence_deduction:90},[current],month));
+ assert.ok(source.includes('sentSuspensionView(row,bulkAttendance)'));
+ assert.ok(source.includes('sentSuspensionView(row,attendanceRecords)'));
+});

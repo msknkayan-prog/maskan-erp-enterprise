@@ -12,7 +12,7 @@ import {calculateScheduledAdvances} from '../lib/payroll-advance-schedule.mjs';
 import {scheduledDeductionContext} from './scheduled-deductions.mjs';
 import {calendarPatch} from '../lib/payroll-calendar.mjs';
 import {salaryAbsenceDeduction,payrollMonthDays} from '../lib/payroll-attendance.mjs';
-import {payrollAttendanceForSalary} from '../lib/payroll-month-bridges.mjs';
+import {payrollAttendanceForSalary,sentSuspensionView} from '../lib/payroll-month-bridges.mjs';
 import {validatedProjectAllocation} from './project-allocation.mjs';
 
 const response=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -276,7 +276,7 @@ export async function POST(req){
      const b=await batchOf(id);
      if(!allowed(u,b.company)||b.status!=='draft'||b.data.month!==String(body.month||''))throw Error('مسير غير صالح للإرسال: '+b.company);
      if(b.revision!==Number(revisions[id]))throw Error('تغير المسير؛ حدّث الصفحة: '+b.company);
-     const details=(await db.prepare("SELECT * FROM records WHERE module='payroll' AND company=?").bind(b.company).all()).results.map(parse).filter(row=>row.data.batch_id===id);
+     const details=(await db.prepare("SELECT * FROM records WHERE module='payroll' AND company=?").bind(b.company).all()).results.map(parse).filter(row=>row.data.batch_id===id).map(row=>sentSuspensionView(row,bulkAttendance));
      if(details.length!==Number(b.data.employee_count)||!details.some(row=>!row.data.excluded))throw Error('قائمة المسير غير مكتملة: '+b.company);
      for(const row of details.filter(row=>!row.data.excluded)){
       const d=row.data;
@@ -303,8 +303,8 @@ export async function POST(req){
   }
   const batch=await batchOf(String(body.batch_id||''));
   if(!allowed(u,batch.company)||(!restrictedSubmit&&!permission(u,'payroll','view')))return err('ليس ضمن نطاق صلاحياتك',403);
-  const monthly=(await db.prepare("SELECT * FROM records WHERE module='payroll' AND company=?").bind(batch.company).all()).results.map(parse).filter(r=>r.data.batch_id===batch.id);
   const attendanceRecords=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions')").all()).results.map(parse);
+  const monthly=(await db.prepare("SELECT * FROM records WHERE module='payroll' AND company=?").bind(batch.company).all()).results.map(parse).filter(r=>r.data.batch_id===batch.id).map(row=>sentSuspensionView(row,attendanceRecords));
   const paidEmployeeIds=new Set(approvedPaidLeaves(attendanceRecords,batch.data.month).map(r=>r.data.employee_id));
   if(restrictedSubmit){
    if(Number(body.batch_revision)!==batch.revision||batch.status!=='draft'||body.confirm_submit!==true)return err('راجع المسير وأكد الإرسال',409);
@@ -320,7 +320,7 @@ export async function POST(req){
    if(freshBatch.data._deleted||freshBatch.data._archived||freshBatch.data.paid_at||!['draft','manager_review','projects_review'].includes(freshBatch.status))throw Error('المسير تجاوز مرحلة الاعتماد الفردي');
    const raw=await db.prepare("SELECT * FROM records WHERE id=? AND module='payroll' AND company=?").bind(String(body.row_id||''),freshBatch.company).first();
    if(!raw)throw Error('الموظف غير مرتبط بالمسير');
-   const row=parse(raw),d=row.data;
+   const row=sentSuspensionView(parse(raw),attendanceRecords),d=row.data;
    let attendancePatch={};
    if(d.batch_id!==freshBatch.id||d.month!==freshBatch.data.month||row.revision!==Number(body.revision)||d.excluded||d._deleted||d._archived||d.paid_at)throw Error('تغير سجل الموظف أو تم استبعاده؛ حدّث الصفحة');
    const sent=Number(d.individual_finance_revision||0)===Number(row.revision)&&Boolean(d.individual_finance_sent_at);

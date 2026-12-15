@@ -61,3 +61,27 @@ export function payrollAttendanceForSalary(records,employeeId,month,salary){
  const x=payrollAttendanceFromRecords(records,employeeId,month);
  return {...x,absence_deduction:salaryAbsenceDeduction(salary,x.absence_days,month)};
 }
+
+// A correction recorded on a suspension can explain the exact days already deducted
+// on a signed handoff. Keep the sent row immutable and check its reconstructed
+// attendance against the current records at every approval and payment boundary.
+export function sentSuspensionView(row,records){
+ const d=row.data;
+ if(!d?.individual_finance_sent_at||!d.split_confirmed||d.excluded||d._deleted||d._archived||d.paid_at||
+    d.individual_finance_revision!==row.revision||!Number.isInteger(row.revision)||
+    d.suspension_parts?.length!==1||d.return_absence_days!==0||d.suspension_unpaid_days!==0||
+    d.suspension_pending_days!==0||d.return_parts?.length||d.return_to_work_at)return row;
+ const part=d.suspension_parts[0],days=d.absence_days;
+ if(part?.salary_treatment!=='paid'||!Number.isInteger(days)||days<=0||days!==part.days||
+    d.suspension_days!==days||part.resume_date!==null||part.from!==part.start_date||
+    d.return_payable_days!==payrollMonthDays(d.month)-days||
+    salaryAbsenceDeduction(d.salary,days,d.month)!==d.absence_deduction)return row;
+ const decision=records.find(s=>s.module==='work_suspensions'&&s.id===part.suspension_id&&
+   s.data?.employee_id===d.employee_id&&!s.data._deleted&&!s.data._archived);
+ const ref=decision?.data?.reclassified_absence;
+ if(!ref||!row.id||ref.payroll_id!==row.id||ref.revision!==row.revision||ref.month!==d.month||
+    ref.days!==days||dateMs(ref.last_work_day)+DAY!==dateMs(part.from)||
+    dateMs(part.through)-dateMs(part.from)!==(days-1)*DAY)return row;
+ const reclassified={...part,salary_treatment:'through_last_work_day',last_work_day:ref.last_work_day};
+ return {...row,data:{...d,suspension_parts:[reclassified],suspension_unpaid_days:days,return_absence_days:days}};
+}
