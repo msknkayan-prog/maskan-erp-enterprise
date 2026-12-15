@@ -417,7 +417,32 @@ async function refresh(background=false){
   if(!res.ok)throw Error(d.error||'تعذر تحديث البيانات');
   if(background&&(syncPaused.current||document.visibilityState!=='visible'))return;
   if(!Array.isArray(d.rows)||!d.user)throw Error('تعذر التحقق من البيانات');
-  setRows(d.rows);setUser(d.user);setLastSync(new Date().toISOString());setSyncWarning(false);return d.rows;
+  // Reconcile every accessible editable batch, independent of the selected month/company.
+  // The existing server action validates permissions, revisions and financial calculations.
+  let payrollSyncFailed=false;
+  if(['admin','administrative_assistant','projects_director'].includes(d.user.role)
+    &&['salary_data:view','payroll:view','payroll:edit','cost_changes:edit'].every(key=>{const [m,p]=key.split(':');return permission(d.user,m,p);})
+    &&!syncPaused.current){
+    const staleBatches=new Set(d.rows.filter(r=>r.module==='payroll'&&r.data?.batch_id&&!r.data.excluded&&!r.data._deleted)
+      .filter(r=>{const v=r.data;const b=d.rows.find(x=>x.module==='payroll_batches'&&x.id===v.batch_id);
+        if(!b||!['draft','manager_review'].includes(b.status)||b.data?._deleted||b.data?._archived)return false;
+        const wage=Number(v.basic||0)+Number(v.housing||0)+Number(v.transport||0);
+        return Math.round(Number(v.absence_deduction||0)*100)!==Math.round(salaryAbsenceDeduction(wage,Number(v.absence_days||0),b.data.month)*100);
+      }).map(r=>r.data.batch_id));
+    let changed=false;
+    for(const batch of d.rows.filter(r=>r.module==='payroll_batches'&&staleBatches.has(r.id))){
+      if(generation!==refreshGeneration.current||syncPaused.current)break;
+      try{const result=await cyclePost({action:'sync_deductions',batch_id:batch.id,batch_revision:batch.revision});changed=changed||Number(result.updated)>0;}
+      catch(e){payrollSyncFailed=true;}
+    }
+    if(changed){
+      const fresh=await fetch('/api/erp',{cache:'no-store'});const latest=await fresh.json();
+      if(!fresh.ok||!Array.isArray(latest.rows)||!latest.user)throw Error('تعذر قراءة المسيرات بعد المزامنة');
+      d.rows=latest.rows;d.user=latest.user;
+    }
+  }
+  if(generation!==refreshGeneration.current)return;
+  setRows(d.rows);setUser(d.user);setLastSync(new Date().toISOString());setSyncWarning(payrollSyncFailed);return d.rows;
  }catch(e){if(generation===refreshGeneration.current){if(background)setSyncWarning(true);else setError(e.message)}}
  finally{if(background)syncBusy.current=false;else{foregroundBusy.current=false;if(generation===refreshGeneration.current)setLoading(false)}}
 }
