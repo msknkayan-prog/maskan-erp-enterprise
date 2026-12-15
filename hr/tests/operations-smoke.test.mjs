@@ -3710,3 +3710,13 @@ test('payroll whole-riyal display preserves stored calculation precision',()=>{
  const expected=n=>n.toLocaleString('ar-SA',{minimumFractionDigits:0,maximumFractionDigits:0});
  for(const n of [1686.15,3903.23,89.38,89.5,0])assert.equal(format(n),expected(Math.round(n)));
 });
+
+test('individual payroll review is available before confirmation without bypassing approval permissions',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const section=ui.slice(ui.indexOf('function individualFinanceAction(row)'),ui.indexOf('async function cycleTransition'));
+ assert.ok(section.includes("permission(user,'payroll','approve')"));
+ assert.ok(section.includes('!row.data.split_confirmed'));
+ assert.ok(section.includes('onClick={()=>cycleEditEmployee(row)}'));
+ assert.ok(section.includes('onClick={()=>cycleIndividualFinance(row)}'));
+ assert.ok(section.includes('row.data.excluded'));
+});
