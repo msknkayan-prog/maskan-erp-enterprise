@@ -548,7 +548,7 @@ test('employee payroll net recalculates live from all entered monetary amounts a
  const css=readFileSync(new URL('../app/globals.css',import.meta.url),'utf8');
  assert.match(ui,/function cycleSalarySummary\(d\)/);
  assert.match(ui,/const additions=round\(n\('bonus'\)\+n\('extra_allowance'\)\+overtime\)/);
- assert.match(ui,/const deductions=round\(salaryAbsenceDeduction\(gross,n\('absence_days'\)\)/);
+ assert.match(ui,/const deductions=round\(salaryAbsenceDeduction\(gross,n\('absence_days'\),d\.month\)/);
  assert.match(ui,/const net=round\(gross\+additions-deductions\)/);
  assert.match(ui,/صافي راتب الموظف بعد التعديلات/);
  assert.match(ui,/payroll-net-breakdown/);
@@ -1766,7 +1766,7 @@ test('project cost center displays staff project and payroll absence amount upda
  assert.match(ui,/cost_project_id:row\.data\.cost_project_override/);
  assert.match(ui,/salaryAbsenceDeduction\(cycleSalarySummary\(cycleEdit.data\)\.gross/);
  assert.match(backend,/const cost_project_id=String\(input\.cost_project_id/);
- assert.match(backend,/const absence_deduction=salaryAbsenceDeduction\(salary,absence_days\)/);
+ assert.match(backend,/const absence_deduction=salaryAbsenceDeduction\(salary,absence_days,batch\.data\.month\)/);
  assert.match(erp,/returnSyncUpdates/);
  assert.match(erp,/last_return_absence_days:returnAttendance.absence_days/);
  assert.match(erp,/absence_days:attendance.absence_days,absence_deduction:salaryAbsenceDeduction/);
@@ -1815,7 +1815,7 @@ test('open payroll can re-sync loan installments and return attendance without r
  assert.match(ui,/<th>خصم السلف المجدولة<\/th>/);
  assert.match(backend,/تغيرت أقساط سلف الموظف/);
  assert.match(backend,/const manualAbsence=Math.max\(0,Number\(d.absence_days\|\|0\)-oldReturnDays\)/);
- assert.match(backend,/const absence_days=Math.min\(30,manualAbsence\+attendance.absence_days\)/);
+ assert.match(backend,/const absence_days=Math.min\(payrollMonthDays\(batch\.data\.month\),manualAbsence\+attendance.absence_days\)/);
  assert.match(backend,/return_absence_days:attendance.absence_days/);
  assert.match(backend,/أقساط السلف تغيرت لدى الموظف/);
  assert.match(ui,/readOnly=\{key==='absence_deduction'\|\|key==='advance_deduction'\}/);
@@ -3259,8 +3259,8 @@ test('payroll excludes approved paid days even when an earlier return overlaps t
   const paid={module:'leave',id:'paid',status:'approved',data:{employee_id:'A',leave_type,start:'2026-12-26',end:'2026-12-26',actual_return:'2026-12-27',leave_payment:'unpaid',unpaid_days:1}};
   const wages=rows=>payrollAttendanceForSalary(rows,'A','2026-12',6000).absence_deduction;
   assert.equal(wages([paid]),0);
-  assert.equal(wages([earlier,paid]),600);
-  assert.equal(wages([earlier,{...paid,status:'rejected'}]),800);
+  assert.equal(wages([earlier,paid]),580.65);
+  assert.equal(wages([earlier,{...paid,status:'rejected'}]),774.19);
  }
 });
 
@@ -3502,7 +3502,7 @@ test('sync refreshes corrected return dates and stale net without replaying unch
  const cents=x=>Math.round(Number(x||0)*100);
  const overtime=0,advance_deduction=0,absence_deduction=100;
  const splitChanged=false,identityChanged=false,scheduledMatches=()=>true,approved={},current='[]',upcoming='[]';
- const suspensionChanged=()=>false;
+ const suspensionChanged=()=>false,payrollMonthDays=()=>31,batch={data:{month:'2026-12'}};
  ${source.slice(start,end).replace(')continue;',')return false;')}
  return true;`);
  const row={employee_id:'e',return_record_id:'r',return_to_work_at:'2026-12-03',net:2900,project_id:'p',cost_project_id:'p',absence_days:1,absence_deduction:100};
@@ -3626,11 +3626,11 @@ test('approved unpaid suspension affects payroll across months; paid and pending
  const record=(id,start_date,salary_treatment,status='approved',resume_date)=>({module:'work_suspensions',id,status,data:{employee_id:'E',start_date,salary_treatment,resume_date}});
  const first=record('s','2026-12-20','unpaid');
  const december=payrollAttendanceForSalary([first],'E','2026-12',3000);
- assert.equal(december.suspension_days,12);assert.equal(december.absence_deduction,1200);
+ assert.equal(december.suspension_days,12);assert.equal(december.absence_deduction,1161.29);
  assert.equal(payrollAttendanceForSalary([first],'E','2027-01',3000).absence_deduction,3000);
  assert.equal(payrollAttendanceForSalary([first],'E','2027-02',3000).absence_deduction,3000);
  const returned=record('s','2026-12-20','unpaid','completed','2026-12-25');
- assert.equal(payrollAttendanceForSalary([returned],'E','2026-12',3000).absence_deduction,500);
+ assert.equal(payrollAttendanceForSalary([returned],'E','2026-12',3000).absence_deduction,483.87);
  assert.equal(payrollAttendanceForSalary([returned],'E','2027-01',3000).absence_deduction,0);
  assert.equal(payrollAttendanceForSalary([record('p','2026-12-20','paid')],'E','2026-12',3000).absence_deduction,0);
  const pending=payrollAttendanceForSalary([record('p','2026-12-20','')],'E','2026-12',3000);
@@ -3638,9 +3638,9 @@ test('approved unpaid suspension affects payroll across months; paid and pending
  assert.equal(payrollAttendanceForSalary([record('p','2026-12-20','unpaid','draft')],'E','2026-12',3000).absence_deduction,0);
  assert.equal(payrollAttendanceForSalary([record('p','2026-12-20','unpaid','rejected')],'E','2026-12',3000).absence_deduction,0);
  const overlapping=record('t','2026-12-23','unpaid','completed','2026-12-28');
- assert.equal(payrollAttendanceForSalary([returned,overlapping],'E','2026-12',3000).absence_deduction,800);
+ assert.equal(payrollAttendanceForSalary([returned,overlapping],'E','2026-12',3000).absence_deduction,774.19);
  const leave={module:'leave',id:'l',status:'approved',data:{employee_id:'E',start:'2026-12-21',end:'2026-12-23',leave_type:'unpaid',actual_return:'2026-12-24'}};
- assert.equal(payrollAttendanceForSalary([returned,leave],'E','2026-12',3000).absence_deduction,500);
+ assert.equal(payrollAttendanceForSalary([returned,leave],'E','2026-12',3000).absence_deduction,483.87);
  assert.equal(suspensionAttendance([returned],'other','2026-12').days,0);
  const server=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
  const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
@@ -3677,4 +3677,26 @@ test('individual salary handoff is revision bound, scoped, and never records pay
  const row={revision:5,data:{individual_finance_sent_at:'2026-12-15',individual_finance_revision:5}};
  assert.equal(fn(row),true);assert.equal(fn({...row,revision:6}),false);
  assert.ok(ui.includes('رواتب الموظفين المعتمدة فرديًا والمحالة للمالية'));
+});
+
+test('payroll attendance and absence deductions use actual calendar month including leap years',async()=>{
+ const {payrollMonthDays,salaryAbsenceDeduction,returnPeriodAttendance}=await import('../lib/payroll-attendance.mjs');
+ const {payrollAttendanceForSalary}=await import('../lib/payroll-month-bridges.mjs');
+ for(const [month,days] of [['2026-11',30],['2026-12',31],['2027-02',28],['2028-02',29]]){
+  assert.equal(payrollMonthDays(month),days);
+  assert.equal(salaryAbsenceDeduction(5500,days,month),5500);
+  assert.equal(salaryAbsenceDeduction(5500,days+1,month),5500);
+  const leave={module:'leave',id:'l',status:'approved',data:{employee_id:'E',leave_type:'unpaid',start:month+'-01',end:month+'-'+days,actual_return:month+'-23'}};
+  const a=payrollAttendanceForSalary([leave],'E',month,5500);
+  assert.equal(a.absence_days,22);assert.equal(a.payable_days,days-22);
+  assert.equal(a.absence_deduction,Math.round(5500*22/days*100)/100);
+  const s={module:'work_suspensions',id:'s',status:'approved',data:{employee_id:'E',start_date:month+'-01',salary_treatment:'unpaid'}};
+  const full=payrollAttendanceForSalary([s],'E',month,5500);
+  assert.equal(full.suspension_days,days);assert.equal(full.payable_days,0);assert.equal(full.absence_deduction,5500);
+ }
+ assert.equal(salaryAbsenceDeduction(5500,22,'2026-12'),3903.23);
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const start=ui.indexOf('function cycleSalarySummary(d)'),end=ui.indexOf('function cyclePreviewNet',start);
+ const summarize=new Function('salaryAbsenceDeduction',ui.slice(start,end)+'return cycleSalarySummary')(salaryAbsenceDeduction);
+ assert.equal(summarize({month:'2026-12',basic:3575,housing:1375,transport:550,overtime_hours:4,absence_days:22,bank_amount:0}).net,1686.15);
 });
