@@ -1814,7 +1814,7 @@ test('open payroll can re-sync loan installments and return attendance without r
  assert.match(ui,/مزامنة الخصومات والسلف والغياب/);
  assert.match(ui,/<th>خصم السلف المجدولة<\/th>/);
  assert.match(backend,/تغيرت أقساط سلف الموظف/);
- assert.match(backend,/const manualAbsence=Math.max\(0,Number\(d.absence_days\|\|0\)-oldReturnDays\)/);
+ assert.ok(backend.includes('const manualAbsence=manualDaysAfterSuspension(d,attendance,oldReturnDays)'));
  assert.match(backend,/const absence_days=Math.min\(payrollMonthDays\(batch\.data\.month\),manualAbsence\+attendance.absence_days\)/);
  assert.match(backend,/return_absence_days:attendance.absence_days/);
  assert.match(backend,/أقساط السلف تغيرت لدى الموظف/);
@@ -3772,7 +3772,7 @@ test('payroll totals round after summing halalas across dashboard and print, wit
 test('suspension snapshots survive jsonb key ordering while real changes remain detectable',async()=>{
  const server=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
  const helper=server.slice(server.indexOf('const samePayrollParts='),server.indexOf('const scheduledMatches='));
- const source=server.slice(server.indexOf('const suspensionFields='),server.indexOf('const suspensionBank='));
+ const source=server.slice(server.indexOf('const manualDaysAfterSuspension='),server.indexOf('const suspensionBank='));
  const {salaryAbsenceDeduction,payrollMonthDays}=await import('../lib/payroll-attendance.mjs');
  const {payrollAttendanceForSalary}=await import('../lib/payroll-month-bridges.mjs');
  const {check,changed,same}=new Function('payrollAttendanceForSalary','salaryAbsenceDeduction','payrollMonthDays','cents',
@@ -3820,4 +3820,62 @@ test('individual approval persists only verified attendance with the selected re
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.ok(ui.includes('paidSuspension&&manual>0'));
  assert.ok(ui.includes('إيقاف بأجر وغياب مسجل بشكل منفصل'));
+});
+
+test('through_last_work_day is explicit in draft, amendment and approval while previous choices remain valid',async()=>{
+ const front=await import('../lib/modules.mjs'),server=await import('../backend/modules.mjs');
+ for(const m of [front,server]){
+  assert.equal(m.enumOptions.suspension_salary.find(x=>x[0]==='through_last_work_day')[1],'استحقاق الأجر حتى آخر يوم عمل');
+  const base={employee_id:'E',date:'2026-12-08',start_date:'2026-12-15',last_work_day:'2026-12-14',notes:'قرار إيقاف'};
+  for(const mode of ['paid','unpaid','through_last_work_day']){
+   assert.equal(m.normalize('work_suspensions',{company:m.companies[0],data:{...base,salary_treatment:mode}}).salary_treatment,mode);
+  }
+ }
+ const api=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ for(const name of ['body','details'])assert.ok(api.includes("['paid','unpaid','through_last_work_day'].includes("+name+".salary_treatment)"));
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.ok(ui.includes('enumOptions.suspension_salary.map'));
+ assert.ok(ui.includes('لا تُدخل مدة الإيقاف مرة أخرى كغياب'));
+});
+
+test('last work day is paid inclusive, actual resumption is paid, cross-month and leap years use calendar days',async()=>{
+ const {payrollAttendanceForSalary}=await import('../lib/payroll-month-bridges.mjs');
+ const source={id:'S',module:'work_suspensions',status:'approved',data:{employee_id:'E',last_work_day:'2026-12-14',start_date:'2026-12-15',salary_treatment:'through_last_work_day'}};
+ const calc=(records,month='2026-12')=>payrollAttendanceForSalary(records,'E',month,5500);
+ const a=calc([source]);assert.equal(a.payable_days,14);assert.equal(a.absence_days,17);
+ assert.equal(a.suspension_unpaid_days,17);assert.equal(a.absence_deduction,3016.13);
+ assert.equal(a.suspension_parts[0].last_work_day,'2026-12-14');
+ assert.equal(Math.round((5500-a.absence_deduction+893.75)*100),337762);
+ assert.equal(calc([source],'2026-11').absence_days,0);
+ assert.equal(calc([source],'2027-01').absence_days,31);
+ const back={...source,status:'completed',data:{...source.data,resume_date:'2026-12-22'}};
+ assert.equal(calc([back]).absence_days,7);assert.equal(calc([back],'2027-01').absence_days,0);
+ assert.equal(calc([back,{...back,id:'S2'}]).absence_days,7);
+ const changed=patch=>({...source,data:{...source.data,...patch}});
+ assert.equal(calc([changed({start_date:'2026-12-17'})]).payable_days,14);
+ assert.equal(calc([changed({salary_treatment:'paid'})]).absence_days,0);
+ assert.equal(calc([changed({salary_treatment:'unpaid',start_date:'2026-12-17'})]).payable_days,16);
+ assert.equal(calc([changed({last_work_day:''})]).suspension_pending_days,17);
+ assert.equal(calc([changed({last_work_day:'2026-12-17'})]).absence_days,0);
+ assert.equal(calc([changed({last_work_day:'2028-02-28',start_date:'2028-02-29'})],'2028-02').absence_days,1);
+ assert.equal(calc([changed({employee_id:'other'})]).absence_days,0);
+ const leave={id:'L',module:'leave',status:'approved',data:{employee_id:'E',start:'2026-12-17',end:'2026-12-20',leave_type:'unpaid',actual_return:'2026-12-21'}};
+ assert.equal(calc([source,leave]).absence_days,17);
+});
+
+test('reclassifying the same previously paid interval cannot double a matching manual absence or swallow separate days',async()=>{
+ const server=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
+ const helper=server.slice(server.indexOf('const manualDaysAfterSuspension='),server.indexOf('const suspensionFields='));
+ const manual=new Function(helper+';return manualDaysAfterSuspension')();
+ const {payrollAttendanceForSalary}=await import('../lib/payroll-month-bridges.mjs');
+ const dec=mode=>payrollAttendanceForSalary([{id:'S',module:'work_suspensions',status:'approved',data:{employee_id:'E',start_date:'2026-12-15',last_work_day:'2026-12-14',salary_treatment:mode}}],'E','2026-12',5500);
+ const old={...dec('paid'),absence_days:17,return_absence_days:0},next=dec('through_last_work_day');
+ assert.equal(manual(old,next,0)+next.absence_days,17);
+ assert.equal(manual({...old,absence_days:2},next,0)+next.absence_days,19);
+ assert.equal(manual({...old,absence_days:19,suspension_parts:next.suspension_parts},next,17)+next.absence_days,19);
+ assert.equal(manual({...old,suspension_parts:[]},next,0),17);
+ assert.equal(manual(old,dec('unpaid'),0),17);
+ assert.equal(manual({...old,suspension_parts:next.suspension_parts},next,17)+next.absence_days,17);
+ assert.ok(server.includes('manualDaysAfterSuspension(d,a,previous)'));
+ assert.ok(server.includes('manualDaysAfterSuspension(old,automatic,priorAutomatic,input.absence_days)'));
 });

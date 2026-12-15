@@ -109,6 +109,19 @@ const assertScheduledDeduction=(calculate,row,month)=>{
 };
 const loanBalanceCents=(loan,context)=>Math.max(0,cents(loan.data.amount)-(context.sums.get(loan.id)||0));
 const autoAdvanceAllocations=calculateScheduledAdvances;
+// When a previously paid suspension is reclassified, the same interval may already
+// have been entered as the entire absence. Never charge those same days twice.
+// Preserve unrelated absences and manual days added on top of previous automatic days.
+const manualDaysAfterSuspension=(d,attendance,previous,input=d.absence_days)=>{
+ const total=Number(input||0),manual=Math.max(0,total-previous);
+ if(!manual||previous||total!==Number(d.absence_days)||manual!==attendance.absence_days||
+    manual!==attendance.suspension_unpaid_days||attendance.suspension_parts?.length!==1||
+    d.suspension_parts?.length!==1)return manual;
+ const old=d.suspension_parts[0],current=attendance.suspension_parts[0];
+ return current.salary_treatment==='through_last_work_day'&&old.salary_treatment==='paid'&&
+   old.suspension_id===current.suspension_id&&old.from===current.from&&old.through===current.through&&
+   old.days===manual&&current.days===manual?0:manual;
+};
 const suspensionFields=a=>({suspension_days:a.suspension_days||0,suspension_unpaid_days:a.suspension_unpaid_days||0,suspension_pending_days:a.suspension_pending_days||0,suspension_parts:a.suspension_parts||[]});
 const suspensionChanged=(d,a)=>Number(d.suspension_days||0)!==Number(a.suspension_days||0)||Number(d.suspension_unpaid_days||0)!==Number(a.suspension_unpaid_days||0)||Number(d.suspension_pending_days||0)!==Number(a.suspension_pending_days||0)||!samePayrollParts(d.suspension_parts||[],a.suspension_parts||[]);
 const checkSuspensionForApproval=(d,records,month,individual=false)=>{
@@ -123,7 +136,7 @@ const checkSuspensionForApproval=(d,records,month,individual=false)=>{
  const changed=suspensionChanged(d,a);
  if(!changed&&!a.suspension_days)return {};
  const prior=Number(d.return_absence_days??(d.return_to_work_at?days:0));
- const manual=days-prior;
+ const manual=days<prior?-1:manualDaysAfterSuspension(d,a,prior);
  const expected=Math.min(limit,manual+a.absence_days);
  // Never replace a reviewed amount, infer pay treatment or add automatic days twice.
  if(!Number.isFinite(prior)||prior<0||manual<0||expected!==days||days<a.absence_days||
@@ -403,7 +416,7 @@ export async function POST(req){
     const wage=rounded(Number(d.basic||0)+Number(d.housing||0)+Number(d.transport||0));
     const attendance=payrollAttendanceForSalary(attendanceRecords,d.employee_id,batch.data.month,wage);
     const oldReturnDays=Number.isFinite(Number(d.return_absence_days))?Number(d.return_absence_days):d.return_to_work_at?Number(d.absence_days||0):0;
-    const manualAbsence=Math.max(0,Number(d.absence_days||0)-oldReturnDays);
+    const manualAbsence=manualDaysAfterSuspension(d,attendance,oldReturnDays);
     const absence_days=Math.min(payrollMonthDays(batch.data.month),manualAbsence+attendance.absence_days);
     const absence_deduction=salaryAbsenceDeduction(wage,absence_days,batch.data.month);
     const overtime=rounded(wage*0.65/30/8*1.5*Number(d.overtime_hours||0));
@@ -595,7 +608,7 @@ export async function POST(req){
    const overtime_hours=Number(input.overtime_hours||0);
    const automatic=payrollAttendanceForSalary(attendanceRecords,old.employee_id,batch.data.month,salary);
    const priorAutomatic=Number(old.return_absence_days||0);
-   const absence_days=automatic.suspension_days||Number(old.suspension_days||0)?Math.min(payrollMonthDays(batch.data.month),Math.max(0,Number(input.absence_days||0)-priorAutomatic)+automatic.absence_days):Number(input.absence_days||0);
+   const absence_days=automatic.suspension_days||Number(old.suspension_days||0)?Math.min(payrollMonthDays(batch.data.month),manualDaysAfterSuspension(old,automatic,priorAutomatic,input.absence_days)+automatic.absence_days):Number(input.absence_days||0);
    if(!Number.isFinite(overtime_hours)||overtime_hours<0||overtime_hours>300||!Number.isFinite(absence_days)||absence_days<0||absence_days>payrollMonthDays(batch.data.month))throw Error('ساعات إضافية أو أيام غياب غير صالحة');
    const overtime=rounded(overtime_hours*(salary*0.65/30/8*1.5));
    const absence_deduction=salaryAbsenceDeduction(salary,absence_days,batch.data.month);
@@ -805,12 +818,12 @@ export async function syncSuspensionPayroll(employeeId,now,actor,mutation){
  const loans=await paidLoanContext(),calculate=await scheduledDeductionContext(db);
  let changed=0;
  for(const row of rows){
- const d=row.data;if(d.excluded||d._deleted||d._archived||d.paid_at)continue;
+ const d=row.data;if(d.excluded||d._deleted||d._archived||d.paid_at||d.individual_finance_sent_at)continue;
  const wage=rounded(Number(d.salary??(Number(d.basic||0)+Number(d.housing||0)+Number(d.transport||0))));
  const a=payrollAttendanceForSalary(records,employeeId,d.month,wage);
  if(!suspensionChanged(d,a))continue;
  const previous=Number(d.return_absence_days??(d.return_to_work_at?d.absence_days:0))||0;
- const days=Math.min(payrollMonthDays(d.month),Math.max(0,Number(d.absence_days||0)-previous)+a.absence_days);
+ const days=Math.min(payrollMonthDays(d.month),manualDaysAfterSuspension(d,a,previous)+a.absence_days);
  const deduction=salaryAbsenceDeduction(wage,days,d.month);
  const before=rounded(wage+Number(d.bonus||0)+Number(d.extra_allowance||0)+Number(d.overtime||0)-deduction-Number(d.deductions||0));
  const reset={...d,...suspensionFields(a),split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_by:null,reviewed_at:null,review_reason:'تغير قرار الإيقاف؛ يلزم مراجعة الراتب',payroll_deductions_synced_at:now};

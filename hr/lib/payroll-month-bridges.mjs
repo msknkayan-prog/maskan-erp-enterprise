@@ -14,13 +14,18 @@ export function suspensionAttendance(records,employeeId,month){
   if(row.module!=='work_suspensions'||!['approved','completed'].includes(row.status)||d.employee_id!==employeeId||d._deleted||d._archived)continue;
   const start=dateMs(d.start_date);
   if(!Number.isFinite(start))continue;
+  // A work-day cutoff includes the last day worked. Legacy paid and unpaid decisions
+  // retain their original meaning. No deduction can be inferred from an invalid cutoff.
+  const cutoff=d.salary_treatment==='through_last_work_day',last=dateMs(d.last_work_day);
+  const validCutoff=cutoff&&Number.isFinite(last)&&last<start;
+  const effectiveStart=validCutoff?last+DAY:start;
   const resume=row.status==='completed'?dateMs(d.resume_date||String(d.resumed_at||'').slice(0,10)):until;
-  if(!Number.isFinite(resume)||resume<start)continue;
-  const lo=Math.max(start,from),hi=Math.min(resume,until);
+  if(!Number.isFinite(resume)||(row.status==='completed'&&resume<start))continue;
+  const lo=Math.max(effectiveStart,from),hi=Math.min(resume,until);
   if(hi<=lo)continue;
-  const mode=['paid','unpaid'].includes(d.salary_treatment)?d.salary_treatment:'pending';
-  for(let t=lo;t<hi;t+=DAY){const key=new Date(t).toISOString().slice(0,10);dates.add(key);if(mode==='unpaid')unpaid.add(key);if(mode==='pending')pending.add(key);}
-  parts.push({suspension_id:row.id,start_date:d.start_date,resume_date:row.status==='completed'?(d.resume_date||String(d.resumed_at||'').slice(0,10)):null,from:new Date(lo).toISOString().slice(0,10),through:new Date(hi-DAY).toISOString().slice(0,10),days:(hi-lo)/DAY,salary_treatment:mode});
+  const mode=validCutoff||['paid','unpaid'].includes(d.salary_treatment)?d.salary_treatment:'pending';
+  for(let t=lo;t<hi;t+=DAY){const key=new Date(t).toISOString().slice(0,10);dates.add(key);if(mode==='unpaid'||validCutoff)unpaid.add(key);if(mode==='pending')pending.add(key);}
+  parts.push({suspension_id:row.id,start_date:d.start_date,...(validCutoff?{last_work_day:d.last_work_day}:{}),resume_date:row.status==='completed'?(d.resume_date||String(d.resumed_at||'').slice(0,10)):null,from:new Date(lo).toISOString().slice(0,10),through:new Date(hi-DAY).toISOString().slice(0,10),days:(hi-lo)/DAY,salary_treatment:mode});
  }
  parts.sort((a,b)=>a.from.localeCompare(b.from)||String(a.suspension_id).localeCompare(String(b.suspension_id)));
  const count=set=>Math.min(payrollMonthDays(month),set.size);

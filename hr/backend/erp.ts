@@ -1070,7 +1070,7 @@ if(body.action==='amend_suspension'){
  if(changes.last_work_day>=changes.start_date)throw Error('تاريخ آخر يوم عمل يجب أن يسبق بداية الإيقاف');
  if(!changes.notes||changes.notes.length>5000||changes.salary_instruction.length>5000)throw Error('أكمل نص الخطاب في حدود ٥٠٠٠ حرف لكل حقل');
  if(body.salary_treatment!==undefined&&body.salary_treatment!==(previous.salary_treatment||'')){
-  if(u.role!=='admin'||!['paid','unpaid'].includes(body.salary_treatment))throw Error('تحديد معاملة الراتب للقرار المعتمد من صلاحية المدير العام');
+  if(u.role!=='admin'||!['paid','unpaid','through_last_work_day'].includes(body.salary_treatment))throw Error('تحديد معاملة الراتب للقرار المعتمد من صلاحية المدير العام');
   changes.salary_treatment=body.salary_treatment;
  }
  const before=Object.fromEntries(Object.keys(changes).map(k=>[k,previous[k]||'']));
@@ -1102,7 +1102,12 @@ if(body.action==='transition'&&mod==='work_suspensions'){
  const details=JSON.parse(old.data||'{}');
  if(details._deleted||details._archived)throw Error('القرار غير متاح');
  const next=decision==='approve'?'approved':decision==='reject'?'rejected':'completed';
- if(decision==='approve'&&!['paid','unpaid'].includes(details.salary_treatment))throw Error('حدد معاملة الراتب أثناء الإيقاف قبل الاعتماد');
+ if(decision==='approve'&&!['paid','unpaid','through_last_work_day'].includes(details.salary_treatment))throw Error('حدد معاملة الراتب أثناء الإيقاف قبل الاعتماد');
+ if(decision==='approve'&&details.salary_treatment==='through_last_work_day'){
+  const last=String(details.last_work_day||''),start=String(details.start_date||'');
+  const validDay=v=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+  if(!validDay(last)||!validDay(start)||last>=start)throw Error('أدخل تاريخ آخر يوم عمل قبل بداية الإيقاف');
+ }
  const resumeDate=decision==='return'?String(body.resume_date||''):'';
  if(decision==='return'&&(!/^\d{4}-\d{2}-\d{2}$/.test(resumeDate)||!Number.isFinite(Date.parse(resumeDate))||new Date(resumeDate).toISOString().slice(0,10)!==resumeDate||resumeDate<details.start_date||resumeDate>saudiDate()))throw Error('حدد تاريخ المباشرة الفعلي الصحيح');
  const updated={...details,...(decision==='return'?{resumed_at:now,resume_date:resumeDate,resumed_by:u.email,resume_note:note}:{projects_approval_at:now,projects_approval_by:u.email,projects_approval_note:note}),salary_review_required:true};
