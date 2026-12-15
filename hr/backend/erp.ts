@@ -1594,7 +1594,7 @@ if(mod==='returns'){
  data.late_days=attendance.late_days;
  const workCompany=String(employeeData.working_company||body.company);
  const openBatches=(await db.prepare("SELECT * FROM records WHERE module='payroll_batches' AND company=?").bind(workCompany).all()).results;
- const monthlyBatch=openBatches.find((b:any)=>{const d=JSON.parse(b.data||'{}');return d.month===month});
+ const monthlyBatch=openBatches.find((b:any)=>{const d=JSON.parse(b.data||'{}');return d.month===month&&!d.source_batch_id});
  const payrollRows=(await db.prepare("SELECT * FROM records WHERE module='payroll'").all()).results;
  const matched=payrollRows.filter((r:any)=>{const d=JSON.parse(r.data||'{}');return String(d.employee_id)===String(data.employee_id)&&String(d.month)===month});
  const current=matched.find((r:any)=>monthlyBatch&&JSON.parse(r.data||'{}').batch_id===monthlyBatch.id);

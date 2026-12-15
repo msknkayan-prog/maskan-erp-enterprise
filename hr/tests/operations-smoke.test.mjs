@@ -3953,3 +3953,31 @@ test('employee statement and filtered printing are read-only and scoped before a
  assert.equal(html.length,3);assert.doesNotMatch(html[2],/معتمد فرديًا ومحال للمالية/);
  scope.window.open=()=>null;run().one(row);assert.match(notices.at(-1),/المنبثقة/);
 });
+
+test('finance records an individual payment only against a confirmed, current handoff and its exact net',async()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const source=ui.slice(ui.indexOf('function canRecordSalaryPayment('),ui.indexOf('function individualFinanceAction('));
+ const {permission,isRequestFinanceActor}=await import('../lib/modules.mjs');
+ assert.ok(ui.includes('onClick={()=>recordSalaryPayment(row)}>تم الصرف'));
+ const sent={id:'E1',revision:8,data:{month:'2026-12',employee_name:'One',individual_finance_sent_at:'now',individual_finance_revision:8,split_confirmed:true,net:3377.62,bank_amount:0,cash_amount:3377.62}};
+ const batch={id:'B',revision:4,status:'draft'},requests=[],prompts=[],opened=[];
+ let reference='  example-1 ',confirm=true;
+ const ctx={user:{role:'finance'},permission,isRequestFinanceActor,saving:false,
+  cycleIndividualSent:r=>Boolean(r.data.individual_finance_sent_at)&&r.data.individual_finance_revision===r.revision,
+  cycleIndividualOpen:()=>batch.status==='draft',cycleBatchFor:()=>batch,setSaving:()=>{},notify:()=>{},refresh:async()=>{},
+  window:{prompt:()=>reference,confirm:s=>{prompts.push(s);return confirm}},
+  cyclePost:async body=>{requests.push(body);return {paid_batch_id:'P',paid_row_id:'E1'}},setPayrollManageBatchId:id=>opened.push(id)};
+ const run=()=>new Function(...Object.keys(ctx),source+';return recordSalaryPayment')(...Object.values(ctx));
+ for(const role of ['project_manager','projects_director','administrative_assistant','hr']){ctx.user={role};await run()(sent)}
+ ctx.user={role:'finance',permissions:{'payroll:pay':false}};await run()(sent);
+ ctx.user={role:'finance'};batch.status='paid';await run()(sent);batch.status='draft';
+ for(const d of [{excluded:true},{split_confirmed:false},{paid_at:'now'},{individual_finance_sent_at:null},{individual_finance_revision:7}]){
+  await run()({...sent,data:{...sent.data,...d}});
+ }
+ reference=null;await run()(sent);reference='  example-1 ';confirm=false;await run()(sent);assert.equal(requests.length,0);
+ confirm=true;await run()(sent);assert.match(prompts.at(-1),/3,377\.62/);assert.deepEqual(opened,['P']);
+ assert.deepEqual(requests,[{action:'pay_employee_finance',batch_id:'B',batch_revision:4,row_id:'E1',revision:8,confirmed_net_cents:337762,confirm_payment:true,reference:'example-1'}]);
+ const backend=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
+ const pay=backend.slice(backend.indexOf("if(action==='pay_employee_finance')"),backend.indexOf('// Individual approval is a revision-bound handoff'));
+ for(const guard of ['db.transaction','!isFinance(u)','body.confirm_payment!==true','selected.revision!==body.revision','source.revision!==body.batch_revision','Number(selected.data.individual_finance_revision)!==selected.revision','active.length!==1','checkSuspensionForApproval','validatedProjectAllocation','assertScheduledDeduction','paidLoanContext','cents(d.net)!==body.confirmed_net_cents','employee_count:items.length-1','individual_payment:true','payroll_employee_finance_pay','results.some','FOR UPDATE'])assert.ok(pay.includes(guard),guard);
+});
