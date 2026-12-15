@@ -1291,7 +1291,9 @@ async function cycleIndividualFinance(row,returning=false){
 function individualFinanceAction(row){
  if(!cycleIndividualOpen(row)||row.data.excluded)return null;
  if(cycleIndividualSent(row))return <><small style={{color:'#376a4e'}}>معتمد فرديًا · أرسل للمالية</small>{(['admin','finance'].includes(user?.role)||isRequestFinanceActor(user))&&<button type="button" disabled={saving} onClick={()=>cycleIndividualFinance(row,true)}>إعادة الراتب للمراجعة</button>}</>;
- return ['admin','projects_director'].includes(user?.role)&&row.data.split_confirmed?<button type="button" className="primary" disabled={saving} onClick={()=>cycleIndividualFinance(row)}>اعتماد الراتب وإرسال للمالية</button>:null;
+ if(!['admin','projects_director'].includes(user?.role)||!permission(user,'payroll','approve'))return null;
+ if(!row.data.split_confirmed||row.data.needs_review&&!row.data.exception_note)return <button type="button" className="primary" disabled={saving} onClick={()=>cycleEditEmployee(row)}>مراجعة للاعتماد الفردي</button>;
+ return <button type="button" className="primary" disabled={saving} onClick={()=>cycleIndividualFinance(row)}>اعتماد الراتب وإرسال للمالية</button>;
 }
 async function cycleTransition(b,action){
  let extras={};
