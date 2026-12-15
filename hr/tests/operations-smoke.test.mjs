@@ -2856,7 +2856,7 @@ test('payroll hides excluded and inactive rows while preserving paid history',()
 
 test('payroll deductions preserve bank amount and block insufficient cash',()=>{const server=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');const start=server.indexOf('function payrollPaymentDefaults('),end=server.indexOf('const monthKsa=',start);assert.ok(start>=0&&end>start);const fn=new Function('cents',server.slice(start,end)+'return payrollPaymentDefaults;')(x=>Math.round(Number(x||0)*100));const enough=fn({bank_amount:8200},9000);assert.equal(enough.bank_amount,8200);assert.equal(enough.cash_amount,800);const short=fn({bank_amount:8200},7000);assert.equal(short.bank_amount,8200);assert.equal(short.cash_amount,0);assert.notEqual(short.bank_amount+short.cash_amount,7000);assert.match(ui,/bank=round\(Math.max\(0,requestedBank\)\)/);assert.match(ui,/الكاش غير كافٍ/);});
 
-test('management roster displays recorded overtime amount',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('<th>خصم السلف المجدولة</th><th>خصم إدارة المشاريع</th><th>خصومات أخرى</th><th>قيمة الساعات الإضافية</th><th>الصافي المستحق</th>'));assert.match(ui, /<td>\{money\(row\.data\.advance_deduction\|\|0\)\}<\/td><td style=\{\{[^\n]*?\}\}>\{money\(row\.data\.scheduled_deduction\|\|0\)\}<\/td><td>\{money\(row\.data\.deductions\|\|0\)\}<\/td><td>\{money\(row\.data\.overtime\|\|0\)\}<\/td><td>\{money\(row\.data\.net\)\}<\/td>/);});
+test('management roster displays recorded overtime amount',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('<th>خصم السلف المجدولة</th><th>خصم إدارة المشاريع</th><th>خصومات أخرى</th><th>قيمة الساعات الإضافية</th><th>الصافي المستحق</th>'));assert.match(ui, /<td>\{payrollWholeMoney\(row\.data\.advance_deduction\|\|0\)\}<\/td><td style=\{\{[^\n]*?\}\}>\{payrollWholeMoney\(row\.data\.scheduled_deduction\|\|0\)\}<\/td><td>\{payrollWholeMoney\(row\.data\.deductions\|\|0\)\}<\/td><td>\{payrollWholeMoney\(row\.data\.overtime\|\|0\)\}<\/td><td>\{payrollWholeMoney\(row\.data\.net\)\}<\/td>/);});
 
  test('salary receipt uses compact A4 and keeps signature grid together',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
@@ -3699,4 +3699,14 @@ test('payroll attendance and absence deductions use actual calendar month includ
  const start=ui.indexOf('function cycleSalarySummary(d)'),end=ui.indexOf('function cyclePreviewNet',start);
  const summarize=new Function('salaryAbsenceDeduction',ui.slice(start,end)+'return cycleSalarySummary')(salaryAbsenceDeduction);
  assert.equal(summarize({month:'2026-12',basic:3575,housing:1375,transport:550,overtime_hours:4,absence_days:22,bank_amount:0}).net,1686.15);
+});
+
+
+test('payroll whole-riyal display preserves stored calculation precision',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const source=ui.split('\n').find(line=>line.startsWith('const payrollWholeMoney='));
+ assert.ok(source);
+ const format=new Function(source+';return payrollWholeMoney')();
+ const expected=n=>n.toLocaleString('ar-SA',{minimumFractionDigits:0,maximumFractionDigits:0});
+ for(const n of [1686.15,3903.23,89.38,89.5,0])assert.equal(format(n),expected(Math.round(n)));
 });
