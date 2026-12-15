@@ -10,7 +10,7 @@ import {companies,canonicalCompany,permission,isRequestFinanceActor,payrollCompa
 import {isAuthorizedProjectManagerAccount,magdiProjectManagerName} from './project-manager-roster.mjs';
 import {calculateScheduledAdvances} from '../lib/payroll-advance-schedule.mjs';
 import {scheduledDeductionContext} from './scheduled-deductions.mjs';
-import {salaryAbsenceDeduction} from '../lib/payroll-attendance.mjs';
+import {salaryAbsenceDeduction,payrollMonthDays} from '../lib/payroll-attendance.mjs';
 import {payrollAttendanceForSalary} from '../lib/payroll-month-bridges.mjs';
 import {validatedProjectAllocation} from './project-allocation.mjs';
 
@@ -102,8 +102,9 @@ const suspensionFields=a=>({suspension_days:a.suspension_days||0,suspension_unpa
 const suspensionChanged=(d,a)=>Number(d.suspension_days||0)!==Number(a.suspension_days||0)||Number(d.suspension_unpaid_days||0)!==Number(a.suspension_unpaid_days||0)||Number(d.suspension_pending_days||0)!==Number(a.suspension_pending_days||0)||JSON.stringify(d.suspension_parts||[])!==JSON.stringify(a.suspension_parts||[]);
 const checkSuspensionForApproval=(d,records,month)=>{
  const a=payrollAttendanceForSalary(records,d.employee_id,month,Number(d.salary||0));
+ if(Number(d.absence_days||0)>payrollMonthDays(month)||cents(d.absence_deduction)!==cents(salaryAbsenceDeduction(Number(d.salary||0),Number(d.absence_days||0),month)))throw Error('تغير أساس احتساب أيام الشهر للموظف '+(d.employee_name||d.employee_number||'')+'؛ زامن الخصومات قبل الاعتماد');
  if(a.suspension_pending_days)throw Error('حدد معاملة الراتب لقرار الإيقاف للموظف '+(d.employee_name||d.employee_number||'')+' قبل اعتماد المسير');
- if(suspensionChanged(d,a)||a.suspension_days&&(Number(d.return_absence_days||0)!==a.absence_days||Number(d.absence_days||0)<a.absence_days||cents(d.absence_deduction)!==cents(salaryAbsenceDeduction(Number(d.salary||0),Number(d.absence_days||0)))))throw Error('تغير قرار الإيقاف للموظف '+(d.employee_name||d.employee_number||'')+'؛ أعد المسير للتجهيز وزامن الخصومات');
+ if(suspensionChanged(d,a)||a.suspension_days&&(Number(d.return_absence_days||0)!==a.absence_days||Number(d.absence_days||0)<a.absence_days||cents(d.absence_deduction)!==cents(salaryAbsenceDeduction(Number(d.salary||0),Number(d.absence_days||0),month))))throw Error('تغير قرار الإيقاف للموظف '+(d.employee_name||d.employee_number||'')+'؛ أعد المسير للتجهيز وزامن الخصومات');
 };
 const suspensionBank=(configured,available,a)=>a.suspension_unpaid_days>0?Math.min(Math.max(0,available),configured):configured;
 const allocateEditedAdvanceTotal=(context,employeeId,month,totalCents,existing=[])=>{
@@ -266,7 +267,7 @@ export async function POST(req){
     const key=a=>JSON.stringify(a.map(x=>[String(x.advance_id),cents(x.amount)]));
     if(key(expected)!==key(Array.isArray(d.advance_allocations)?d.advance_allocations:[])||cents(d.advance_deduction)!==expected.reduce((n,x)=>n+cents(x.amount),0))throw Error('زامن أقساط السلف قبل اعتماد الراتب');
     const attendance=payrollAttendanceForSalary(allAttendance,d.employee_id,freshBatch.data.month,gross);
-    if(Number(d.absence_days||0)<attendance.absence_days||cents(d.absence_deduction)!==cents(salaryAbsenceDeduction(gross,Number(d.absence_days||0))))throw Error('زامن أيام الغياب والإيقاف قبل الإرسال');
+    if(Number(d.absence_days||0)<attendance.absence_days||cents(d.absence_deduction)!==cents(salaryAbsenceDeduction(gross,Number(d.absence_days||0),freshBatch.data.month)))throw Error('زامن أيام الغياب والإيقاف قبل الإرسال');
     if(cents(d.net)!==cents(gross)+cents(d.bonus)+cents(d.extra_allowance)+cents(d.overtime)-cents(d.absence_deduction)-cents(d.advance_deduction)-cents(d.deductions)-cents(d.scheduled_deduction))throw Error('صافي الراتب لا يطابق الاستحقاقات والخصومات');
    }
    const updated=returning?{...d,individual_finance_sent_at:null,individual_finance_revision:null,individual_finance_returned_at:now,individual_finance_returned_by:u.email,individual_finance_return_note:note,split_confirmed:false,reviewed_by:null,reviewed_at:null}:{...d,individual_finance_sent_at:now,individual_finance_sent_by:u.email,individual_finance_revision:Number(row.revision)+1,individual_finance_return_note:null};
@@ -308,7 +309,7 @@ export async function POST(req){
     if(compare(expected)!==compare(Array.isArray(d.advance_allocations)?d.advance_allocations:[])||cents(d.advance_deduction)!==expected.reduce((n,x)=>n+cents(x.amount),0))reasons.push('أقساط السلف تحتاج مزامنة');
     const attendance=payrollAttendanceForSalary(attendanceRecords,d.employee_id,batch.data.month,Number(d.salary||0));
     if(attendance.suspension_pending_days||suspensionChanged(d,attendance))reasons.push('قرار الإيقاف يحتاج تحديد المعاملة أو مزامنة');
-    if(Number(d.absence_days||0)<attendance.absence_days||cents(d.absence_deduction)!==cents(salaryAbsenceDeduction(Number(d.salary||0),Number(d.absence_days||0))))reasons.push('الغياب يحتاج مراجعة');
+    if(Number(d.absence_days||0)<attendance.absence_days||cents(d.absence_deduction)!==cents(salaryAbsenceDeduction(Number(d.salary||0),Number(d.absence_days||0),batch.data.month)))reasons.push('الغياب يحتاج مراجعة');
     if(reasons.length){blocked.push({code:d.employee_number,name:d.employee_name,reasons});continue;}
     eligible.push(row.id);
     const updated={...d,cost_company:company,cost_project_id:primary,cost_allocations:parts,split_confirmed:true,monthly_inputs_pending:false,reviewed_by:u.email,reviewed_at:now,review_method:'bulk_matching',needs_review:syncOnly?false:d.needs_review,review_notice_resolved_at:syncOnly?now:d.review_notice_resolved_at};
@@ -337,8 +338,8 @@ export async function POST(req){
     const attendance=payrollAttendanceForSalary(attendanceRecords,d.employee_id,batch.data.month,wage);
     const oldReturnDays=Number.isFinite(Number(d.return_absence_days))?Number(d.return_absence_days):d.return_to_work_at?Number(d.absence_days||0):0;
     const manualAbsence=Math.max(0,Number(d.absence_days||0)-oldReturnDays);
-    const absence_days=Math.min(30,manualAbsence+attendance.absence_days);
-    const absence_deduction=salaryAbsenceDeduction(wage,absence_days);
+    const absence_days=Math.min(payrollMonthDays(batch.data.month),manualAbsence+attendance.absence_days);
+    const absence_deduction=salaryAbsenceDeduction(wage,absence_days,batch.data.month);
     const overtime=rounded(wage*0.65/30/8*1.5*Number(d.overtime_hours||0));
     const master=employeeMasterById.get(String(d.employee_id));
     const defaults=master?payrollPaymentDefaults(master,wage):null;
@@ -367,7 +368,7 @@ export async function POST(req){
     const lateDays=parts.reduce((sum,part)=>sum+part.late_days,0);
     const attendanceChanged=suspensionChanged(d,attendance)||(d.return_to_work_at||null)!==returnDate
       ||oldReturnDays!==attendance.absence_days||Number(d.absence_days||0)!==absence_days
-      ||Number(d.return_payable_days??(30-absence_days))!==30-absence_days
+      ||Number(d.return_payable_days??(payrollMonthDays(batch.data.month)-absence_days))!==payrollMonthDays(batch.data.month)-absence_days
       ||Number(d.return_unpaid_leave_days||0)!==unpaidDays||Number(d.return_late_days||0)!==lateDays
       ||JSON.stringify(d.return_parts||[])!==JSON.stringify(parts);
     const samePayroll=cents(d.net)===cents(net)&&String(d.project_id||'')===employeeProjectId
@@ -375,7 +376,7 @@ export async function POST(req){
       &&cents(d.advance_deduction)===cents(advance_deduction)&&cents(d.absence_deduction)===cents(absence_deduction);
     if(!splitChanged&&!identityChanged&&!attendanceChanged&&samePayroll&&scheduledMatches(approved,d)&&current===upcoming)continue;
     const updated={...d,...approved,...suspensionFields(attendance),employee_name,employee_number,cost_project_id:costProjectId,project_id:employeeProjectId,advance_deduction,advance_allocations:scheduled,absence_days,absence_deduction,return_absence_days:attendance.absence_days,
-      return_payable_days:30-absence_days,return_parts:parts,return_to_work_at:returnDate,
+      return_payable_days:payrollMonthDays(batch.data.month)-absence_days,return_parts:parts,return_to_work_at:returnDate,
       return_unpaid_leave_days:unpaidDays,return_late_days:lateDays,
       overtime,net,bank_amount:bank,cash_amount:rounded(Math.max(0,net-bank)),method:bank===0&&net>0?'cash':bank<net?'mixed':'bank',split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,
       reviewed_by:null,reviewed_at:null,review_reason:[d.review_reason,'مزامنة آلية للخصومات المعتمدة والإضافي والسلف والغياب؛ يلزم إعادة مراجعة توزيع الراتب'].filter(Boolean).join('؛ '),
@@ -528,10 +529,10 @@ export async function POST(req){
    const overtime_hours=Number(input.overtime_hours||0);
    const automatic=payrollAttendanceForSalary(attendanceRecords,old.employee_id,batch.data.month,salary);
    const priorAutomatic=Number(old.return_absence_days||0);
-   const absence_days=automatic.suspension_days||Number(old.suspension_days||0)?Math.min(30,Math.max(0,Number(input.absence_days||0)-priorAutomatic)+automatic.absence_days):Number(input.absence_days||0);
-   if(!Number.isFinite(overtime_hours)||overtime_hours<0||overtime_hours>300||!Number.isFinite(absence_days)||absence_days<0||absence_days>31)throw Error('ساعات إضافية أو أيام غياب غير صالحة');
+   const absence_days=automatic.suspension_days||Number(old.suspension_days||0)?Math.min(payrollMonthDays(batch.data.month),Math.max(0,Number(input.absence_days||0)-priorAutomatic)+automatic.absence_days):Number(input.absence_days||0);
+   if(!Number.isFinite(overtime_hours)||overtime_hours<0||overtime_hours>300||!Number.isFinite(absence_days)||absence_days<0||absence_days>payrollMonthDays(batch.data.month))throw Error('ساعات إضافية أو أيام غياب غير صالحة');
    const overtime=rounded(overtime_hours*(salary*0.65/30/8*1.5));
-   const absence_deduction=salaryAbsenceDeduction(salary,absence_days);
+   const absence_deduction=salaryAbsenceDeduction(salary,absence_days,batch.data.month);
    const deductions=amount(input.deductions??0,'خصومات أخرى');
    const advanceContext=await paidLoanContext();
    const bank_amount=amount(suspensionBank(payrollPaymentDefaults(employeeMaster,salary).bank_amount,rounded(salary+bonus+extra_allowance+overtime-absence_deduction-deductions),automatic),'التحويل البنكي من سجل الموظف');
@@ -552,7 +553,7 @@ export async function POST(req){
    if(!activeEmployee)throw Error('لا يمكن مراجعة راتب موظف غير نشط؛ يجب استبعاده');
    const requiresException=['salary','basic','housing','transport'].some(k=>!Number.isFinite(Number(employeeMaster[k]))||cents(employeeMaster[k])!==cents(({salary,basic,housing,transport})[k]));
    if(requiresException&&!exception_note)throw Error('اختلاف الأجر عن سجل الموظف يتطلب مبرراً');
-   const data={...old,employee_allocation_inherited:old.employee_allocation_inherited&&!allocationEdited,cost_company,cost_project_id,cost_allocations,cost_project_override:cost_project_id!==assignedProjectId,basic,housing,transport,salary,bonus,extra_allowance,overtime_hours,absence_days,...(automatic.suspension_days||Number(old.suspension_days||0)?{...suspensionFields(automatic),return_absence_days:automatic.absence_days,return_parts:automatic.return_parts,return_payable_days:30-absence_days}:{}),overtime,absence_deduction,advance_deduction,advance_allocations,deductions,...approved,net,cash_amount,bank_amount,split_confirmed:true,monthly_inputs_pending:false,needs_review:requiresException,exception_note,notes:String(input.notes||'').slice(0,2000),method:cash_amount&&bank_amount?'mixed':cash_amount?'cash':'bank',reviewed_by:u.email,reviewed_at:now,manager_reviewed:managerEditing?true:false,manager_notes:managerEditing?String(input.manager_notes||'').trim().slice(0,2000):old.manager_notes||'',manager_reviewed_by:managerEditing?u.email:null,manager_reviewed_at:managerEditing?now:null};
+   const data={...old,employee_allocation_inherited:old.employee_allocation_inherited&&!allocationEdited,cost_company,cost_project_id,cost_allocations,cost_project_override:cost_project_id!==assignedProjectId,basic,housing,transport,salary,bonus,extra_allowance,overtime_hours,absence_days,...(automatic.suspension_days||Number(old.suspension_days||0)?{...suspensionFields(automatic),return_absence_days:automatic.absence_days,return_parts:automatic.return_parts,return_payable_days:payrollMonthDays(batch.data.month)-absence_days}:{}),overtime,absence_deduction,advance_deduction,advance_allocations,deductions,...approved,net,cash_amount,bank_amount,split_confirmed:true,monthly_inputs_pending:false,needs_review:requiresException,exception_note,notes:String(input.notes||'').slice(0,2000),method:cash_amount&&bank_amount?'mixed':cash_amount?'cash':'bank',reviewed_by:u.email,reviewed_at:now,manager_reviewed:managerEditing?true:false,manager_notes:managerEditing?String(input.manager_notes||'').trim().slice(0,2000):old.manager_notes||'',manager_reviewed_by:managerEditing?u.email:null,manager_reviewed_at:managerEditing?now:null};
    const res=await db.batch([db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND module='payroll' AND EXISTS(SELECT 1 FROM records b WHERE b.id=? AND b.status=?)")
     .bind(JSON.stringify(data),now,mutation,employee.id,employee.revision,batch.id,batch.status),
     db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND module='payroll' AND mutation=?)").bind(crypto.randomUUID(),u.email,employee.id,'payroll_employee_edit',now,JSON.stringify({batch_id:batch.id,month:batch.data.month,cost_company,cost_project_id,previous_cost_company:old.cost_company||batch.company,previous_cost_project_id:old.cost_project_id||old.project_id||''}),employee.id,mutation)]);
@@ -743,8 +744,8 @@ export async function syncSuspensionPayroll(employeeId,now,actor,mutation){
  const a=payrollAttendanceForSalary(records,employeeId,d.month,wage);
  if(!suspensionChanged(d,a))continue;
  const previous=Number(d.return_absence_days??(d.return_to_work_at?d.absence_days:0))||0;
- const days=Math.min(30,Math.max(0,Number(d.absence_days||0)-previous)+a.absence_days);
- const deduction=salaryAbsenceDeduction(wage,days);
+ const days=Math.min(payrollMonthDays(d.month),Math.max(0,Number(d.absence_days||0)-previous)+a.absence_days);
+ const deduction=salaryAbsenceDeduction(wage,days,d.month);
  const before=rounded(wage+Number(d.bonus||0)+Number(d.extra_allowance||0)+Number(d.overtime||0)-deduction-Number(d.deductions||0));
  const reset={...d,...suspensionFields(a),split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_by:null,reviewed_at:null,review_reason:'تغير قرار الإيقاف؛ يلزم مراجعة الراتب',payroll_deductions_synced_at:now};
  let updated=reset;
@@ -755,7 +756,7 @@ export async function syncSuspensionPayroll(employeeId,now,actor,mutation){
  const advance=rounded(advances.reduce((n,x)=>n+Number(x.amount),0)),beforeScheduled=rounded(before-advance);
  const approved=calculate(employeeId,d.month,beforeScheduled,bank);
  const net=rounded(beforeScheduled-approved.scheduled_deduction);
- updated={...reset,...approved,absence_days:days,absence_deduction:deduction,return_absence_days:a.absence_days,return_payable_days:30-days,return_parts:a.return_parts,advance_deduction:advance,advance_allocations:advances,net,bank_amount:bank,cash_amount:rounded(Math.max(0,net-bank)),method:bank===0&&net>0?'cash':bank<net?'mixed':'bank'};
+ updated={...reset,...approved,absence_days:days,absence_deduction:deduction,return_absence_days:a.absence_days,return_payable_days:payrollMonthDays(d.month)-days,return_parts:a.return_parts,advance_deduction:advance,advance_allocations:advances,net,bank_amount:bank,cash_amount:rounded(Math.max(0,net-bank)),method:bank===0&&net>0?'cash':bank<net?'mixed':'bank'};
  }else updated={...reset,needs_review:true,review_reason:'الإيقاف والخصومات الأخرى تتجاوز المستحق؛ يلزم تسوية مالية قبل الاعتماد'};
  const result=await db.batch([db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=?").bind(JSON.stringify(updated),now,mutation,row.id,row.revision),db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),actor,row.id,'payroll_suspension_sync',now,JSON.stringify({employee_id:employeeId,month:d.month,days:a.suspension_days,unpaid_days:a.suspension_unpaid_days,pending_days:a.suspension_pending_days}))]);
  if(!result[0]?.meta?.changes)throw Error('تغير المسير؛ أعد مزامنة قرار الإيقاف');
