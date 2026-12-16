@@ -1982,7 +1982,7 @@ test('direct manager remains editable independently from project approval owners
  assert.match(backend,/setEmployeeDirectManager\(data,resolved,Boolean\(data\._direct_manager_manual\)\)/);
  assert.match(backend,/set_employee_direct_manager/);
  assert.match(backend,/employee_direct_manager_updated/);
- assert.match(backend,/if\(d\._direct_manager_manual\)continue/);
+ assert.match(backend,/delete updatedEmployee\.delegated_manager_email/);
  assert.doesNotMatch(backend,/data\.direct_manager=\{name:data\.project_manager\.name,email:managerEmail/);
  assert.match(ui,/const projectManagerEmail=String\(chosenProject\?\.data\?\.manager_email/);
  assert.match(ui,/function EmployeeDirectManagerCell\(/);
@@ -3994,4 +3994,16 @@ test('admin onboarding offers all live projects and transfers prior manual and d
  assert.ok(block.includes('_direct_manager_manual:false'));
  assert.ok(!block.includes('if(d._direct_manager_manual)continue'));
  assert.ok(block.includes('scope.filter((id:string)=>!projectIds.includes(id))'));
+});
+
+test('manager identity corrections propagate to projects and live staff without rewriting approved transaction history',()=>{
+ const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.ok(backend.includes("if(body.action==='rename_project_manager')"));
+ assert.ok(backend.includes("status IN ('draft','project_manager')"));
+ assert.ok(backend.includes("current_project_manager_name:directory?.data?.name||project.data.manager_name"));
+ assert.ok(backend.includes("pendingManagerUpdates(db,syncEmployees,now,mutation)"));
+ assert.ok(ui.includes("function ProjectManagerLinkSummary("));
+ assert.ok(ui.includes("تكلفة الرواتب الشهرية الموزعة"));
+ assert.ok(ui.includes("مدير المشروع الحالي"));
 });
