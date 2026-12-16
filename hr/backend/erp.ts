@@ -179,8 +179,38 @@ if(!['project_manager','projects_director'].includes(u.role))return r;if(r.modul
  const worker=all.find(e=>e.module==='employees'&&e.id===r.data?.employee_id);
  return worker?{...r,data:{...r.data,employee_snapshot:{name:worker.data.name,code:worker.data.code||worker.code}}}:r;
 });
-const hasDelegation=u.role!=='admin'&&u.userId&&Boolean(await db.prepare("SELECT 1 FROM gm_delegations WHERE deputy_id=?::uuid AND revoked_at IS NULL AND ends_on>=?::date LIMIT 1").bind(u.userId,saudiDate()).first());
-return json({user:{has_gm_delegation:!!hasDelegation,name:u.username||u.displayName,email:u.email,role:u.role,employee_id:u.employee_id,companies:u.companies,projects:u.projects,permissions:u.permissions},rows,companies});}catch(e:any){return json({error:e.message==='401'?'يرجى تسجيل الدخول':e.message==='403'?'الحساب غير مخوّل':'تعذر قراءة البيانات'},['401','403'].includes(e.message)?Number(e.message):500);}}
+const rawById=new Map(all.map((r:any)=>[r.id,r]));
+ const currentRows=rows.map((r:any)=>{
+  const raw:any=rawById.get(r.id),d=raw?.data||{};
+  const parent:any=rawById.get(d.leave_id||d.advance_id);
+  const employee:any=raw?.module==='employees'?raw:rawById.get(d.employee_id||parent?.data?.employee_id);
+  const project:any=rawById.get(employee?.data?.project_id||d.project_id||parent?.data?.project_id);
+  if(!project||project.module!=='projects'||project.data?._deleted||project.data?._archived||!project.data?.manager_email)return r;
+  const key=String(project.data.manager_email).trim().toLowerCase();
+  const directory=all.find((m:any)=>m.module==='project_managers'&&!m.data?._deleted&&!m.data?._archived&&canonicalCompany(m.company)===canonicalCompany(project.company)&&String(m.data?.email||'').trim().toLowerCase()===key);
+  return {...r,current_project_manager_name:directory?.data?.name||project.data.manager_name||''};
+ });
+ const hasDelegation=u.role!=='admin'&&u.userId&&Boolean(await db.prepare("SELECT 1 FROM gm_delegations WHERE deputy_id=?::uuid AND revoked_at IS NULL AND ends_on>=?::date LIMIT 1").bind(u.userId,saudiDate()).first());
+return json({user:{has_gm_delegation:!!hasDelegation,name:u.username||u.displayName,email:u.email,role:u.role,employee_id:u.employee_id,companies:u.companies,projects:u.projects,permissions:u.permissions},rows:currentRows,companies});}catch(e:any){return json({error:e.message==='401'?'يرجى تسجيل الدخول':e.message==='403'?'الحساب غير مخوّل':'تعذر قراءة البيانات'},['401','403'].includes(e.message)?Number(e.message):500);}}
+
+async function pendingManagerUpdates(db:any,employees:any[],now:string,mutation:string){
+ const byId=new Map(employees.map(e=>[e.record.id,e.data]));
+ if(!byId.size)return [];
+ const pending=(await db.prepare("SELECT id,module,status,data,revision FROM records WHERE module IN ('leave','advances','resignations') AND status IN ('draft','project_manager')").all()).results;
+ const updates:any[]=[];
+ for(const r of pending){
+  const d=JSON.parse(r.data||'{}'),employee:any=byId.get(d.employee_id);
+  if(!employee||d._deleted||d._archived)continue;
+  const direct={...d.direct_manager,name:employee.manager||'',email:employee.manager_email||'',phone:employee.manager_phone||'',directory_id:employee.direct_manager_id||''};
+  if(String(d.direct_manager?.email||'').toLowerCase()!==String(direct.email||'').toLowerCase())delete direct.admin_override;
+  const next={...d,direct_manager:direct};
+  if(d.employee_snapshot)next.employee_snapshot={...d.employee_snapshot,manager:employee.manager||'',manager_email:employee.manager_email||'',manager_phone:employee.manager_phone||'',direct_manager_id:employee.direct_manager_id||''};
+  if(JSON.stringify(next)===JSON.stringify(d))continue;
+  updates.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND status IN ('draft','project_manager')").bind(JSON.stringify(next),now,mutation,r.id,r.revision));
+ }
+ return updates;
+}
+
 export async function POST(req:Request){try{// Same-origin CSRF checks occur at the Next.js proxy before forwarding.
 // Supabase edge routing rewrites req.url, so its origin is not the browser origin.
 // JWT, active session, and module/role permission checks remain mandatory.
@@ -381,8 +411,37 @@ if(body.action==='update_member'){
  }
  return json({ok:true,requires_relogin:email!==oldEmail});
 }
+
+if(body.action==='rename_project_manager'){
+ if(u.role!=='admin'||!permission(u,'project_changes','edit'))throw Error('403');
+ return await db.transaction(async()=>{
+  const name=String(body.name||'').trim().replace(/\s+/g,' ');
+  if(name.length<3||name.length>160)throw Error('أدخل الاسم الصحيح للمدير');
+  const records=(await db.prepare("SELECT id,module,company,data,revision FROM records WHERE module IN ('project_managers','projects','employees')").all()).results.map(parse);
+  const selected=records.find((r:any)=>r.module==='project_managers'&&r.id===body.id&&!r.data?._deleted&&!r.data?._archived);
+  if(!selected||selected.revision!==body.revision)throw Error('تغير سجل المدير؛ حدّث الصفحة');
+  const key=(value:any)=>String(value||'').trim().toLowerCase();
+  const email=key(selected.data.email);
+  const account=await db.prepare('SELECT email,role,is_active FROM members WHERE lower(email)=?').bind(email).first<any>();
+  if(!email||!isAuthorizedProjectManagerAccount(account,selected.data.name)||isMagdiGeneralManagerAccount(account))throw Error('هذا الحساب الإداري محمي أو غير نشط');
+  const directories=records.filter((r:any)=>r.module==='project_managers'&&!r.data._deleted&&!r.data._archived&&key(r.data.email)===email);
+  const directoryIds=new Set(directories.map((r:any)=>r.id));
+  const projects=records.filter((r:any)=>r.module==='projects'&&!r.data._deleted&&!r.data._archived&&key(r.data.manager_email)===email);
+  const employees=records.filter((r:any)=>r.module==='employees'&&!r.data._deleted&&!r.data._archived&&(key(r.data.manager_email||r.data.supervisor_account)===email||(!key(r.data.manager_email||r.data.supervisor_account)&&directoryIds.has(r.data.direct_manager_id))));
+  const changes:any[]=[...directories.map((record:any)=>({record,data:{...record.data,name}})),...projects.map((record:any)=>({record,data:{...record.data,manager_name:name}})),...employees.map((record:any)=>({record,data:{...record.data,manager:name}}))];
+  const linked=changes.filter(c=>c.record.module==='employees'&&key(c.data.manager_email||c.data.supervisor_account)===email&&!c.data.delegated_manager_email);
+  const statements=changes.filter(c=>JSON.stringify(c.data)!==JSON.stringify(c.record.data)).map(c=>db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=?").bind(JSON.stringify(c.data),now,mutation,c.record.id,c.record.revision));
+  statements.push(...await pendingManagerUpdates(db,linked,now,mutation));
+  statements.push(db.prepare('INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.email,selected.id,'project_manager_rename',now,JSON.stringify({email,from:selected.data.name,to:name,projects:projects.length,employees:employees.length})));
+  const results=await db.batch(statements);
+  if(results.some((r:any)=>r?.meta?.changes!==1))throw Error('تغير أحد السجلات أثناء المزامنة؛ أعد المحاولة');
+  return json({ok:true,projects:projects.length,employees:employees.length});
+ });
+}
+
 if(body.action==='assign_project_manager'){
  if(u.role!=='admin')throw Error('403');
+ return await db.transaction(async()=>{
  const projectId=String(body.project_id||'').trim();
  const email=String(body.manager_email||'').trim().toLowerCase();
  if(!projectId||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))throw Error('حدد المشروع ومديرًا مسجلًا بصلاحيات صحيحة');
@@ -425,21 +484,25 @@ if(body.action==='assign_project_manager'){
  }
  const affected=(await db.prepare("SELECT id,company,data,revision FROM records WHERE module='employees'").all()).results.filter((r:any)=>{
   const d=JSON.parse(r.data||'{}');
-  return !d._archived&&canonicalCompany(d.working_company||r.company)===canonicalCompany(project.company)&&String(d.project_id||'')===projectId;
+  return !d._archived&&!d._deleted&&employeeProjectCompanyMatches(project.company,prior._shared_companies,r.company,d.working_company)&&String(d.project_id||'')===projectId;
  });
  if(affected.length>1500)throw Error('عدد الموظفين في المشروع كبير؛ راجع إدارة المشاريع قبل إعادة التعيين');
+ const syncedStaff:any[]=[];
  for(const employee of affected){
   const d=JSON.parse(employee.data||'{}');
-  if(d._direct_manager_manual)continue;
-  const updatedEmployee={...d,manager:String(directory.name||''),manager_email:email,manager_phone:String(directory.phone||''),supervisor_account:email,direct_manager_id:newDirectoryId};
+  const updatedEmployee={...d,manager:String(directory.name||''),manager_email:email,manager_phone:String(directory.phone||''),supervisor_account:email,direct_manager_id:newDirectoryId,_direct_manager_manual:false};
+  delete updatedEmployee.delegated_manager_email;
+  syncedStaff.push({record:employee,data:updatedEmployee});
   statements.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='employees' AND revision=?")
    .bind(JSON.stringify(updatedEmployee),now,mutation,employee.id,employee.revision));
  }
+ statements.push(...await pendingManagerUpdates(db,syncedStaff,now,mutation));
  statements.push(db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)")
   .bind(crypto.randomUUID(),u.email,projectId,'assign_project_manager',now,JSON.stringify({company:project.company,from:previousManager||null,to:email,employees_linked:affected.length})));
  const result=await db.batch(statements);
  if(result.slice(0,-1).some((item:any)=>item?.meta?.changes!==1))throw Error('تعذر تحديث المشروع أو الصلاحيات؛ أعد تحديث الصفحة');
  return json({ok:true,manager_name:updated.manager_name,project_id:projectId,employees_linked:affected.length});
+ });
 }
 if(body.action==='assign_manager_employees')return json(await saveEmployeeDelegations(db,u,body,now,mutation));
 if(body.action==='onboard_project_manager'){
@@ -563,6 +626,7 @@ if(body.action==='onboard_project_manager'){
   commands.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='employees' AND revision=?")
    .bind(JSON.stringify(employee.data),now,mutation,employee.record.id,employee.record.revision));
  }
+ commands.push(...await pendingManagerUpdates(db,syncEmployees,now,mutation));
  commands.push(db.prepare('INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)')
   .bind(crypto.randomUUID(),u.email,email,'project_manager_onboarding',now,JSON.stringify({project_ids:ids,companies:allowedCompanies,employee_id:employeeId||null,existing_account:!!existing,employees_linked:syncEmployees.length,reassigned_from:[...transferredProjects.keys()]})));
  const applied=await db.batch(commands);
