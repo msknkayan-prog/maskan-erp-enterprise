@@ -32,7 +32,7 @@ import {preferredProjectManagers,preferredManagerForName,suggestedProjectsForMan
 import {canSelectManagerProject,managerReassignmentConflicts} from '../lib/manager-assignment.mjs';
 const icons={users:Users,building:Building2,file:FileText,wallet:Wallet,cart:ShoppingCart,calendar:CalendarDays,alert:TriangleAlert,chart:ChartNoAxesCombined};
 const standardJobTitles=['حارس','مهندس','مشرف','فني','عامل','محاسب','إداري','مدير مشروع','مدير','سائق','مندوب','أمين مستودع','سكرتير','مساح','كهربائي','سباك','نجار','حداد'];
-const jobKey=v=>String(v||'').trim().replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/[\\u064b-\\u065f\\u0670]/g,'').replace(/\\s+/g,' ').toLowerCase();
+const jobKey=v=>String(v||'').trim().replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/[\u064b-\u065f\u0670]/g,'').replace(/\s+/g,' ').toLowerCase();
 const normalizedJobTitle=v=>{const key=jobKey(v);const aliases={'حارس امن':'حارس','حارس أمن':'حارس','مهندس':'مهندس','مشرف':'مشرف','مراقب':'مشرف','عامل نظافة':'عامل','عامل النظافة':'عامل','فنى':'فني','فني':'فني','اداري':'إداري','امين مستودع':'أمين مستودع','driver':'سائق','engineer':'مهندس','supervisor':'مشرف','technician':'فني','guard':'حارس','accountant':'محاسب','worker':'عامل'};return aliases[key]||standardJobTitles.find(x=>jobKey(x)===key)||String(v||'').trim();};
 const jobTitleChoices=records=>[...new Set([...standardJobTitles,...records.filter(r=>r.module==='employees'&&!r.data?._deleted&&!r.data?._archived).map(r=>normalizedJobTitle(r.data?.job||r.data?.job_title)).filter(Boolean)])].sort((a,b)=>a.localeCompare(b,'ar'));
 const money=n=>Number(n||0).toLocaleString('ar-SA',{maximumFractionDigits:2});
