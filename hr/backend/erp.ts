@@ -464,7 +464,7 @@ if(body.action==='onboard_project_manager'){
  }
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||name.length<3||name.length>160)throw Error('الاسم والبريد الإلكتروني مطلوبان وبصيغة صحيحة');
  if(username&&!/^[\p{L}][\p{L}\p{N} ._-]{2,63}$/u.test(username))throw Error('اسم المستخدم غير صالح');
- if(!Array.isArray(ids)||!ids.length||ids.length>100||ids.some((id:any)=>typeof id!=='string')||new Set(ids).size!==ids.length)throw Error('حدد مشاريع غير مكررة لمدير المشروع');
+ if(!Array.isArray(ids)||!ids.length||ids.length>500||ids.some((id:any)=>typeof id!=='string')||new Set(ids).size!==ids.length)throw Error('حدد مشاريع غير مكررة لمدير المشروع');
  const allProjects=(await db.prepare("SELECT id,company,data,revision FROM records WHERE module='projects'").all()).results;
  const selected=ids.map((id:string)=>allProjects.find((p:any)=>p.id===id));
  if(selected.some((p:any)=>!p||JSON.parse(p.data||'{}')._archived||JSON.parse(p.data||'{}')._deleted))throw Error('أحد المشاريع المحددة غير موجود أو مؤرشف');
