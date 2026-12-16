@@ -555,6 +555,8 @@ if(body.action==='onboard_project_manager'){
  const currentProjects=existing?.role==='employee'?[]:existing?.projects==='*'?'*':(()=>{try{return JSON.parse(existing?.projects||'[]')}catch{return []}})();
  const nextProjects=currentProjects==='*'?'*':[...new Set([...(Array.isArray(currentProjects)?currentProjects:[]),...ids])];
  const duplicateDirectory=(await db.prepare("SELECT id,company,data FROM records WHERE module='project_managers'").all()).results;
+ const accountDirectories=duplicateDirectory.map((r:any)=>JSON.parse(r.data||'{}')).filter((d:any)=>!d._deleted&&!d._archived&&String(d.email||'').trim().toLowerCase()===email);
+ if(existing&&!adminMagdi&&accountDirectories.length&&accountDirectories.some((d:any)=>String(d.name||'').trim()!==name))throw Error('اسم الحساب يختلف عن دليل المدراء؛ استخدم زر تعديل اسم المدير أولًا لمزامنة جميع المشاريع والموظفين');
  const directoryIds=new Map(allowedCompanies.map(co=>{
   const matching=duplicateDirectory.find((r:any)=>r.company===co&&String(JSON.parse(r.data||'{}').email||'').trim().toLowerCase()===email);
   return [co,matching?.id||crypto.randomUUID()];
