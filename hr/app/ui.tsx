@@ -477,10 +477,9 @@ async function saveManagerSetup(e){
   setManagerSetup(p=>({...p,showDetails:true}));return notify('أدخل اسم المستخدم لإنشاء حساب المدير');
  }
  const selectedProjects=rows.filter(r=>r.module==='projects'&&managerSetup.ids.includes(r.id));
- const employeeCompany=rows.find(r=>r.module==='employees'&&r.id===managerSetup.employeeId)?.company||'';
- if(selectedProjects.length!==managerSetup.ids.length||selectedProjects.some(r=>!canSelectManagerProject(r,employeeCompany)))return notify('المشاريع المختارة لا تتطابق مع الشركة؛ أعد الاختيار');
+ if(selectedProjects.length!==managerSetup.ids.length||selectedProjects.some(r=>!canSelectManagerProject(r)||r.data?._archived||r.data?._deleted))return notify('أحد المشاريع لم يعد متاحًا؛ أعد الاختيار');
  const conflicts=managerReassignmentConflicts(selectedProjects,managerSetup.ids,email);
- if(conflicts.length&&!window.confirm('المشاريع التالية مرتبطة بمدراء آخرين:\n'+conflicts.map(p=>'• '+(p.data?.name||p.code||p.id)).join('\n')+'\n\nهل تؤكد نقل هذه المشاريع إلى '+managerSetup.name+'؟ ستنتقل إليه اعتمادات الطلبات الجديدة.'))return;
+ if(!window.confirm('تأكيد تعيين '+managerSetup.name+' على '+selectedProjects.length+' مشروع.\n'+(conflicts.length?'المشاريع المرتبطة بمدراء آخرين:\n'+conflicts.map(p=>'• '+(p.data?.name||p.code||p.id)).join('\n')+'\n':'')+'سيُنقل جميع الموظفين المرتبطين بهذه المشاريع، بما فيهم المخصصون يدويًا، ويُلغى تخصيصهم السابق. لن تتغير الرواتب أو نسب توزيع التكلفة. هل تؤكد؟'))return;
  setManagerSetupBusy(true);
  try{
   const result=await post({action:'onboard_project_manager',name:managerSetup.name,email,phone:managerSetup.phone,username:managerSetup.username,project_ids:managerSetup.ids,employee_id:managerSetup.employeeId||null,confirm_reassign:conflicts.length>0});
@@ -1657,9 +1656,9 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
  {module==='project_managers'&&user?.role==='admin'&&<section className="panel" dir="rtl" style={{padding:16,marginBottom:12}}>
  <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:12}}>
  <div><h3 style={{margin:0}}>ربط مدراء المشاريع وإنشاء حسابات الدخول</h3><small>اختر مديرًا موجودًا أو أضف اسمًا جديدًا، ثم حدد مشاريعه. كل مشروع يرتبط بمدير واحد فقط.</small></div>
- <button className="primary" type="button" onClick={()=>setManagerSetup({employeeId:'',name:'',email:'',username:'',phone:'',ids:[]})}><Plus size={16}/> إضافة مدير وربطه بالمشاريع</button></div>
+ <button className="primary" type="button" onClick={()=>setManagerSetup({employeeId:'',name:'',email:'',username:'',phone:'',ids:[],showDetails:true})}><Plus size={16}/> إضافة مدير وربطه بالمشاريع</button></div>
  </section>}
- {module==='project_managers'&&managerSetup&&<div className="modal-backdrop" role="presentation"><section className="modal" dir="rtl" role="dialog" aria-modal="true" aria-label="ربط مدير مباشر بالمشاريع" style={{width:'min(94vw,620px)',maxHeight:'88vh',overflowY:'auto',padding:20}}>
+ {module==='project_managers'&&managerSetup&&<div className="modal-backdrop" role="presentation"><section className="modal" dir="rtl" role="dialog" aria-modal="true" aria-label="ربط مدير مباشر بالمشاريع" style={{width:'min(96vw,1000px)',maxHeight:'88vh',overflowY:'auto',padding:20}}>
  <div className="modal-head"><div><h2 style={{marginBottom:3}}>تعيين مدير مشروع</h2><small>اختر المدير المباشر المسجل مسبقًا، ثم حدد مشاريعه</small></div><button type="button" disabled={managerSetupBusy} onClick={()=>setManagerSetup(null)} aria-label="إغلاق"><X/></button></div>
  <form onSubmit={saveManagerSetup} style={{display:'grid',gap:11}}>
  {(()=>{const directory=rows.filter(r=>r.module==='project_managers'&&(!company||r.company===company));
@@ -1718,12 +1717,11 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
  </div></div>}
  <fieldset style={{padding:10}}><legend>ربط المدير بمشروع واحد أو عدة مشاريع</legend>
  {(()=>{
-  const allProjects=rows.filter(r=>r.module==='projects'&&(!company||r.company===company)&&(!managerSetup.selectedCompany||r.company===managerSetup.selectedCompany)).filter((r,i,all)=>all.findIndex(x=>x.id===r.id)===i);
-  const employeeCompany=rows.find(e=>e.module==='employees'&&e.id===managerSetup.employeeId)?.company||'';
-  const isEligible=r=>canSelectManagerProject(r,employeeCompany);
+  const allProjects=rows.filter(r=>r.module==='projects'&&!r.data?._archived&&!r.data?._deleted).filter((r,i,all)=>all.findIndex(x=>x.id===r.id)===i);
+  const isEligible=r=>canSelectManagerProject(r);
   const eligible=allProjects.filter(isEligible);
-  const shown=allProjects.filter(r=>!managerSetup.projectSearch||normalizeSearch([r.data?.name,r.data?.code,r.code].join(' ')).includes(normalizeSearch(managerSetup.projectSearch)));
-  const linkedEmployees=rows.filter(r=>r.module==='employees'&&!r.data?._archived&&managerSetup.ids.includes(String(r.data?.project_id||''))&&allProjects.some(p=>p.id===r.data.project_id&&canonicalCompany(p.company)===canonicalCompany(r.data.working_company||r.company)));
+  const shown=allProjects.filter(r=>(!managerSetup.projectCompanyFilter||canonicalCompany(r.company)===canonicalCompany(managerSetup.projectCompanyFilter))&&(!managerSetup.projectSearch||normalizeSearch([r.data?.name,r.data?.code,r.code,r.company].join(' ')).includes(normalizeSearch(managerSetup.projectSearch))));
+  const linkedEmployees=rows.filter(r=>r.module==='employees'&&!r.data?._archived&&!r.data?._deleted&&managerSetup.ids.includes(String(r.data?.project_id||''))&&allProjects.some(p=>p.id===r.data.project_id&&employeeProjectCompanyMatches(p.company,p.data?._shared_companies,r.company,r.data?.working_company)));
   const shownEligible=shown.filter(isEligible);
   return <>
    <div style={{display:'flex',gap:7,flexWrap:'wrap',alignItems:'center',justifyContent:'space-between'}}>
@@ -1733,16 +1731,16 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
      <button type="button" disabled={!managerSetup.ids.length} onClick={()=>setManagerSetup(p=>({...p,ids:[]}))}>إلغاء التحديد</button>
     </div>
    </div>
-   <input type="search" aria-label="فلترة مشاريع المدير" placeholder="بحث باسم المشروع أو رمزه" value={managerSetup.projectSearch||''} onChange={e=>setManagerSetup(p=>({...p,projectSearch:e.target.value}))}/>
+   <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><select aria-label="شركة المشروع" value={managerSetup.projectCompanyFilter||''} onChange={e=>setManagerSetup(p=>({...p,projectCompanyFilter:e.target.value}))}><option value="">جميع الشركات</option>{[...new Set(allProjects.map(r=>r.company))].map(co=><option key={co} value={co}>{companyDisplayName(co)}</option>)}</select><input type="search" aria-label="فلترة مشاريع المدير" placeholder="بحث باسم المشروع أو رمزه" value={managerSetup.projectSearch||''} onChange={e=>setManagerSetup(p=>({...p,projectSearch:e.target.value}))}/></div>
    <div style={{maxHeight:265,overflowY:'auto',display:'grid',gap:5,marginTop:8}}>
     {shown.map(r=>{
      const assigned=String(r.data?.manager_email||'').trim().toLowerCase();
      const other=assigned&&assigned!==String(managerSetup.email||'').trim().toLowerCase();
-     const employees=rows.filter(e=>e.module==='employees'&&canonicalCompany(e.data?.working_company||e.company)===canonicalCompany(r.company)&&!e.data?._archived&&String(e.data?.project_id||'')===r.id);
+     const employees=rows.filter(e=>e.module==='employees'&&employeeProjectCompanyMatches(r.company,r.data?._shared_companies,e.company,e.data?.working_company)&&!e.data?._archived&&!e.data?._deleted&&String(e.data?.project_id||'')===r.id);
      return <div key={r.id} style={{padding:'8px 9px',border:'1px solid #e8ddc8',borderRadius:7,opacity:isEligible(r)?1:0.6,display:'grid',gap:4}}>
       <label style={{display:'flex',alignItems:'center',gap:9,fontSize:13,cursor:isEligible(r)?'pointer':'not-allowed'}}>
        <input type="checkbox" disabled={!isEligible(r)} checked={managerSetup.ids.includes(r.id)} onChange={e=>setManagerSetup(p=>({...p,ids:e.target.checked?[...new Set([...p.ids,r.id])]:p.ids.filter(id=>id!==r.id)}))}/>
-       <span style={{flex:1}}><strong>{r.data?.name||r.code}</strong> <small>· {employees.length} موظف · {other?'مرتبط بمدير آخر — يتطلب تأكيد النقل':assigned?'مرتبط بهذا المدير':'متاح للتعيين'}</small></span>
+       <span style={{flex:1}}><strong>{r.data?.name||r.code}</strong> <small>· {companyDisplayName(r.company)} · {employees.length} موظف · {other?'مرتبط بمدير آخر — يتطلب تأكيد النقل':assigned?'مرتبط بهذا المدير':'متاح للتعيين'}</small></span>
       </label>
       {!!employees.length&&<details style={{fontSize:12,paddingInlineStart:25}}><summary style={{cursor:'pointer'}}>عرض أسماء موظفي المشروع ({employees.length})</summary><div style={{padding:'6px 0',lineHeight:1.9}}>{employees.slice(0,30).map(e=><span key={e.id} style={{display:'inline-block',marginInlineEnd:10}}>{e.data?.name||e.data?.code||'غير مسمى'}{e.data?.code?' ('+e.data.code+')':''}</span>)}{employees.length>30&&<small>و{employees.length-30} موظف آخر</small>}</div></details>}
      </div>;
@@ -1751,7 +1749,7 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
    </div>
    <div style={{display:'grid',gap:4,padding:'9px 10px',background:'#f7f2e7',borderRadius:8,fontSize:13}}>
     <strong>ملخص الربط: {managerSetup.ids.length} مشروع · {linkedEmployees.length} موظف</strong>
-    <small>يمكن اختيار المشاريع قبل إدخال البريد. عند نقل مشروع من مدير آخر سيُطلب تأكيد صريح قبل الحفظ، ثم تُحدَّث بيانات المدير المباشر لموظفي المشروع.</small>
+    <small>تظهر جميع المشاريع المسجلة بجميع الشركات. عند التأكيد ينتقل المشروع وموظفوه إلى المدير المختار ويُلغى تخصيصهم السابق، دون تعديل الرواتب أو توزيع التكلفة.</small>
     {linkedEmployees.length>0&&<details><summary style={{cursor:'pointer'}}>أسماء الموظفين الذين سيُربطون بهذا المدير</summary><div style={{paddingTop:5,lineHeight:1.8}}>{linkedEmployees.slice(0,35).map(e=><span key={e.id} style={{display:'inline-block',marginInlineEnd:9}}>{e.data?.name||e.data?.code||'غير مسمى'}</span>)}{linkedEmployees.length>35&&<small>و{linkedEmployees.length-35} موظف آخر</small>}</div></details>}
    </div>
   </>;
