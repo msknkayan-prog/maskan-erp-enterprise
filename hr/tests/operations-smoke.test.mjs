@@ -3981,3 +3981,17 @@ test('finance records an individual payment only against a confirmed, current ha
  const pay=backend.slice(backend.indexOf("if(action==='pay_employee_finance')"),backend.indexOf('// Individual approval is a revision-bound handoff'));
  for(const guard of ['db.transaction','!isFinance(u)','body.confirm_payment!==true','selected.revision!==body.revision','source.revision!==body.batch_revision','Number(selected.data.individual_finance_revision)!==selected.revision','active.length!==1','checkSuspensionForApproval','validatedProjectAllocation','assertScheduledDeduction','paidLoanContext','cents(d.net)!==body.confirmed_net_cents','employee_count:items.length-1','individual_payment:true','payroll_employee_finance_pay','results.some','FOR UPDATE'])assert.ok(pay.includes(guard),guard);
 });
+
+test('admin onboarding offers all live projects and transfers prior manual and delegated staff assignments atomically',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ const block=backend.slice(backend.indexOf("if(body.action==='onboard_project_manager'){"),backend.indexOf("if(body.action==='member')",backend.indexOf("if(body.action==='onboard_project_manager'){")));
+ assert.ok(ui.includes("const isEligible=r=>canSelectManagerProject(r);"));
+ assert.ok(ui.includes('aria-label="شركة المشروع"'));
+ assert.ok(block.includes('return await db.transaction(async()=>{'));
+ assert.ok(block.includes('employeeProjectCompanyMatches(project.company,projectData._shared_companies,employee.company,d.working_company)'));
+ assert.ok(block.includes('delete updated.delegated_manager_email'));
+ assert.ok(block.includes('_direct_manager_manual:false'));
+ assert.ok(!block.includes('if(d._direct_manager_manual)continue'));
+ assert.ok(block.includes('scope.filter((id:string)=>!projectIds.includes(id))'));
+});
