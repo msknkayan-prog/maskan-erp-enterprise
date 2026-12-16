@@ -444,6 +444,7 @@ if(body.action==='assign_project_manager'){
 if(body.action==='assign_manager_employees')return json(await saveEmployeeDelegations(db,u,body,now,mutation));
 if(body.action==='onboard_project_manager'){
  if(u.role!=='admin')throw Error('403');
+ return await db.transaction(async()=>{
  const email=String(body.email||'').trim().toLowerCase();
  const name=String(body.name||'').trim();
  const phone=String(body.phone||'').trim();
@@ -466,7 +467,7 @@ if(body.action==='onboard_project_manager'){
  if(!Array.isArray(ids)||!ids.length||ids.length>100||ids.some((id:any)=>typeof id!=='string')||new Set(ids).size!==ids.length)throw Error('حدد مشاريع غير مكررة لمدير المشروع');
  const allProjects=(await db.prepare("SELECT id,company,data,revision FROM records WHERE module='projects'").all()).results;
  const selected=ids.map((id:string)=>allProjects.find((p:any)=>p.id===id));
- if(selected.some((p:any)=>!p))throw Error('أحد المشاريع المحددة غير موجود');
+ if(selected.some((p:any)=>!p||JSON.parse(p.data||'{}')._archived||JSON.parse(p.data||'{}')._deleted))throw Error('أحد المشاريع المحددة غير موجود أو مؤرشف');
  const existing=await db.prepare('SELECT * FROM members WHERE lower(email)=?').bind(email).first<any>();
  const adminMagdi=isMagdiGeneralManagerAccount(existing,name);
  if(existing&&!adminMagdi&&(existing.is_active===false||!['project_manager',...(employeeId?['employee']:[])].includes(existing.role)))throw Error('البريد مرتبط بحساب آخر لا يمكن تحويله إلى مدير مشروع نشط');
@@ -477,8 +478,8 @@ if(body.action==='onboard_project_manager'){
   const other=await db.prepare('SELECT email FROM members WHERE employee_id=? AND lower(email)<>?').bind(employeeId,email).first();
   if(other)throw Error('الموظف مرتبط بحساب دخول آخر؛ استخدم حسابه الحالي بدل إنشاء حساب مكرر');
  }
- const allowedCompanies=[...new Set(selected.map((p:any)=>p.company))];
- if(employeeId&&!allowedCompanies.map(canonicalCompany).includes(canonicalCompany(employeeData.working_company||employeeRow.company)))throw Error('اختر مشروعًا تابعًا لشركة الموظف؛ لا يمكن ربط حسابه بمشروع شركة مختلفة من هذه النافذة');
+ const allowedCompanies=[...new Set(selected.flatMap((p:any)=>{const d=JSON.parse(p.data||'{}');return [p.company,...(Array.isArray(d._shared_companies)?d._shared_companies:[])].filter((co:any)=>typeof co==='string'&&co.trim());}))];
+
  const transferredProjects=new Map<string,string[]>();
  for(const p of selected){
   const data=JSON.parse(p.data||'{}');
@@ -499,12 +500,14 @@ if(body.action==='onboard_project_manager'){
  const syncEmployees:any[]=[];
  for(const employee of linkedEmployees){
   const d=JSON.parse(employee.data||'{}');
-  if(d._archived||!ids.includes(String(d.project_id||'')))continue;
-  if(d._direct_manager_manual)continue;
+  if(d._archived||d._deleted||!ids.includes(String(d.project_id||'')))continue;
   const project=selected.find((p:any)=>p.id===d.project_id);
   const projectData=JSON.parse(project.data||'{}');
-  if(canonicalCompany(project.company)!==canonicalCompany(d.working_company||employee.company))continue;
-  const updated={...d,manager:name,manager_email:email,manager_phone:phone,supervisor_account:email,direct_manager_id:directoryIds.get(project.company)||''};
+  if(!employeeProjectCompanyMatches(project.company,projectData._shared_companies,employee.company,d.working_company))continue;
+  const employeeWorkCompany=allowedCompanies.find(co=>canonicalCompany(co)===canonicalCompany(d.working_company||employee.company));
+  const updated={...d,manager:name,manager_email:email,manager_phone:phone,supervisor_account:email,direct_manager_id:directoryIds.get(project.company)||'',_direct_manager_manual:false};
+  if(directoryIds.has(employeeWorkCompany))updated.direct_manager_id=directoryIds.get(employeeWorkCompany);
+  delete updated.delegated_manager_email;
   syncEmployees.push({record:employee,data:updated});
  }
  if(syncEmployees.length>1500)throw Error('عدد الموظفين كبير؛ قسّم ربط المشاريع إلى دفعات أصغر');
@@ -547,7 +550,7 @@ if(body.action==='onboard_project_manager'){
  }
  if(employeeId){
   const linkedManagerRecord=syncEmployees.find(e=>e.record.id===employeeId);
-  const revised={...employeeData,...(linkedManagerRecord?.data||{}),email:employeeData.email||email,project_manager_account:email,is_project_manager:true};
+  const revised={...(linkedManagerRecord?.data||employeeData),email:employeeData.email||email,project_manager_account:email,is_project_manager:true};
   commands.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='employees' AND revision=?")
    .bind(JSON.stringify(revised),now,mutation,employeeId,employeeRow.revision));
  }
@@ -565,6 +568,7 @@ if(body.action==='onboard_project_manager'){
  const applied=await db.batch(commands);
  if(applied.slice(0,-1).some((result:any)=>result?.meta?.changes!==1))throw Error('تغير أحد المشاريع أثناء الربط؛ أعد تحديث البيانات');
  return json({ok:true,email,username:username||existing?.username||'',created:!existing,employee_id:employeeId||null,projects:ids.length,employees_linked:syncEmployees.length});
+ });
 }
 if(body.action==='member'){if(u.role!=='admin')throw Error('403');const suppliedEmail=String(body.email||'').trim().toLowerCase();const email=suppliedEmail||('hr-'+crypto.randomUUID()+'@accounts.maskan.invalid');if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!['hr','administrative_assistant','finance','procurement','administrative_manager','project_manager','projects_director','employee'].includes(body.role))throw Error('بيانات المستخدم غير صالحة');const username=String(body.username||'').trim().replace(/\s+/g,' ').toLowerCase();if(!username||(!/^[\p{L}][\p{L}\p{N} ._-]{2,63}$/u.test(username)||username.includes('  ')))throw Error('اسم المستخدم من 3 إلى 64 حرفًا ويقبل الحروف العربية والإنجليزية والمسافات');if(body.permissions&&(typeof body.permissions!=='object'||Array.isArray(body.permissions)||Object.entries(body.permissions).some(([k,v])=>typeof v!=='boolean'||!/^([a-z_]+):(view|create|edit|delete|approve|print|export)$/.test(k))))throw Error('صلاحيات غير صالحة');if(body.projects!=='*'&&body.projects!==undefined&&(!Array.isArray(body.projects)||body.projects.some((id:any)=>typeof id!=='string')))throw Error('نطاق مشاريع غير صالح');
 if(body.role==='project_manager'&&body.projects!=='*'){
