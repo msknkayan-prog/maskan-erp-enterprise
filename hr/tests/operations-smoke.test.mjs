@@ -2163,10 +2163,12 @@ test('project manager editor shows selected name and preserves registered accoun
 });
 test('eight approved project managers are selectable without duplicating Othman',async()=>{
  const {preferredProjectManagers,preferredManagerForName,suggestedProjectsForManager}=await import('../lib/project-manager-roster.mjs');
- assert.deepEqual(preferredProjectManagers.map(p=>p.name),['م محمداحمد','م الهادي الرحيمة','م محمد يوسف','أ مصعب عبد القيوم','م مجدي محجوب','أ. عثمان محمد أحمد','م محمد إسماعيل','م. أمجد فؤاد']);
+ assert.deepEqual(preferredProjectManagers.map(p=>p.name),['م محمداحمد','م الهادي الرحيمة','م محمد يوسف','أ مصعب عبد القيوم','م مجدي محجوب','أ. عثمان محمد أحمد','م محمد إسماعيل','م. أمجد الدعاس']);
  assert.equal(preferredManagerForName('م محمد اسماعيل')?.id,'mohamed_ismail');
  assert.equal(preferredManagerForName('أ.عثمان محمداحمد')?.id,'othman');
  assert.equal(preferredManagerForName('م امجد فؤاد')?.id,'amjad_fouad');
+ assert.equal(preferredManagerForName('م. أمجد الدعاس')?.id,'amjad_fouad');
+ assert.equal(preferredManagerForName('م امجد فؤاد')?.name,'م. أمجد الدعاس');
  for(const name of ['م محمد أحمد','م الهادي الرحمة','م الهادي الرحيمة','أ.مصعب عبد القيوم','أ عثمان محمد أحمد'])assert.ok(preferredManagerForName(name),name);
  assert.equal(preferredManagerForName('م الهادي الرحمة')?.id,preferredManagerForName('م الهادي الرحيمة')?.id);
  assert.equal(preferredManagerForName('اسم غير معتمد'),null);
@@ -4011,6 +4013,7 @@ test('manager identity corrections propagate to projects and live staff without 
  assert.ok(ui.includes("employeeManagerAssignment(e,rows)"));
  assert.ok(ui.includes("إضافة مشروع تكلفة جديد"));
  assert.ok(ui.includes("إضافة مدير مشروع جديد"));
+ assert.ok(ui.includes("قائمة الإضافة الموحدة"));
  assert.ok(ui.includes("مدير المشروع الحالي"));
 });
 
