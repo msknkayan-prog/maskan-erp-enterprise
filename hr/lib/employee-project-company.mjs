@@ -6,3 +6,12 @@ export function employeeProjectCompanyMatches(projectCompany,sharedCompanies,reg
  const company=canonicalCompany(workingCompany)||canonicalCompany(registrationCompany);
  return Boolean(company)&&owners.includes(company);
 }
+
+/** Scope needed for an explicit allocation: ownership only when transferring
+ * the project, and the actual working companies of the chosen employees.
+ * Shared-company metadata alone neither grants nor requires company access. */
+export function allocationRequiredCompanies(projects,transferredProjectIds,employees){
+ const transferred=new Set(transferredProjectIds);
+ const required=[...projects.filter(p=>transferred.has(p.id)).map(p=>p.company),...employees.map(e=>e.data?.working_company||e.company)];
+ return [...new Set(required.map(canonicalCompany).filter(Boolean))];
+}

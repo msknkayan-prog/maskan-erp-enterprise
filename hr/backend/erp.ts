@@ -5,7 +5,7 @@ import {isFullyPaidLeave} from '../lib/paid-leave.mjs';
 import {managerPayrollScope} from '../lib/manager-payroll-scope.mjs';
 // @ts-nocheck
 import {saveEmployeeDelegations} from './employee-delegations.mjs';
-import {employeeProjectCompanyMatches} from '../lib/employee-project-company.mjs';
+import {employeeProjectCompanyMatches,allocationRequiredCompanies} from '../lib/employee-project-company.mjs';
 import {mayAssignEmployee,saveManagerAssignment} from './manager-project-assignment.mjs';
 import {scheduledDeductionContext} from './scheduled-deductions.mjs';
 import {leaveEntitlement,leaveBalanceCharge} from '../lib/modules.mjs';
@@ -697,7 +697,9 @@ if(body.action==='onboard_project_manager'){
   }
  }
  const fullProjectIds=ids.filter((id:string)=>transferProjectIds.has(id));
- const allowedCompanies=[...new Set(selected.flatMap((p:any)=>{const d=JSON.parse(p.data||'{}');return [p.company,...(Array.isArray(d._shared_companies)?d._shared_companies:[])].filter((co:any)=>typeof co==='string'&&co.trim());}))];
+ const sharedProjectCompanies=[...new Set(selected.flatMap((p:any)=>{const d=JSON.parse(p.data||'{}');return [p.company,...(Array.isArray(d._shared_companies)?d._shared_companies:[])].filter((co:any)=>typeof co==='string'&&co.trim());}))];
+ const selectedStaff=linkedEmployees.filter((e:any)=>chosenEmployeeIds.has(e.id)).map((e:any)=>({...e,data:JSON.parse(e.data||'{}')}));
+ const allowedCompanies=preserveAdministrativeRole?allocationRequiredCompanies(selected,fullProjectIds,selectedStaff):sharedProjectCompanies;
 
  const transferredProjects=new Map<string,string[]>();
  for(const p of selected){
@@ -707,7 +709,10 @@ if(body.action==='onboard_project_manager'){
   if(assigned&&assigned!==email&&transferProjectIds.has(p.id))transferredProjects.set(assigned,[...(transferredProjects.get(assigned)||[]),p.id]);
  }
  const currentScope=existing?.role==='employee'?[]:existing?.companies==='*'?'*':(()=>{try{return JSON.parse(existing?.companies||'[]')}catch{return []}})();
- if(preserveAdministrativeRole&&currentScope!=='*'&&(!Array.isArray(currentScope)||allowedCompanies.some(co=>!currentScope.map(canonicalCompany).includes(canonicalCompany(co)))))throw Error('شركة المشروع خارج نطاق حساب إدارة المشاريع الحالي؛ عدّل نطاق الشركات من الصلاحيات أولًا');
+ if(preserveAdministrativeRole&&currentScope!=='*'){
+  const outsideCompanies=allowedCompanies.filter(co=>!Array.isArray(currentScope)||!currentScope.map(canonicalCompany).includes(canonicalCompany(co)));
+  if(outsideCompanies.length)throw Error('التخصيص يتطلب صلاحية الشركات التالية: '+outsideCompanies.join('، ')+'؛ اختر موظفين ضمن النطاق الحالي أو راجع نطاق الشركات من الصلاحيات أولًا');
+ }
  const nextCompanies=currentScope==='*'?'*':[...new Set([...(Array.isArray(currentScope)?currentScope:[]),...allowedCompanies])];
  const currentProjects=existing?.role==='employee'?[]:existing?.projects==='*'?'*':(()=>{try{return JSON.parse(existing?.projects||'[]')}catch{return []}})();
  const nextProjects=currentProjects==='*'?'*':[...new Set([...(Array.isArray(currentProjects)?currentProjects:[]),...fullProjectIds])];
