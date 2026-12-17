@@ -7,7 +7,7 @@ export const preferredProjectManagers=[
  {id:'magdi',name:'م مجدي محجوب',aliases:['مجدي محجوب']},
  {id:'othman',name:'أ. عثمان محمد أحمد',aliases:['عثمان محمداحمد','عثمان محمد احمد','أ عثمان محمداحمد']},
  {id:'mohamed_ismail',name:'م محمد إسماعيل',aliases:['محمد إسماعيل','محمد اسماعيل','محمداسماعيل']},
- {id:'amjad_fouad',name:'م. أمجد فؤاد',aliases:['أمجد فؤاد','امجد فؤاد','امجد فواد','أمجد فواد']}
+ {id:'amjad_fouad',name:'م. أمجد الدعاس',aliases:['أمجد الدعاس','امجد الدعاس','أمجد فؤاد','امجد فؤاد','امجد فواد','أمجد فواد']}
 ];
 
 export function normalizeManagerName(value){
@@ -82,7 +82,7 @@ export function employeeDirectManagerOptions(records=[],members=[],company=''){
   const emails=new Set([
    ...relatedDirectory.map(r=>r.data?.email),
    ...relatedProjects.map(r=>r.data?.manager_email),
-   ...active.filter(m=>normalizeManagerName(m.username||m.display_name)===normalizeManagerName(choice.name)).map(m=>m.email)
+   ...active.filter(m=>(normalizeManagerName(m.username||m.display_name)===normalizeManagerName(choice.name)||!!preferredManagerForName(choice.name)&&preferredManagerForName(m.username||m.display_name)?.id===preferredManagerForName(choice.name)?.id)).map(m=>m.email)
   ].map(x=>String(x||'').trim().toLowerCase()).filter(Boolean));
   const valid=active.filter(m=>['project_manager','hr','projects_director'].includes(m.role)&&emails.has(String(m.email||'').trim().toLowerCase()));
   if(valid.length!==1)continue;
