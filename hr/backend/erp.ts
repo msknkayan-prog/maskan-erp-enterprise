@@ -504,6 +504,47 @@ if(body.action==='assign_project_manager'){
  return json({ok:true,manager_name:updated.manager_name,project_id:projectId,employees_linked:affected.length});
  });
 }
+if(body.action==='assign_manager_employees'&&body.assignment_mode==='direct_selection'){
+ if(u.role!=='admin')throw Error('403');
+ return await db.transaction(async()=>{
+  const email=String(body.email||'').trim().toLowerCase();
+  const manager=await db.prepare('SELECT * FROM members WHERE lower(email)=?').bind(email).first<any>();
+  if(!manager||manager.is_active===false||!['project_manager','projects_director'].includes(manager.role))throw Error('اختر مدير مشروع نشطًا');
+  const edits=body.edits;
+  if(!Array.isArray(edits)||!edits.length||edits.length>1000||new Set(edits.map((e:any)=>e?.id)).size!==edits.length)throw Error('اختيار الموظفين غير صالح');
+  const records=(await db.prepare("SELECT id,module,company,data,revision FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse);
+  const scope=manager.companies==='*'?null:JSON.parse(manager.companies||'[]');
+  const changes:any[]=[];
+  for(const edit of edits){
+   const row=records.find((r:any)=>r.module==='employees'&&r.id===edit?.id);
+   if(!row||row.revision!==edit.revision||typeof edit.assigned!=='boolean'||row.data?._deleted||row.data?._archived)throw Error('تغير سجل الموظف؛ حدّث القائمة');
+   const a=employeeManagerAssignment(row,records);
+   if(!a.validProject||scope&&(!Array.isArray(scope)||!scope.some((co:string)=>canonicalCompany(co)===a.company)))throw Error('شركة عمل الموظف خارج صلاحية المدير');
+   if(edit.assigned===(a.email===email))continue;
+   const data={...row.data};
+   delete data.delegated_manager_email;
+   delete data._manager_assignment_excluded;
+   if(edit.assigned){
+    const directory=records.find((r:any)=>r.module==='project_managers'&&!r.data?._deleted&&!r.data?._archived&&canonicalCompany(r.company)===a.company&&String(r.data?.email||'').toLowerCase()===email);
+    Object.assign(data,{manager:directory?.data?.name||manager.username||email,manager_email:email,supervisor_account:email,manager_phone:directory?.data?.phone||'',direct_manager_id:directory?.id||'',_direct_manager_manual:true,_selected_project_manager:true});
+   }else{
+    const owner=String(a.project?.data?.manager_email||'').trim().toLowerCase();
+    const fallback=owner&&owner!==email;
+    Object.assign(data,{manager:fallback?a.project.data?.manager_name||'':'',manager_email:fallback?owner:'',supervisor_account:fallback?owner:'',manager_phone:fallback?a.project.data?.manager_phone||'':'',direct_manager_id:'',_direct_manager_manual:!fallback});
+    delete data._selected_project_manager;
+    if(!fallback)data._manager_assignment_excluded=true;
+   }
+   changes.push({record:row,data});
+  }
+  if(!changes.length)return json({ok:true,changed:0});
+  const commands=changes.map(e=>db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='employees' AND revision=?").bind(JSON.stringify(e.data),now,mutation,e.record.id,e.record.revision));
+  commands.push(...await pendingManagerUpdates(db,changes,now,mutation));
+  commands.push(db.prepare('INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.email,email,'independent_employee_manager_assignment',now,JSON.stringify({edits,project_ownership_unchanged:true})));
+  const done=await db.batch(commands);
+  if(done.slice(0,-1).some((result:any)=>result?.meta?.changes!==1))throw Error('تغير سجل أثناء الحفظ؛ أعد المحاولة');
+  return json({ok:true,changed:changes.length});
+ });
+}
 if(body.action==='assign_manager_employees')return json(await saveEmployeeDelegations(db,u,body,now,mutation));
 if(body.action==='onboard_project_manager'){
  if(u.role!=='admin')throw Error('403');
@@ -550,10 +591,10 @@ if(body.action==='onboard_project_manager'){
   transferProjectIds.clear();
   for(const selection of selections){
    const project=selected.find((p:any)=>p.id===selection?.project_id);
-   if(!project||!['all','partial'].includes(selection.mode)||!Array.isArray(selection.employees)||new Set(selection.employees.map((e:any)=>e?.id)).size!==selection.employees.length)throw Error('قائمة موظفي المشروع غير صالحة');
+   if(!project||!['all','partial','staff'].includes(selection.mode)||!Array.isArray(selection.employees)||new Set(selection.employees.map((e:any)=>e?.id)).size!==selection.employees.length)throw Error('قائمة موظفي المشروع غير صالحة');
    const projectData=JSON.parse(project.data||'{}');
    const staff=linkedEmployees.filter((employee:any)=>{const d=JSON.parse(employee.data||'{}');return !d._deleted&&!d._archived&&d.project_id===project.id&&employeeProjectCompanyMatches(project.company,projectData._shared_companies,employee.company,d.working_company)});
-   if(selection.mode==='all'&&selection.employees.length!==staff.length||selection.mode==='partial'&&(!selection.employees.length||selection.employees.length>=staff.length))throw Error('تغير عدد موظفي المشروع؛ حدّث القائمة وأعد الاختيار');
+   if(selection.mode==='all'&&selection.employees.length!==staff.length||selection.mode==='partial'&&(!selection.employees.length||selection.employees.length>=staff.length)||selection.mode==='staff'&&!selection.employees.length)throw Error('تغير عدد موظفي المشروع؛ حدّث القائمة وأعد الاختيار');
    for(const e of selection.employees){
     const row=staff.find((r:any)=>r.id===e?.id);
     if(!row||row.revision!==e.revision||chosenEmployeeIds.has(e.id))throw Error('تغير سجل موظف محدد أو لا ينتمي للمشروع؛ حدّث القائمة');
@@ -594,6 +635,7 @@ if(body.action==='onboard_project_manager'){
   const updated={...d,manager:name,manager_email:email,manager_phone:phone,supervisor_account:email,direct_manager_id:directoryIds.get(project.company)||'',_direct_manager_manual:false};
   if(directoryIds.has(employeeWorkCompany))updated.direct_manager_id=directoryIds.get(employeeWorkCompany);
   delete updated.delegated_manager_email;
+  delete updated._manager_assignment_excluded;
   if(!transferProjectIds.has(project.id)){updated._direct_manager_manual=true;updated._selected_project_manager=true;}else delete updated._selected_project_manager;
   syncEmployees.push({record:employee,data:updated});
  }

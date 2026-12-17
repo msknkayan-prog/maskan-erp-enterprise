@@ -21,6 +21,7 @@ export function employeeManagerAssignment(employee,records){
   employeeProjectCompanyMatches(project.company,project.data?._shared_companies,employee.company,company);
  const directName=data.manager||data.direct_manager||data['المدير المباشر']||data.extra_fields?.['المدير المباشر']||'';
  const delegated=account(data.delegated_manager_email);
+ if(data._manager_assignment_excluded===true&&!delegated&&!account(data.manager_email)&&!account(data.supervisor_account)&&!data.direct_manager_id)return {email:'',source:'unassigned',project,validProject,company,directName:''};
  let email=account(data.manager_email)||account(data.supervisor_account);
  let source='direct';
  if(delegated){email=delegated;source='delegated'}
