@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {prioritizeManagerProjects,projectAssignmentSummary,savedManagerAllocation} from '../lib/manager-assignment.mjs';
+import {prioritizeManagerProjects,projectAssignmentSummary,savedManagerAllocation,pendingManagerAllocation,projectTransferCheckboxState} from '../lib/manager-assignment.mjs';
 import {readFileSync} from 'node:fs';
 test('saved allocation markers cover other managers without changing active manager checkboxes',()=>{
  const company='مسكن الكيان',a='a@example.test',b='b@example.test';
@@ -21,4 +21,20 @@ test('saved allocation markers cover other managers without changing active mana
  assert.match(ui,/<SavedAllocationMark label=\{'مدير المشروع: '/);
  assert.match(ui,/savedSummary.staffManagers.map\(m=><SavedAllocationMark/);
  assert.match(ui,/savedOnly:true,projectSearch:'',projectCompanyFilter:''/);
+});
+
+test('project management stays visibly checked after saving, without queuing another whole-project transfer',()=>{
+ const p={id:'p',module:'projects',company:'مسكن الكيان',data:{manager_email:'manager@example.test'}};
+ const target='manager@example.test', other='other@example.test';
+ assert.deepEqual(projectTransferCheckboxState(p,target),{saved:true,pending:false,checked:true});
+ assert.deepEqual(projectTransferCheckboxState(p,target,['p']),{saved:true,pending:false,checked:true});
+ assert.deepEqual(projectTransferCheckboxState(p,other),{saved:false,pending:false,checked:false});
+ assert.deepEqual(projectTransferCheckboxState(p,other,['p']),{saved:false,pending:true,checked:true});
+ assert.equal(projectTransferCheckboxState({...p,data:{manager_email:''}},'').checked,false);
+ const restored=savedManagerAllocation([p],target);
+ assert.deepEqual(restored.transferProjects,[]);
+ assert.deepEqual(pendingManagerAllocation([{project_id:'p',mode:'staff',employees:[]}],restored),[]);
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.match(ui,/checked=\{ownership.checked\} disabled=\{ownership.saved/);
+ assert.match(ui,/mode:projectTransferCheckboxState\(project,email,managerSetup.transferProjects\|\|\[\]\).pending\?'all':'staff'/);
 });

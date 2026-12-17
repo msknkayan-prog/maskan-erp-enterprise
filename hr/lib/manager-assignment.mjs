@@ -48,6 +48,14 @@ export function pendingManagerAllocation(selections,saved){
  });
 }
 
+// Display saved ownership separately from an unsaved request to transfer it.
+export function projectTransferCheckboxState(project,email,transferProjects=[]){
+ const target=normalizedEmail(email);
+ const saved=Boolean(target&&normalizedEmail(project?.data?.manager_email)===target);
+ const pending=!saved&&transferProjects.includes(project?.id);
+ return {saved,pending,checked:saved||pending};
+}
+
 // Whole-project transfer is a separate, reversible draft action. Returning to
 // employee-only mode restores the choices made before the bulk transfer.
 export function setProjectTransferMode(state,projectId,enabled,employeeIds=[],savedIds=[]){
