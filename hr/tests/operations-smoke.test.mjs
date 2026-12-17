@@ -149,7 +149,7 @@ test('Edge and frontend use identical direct-manager selection rules',async()=>{
  assert.match(erp,/from '\.\/project-manager-roster\.mjs'/);
  assert.match(erp,/const match=options\.find\(m=>m\.key===key/);
  assert.match(erp,/resolved=await resolveEmployeeDirectManager\(db,canonicalCompany\(original\.working_company\|\|old\.company\),String\(projectData\.manager_email\|\|''\),String\(projectData\.manager_name\|\|''\),false\)/);
- assert.match(ui,/manager_key:choice==='__project__'\?'':choice/);
+ assert.ok(ui.includes("manager_key:choice.startsWith('__')?'':choice"));
 });
 
 test('employee register separates numeric project code, project manager, and working company',()=>{
@@ -2761,7 +2761,7 @@ test('appointment direct manager search is populated and supports registered pen
  assert.match(ui,/filtered\.map\(m=><button type="button" role="option"/);
  assert.match(ui,/setEdit\(prev=>\(\{\.\.\.prev,data:\{\.\.\.prev\.data,direct_manager:m\.name\}\}\)\)/);
  assert.match(ui,/مسجل في الدليل — يلزم ربط حساب للاعتماد/);
- assert.match(api,/role IN \('project_manager','admin','hr'\)/);
+ assert.match(api,/role IN \('project_manager','admin','hr','projects_director'\)/);
  assert.match(api,/direct_manager_pending_approval_link=true/);
  assert.match(api,/resolveEmployeeDirectManager\(db,company,manager\.email,manager\.name,true\)/);
  assert.match(api,/project_manager_choices/);
@@ -2935,7 +2935,7 @@ test('enterprise background refresh respects visibility and editing guards',()=>
  assert.ok(ui.includes('if(background&&(syncPaused.current||syncBusy.current||foregroundBusy.current))return;'));
  assert.ok(ui.includes("if(background&&(syncPaused.current||document.visibilityState!=='visible'))return;"));
  assert.ok(ui.includes('if(generation!==refreshGeneration.current)return;'));
- assert.ok(ui.includes('const syncTimer=setInterval(recheck,10000);'));
+ assert.ok(ui.includes('const syncTimer=setInterval(recheck,5000);'));
  assert.ok(ui.includes("document.removeEventListener('visibilitychange',recheck)"));
 });
 test('enterprise gold refinement is limited to screen presentation',()=>{
@@ -4036,3 +4036,44 @@ test('staff-only assignment is independent of project manager even when all empl
 test('explicitly unassigned employees cannot fall back to project ownership',async()=>{const {employeeManagerAssignment}=await import('../lib/employee-manager-scope.mjs');const project={module:'projects',id:'p',company:'مسكن الكيان',data:{manager_email:'owner@example.test'}};const e={module:'employees',company:project.company,data:{project_id:'p',_manager_assignment_excluded:true,_direct_manager_manual:true,extra_fields:{'المدير المباشر':'legacy'}}};assert.equal(employeeManagerAssignment(e,[project]).email,'');assert.equal(employeeManagerAssignment({...e,data:{...e.data,manager_email:'new@example.test'}},[project]).email,'new@example.test');});
 
  test('employee allocation is locked for every different manager, but can be released by its current manager',async()=>{const {employeeAssignmentLocked}=await import('../lib/employee-manager-scope.mjs');assert.equal(employeeAssignmentLocked({email:'one@example.test'},'two@example.test'),true);assert.equal(employeeAssignmentLocked({email:' ONE@example.test '},'one@example.test'),false);assert.equal(employeeAssignmentLocked({email:''},'two@example.test'),false);const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');assert.ok(ui.includes('disabled={disabled||locked}'));assert.ok(ui.includes('disabled={!editable}'));assert.ok(erp.includes('edit.assigned&&employeeAssignmentLocked(a,email)'));assert.ok(erp.includes('_direct_manager_manual:true,_manager_assignment_excluded:true'));});
+
+test('employee register and permissions use the same effective manager in assignment, transfer and release',async()=>{
+ const {employeeManagerAssignment,managerRegisterIncludes,employeeAssignmentLocked}=await import('../lib/employee-manager-scope.mjs');
+ const company='مسكن الكيان',project={id:'p-sync',module:'projects',company,data:{manager_email:'a@example.test',manager_name:'المدير الأول'}};
+ const a={email:'a@example.test',companies:'*',projects:'*'},b={email:'b@example.test',companies:'*',projects:'*'};
+ const directory={id:'b-dir',module:'project_managers',company,data:{email:b.email,name:'المدير الثاني'}};
+ const records=[project,directory];
+ const employee={id:'e-sync',module:'employees',company,data:{project_id:project.id,manager:'المدير الأول',manager_email:a.email,extra_fields:{'المدير المباشر':'اسم سابق'}}};
+ const delegated={...employee,data:{...employee.data,delegated_manager_email:b.email}};
+ const assigned={...employee,data:{...employee.data,manager:'المدير الثاني',manager_email:b.email,supervisor_account:b.email,direct_manager_id:directory.id,_direct_manager_manual:true}};
+ const released={...employee,data:{...employee.data,manager:'',manager_email:'',supervisor_account:'',direct_manager_id:'',_manager_assignment_excluded:true,_direct_manager_manual:true}};
+ for(const row of [delegated,assigned]){
+  const effective=employeeManagerAssignment(row,records);
+  assert.equal(employeeRegisterValue(row,'manager',records),'المدير الثاني');
+  assert.equal(employeeRegisterValue(row,'supervisor_account',records),b.email);
+  assert.equal(managerRegisterIncludes(a,row,effective),false);
+  assert.equal(managerRegisterIncludes(b,row,effective),true);
+  assert.equal(employeeAssignmentLocked(effective,a.email),true);
+ }
+ assert.equal(employeeRegisterValue(released,'manager',records),'');
+ assert.equal(employeeRegisterValue(released,'supervisor_account',records),'');
+ assert.equal(employeeManagerAssignment(released,records).email,'');
+ assert.equal(employeeRegisterValue(employee,'manager',records),'المدير الأول');
+ assert.equal(employeeRegisterValue(employee,'project_manager_name',records),'المدير الأول');
+ assert.equal(employeeRegisterValue({...employee,data:{project_id:project.id}},'manager',records),'المدير الأول');
+});
+test('both manager assignment views refresh canonical records, and direct release synchronizes only pending approvals',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ const action=erp.slice(erp.indexOf("if(body.action==='set_employee_direct_manager')"),erp.indexOf("if(body.action==='delete_project')"));
+ assert.ok(action.includes("['selected','project','unassigned'].includes(mode)"));
+ assert.ok(action.includes('delete updated.delegated_manager_email'));
+ assert.ok(action.includes('updated._manager_assignment_excluded=true'));
+ assert.ok(action.includes('pendingManagerUpdates(db,[{record:old,data:updated}],now,mutation)'));
+ assert.ok(action.includes('return await db.transaction(async()=>{'));
+ assert.ok(erp.includes("status IN ('draft','project_manager')"));
+ assert.ok(ui.includes('maskan:employee-manager-changed'));
+ assert.ok(ui.includes('assignmentModalOpen.current=Boolean(memberEdit)'));
+ assert.ok(ui.includes('const syncTimer=setInterval(recheck,5000);'));
+ assert.ok(ui.includes("direct_manager_mode:choice==='__project__'?'project':choice==='__unassigned__'?'unassigned':'selected'"));
+});

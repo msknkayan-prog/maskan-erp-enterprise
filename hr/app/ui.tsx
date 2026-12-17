@@ -218,7 +218,7 @@ function ManagerEmployeePicker({records,member,members=[],disabled=false,onAssig
  const candidates=roster.filter(({row,assignment:a})=>{
   if(!scopeIncludes(companies,a.company,canonicalCompany))return false;
   if(supervisionOnly)return a.validProject&&scopeIncludes(projects,row.data.project_id);
-  if(view==='all')return a.validProject;
+  if(view==='all')return a.validProject||a.email===email;
   if(view==='team')return managerRegisterIncludes(account,row,a);
   if(view==='available')return canDelegateEmployee(account,row,a)&&a.source!=='delegated';
   return a.source==='unresolved'||a.source==='unassigned'||!a.validProject;
@@ -287,16 +287,18 @@ function ManagerEmployeePicker({records,member,members=[],disabled=false,onAssig
 function EmployeeDirectManagerCell({employee,rows,managers,disabled,onSave}){
  const [editing,setEditing]=useState(false);
  const [selected,setSelected]=useState('__project__');
- const currentKey=managers.find(m=>normalizeManagerName(m.name)===normalizeManagerName(employee.data?.manager))?.key;
+ const assignment=employeeManagerAssignment(employee,rows);
+ const currentKey=managers.find(m=>assignment.email&&m.email===assignment.email)?.key||managers.find(m=>normalizeManagerName(m.name)===normalizeManagerName(assignment.directName))?.key;
+ const currentChoice=employee.data?._manager_assignment_excluded&&!assignment.email?'__unassigned__':(!employee.data?._direct_manager_manual&&assignment.source!=='delegated')?'__project__':currentKey||(employee.data?._direct_manager_manual?'__unavailable__':'__project__');
  const display=employeeRegisterValue(employee,'manager',rows)||'غير محدد';
  return <div className="employee-direct-manager" style={{display:'flex',flexDirection:'row',alignItems:'center',flexWrap:'nowrap',gap:7,minWidth:'max-content',whiteSpace:'nowrap'}}>
-  {!editing?<><strong>{display}</strong>{employee.data?._direct_manager_manual&&<small>تعيين مستقل</small>}{!disabled&&<button type="button" aria-label={'تغيير المدير المباشر للموظف '+(employee.data?.name||'')} onClick={()=>{setSelected(employee.data?._direct_manager_manual?currentKey||'__project__':'__project__');setEditing(true)}}>تغيير المدير</button>}</>:
+  {!editing?<><strong>{display}</strong>{employee.data?._direct_manager_manual&&<small>تعيين مستقل</small>}{!disabled&&<button type="button" aria-label={'تغيير المدير المباشر للموظف '+(employee.data?.name||'')} onClick={()=>{setSelected(currentChoice);setEditing(true)}}>تغيير المدير</button>}</>:
   <><select aria-label={'اختيار المدير المباشر للموظف '+(employee.data?.name||'')} value={selected} onChange={e=>setSelected(e.target.value)} disabled={disabled}>
-   <option value="__project__">تلقائيًا حسب مدير المشروع</option>
+   <option value="__project__">تلقائيًا حسب مدير المشروع</option><option value="__unassigned__">بدون تخصيص مدير</option>
    {managers.map(m=><option value={m.key} key={m.key}>{m.name}{m.hasLogin?' ✓':''}</option>)}
-   {selected!=='__project__'&&!managers.some(m=>m.key===selected)&&<option value={selected} disabled>المدير السابق غير متاح</option>}
+   {!['__project__','__unassigned__'].includes(selected)&&!managers.some(m=>m.key===selected)&&<option value={selected} disabled>المدير السابق غير متاح</option>}
   </select>
-  <div className="row-actions"><button type="button" className="primary" disabled={disabled||selected!=='__project__'&&!managers.some(m=>m.key===selected)} onClick={async()=>{const ok=await onSave(employee,selected);if(ok)setEditing(false)}}>حفظ</button><button type="button" disabled={disabled} onClick={()=>setEditing(false)}>إلغاء</button></div>
+  <div className="row-actions"><button type="button" className="primary" disabled={disabled||!['__project__','__unassigned__'].includes(selected)&&!managers.some(m=>m.key===selected)} onClick={async()=>{const ok=await onSave(employee,selected);if(ok)setEditing(false)}}>حفظ</button><button type="button" disabled={disabled} onClick={()=>setEditing(false)}>إلغاء</button></div>
   <small>تظهر الأسماء المعتمدة حتى دون حساب دخول؛ علامة ✓ تعني وجود حساب مدير نشط. صلاحية اعتماد الطلبات مستقلة عن هذا الاختيار.</small></>}
  </div>;
 }
@@ -428,10 +430,12 @@ const scopeEmployees=useMemo(()=>projectEmployeeIndex(module==='members'?rows:[]
 const employeeManagerOptions=useMemo(()=>Object.fromEntries(companies.map(c=>[c,employeeDirectManagerOptions(rows,members,c)])),[rows,members]);
 const notify=t=>{setToast(t);setTimeout(()=>setToast(''),4500)};
 const refreshGeneration=useRef(0),lastBackgroundRefresh=useRef(0);
-const syncBusy=useRef(false),syncPaused=useRef(false),foregroundBusy=useRef(false);
+const syncBusy=useRef(false),syncPaused=useRef(false),foregroundBusy=useRef(false),assignmentModalOpen=useRef(false);
+assignmentModalOpen.current=Boolean(memberEdit);
+const assignmentModule=useRef(module);assignmentModule.current=module;
 const [lastSync,setLastSync]=useState(null),[syncWarning,setSyncWarning]=useState(false);
 const viewingEmployee=Boolean(module==='employees'&&employeeReadOnly&&edit?.id&&!edit.profileOnly&&!edit.assignmentOnly);
-syncPaused.current=Boolean((edit&&!viewingEmployee)||saving||memberEdit||memberBusy||memberFormOpen||managerSetup||managerSetupBusy||payrollEdit||cycleEdit||openingForm||schedulePanel||linkedFinance||importRows||newHire||repairRequest||passwordResetDialog);
+syncPaused.current=Boolean((edit&&!viewingEmployee)||saving||memberBusy||memberFormOpen||managerSetup||managerSetupBusy||payrollEdit||cycleEdit||openingForm||schedulePanel||linkedFinance||importRows||newHire||repairRequest||passwordResetDialog);
 // A record opened for reading follows the latest server projection for this account.
 useEffect(()=>{
  if(!viewingEmployee)return;
@@ -456,7 +460,7 @@ async function refresh(background=false){
   let payrollSyncFailed=false;
   if(['admin','administrative_assistant','projects_director'].includes(d.user.role)
     &&['salary_data:view','payroll:view','payroll_batches:view','payroll:edit','cost_changes:edit'].every(key=>{const [m,p]=key.split(':');return permission(d.user,m,p);})
-    &&!syncPaused.current){
+    &&!syncPaused.current&&!assignmentModalOpen.current){
     let reload=false;
     for(const batch of calendarBatches(d.rows)){
       if(generation!==refreshGeneration.current||syncPaused.current)break;
@@ -475,6 +479,11 @@ async function refresh(background=false){
   }
   if(background&&(syncPaused.current||document.visibilityState!=='visible'))return;
   if(generation!==refreshGeneration.current)return;
+  // Refresh login choices alongside the canonical employee record; never overwrite unsaved account fields.
+  if(['employees','members'].includes(assignmentModule.current)&&['admin','hr','projects_director'].includes(d.user.role)){
+   try{const response=await fetch('/api/erp?module='+(d.user.role==='admin'?'members':'project_manager_choices'),{cache:'no-store'});const latest=await response.json();if(response.ok&&Array.isArray(latest.rows)&&generation===refreshGeneration.current)setMembers(latest.rows);else payrollSyncFailed=true;}catch{payrollSyncFailed=true;}
+  }
+  if(generation!==refreshGeneration.current||(background&&syncPaused.current))return;
   setRows(d.rows);setUser(d.user);setLastSync(new Date().toISOString());setSyncWarning(payrollSyncFailed);return d.rows;
  }catch(e){if(generation===refreshGeneration.current){if(background)setSyncWarning(true);else setError(e.message)}}
  finally{if(background)syncBusy.current=false;else{foregroundBusy.current=false;if(generation===refreshGeneration.current)setLoading(false)}}
@@ -482,10 +491,12 @@ async function refresh(background=false){
 useEffect(()=>{
  refresh();
  const recheck=()=>{if(document.visibilityState!=='visible'||syncPaused.current||syncBusy.current||foregroundBusy.current)return;const now=Date.now();if(now-lastBackgroundRefresh.current<2500)return;lastBackgroundRefresh.current=now;refresh(true)};
- const syncTimer=setInterval(recheck,10000);
+ const syncTimer=setInterval(recheck,5000);
+ const onManagerSync=e=>{if(e.key==='maskan:employee-manager-changed'){lastBackgroundRefresh.current=0;recheck()}};
+ window.addEventListener('storage',onManagerSync);
  window.addEventListener('focus',recheck);
  document.addEventListener('visibilitychange',recheck);
- return()=>{clearInterval(syncTimer);window.removeEventListener('focus',recheck);document.removeEventListener('visibilitychange',recheck);refreshGeneration.current++}
+ return()=>{clearInterval(syncTimer);window.removeEventListener('storage',onManagerSync);window.removeEventListener('focus',recheck);document.removeEventListener('visibilitychange',recheck);refreshGeneration.current++}
 },[]);
 useEffect(()=>{const tick=()=>{const date=saudiDate();setToday(previous=>previous===date?previous:date)};const timer=setInterval(tick,60000);window.addEventListener('focus',tick);document.addEventListener('visibilitychange',tick);return()=>{clearInterval(timer);window.removeEventListener('focus',tick);document.removeEventListener('visibilitychange',tick)}},[]);
 useEffect(()=>{setSearch('');setImportRows(null);if(!['leave','advances','warnings','resignations','returns','terminations','leave_dues','settlements','payroll'].includes(module))setLinkedEmployee(null);if(['members','audit','projects','project_managers','employees','appointments'].includes(module)&&((['members','audit'].includes(module)&&user?.role==='admin')||(['projects','project_managers','employees','appointments'].includes(module)&&['admin','hr','projects_director'].includes(user?.role))))fetch('/api/erp?module='+(['projects','project_managers','employees','appointments'].includes(module)?(user?.role==='admin'?'members':'project_manager_choices'):module),{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||'تعذر قراءة صلاحيات المستخدمين');if(!Array.isArray(d.rows))throw Error('تعذر قراءة قائمة المستخدمين');return d}).then(d=>['members','projects','project_managers','employees','appointments'].includes(module)?setMembers(d.rows):setAudit(d.rows)).catch(err=>{setError(err.message);notify(err.message)})},[module]);
@@ -552,7 +563,7 @@ async function saveManagerSetup(e){
 async function saveMemberEdit(e){e.preventDefault();if(!memberEdit)return;if(memberEdit.role!=='admin'&&memberEdit.companyMode==='selected'&&!memberEdit.selectedCompanies.length){notify('حدد شركة واحدة على الأقل أو اختر جميع الشركات');return;}if(memberEdit.role!=='admin'&&memberEdit.projectMode==='selected'&&!memberEdit.selectedProjects.length){notify('حدد مشروعًا واحدًا على الأقل أو اختر جميع المشاريع');return;}setMemberBusy(true);try{
  await post({action:'update_member',original_email:memberEdit.original_email,email:memberEdit.original_email,username:memberEdit.username,contact_email:memberEdit.contact_email,role:memberEdit.role,employee_id:memberEdit.employee_id||null,companies:memberEdit.companyMode==='all'?'*':memberEdit.selectedCompanies,projects:memberEdit.projectMode==='all'?'*':memberEdit.selectedProjects,permissions:memberEditPermissions});
  let linkMessage='';if(memberEdit.username?.trim()&&!members.find(m=>m.email===memberEdit.original_email)?.username){try{const sent=await post({action:'send_password_link',email:memberEdit.email});linkMessage=sent.method==='invitation'?' وتم إرسال دعوة كلمة المرور':' وتم إرسال رابط كلمة المرور'}catch(err){linkMessage='؛ تعذر إرسال رابط كلمة المرور: '+err.message}}const result=await (await fetch('/api/erp?module=members',{cache:'no-store'})).json();if(!Array.isArray(result.rows))throw Error(result.error||'تعذر تحديث القائمة');
- setMembers(result.rows);setMemberEdit(null);setPasswordResetDialog(null);notify('تم حفظ بيانات المستخدم والصلاحيات'+linkMessage);
+ setMembers(result.rows);setMemberEdit(null);setPasswordResetDialog(null);await refresh();notify('تم حفظ بيانات المستخدم والصلاحيات'+linkMessage);
  }catch(err){notify(err.message||'تعذر حفظ الصلاحيات')}finally{setMemberBusy(false)}}
 function openManagerAllocation(m=null){
  if(user?.role!=='admin')return;
@@ -619,7 +630,7 @@ async function scanIntegrity(){
   notify(data.issue_count?'تم الفحص وتوجد '+data.issue_count+' ملاحظة تحتاج مراجعة':'نجح فحص الروابط دون ملاحظات');
  }catch(error){notify(error.message||'تعذر إجراء الفحص')}finally{setIntegrityBusy(false)}
 }
-async function post(body){const r=await fetch('/api/erp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error);return d}
+async function post(body){const r=await fetch('/api/erp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error);if(['set_employee_direct_manager','assign_manager_employees','onboard_project_manager','assign_project_manager','rename_project_manager','update_member'].includes(body.action)||(body.action==='save'&&body.module==='employees')){try{localStorage.setItem('maskan:employee-manager-changed',String(Date.now())+Math.random())}catch{}}return d}
 async function deleteLeaveRequest(row){
  const ref=row.data?.document_no||row.code||row.id.slice(0,8);
  if(!window.confirm('حذف طلب الإجازة رقم '+ref+' من السجل؟ إذا كان معتمدًا فسيعاد احتساب رصيد الإجازة.'))return;
@@ -781,7 +792,7 @@ async function saveEmployeeDirectManager(row,choice){
  if(!['admin','hr'].includes(user?.role)||!permittedWrite(user||{},'employees'))return false;
  setSaving(true);
  try{
-  const result=await post({action:'set_employee_direct_manager',module:'employees',id:row.id,revision:row.revision,direct_manager_mode:choice==='__project__'?'project':'selected',manager_key:choice==='__project__'?'':choice});
+  const result=await post({action:'set_employee_direct_manager',module:'employees',id:row.id,revision:row.revision,direct_manager_mode:choice==='__project__'?'project':choice==='__unassigned__'?'unassigned':'selected',manager_key:choice.startsWith('__')?'':choice});
   await refresh();notify('تم تحديث المدير المباشر للموظف إلى: '+(result.manager_name||'غير محدد'));
   return true;
  }catch(error){notify(error.message||'تعذر حفظ المدير المباشر');return false}
@@ -2783,13 +2794,15 @@ module==='employees'&&f.key==='manager'?<div className="employee-manager-picker"
  const choices=available.filter(m=>!employeeManagerSearch||normalizeSearch([m.name,m.email].join(' ')).includes(normalizeSearch(employeeManagerSearch))||normalizeManagerName(m.name)===normalizeManagerName(edit.data.manager));
  const chosenProject=rows.find(r=>r.module==='projects'&&r.id===edit.data.project_id);
  const projectManagerEmail=String(chosenProject?.data?.manager_email||'').trim().toLowerCase();
- const choice=edit.data._direct_manager_manual?available.find(m=>normalizeManagerName(m.name)===normalizeManagerName(edit.data.manager))?.key||'__project__':'__project__';
+ const assignment=employeeManagerAssignment(edit,rows);
+ const selectedManager=available.find(m=>assignment.email&&m.email===assignment.email)||available.find(m=>normalizeManagerName(m.name)===normalizeManagerName(edit.data.manager));
+ const choice=edit.data._manager_assignment_excluded&&!assignment.email?'__unassigned__':edit.data._direct_manager_manual||assignment.source==='delegated'?selectedManager?.key||'__unavailable__':'__project__';
  return <><select aria-label="اختيار المدير المباشر من قائمة المدراء المعتمدين" value={choice} onChange={e=>{
   const selected=available.find(x=>x.key===e.target.value);
-  const automatic=e.target.value==='__project__';
+  const automatic=e.target.value==='__project__',unassigned=e.target.value==='__unassigned__';
   const email=automatic?projectManagerEmail:selected?.email||'';
-  setEdit({...edit,data:{...edit.data,_direct_manager_manual:!automatic,direct_manager_id:automatic?'':selected?.directory_id||'',manager:automatic?chosenProject?.data.manager_name||'':selected?.name||'',manager_email:email,manager_phone:automatic?chosenProject?.data.manager_phone||'':selected?.phone||'',supervisor_account:email}});
- }}><option value="__project__">تلقائيًا حسب مدير المشروع</option>{choices.map(m=><option value={m.key} key={m.key}>{m.name}{m.hasLogin?' ✓ حساب نشط':''}</option>)}</select>
+  setEdit({...edit,data:{...edit.data,_manager_assignment_excluded:unassigned,delegated_manager_email:'',_direct_manager_manual:!automatic,direct_manager_id:automatic?'':selected?.directory_id||'',manager:automatic?chosenProject?.data.manager_name||'':selected?.name||'',manager_email:email,manager_phone:automatic?chosenProject?.data.manager_phone||'':selected?.phone||'',supervisor_account:email}});
+ }}><option value="__project__">تلقائيًا حسب مدير المشروع</option><option value="__unassigned__">بدون تخصيص مدير</option>{choice==='__unavailable__'&&<option value="__unavailable__" disabled>المدير السابق غير متاح</option>}{choices.map(m=><option value={m.key} key={m.key}>{m.name}{m.hasLogin?' ✓ حساب نشط':''}</option>)}</select>
  <small>المدراء المتاحون: {available.length}؛ تظهر الأسماء المعتمدة سابقًا حتى دون حساب دخول. تعيين الاسم لا يمنح صلاحية اعتماد الطلبات.</small>
  </>})()}
  </div>:

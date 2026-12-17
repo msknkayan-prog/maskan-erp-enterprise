@@ -86,13 +86,15 @@ async function resolveEmployeeDirectManager(db:any,company:string,emailValue:str
 }
 async function availableEmployeeDirectManagers(db:any,company:string){
  const records=(await db.prepare("SELECT id,module,company,data FROM records WHERE module IN ('projects','employees','project_managers')").all()).results.map(parse);
- const members=(await db.prepare("SELECT email,username,role,is_active,companies FROM members WHERE role IN ('project_manager','admin','hr') AND is_active=true").all()).results;
+ const members=(await db.prepare("SELECT email,username,role,is_active,companies FROM members WHERE role IN ('project_manager','admin','hr','projects_director') AND is_active=true").all()).results;
  return employeeDirectManagerOptions(records,members,company);
 }
 function setEmployeeDirectManager(data:any,manager:any,manual:boolean){
  data.manager=manager.name;data.manager_email=manager.email;data.manager_phone=manager.phone;
  data.direct_manager_id=manager.directory_id;data.supervisor_account=manager.email;
  data._direct_manager_manual=manual;
+ delete data._manager_assignment_excluded;
+ delete data._selected_project_manager;
 }
 export async function identity(){const u=currentUser();if(!u)throw Error('401');const row=await env.DB.prepare('SELECT * FROM members WHERE email=?').bind(u.email.toLowerCase()).first();if(!row||row.is_active===false)throw Error('403');return {...u,...row};}
 const parse=(r:any)=>({...r,data:JSON.parse(r.data)});
@@ -107,7 +109,7 @@ export async function GET(req:Request){try{const u=await identity();const db=env
 if(mod==='drafting_access')return json({actor:u.userId});
 if(mod==='suspension_drafting'){if(!permittedWrite(u,'work_suspensions'))throw Error('403');return json({allowed:true});}if(!permission(u,'salary_data','view')&&mod==='record_history')throw Error('403');if(mod==='audit'){if(u.role!=='admin')throw Error('403');return json({rows:(await db.prepare('SELECT * FROM audit ORDER BY at DESC LIMIT 100').all()).results});}if(mod==='record_history'){const all=(await db.prepare('SELECT * FROM records').all()).results.map(parse);const row=all.find((r:any)=>r.id===query.get('id'));if(!row||!permittedRead(u,row.module)||!visible(u,row,all)||(row.module==='payroll_batches'&&!permittedRead(u,'payroll')))throw Error('403');const current=(await db.prepare('SELECT * FROM audit WHERE record_id=? ORDER BY at').bind(row.id).all()).results.map((r:any)=>({at:r.at,actor:r.actor,action:r.action,details:u.role==='project_manager'&&row.module==='payroll_batches'?'{}':r.details,source:'cloud'}));const old=row.data._legacy;if(old){const archive=(await db.prepare('SELECT table_name,payload FROM legacy WHERE source=?').bind(old.source).all()).results.map((r:any)=>({...r,payload:JSON.parse(r.payload)}));const users=Object.fromEntries(archive.filter((r:any)=>r.table_name==='users').map((r:any)=>[r.payload.id,r.payload.display_name]));for(const item of archive){const r=item.payload;let match=item.table_name==='approval_events'&&((old.table==='leave_requests'&&r.leave_request_id===old.id)||(old.table==='advance_requests'&&r.advance_request_id===old.id))||item.table_name==='resignation_events'&&old.table==='resignation_requests'&&r.resignation_id===old.id;if(match)current.push({at:r.decided_at,actor:users[r.actor_user_id]||'مستخدم مرحّل',action:r.decision,details:JSON.stringify({step:r.step,note:r.note}),source:'python'});}}return json({rows:current.sort((a:any,b:any)=>String(a.at).localeCompare(String(b.at)))});}if(mod==='project_manager_choices'){
  if(!['admin','hr','projects_director'].includes(u.role))throw Error('403');
- const result=(await db.prepare("SELECT email,username,contact_email,role,is_active,companies FROM members WHERE is_active=true AND role IN ('project_manager','admin','hr')").all()).results.filter((m:any)=>isAuthorizedProjectManagerAccount(m,magdiProjectManagerName));
+ const result=(await db.prepare("SELECT email,username,contact_email,role,is_active,companies FROM members WHERE is_active=true AND role IN ('project_manager','admin','hr','projects_director')").all()).results.filter((m:any)=>isAuthorizedProjectManagerAccount(m,magdiProjectManagerName));
  return json({rows:result.filter((m:any)=>{
   const userScope=u.companies==='*'||!u.companies?null:(()=>{try{return JSON.parse(u.companies)}catch{return []}})();
   const managerScope=m.companies==='*'||!m.companies?null:(()=>{try{return JSON.parse(m.companies)}catch{return []}})();
@@ -959,7 +961,7 @@ if(body.action==='record_opening_advance_repayment'){
   const original=JSON.parse(old.data||'{}');
   if(original._archived||original._deleted)throw Error('لا يمكن تعديل مدير موظف مؤرشف أو محذوف');
   const mode=String(body.direct_manager_mode||'');
-  if(!['selected','project'].includes(mode))throw Error('اختر مديرًا مباشرًا أو ارجع إلى مدير المشروع');
+  if(!['selected','project','unassigned'].includes(mode))throw Error('اختر مديرًا مباشرًا أو ارجع إلى مدير المشروع');
   let resolved:any={email:'',name:'',phone:'',directory_id:''};
   if(mode==='selected'){
    const key=String(body.manager_key||'').trim();
@@ -968,7 +970,7 @@ if(body.action==='record_opening_advance_repayment'){
    const match=options.find(m=>m.key===key||(email&&m.email===email));
    if(!match)throw Error('المدير المباشر غير موجود ضمن المدراء المسجلين؛ حدّث القائمة');
    resolved=match;
-  }else if(original.project_id){
+  }else if(mode==='project'&&original.project_id){
    const project=await db.prepare("SELECT company,data FROM records WHERE id=? AND module='projects'").bind(original.project_id).first<any>();
    if(!project)throw Error('مشروع الموظف غير مسجل');
    const projectData=JSON.parse(project.data||'{}');
@@ -976,15 +978,20 @@ if(body.action==='record_opening_advance_repayment'){
    resolved=await resolveEmployeeDirectManager(db,canonicalCompany(original.working_company||old.company),String(projectData.manager_email||''),String(projectData.manager_name||''),false);
   }
   const updated={...original};setEmployeeDirectManager(updated,resolved,mode==='selected');
-  if(String(original.delegated_manager_email||'').trim().toLowerCase()!==resolved.email)delete updated.delegated_manager_email;
+  delete updated.delegated_manager_email;
+  if(mode==='unassigned'){updated._direct_manager_manual=true;updated._manager_assignment_excluded=true;}
+  return await db.transaction(async()=>{
+  const managerUpdates=await pendingManagerUpdates(db,[{record:old,data:updated}],now,mutation);
   const result=await db.batch([
    db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='employees' AND revision=?")
     .bind(JSON.stringify(updated),now,mutation,old.id,old.revision),
+   ...managerUpdates,
    db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)')
     .bind(crypto.randomUUID(),u.email,old.id,'employee_direct_manager_updated',now,JSON.stringify({company:old.company,employee_id:old.id,previous_name:original.manager||'',next_name:resolved.name,previous_email:original.manager_email||'',next_email:resolved.email,manual:mode==='selected'}),old.id,mutation)
   ]);
-  if(result[0]?.meta?.changes!==1)throw Error('تغير الموظف أثناء الحفظ؛ حدّث السجل وأعد المحاولة');
+  if(result.slice(0,1+managerUpdates.length).some((entry:any)=>entry?.meta?.changes!==1))throw Error('تغير الموظف أثناء الحفظ؛ حدّث السجل وأعد المحاولة');
   return json({ok:true,manager_name:resolved.name,manager_email:resolved.email,mode});
+  });
  }
  if(body.action==='delete_project'){
  if(!permission(u,mod,body.action==='restore_employee'?'edit':'delete'))throw Error('403');
@@ -1499,6 +1506,7 @@ if(mod==='employees'&&old&&previous?.opening_leave_confirmed==='yes'&&!Object.pr
 if(mod==='employees'&&typeof body.data?._direct_manager_manual==='boolean'){
  data._direct_manager_manual=body.data._direct_manager_manual;
  if(data._direct_manager_manual)data.manager_email=String(body.data.manager_email||'').trim().toLowerCase();
+ if(typeof body.data._manager_assignment_excluded==='boolean')data._manager_assignment_excluded=body.data._manager_assignment_excluded&&data._direct_manager_manual&&!data.manager_email&&!String(data.manager||'').trim();
 }
 if(mod==='projects'&&old)data.code=String(previous.code||old.code||'');
 if(mod==='projects'&&old&&String(data.manager_email||'').trim().toLowerCase()!==String(previous.manager_email||'').trim().toLowerCase())throw Error('احفظ تعيين مدير المشروع من نافذة المشروع باستخدام إجراء الربط المعتمد');
@@ -1574,14 +1582,18 @@ if(mod==='employees'){
   &&String(previous?.manager||'')===String(data.manager||'')
   &&String(previous?.manager_email||'').trim().toLowerCase()===String(data.manager_email||'').trim().toLowerCase()
   &&String(previous?.direct_manager_id||'')===String(data.direct_manager_id||'')
-  &&Boolean(previous?._direct_manager_manual)===Boolean(data._direct_manager_manual));
+  &&Boolean(previous?._direct_manager_manual)===Boolean(data._direct_manager_manual)
+  &&Boolean(previous?._manager_assignment_excluded)===Boolean(data._manager_assignment_excluded)
+  &&(!Object.hasOwn(body.data||{},'delegated_manager_email')||String(previous?.delegated_manager_email||'')===String(body.data.delegated_manager_email||'')));
  if(managerAssignmentUnchanged){
-  for(const key of ['manager','manager_email','direct_manager_id','_direct_manager_manual','delegated_manager_email']){
+  for(const key of ['manager','manager_email','manager_phone','supervisor_account','direct_manager_id','_direct_manager_manual','_manager_assignment_excluded','_selected_project_manager','delegated_manager_email']){
    if(Object.prototype.hasOwnProperty.call(previous,key))data[key]=previous[key];
   }
+ }else if(data._manager_assignment_excluded&&data._direct_manager_manual&&!data.manager_email&&!String(data.manager||'').trim()){
+  setEmployeeDirectManager(data,{email:'',name:'',phone:'',directory_id:''},true);data._manager_assignment_excluded=true;
  }else if(data._direct_manager_manual){
   const choices=await availableEmployeeDirectManagers(db,canonicalCompany(data.working_company||body.company));
-  resolved=choices.find(m=>normalizeManagerName(m.name)===normalizeManagerName(data.manager));
+  resolved=choices.find(m=>m.email&&m.email===String(data.manager_email||'').trim().toLowerCase())||choices.find(m=>normalizeManagerName(m.name)===normalizeManagerName(data.manager));
   if(!resolved)throw Error('المدير المباشر المحدد غير مسجل ضمن قائمة المدراء؛ أعد اختياره');
  }else if(data.project_id){
   resolved=await resolveEmployeeDirectManager(db,canonicalCompany(data.working_company||body.company),projectOwnerEmail,projectOwnerName,false);
@@ -1593,7 +1605,7 @@ if(mod==='employees'){
   data._direct_manager_manual=true;
  }
  // Delegation is written only by the manager-assignment action.
- if(old&&!transferringEmployee&&!changingProject&&previous?.delegated_manager_email)data.delegated_manager_email=previous.delegated_manager_email;
+ if(old&&managerAssignmentUnchanged&&!transferringEmployee&&!changingProject&&previous?.delegated_manager_email)data.delegated_manager_email=previous.delegated_manager_email;
  else delete data.delegated_manager_email;
  if(parts!==undefined)data.cost_allocations=parts.length?await validatedProjectAllocation(db,parts,data.project_id,canonicalCompany(data.working_company||body.company),null,data):[];
  if(resolved){
@@ -1897,4 +1909,7 @@ const stmt=old
   ?db.prepare(employeeInsertSql).bind(id,body.company,JSON.stringify(data),u.email,now,now,mutation)
   :db.prepare('INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
     .bind(id,mod,body.company,code,JSON.stringify(data),mod==='returns'?'completed':'draft',1,u.email,now,now,mutation);
-const result=await db.batch([...returnSyncUpdates,stmt,...linkedPayrollUpdates,db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,id,old?'update':'create',now,JSON.stringify({module:mod,company:body.company,leave_id:mod==='returns'?data.leave_id:undefined,actual_return:mod==='returns'?data.actual_return:undefined,return_payroll_sync:mod==='returns'?returnPayrollSync:undefined,salary_changed:salaryFieldsChanged,synced_payroll_count:synchronizedMonths.length,...(transferringEmployee?{transfer_from:old.company,transfer_to:body.company,historical_records_preserved:true,linked_account_review_required:linkedAccount}:{})}),id,mutation)]);if(returnSyncUpdates.some((_:any,i:number)=>!result[i]?.meta?.changes)||!result[returnSyncUpdates.length]?.meta?.changes||linkedPayrollUpdates.some((_:any,i:number)=>i%2===0&&!result[returnSyncUpdates.length+1+i]?.meta?.changes))throw Error('تغير سجل الإجازة أو المباشرة أثناء الحفظ؛ حدّث الصفحة وأعد المحاولة');return json({ok:true,id,...(mod==='employees'&&!old?{employee_code:result[0]?.results?.[0]?.code}:{}),payroll_synced:synchronizedMonths.length,return_payroll_sync:mod==='returns'?returnPayrollSync:undefined,company_transferred:transferringEmployee,linked_account_review_required:linkedAccount});}catch(e:any){return json({error:['401','403'].includes(e.message)?'غير مصرح':e.constraint_name==='hr_personal_day_employee_year' || e.message?.includes('hr_personal_day_employee_year')?'يوجد طلب يوم شخصي لهذا الموظف في السنة الميلادية المحددة':e.message?.includes('UNIQUE')?'الرقم أو السجل موجود مسبقًا':e.message||'تعذر الحفظ'},['401','403'].includes(e.message)?Number(e.message):400);}}
+const result=await db.transaction(async()=>{
+ const managerFieldsChanged=mod==='employees'&&old&&['manager','manager_email','manager_phone','direct_manager_id','delegated_manager_email','_manager_assignment_excluded'].some(k=>String(previous?.[k]??'')!==String(data[k]??''));
+ const managerUpdates=managerFieldsChanged?await pendingManagerUpdates(db,[{record:old,data}],now,mutation):[];
+ const result=await db.batch([...returnSyncUpdates,stmt,...linkedPayrollUpdates,...managerUpdates,db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,id,old?'update':'create',now,JSON.stringify({module:mod,company:body.company,leave_id:mod==='returns'?data.leave_id:undefined,actual_return:mod==='returns'?data.actual_return:undefined,return_payroll_sync:mod==='returns'?returnPayrollSync:undefined,salary_changed:salaryFieldsChanged,synced_payroll_count:synchronizedMonths.length,...(transferringEmployee?{transfer_from:old.company,transfer_to:body.company,historical_records_preserved:true,linked_account_review_required:linkedAccount}:{})}),id,mutation)]);if(returnSyncUpdates.some((_:any,i:number)=>!result[i]?.meta?.changes)||!result[returnSyncUpdates.length]?.meta?.changes||linkedPayrollUpdates.some((_:any,i:number)=>i%2===0&&!result[returnSyncUpdates.length+1+i]?.meta?.changes)||managerUpdates.some((_:any,i:number)=>result[returnSyncUpdates.length+1+linkedPayrollUpdates.length+i]?.meta?.changes!==1))throw Error('تغير سجل الموظف أو المعاملة أثناء الحفظ؛ حدّث الصفحة وأعد المحاولة');return result;});return json({ok:true,id,...(mod==='employees'&&!old?{employee_code:result[0]?.results?.[0]?.code}:{}),payroll_synced:synchronizedMonths.length,return_payroll_sync:mod==='returns'?returnPayrollSync:undefined,company_transferred:transferringEmployee,linked_account_review_required:linkedAccount});}catch(e:any){return json({error:['401','403'].includes(e.message)?'غير مصرح':e.constraint_name==='hr_personal_day_employee_year' || e.message?.includes('hr_personal_day_employee_year')?'يوجد طلب يوم شخصي لهذا الموظف في السنة الميلادية المحددة':e.message?.includes('UNIQUE')?'الرقم أو السجل موجود مسبقًا':e.message||'تعذر الحفظ'},['401','403'].includes(e.message)?Number(e.message):400);}}

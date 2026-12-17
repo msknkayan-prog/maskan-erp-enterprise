@@ -1,3 +1,4 @@
+import {employeeManagerAssignment} from './employee-manager-scope.mjs';
 import {annualLeave,leaveAccrualAsOf,leaveEntitlement,leaveBalanceCharge,nextContractExpiry,serviceDuration,companyDisplayName} from './modules.mjs';
 export const employeeRegisterFields = [
  ['working_company','الشركة التي يعمل بها'],['code','الرقم الوظيفي'],['name','اسم الموظف'],['sponsorship','حالة الكفالة'],['manager','المدير المباشر'],['project_code','رمز المشروع'],['project_manager_name','اسم مدير المشروع'],
@@ -24,6 +25,18 @@ export function employeeRegisterValue(row,key,rows){
  const annual=leaves.filter(item=>item.data.balance_deducted??(!item.data.leave_type||item.data.leave_type==='annual'));
  const used=annual.reduce((total,item)=>total+leaveBalanceCharge(item.data,data.leave_restart_date),0);
  if(key==='working_company')return companyDisplayName(data.working_company||row.company);
+ if(key==='manager'||key==='supervisor_account'){
+  const a=employeeManagerAssignment(row,rows);
+  if(data._manager_assignment_excluded&&!a.email)return '';
+  if(key==='supervisor_account')return a.email||'';
+  if(a.email){
+   const directory=rows.find(item=>item.module==='project_managers'&&!item.data?._deleted&&!item.data?._archived&&String(item.data?.email||'').trim().toLowerCase()===a.email&&item.company===a.company);
+   const managed=rows.find(item=>item.module==='projects'&&!item.data?._deleted&&!item.data?._archived&&String(item.data?.manager_email||'').trim().toLowerCase()===a.email&&item.company===a.company);
+   if(a.source==='delegated')return directory?.data?.name||managed?.data?.manager_name||a.email;
+   return directory?.data?.name||(a.source==='project'?a.project?.data?.manager_name:a.directName)||managed?.data?.manager_name||a.email;
+  }
+  if(a.directName)return a.directName;
+ }
  if(key==='project_code'){
   const code=String(project?.data.code||data.project_number||data.project_code||data.extra_fields?.['رقم المشروع']||'').trim();
   return /^\d+$/.test(code)?code:'';
