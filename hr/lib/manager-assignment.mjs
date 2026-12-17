@@ -47,3 +47,28 @@ export function pendingManagerAllocation(selections,saved){
   return [{...selection,employees}];
  });
 }
+
+// Whole-project transfer is a separate, reversible draft action. Returning to
+// employee-only mode restores the choices made before the bulk transfer.
+export function setProjectTransferMode(state,projectId,enabled,employeeIds=[],savedIds=[]){
+ const previous={...(state.staffBeforeTransfer||{})};
+ const active=(state.transferProjects||[]).includes(projectId);
+ const selected=state.employeeSelections?.[projectId]||[];
+ if(enabled&&!active)previous[projectId]=[...selected];
+ const next=enabled?[...new Set(employeeIds)]:active?[...(previous[projectId]||savedIds)]:[...selected];
+ if(!enabled)delete previous[projectId];
+ return {...state,transferProjects:enabled?[...new Set([...(state.transferProjects||[]),projectId])]:(state.transferProjects||[]).filter(id=>id!==projectId),employeeSelections:{...(state.employeeSelections||{}),[projectId]:next},staffBeforeTransfer:previous};
+}
+
+// A confirmed individual transfer must never leave behind a queued whole-
+// project transfer or its bulk-selected staff. Keep other projects untouched.
+export function reconcileIndependentTransfer(state,projectId,employeeId,targetEmail,records=[]){
+ const saved=savedManagerAllocation(records,state.email);
+ const next=setProjectTransferMode(state,projectId,false,[],saved.employeeSelections[projectId]||[]);
+ const selected=(next.employeeSelections[projectId]||[]).filter(id=>id!==employeeId);
+ const targetIsCurrent=normalizedEmail(targetEmail)===normalizedEmail(state.email);
+ if(targetIsCurrent)selected.push(employeeId);
+ const owned=records.some(p=>p.module==='projects'&&p.id===projectId&&normalizedEmail(p.data?.manager_email)===normalizedEmail(state.email));
+ const ids=targetIsCurrent?[...new Set([...next.ids,projectId])]:!selected.length&&!owned?next.ids.filter(id=>id!==projectId):next.ids;
+ return {...next,ids,employeeSelections:{...next.employeeSelections,[projectId]:selected}};
+}
