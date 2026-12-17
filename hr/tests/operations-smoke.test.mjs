@@ -1029,7 +1029,7 @@ test('project editor supports searchable company and name and displays ownership
  assert.match(ui,/project-name-entry/);
  assert.match(ui,/إضافة مشروع جديد/);
  assert.match(ui,/aria-label="مدير المشروع الحالي" readOnly/);
- assert.match(ui,/members\.filter\(m=>\(m\.role==='project_manager'\|\|isAhmedDirectorAccount\(m\)\|\|isMagdiGeneralManagerAccount\(m\)\)/);
+ assert.match(ui,/members\.filter\(m=>\(m\.role==='project_manager'\|\|isRegisteredDirectorAccount\(m\)\|\|isMagdiGeneralManagerAccount\(m\)\)/);
  assert.match(ui,/const isAhmedDirectorAccount=m=>m\?\.is_active!==false&&m\?\.role==='projects_director'&&m\?\.email===/);
  assert.match(ui,/module==='projects'&&f\.key==='code'/);
  assert.match(ui,/يُولّد تلقائيًا عند الحفظ/);
@@ -2128,7 +2128,7 @@ test('project manager directory records remain internal and assignment lives in 
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  assert.doesNotMatch(erp,/SELECT [^\n]*display_name[^\n]* FROM members/);
- assert.match(erp,/SELECT email,role,is_active,companies,username FROM members WHERE lower\(email\)=\?/);
+ assert.match(erp,/SELECT email,role,is_active,companies,username,employee_id FROM members WHERE lower\(email\)=\?/);
  assert.match(erp,/member\.username\|\|data\.email/);
  assert.match(ui,/allowed\.filter\(k=>modules\[k\]\.group===g&&!\['project_managers','repayments','leave_dues','returns'\]\.includes\(k\)\)/);
  assert.match(ui,/k==='projects'&&module==='project_customers'/);

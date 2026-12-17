@@ -82,7 +82,10 @@ async function resolveEmployeeDirectManager(db:any,company:string,emailValue:str
   const data=JSON.parse(r.data||'{}');return !data._deleted&&String(data.email||'').trim().toLowerCase()===email;
  });
  const details=directory?JSON.parse(directory.data||'{}'):{};
- return {email,name:isMagdiGeneralManagerAccount(account,fallbackName)?magdiProjectManagerName:String(details.name||fallbackName||account.username||email),phone:String(details.phone||''),directory_id:directory?.id||''};
+ const linked=account.employee_id?await db.prepare("SELECT data FROM records WHERE id=? AND module='employees'").bind(account.employee_id).first<any>():null;
+ const linkedData=linked?JSON.parse(linked.data||'{}'):null;
+ const canonicalName=linkedData&&!linkedData._deleted&&!linkedData._archived?String(linkedData.name||''):'';
+ return {email,name:canonicalName||(isMagdiGeneralManagerAccount(account,fallbackName)?magdiProjectManagerName:String(details.name||fallbackName||account.username||email)),phone:String(details.phone||''),directory_id:directory?.id||''};
 }
 async function availableEmployeeDirectManagers(db:any,company:string){
  const records=(await db.prepare("SELECT id,module,company,data FROM records WHERE module IN ('projects','employees','project_managers')").all()).results.map(parse);
@@ -194,6 +197,7 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
   if(r.module==='project_managers'&&d.email&&managerLabel(d.email))next.name=managerLabel(d.email);
   if(r.module==='projects'&&d.manager_email&&managerLabel(d.manager_email))next.manager_name=managerLabel(d.manager_email);
   if(r.module==='employees'&&Object.prototype.hasOwnProperty.call(d,'project_id')){const raw:any=rawById.get(r.id);const assignment=employeeManagerAssignment(raw,all);const name=managerLabel(assignment.email);if(name)next.manager=name;}
+  if(d.direct_manager&&typeof d.direct_manager==='object'&&managerLabel(d.direct_manager.email))next.direct_manager={...d.direct_manager,name:managerLabel(d.direct_manager.email)};
   if(projectName)next.project_name=projectName;
   if(costName)next.cost_project_name=costName;
   if(Array.isArray(d.cost_allocations))next.cost_allocations=d.cost_allocations.map((part:any)=>{const name=labelFor(part?.project_id);return name?{...part,project_name:name}:part});
