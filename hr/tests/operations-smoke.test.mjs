@@ -4232,3 +4232,23 @@ test('unified manager label and associated cost projects do not grant access to 
  assert.equal(managerRegisterIncludes(b,e,employeeManagerAssignment(e,records)),true);
  assert.equal(projects[0].data.manager_email,a.email);
 });
+
+test('canonical reporting code groups existing centres without changing cost allocation or counting a split worker twice',async()=>{
+ const {unifiedProjectCode,summarizeUnifiedCosts,employeeProjectChoices}=await import('../lib/project-groups.mjs');
+ const {employeeRegisterValue}=await import('../lib/employee-register.mjs');
+ const {projectRegisterValue}=await import('../lib/project-register.mjs');
+ const a={id:'a',module:'projects',company:'A',data:{name:'مشروع',code:'1042',_project_group_id:'g',_project_group_code:'1003'}};
+ const b={...a,id:'b',company:'B',data:{...a.data,code:'1043'}};
+ const c={...a,id:'c',data:{name:'مشروع',code:'1044'}};
+ const e={id:'e',module:'employees',company:'A',data:{project_id:'a'}};
+ assert.equal(employeeRegisterValue(e,'project_code',[a]),'1003');
+ assert.equal(projectRegisterValue(b,'code',[b]),'1003');
+ assert.equal(unifiedProjectCode(b),'1003');
+ assert.equal(employeeProjectChoices([a],e,'1003').found.length,1);
+ const items=[{project_id:'a',company:'A',employee_ids:['e'],net:10.11,gross:12,bank:5,remaining:5.11},{project_id:'b',company:'B',employee_ids:['e','f'],net:20.22,gross:25,bank:10,remaining:10.22},{project_id:'c',company:'A',employee_ids:['x'],net:9,gross:10,bank:2,remaining:7}];
+ const totals=summarizeUnifiedCosts(items,[a,b,c]);
+ assert.equal(totals.length,2);
+ assert.deepEqual(totals.find(r=>r.code==='1003'),{key:'group:g',company:'',project_id:'a',code:'1003',name:'مشروع',count:2,net:30.33,gross:37,bank:15,remaining:15.33});
+ assert.equal(summarizeUnifiedCosts(items,[a,b,c],true).length,3);
+ assert.equal(a.data.code,'1042');assert.equal(b.data.code,'1043');
+});

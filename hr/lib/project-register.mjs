@@ -1,3 +1,4 @@
+import {unifiedProjectCode} from './project-groups.mjs';
 import {employeeRegisterValue} from './employee-register.mjs';
 
 // Each project column has one distinct key; salary is derived from personnel,
@@ -25,8 +26,7 @@ export function projectActiveEmployees(project,records=[]){
 export function projectRegisterValue(project,key,records=[]){
  const data=project.data||{};
  if(key==='code'){
-  const code=String(data.code||project.code||'').trim();
-  return /^\d+$/.test(code)?code:'';
+  return unifiedProjectCode(project);
  }
  if(key==='manager_name'){
   if(String(data.manager_name||'').trim())return String(data.manager_name).trim();

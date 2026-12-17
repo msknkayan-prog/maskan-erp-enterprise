@@ -1,3 +1,4 @@
+import {unifiedProjectCode} from './project-groups.mjs';
 import {employeeProjectCompanyMatches} from './employee-project-company.mjs';
 import {employeeManagerAssignment} from './employee-manager-scope.mjs';
 import {annualLeave,leaveAccrualAsOf,leaveEntitlement,leaveBalanceCharge,nextContractExpiry,serviceDuration,companyDisplayName} from './modules.mjs';
@@ -46,7 +47,7 @@ export function employeeRegisterValue(row,key,rows){
   if(key==='manager'&&!data._manager_assignment_excluded&&!data._direct_manager_manual&&!project?.data?.manager_email&&project?.data?.manager_name)return project.data.manager_name;
  }
  if(key==='project_code'){
-  const code=String(project?.data.code||data.project_number||data.project_code||data.extra_fields?.['رقم المشروع']||'').trim();
+  const code=String(unifiedProjectCode(project)||data.project_number||data.project_code||data.extra_fields?.['رقم المشروع']||'').trim();
   return /^\d+$/.test(code)?code:'';
  }
  if(key==='project_manager_name')return employeeRegisterValue(row,'manager',rows)||'';
