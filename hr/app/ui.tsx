@@ -38,7 +38,7 @@ const jobTitleChoices=records=>[...new Set([...standardJobTitles,...records.filt
 const money=n=>Number(n||0).toLocaleString('ar-SA',{maximumFractionDigits:2});
 const payrollWholeMoney=n=>(Math.round(Number(n||0)*100)/100).toLocaleString('ar-SA',{minimumFractionDigits:0,maximumFractionDigits:0});
 // Build metadata reflects the actually deployed commit; no manually maintained V counter.
-import {groupedProjectOptions as groupApprovedProjects} from '../lib/project-groups.mjs';
+import {groupedProjectOptions as groupApprovedProjects,employeeProjectChoices} from '../lib/project-groups.mjs';
 import {releaseVersion} from '../lib/release-version.mjs';
 const buildVersion=releaseVersion;
 const buildCommit=(process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA||'').slice(0,8);
@@ -831,6 +831,7 @@ async function deleteProjectManager(row){
  if(!window.confirm('تأكيد إضافة الموظف إلى '+edit.company+' بسجل وظيفي وراتب مستقلين دون نقل أو حذف سجله من '+edit.dual_source_company+'؟'))return;
  }
  if(module==='employees'){
+ if(!edit.data.project_id&&edit.data.project_name)return notify('اختر رمز المشروع من قائمة مشاريع شركة العمل قبل الحفظ');
  if(edit.data.cost_allocations?.length&&(!edit.data.project_id||!validProjectAllocation(edit.data.cost_allocations))){notify('حدد المشروع الأساسي ومشاريع مختلفة بنسب موجبة مجموعها 100%');return;}
  if(edit.data.probation_start&&edit.data.probation_end&&employeeProbationDays(edit.data.probation_start,edit.data.probation_end)===null){notify('راجع تاريخ بداية ونهاية فترة التجربة');return;}
  const salary=Number(edit.data.salary||0),bank=Number(edit.data.bank_amount||0);
@@ -912,16 +913,15 @@ function openProjectAssignment(row,employeeDraft=null){
 function renderProjectAssignment(){return (<div style={{display:'grid',gap:8}}>
  <input type="search" placeholder="ابحث باسم المشروع أو رقمه أو الشركة" aria-label="فلتر المشاريع حسب الاسم" value={employeeProjectSearch} onChange={e=>setEmployeeProjectSearch(e.target.value)} autoComplete="off"/>
  {(()=>{const projects=rows.filter(r=>r.module==='projects'&&!r.data?._deleted&&!r.data?._archived).sort((a,b)=>String(a.company).localeCompare(String(b.company),'ar')||String(a.data?.name||'').localeCompare(String(b.data?.name||''),'ar'));
- const available=projects.filter(r=>!edit.assignmentOnly||(employeeProjectCompanyMatches(r.company,r.data._shared_companies,edit.company,edit.data.working_company)&&!(user.role==='project_manager'&&r.id!==edit.data.project_id&&String(r.data.manager_email||'').toLowerCase()!==String(user.email||'').toLowerCase())));
- const found=available.filter(r=>!employeeProjectSearch.trim()||normalizeSearch([r.data.name,r.data.reference,r.data.project_number,r.data.code,r.code,r.data.address,r.company,companyDisplayName(r.company)].join(' ')).includes(normalizeSearch(employeeProjectSearch.trim()))).sort((a,b)=>String(a.data?.name||'').localeCompare(String(b.data?.name||''),'ar')||String(a.data?.code||a.code||'').localeCompare(String(b.data?.code||b.code||'')));
+ const {available,found}=employeeProjectChoices(projects,edit,employeeProjectSearch,user);
  const workCompany=canonicalCompany(edit.data.working_company||edit.company);
- const chosen=projects.find(r=>r.id===edit.data.project_id);
+ const chosen=available.find(r=>r.id===edit.data.project_id);
  return <>
- <small>اختر المشروع من السجل المركزي باسمه ورمزه وشركته؛ البحث لا يحفظ اسمًا يدويًا.</small>
- {chosen?<div style={{fontSize:12,padding:8,background:'#f9f4e8',borderRadius:6}}>المشروع المحدد: <b>{chosen.data.name||chosen.data.reference||chosen.id.slice(0,8)} · {chosen.data.code||chosen.code} · {companyDisplayName(chosen.company)}</b></div>:<small role="status">{edit.data.project_name?'الاسم السابق: '+edit.data.project_name+' — اختر سجل المشروع الصحيح من القائمة.':'اختر المشروع من القائمة.'}</small>}
- <div role="listbox" aria-label="نتائج البحث عن المشاريع" style={{maxHeight:190,overflowY:'auto',border:'1px solid #d5b978',borderRadius:8,padding:4}}>
- {groupedProjectOptions(found).map(group=><section key={group.key} style={{padding:'4px 0'}}><strong>{group.name}</strong>{group.projects.map(r=>{return <button type="button" role="option" aria-selected={edit.data.project_id===r.id} key={r.id} onClick={()=>{const email=String(r.data.manager_email||'').trim().toLowerCase();const manager=rows.find(x=>x.module==='project_managers'&&canonicalCompany(x.company)===canonicalCompany(r.company)&&String(x.data.email||'').trim().toLowerCase()===email);setEdit({...edit,data:{...edit.data,delegated_manager_email:edit.assignmentOnly||edit.data.project_id===r.id?edit.data.delegated_manager_email:'',project_id:r.id,project_name:r.data.name||'',_direct_manager_manual:false,direct_manager_id:manager?.id||'',manager:manager?.data.name||r.data.manager_name||'',manager_email:email,manager_phone:manager?.data.phone||r.data.manager_phone||'',supervisor_account:email}});setEmployeeProjectSearch('')}} style={{display:'block',width:'100%',textAlign:'right',padding:'9px 12px',borderRadius:6,border:edit.data.project_id===r.id?'1px solid #b38e3d':'1px solid transparent',background:edit.data.project_id===r.id?'#f5edda':'transparent',cursor:'pointer'}}>الرمز {r.data.code||r.code||'—'} · {companyDisplayName(r.company)}</button>})}</section>)}
- {found.length===0&&<p style={{padding:'10px',margin:0,fontSize:12}}>{projects.length===0?'لا توجد مشاريع متاحة ضمن صلاحياتك؛ راجع سجل المشاريع.':'لا توجد نتائج مطابقة، حاول كتابة جزء من اسم المشروع.'}</p>}
+ <small>مشاريع شركة العمل: {companyDisplayName(workCompany)}. اختر رمز المشروع الصحيح؛ تعديل الاسم من نافذة المشاريع والتكاليف.</small>
+ {chosen?<div style={{fontSize:12,padding:8,background:'#f9f4e8',borderRadius:6}}>تم اختيار المشروع: <b>{chosen.data.name||chosen.data.reference||chosen.id.slice(0,8)} · {chosen.data.code||chosen.code} · {companyDisplayName(chosen.company)}</b><small style={{display:'block'}}>المدير: {chosen.data.manager_name||'غير محدد'}</small></div>:<small role="status">{edit.data.project_name?'الاسم السابق: '+edit.data.project_name+' — اختر سجل المشروع الصحيح من القائمة.':'اختر المشروع من القائمة.'}</small>}
+ <div role="listbox" aria-label="نتائج البحث عن المشاريع" style={{maxHeight:310,overflowY:'auto',border:'1px solid #d5b978',borderRadius:8,padding:4}}>
+ {groupedProjectOptions(found).map(group=><section key={group.key} style={{padding:'4px 0'}}><strong>{group.name}</strong>{group.projects.map(r=>{return <button type="button" role="option" aria-selected={edit.data.project_id===r.id} key={r.id} onClick={()=>{const email=String(r.data.manager_email||'').trim().toLowerCase();const manager=rows.find(x=>x.module==='project_managers'&&canonicalCompany(x.company)===canonicalCompany(r.company)&&String(x.data.email||'').trim().toLowerCase()===email);setEdit({...edit,data:{...edit.data,delegated_manager_email:edit.assignmentOnly||edit.data.project_id===r.id?edit.data.delegated_manager_email:'',project_id:r.id,project_name:r.data.name||'',_direct_manager_manual:false,direct_manager_id:manager?.id||'',manager:manager?.data.name||r.data.manager_name||'',manager_email:email,manager_phone:manager?.data.phone||r.data.manager_phone||'',supervisor_account:email}});}} style={{display:'block',width:'100%',textAlign:'right',padding:'9px 12px',borderRadius:6,border:edit.data.project_id===r.id?'1px solid #b38e3d':'1px solid transparent',background:edit.data.project_id===r.id?'#f5edda':'transparent',cursor:'pointer'}}><strong>{edit.data.project_id===r.id?'✓ تم الاختيار':'اختيار المشروع'} · الرمز {r.data.code||r.code||'—'}</strong><small style={{display:'block'}}>{companyDisplayName(r.company)} · مدير المشروع: {r.data.manager_name||'غير محدد'}</small></button>})}</section>)}
+ {found.length===0&&<p style={{padding:'10px',margin:0,fontSize:12}}>{projects.length===0?'لا توجد مشاريع متاحة ضمن صلاحياتك؛ راجع سجل المشاريع.':'لا توجد نتائج مطابقة ضمن شركة العمل؛ امسح البحث أو راجع شركة العمل.'}</p>}
  </div>
  <small role="status">{'المشاريع المطابقة: '+found.length+' من '+available.length}</small>
  {(edit.assignmentOnly||permission(user||{},'salary_data','view'))&&(()=>{
@@ -937,10 +937,11 @@ function renderProjectAssignment(){return (<div style={{display:'grid',gap:8}}>
    </div>)}
    {parts.length>0&&<p role="status">مجموع النسب {money(parts.reduce((n,p)=>n+Number(p.percent||0),0))}% من 100%</p>}
    {edit.assignmentOnly&&!options.length&&<small role="status">{chosen?'لا يوجد مشروع تكلفة متاح لشركة العمل ضمن نطاق المدير المسؤول.':'اختر المشروع الأساسي أولًا.'}</small>}
-   <button type="button" disabled={parts.length>=Math.min(100,options.length)} onClick={()=>update([...parts,{project_id:parts.length?'':options.find(r=>r.id===edit.data.project_id)?.id||'',percent:parts.length?'':100}])}>{parts.length?'إضافة مشروع':'تخصيص مشاريع التكلفة'}</button>
+   <button type="button" disabled={!chosen||parts.length>=Math.min(100,options.length)} onClick={()=>update([...parts,{project_id:parts.length?'':options.find(r=>r.id===edit.data.project_id)?.id||'',percent:parts.length?'':100}])}>{parts.length?'إضافة مشروع':'تخصيص مشاريع التكلفة'}</button>
   </fieldset>;
  })()}
  {employeeProjectSearch&&<button type="button" onClick={()=>setEmployeeProjectSearch('')}>مسح بحث المشاريع</button>}
+ {!edit.assignmentOnly&&!employeeReadOnly&&chosen&&<button type="submit" className="primary" disabled={saving}>حفظ سجل الموظف وتخصيص المشروع</button>}
  </>;
  })()}</div>);}
  async function saveManagerProjects(){
@@ -978,7 +979,7 @@ async function saveManagerProfile(event){
  catch(error){setFormError(error.message||'تعذر حفظ بيانات الموظف');}
  finally{setSaving(false);}
 }
-function openEmployee(row,readOnly=true){setEmployeeProjectSearch('');setEmployeeReadOnly(readOnly);setEdit({...row,data:{...row.data}})}
+function openEmployee(row,readOnly=true){setEmployeeProjectSearch(!row.data?.project_id?row.data?.project_name||'':'');setEmployeeReadOnly(readOnly);setEdit({...row,data:{...row.data}})}
 function cloneEmployeeToSecondCompany(row){
  if(!permittedWrite(user||{},'employees')||!['admin','hr'].includes(user?.role)){notify('إضافة موظف إلى شركة ثانية تتطلب صلاحية المدير أو شؤون الموظفين');return;}
  const current=rows.find(r=>r.module==='employees'&&r.id===row.id)||row;

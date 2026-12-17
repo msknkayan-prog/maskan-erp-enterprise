@@ -1002,7 +1002,7 @@ test('employee project selection filters names and references and clearly handle
  assert.match(ui,/فلتر المشاريع حسب الاسم/);
  assert.match(ui,/نتائج البحث عن المشاريع/);
  assert.match(ui,/r\.module==='projects'&&!r\.data\?\._archived&&!r\.data\?\._deleted&&\(r\.company===edit\.company/);
- assert.match(ui,/r.data.project_number,r.data.code,r.code,r.data.address/);
+ assert.match(readFileSync(new URL('../lib/project-groups.mjs',import.meta.url),'utf8'),/d.project_number,d.code,p.code,d.address/);
  assert.match(ui,/لا توجد مشاريع متاحة ضمن صلاحياتك/);
  assert.match(ui,/const projects=rows\.filter\(r=>r\.module==='projects'&&!r\.data\?\._deleted&&!r\.data\?\._archived\)/);
  assert.match(ui,/project-name-entry/);
@@ -1018,8 +1018,8 @@ test('project filter provides clickable immediate search results and retains cor
  assert.match(ui,/role="option" aria-selected=\{edit\.data\.project_id===r\.id\}/);
  assert.match(ui,/project_id:r\.id,project_name:r\.data\.name\|\|'',_direct_manager_manual:false,direct_manager_id:manager\?\.id\|\|''/);
  assert.match(ui,/r\.company===edit\.company/);
- assert.match(ui,/r\.data\.project_number/);
- assert.match(ui,/المشروع المحدد:/);
+ assert.match(readFileSync(new URL('../lib/project-groups.mjs',import.meta.url),'utf8'),/d\.project_number/);
+ assert.match(ui,/تم اختيار المشروع:/);
 });
 
 test('project editor supports searchable company and name and displays ownership read-only',()=>{
@@ -4201,4 +4201,17 @@ test('direct manager save accepts old normalized name key as well as canonical a
  assert.equal(resolveDirectManagerChoice(options,'name:unknown'),null);
  const inactive=employeeDirectManagerOptions([], [{...member,is_active:false}],company);
  assert.equal(resolveDirectManagerChoice(inactive,legacy,member.email),null);
+});
+
+test('employee project selector filters by working company and finds reversed legacy names without merging financial IDs',async()=>{
+ const {employeeProjectChoices,groupedProjectOptions}=await import('../lib/project-groups.mjs');
+ const p=(id,company,code)=>({id,module:'projects',company,data:{name:'جوهرة الرمز – الإسكان',code,_project_group_id:'g'}});
+ const projects=[p('x','رياح الاعمار','1003'),p('y','شركة احواض الطاقة','1019'),p('a','مسكن الكيان','1042'),p('b','مسكن الكيان','1043')];
+ const employee={company:'شركة احواض الطاقة',data:{working_company:'مسكن الكيان',project_name:'الإسكان جوهرة الرمز'}};
+ const {available,found}=employeeProjectChoices(projects,employee,employee.data.project_name,{role:'admin'});
+ assert.equal(available.length,2);
+ assert.deepEqual(found.map(p=>p.id),['a','b']);
+ assert.equal(groupedProjectOptions(found).length,1);
+ assert.deepEqual(employeeProjectChoices(projects,employee,'١٠٤٣',{role:'admin'}).found.map(p=>p.id),['b']);
+ const inactive={...projects[2],data:{...projects[2].data,_archived:true}};assert.deepEqual(employeeProjectChoices([inactive,projects[3]],employee,'جو',{role:'admin'}).found.map(p=>p.id),['b']);
 });
