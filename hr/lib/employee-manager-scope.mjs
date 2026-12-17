@@ -44,6 +44,11 @@ export function employeeManagerAssignment(employee,records){
  return {email,source,project,validProject,company,directName};
 }
 
+// Individual allocation is exclusive, independently of the project owner.
+export function employeeAssignmentLocked(assignment,targetEmail){
+ const target=account(targetEmail),owner=account(assignment?.email);
+ return Boolean(owner&&owner!==target);
+}
 export function employeeRequestManager(assignment,snapshotEmail){
  if(assignment.source==='project'&&assignment.email!==account(snapshotEmail))return '';
  return assignment.email;

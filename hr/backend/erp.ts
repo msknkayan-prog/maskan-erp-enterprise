@@ -1,4 +1,4 @@
-import {employeeManagerAssignment,employeeRequestManager} from '../lib/employee-manager-scope.mjs';
+import {employeeManagerAssignment,employeeAssignmentLocked,employeeRequestManager} from '../lib/employee-manager-scope.mjs';
 import {missingPaidLeavePayrollRows,syncSuspensionPayroll} from './payroll-cycle.ts';
 import {payrollAttendanceFromRecords} from '../lib/payroll-month-bridges.mjs';
 import {isFullyPaidLeave} from '../lib/paid-leave.mjs';
@@ -520,6 +520,7 @@ if(body.action==='assign_manager_employees'&&body.assignment_mode==='direct_sele
    if(!row||row.revision!==edit.revision||typeof edit.assigned!=='boolean'||row.data?._deleted||row.data?._archived)throw Error('تغير سجل الموظف؛ حدّث القائمة');
    const a=employeeManagerAssignment(row,records);
    if(!a.validProject||scope&&(!Array.isArray(scope)||!scope.some((co:string)=>canonicalCompany(co)===a.company)))throw Error('شركة عمل الموظف خارج صلاحية المدير');
+   if(edit.assigned&&employeeAssignmentLocked(a,email))throw Error('الموظف مخصص لمدير آخر؛ ألغ تخصيصه لدى المدير الحالي أولًا');
    if(edit.assigned===(a.email===email))continue;
    const data={...row.data};
    delete data.delegated_manager_email;
@@ -528,11 +529,9 @@ if(body.action==='assign_manager_employees'&&body.assignment_mode==='direct_sele
     const directory=records.find((r:any)=>r.module==='project_managers'&&!r.data?._deleted&&!r.data?._archived&&canonicalCompany(r.company)===a.company&&String(r.data?.email||'').toLowerCase()===email);
     Object.assign(data,{manager:directory?.data?.name||manager.username||email,manager_email:email,supervisor_account:email,manager_phone:directory?.data?.phone||'',direct_manager_id:directory?.id||'',_direct_manager_manual:true,_selected_project_manager:true});
    }else{
-    const owner=String(a.project?.data?.manager_email||'').trim().toLowerCase();
-    const fallback=owner&&owner!==email;
-    Object.assign(data,{manager:fallback?a.project.data?.manager_name||'':'',manager_email:fallback?owner:'',supervisor_account:fallback?owner:'',manager_phone:fallback?a.project.data?.manager_phone||'':'',direct_manager_id:'',_direct_manager_manual:!fallback});
+    // Release the employee, not the project: do not silently allocate to a third manager.
+    Object.assign(data,{manager:'',manager_email:'',supervisor_account:'',manager_phone:'',direct_manager_id:'',_direct_manager_manual:true,_manager_assignment_excluded:true});
     delete data._selected_project_manager;
-    if(!fallback)data._manager_assignment_excluded=true;
    }
    changes.push({record:row,data});
   }
@@ -585,6 +584,7 @@ if(body.action==='onboard_project_manager'){
  const linkedEmployees=(await db.prepare("SELECT id,company,data,revision FROM records WHERE module='employees'").all()).results;
  const transferProjectIds=new Set<string>(ids);
  const chosenEmployeeIds=new Set<string>();
+ const assignmentDirectory=[...allProjects.map((p:any)=>({...p,module:'projects',data:JSON.parse(p.data||'{}')})),...(await db.prepare("SELECT id,module,company,data FROM records WHERE module='project_managers'").all()).results.map(parse)];
  if(body.employee_selections!==undefined){
   const selections=body.employee_selections;
   if(!Array.isArray(selections)||selections.length!==ids.length||new Set(selections.map((x:any)=>x?.project_id)).size!==ids.length)throw Error('قائمة اختيار الموظفين غير صالحة');
@@ -598,6 +598,7 @@ if(body.action==='onboard_project_manager'){
    for(const e of selection.employees){
     const row=staff.find((r:any)=>r.id===e?.id);
     if(!row||row.revision!==e.revision||chosenEmployeeIds.has(e.id))throw Error('تغير سجل موظف محدد أو لا ينتمي للمشروع؛ حدّث القائمة');
+    if(selection.mode!=='all'&&employeeAssignmentLocked(employeeManagerAssignment({...row,module:'employees',data:JSON.parse(row.data||'{}')},assignmentDirectory),email))throw Error('الموظف مخصص لمدير آخر؛ ألغ تخصيصه أولًا');
     chosenEmployeeIds.add(e.id);
    }
    if(selection.mode==='all')transferProjectIds.add(project.id);

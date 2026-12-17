@@ -1,7 +1,7 @@
 // @ts-nocheck
 'use client';
 import {installSinglePagePrint} from '../lib/single-page-print.mjs';
-import {employeeManagerAssignment,managerRegisterIncludes,canDelegateEmployee,scopeIncludes} from '../lib/employee-manager-scope.mjs';
+import {employeeManagerAssignment,employeeAssignmentLocked,managerRegisterIncludes,canDelegateEmployee,scopeIncludes} from '../lib/employee-manager-scope.mjs';
 import {employeeProjectCompanyMatches} from '../lib/employee-project-company.mjs';
 import {DraftField,useCommentPrompt} from './draft-field';
 import {draftFacts,draftKindFor,isDraftField} from '../lib/hr-draft.mjs';
@@ -185,19 +185,19 @@ function projectEmployeeIndex(rows,members){
  for(const list of grouped.values())list.sort((a,b)=>a.name.localeCompare(b.name,'ar'));
  return grouped;
 }
-function ProjectScopeLabel({project,employeeIndex,manager,companies}){
+function ProjectScopeLabel({project,employeeIndex,manager,companies,showStaff=true}){
  const employees=(employeeIndex.get(project.id)||[]).filter(e=>!manager||(e.owner===manager&&scopeIncludes(companies,e.company,canonicalCompany))),d=project.data;
  return <span className="scope-project-details"><strong>{d.name||'مشروع بدون اسم'}</strong>
  <small>{project.company} · {d.code||d.project_number||project.code||project.id}</small>
  <small>مدير المشروع: {d.manager_name||d.manager_email||'غير محدد'}</small>
- {employees.length?<span>الموظفون: {employees.map((e,i)=><span key={e.id}>{i?'، ':''}{e.name}{e.code?' ('+e.code+')':''}{e.reviewer&&e.reviewer!==d.manager_name&&e.reviewer!==d.manager_email?' — المسؤول: '+e.reviewer:''}</span>)}</span>:<small>لا يوجد موظف مرتبط بالمشروع كمشروع أساسي</small>}
+ {showStaff&&(employees.length?<span>الموظفون: {employees.map((e,i)=><span key={e.id}>{i?'، ':''}{e.name}{e.code?' ('+e.code+')':''}{e.reviewer&&e.reviewer!==d.manager_name&&e.reviewer!==d.manager_email?' — المسؤول: '+e.reviewer:''}</span>)}</span>:<small>لا يوجد موظف مرتبط بالمشروع كمشروع أساسي</small>)}
  </span>;
 }
 function ProjectStaffAssignment({project,rows,member,disabled,onAssign}){
  const email=String(member.original_email||member.email||'').trim().toLowerCase();
  const scope=member.companyMode==='all'?'*':member.selectedCompanies||[];
  const staff=managerProjectStaff(rows,project).filter(e=>scopeIncludes(scope,canonicalCompany(e.data?.working_company||e.company),canonicalCompany));
- return <div style={{display:'grid',gap:4,padding:'6px 16px',borderInlineStart:'2px solid #d4c29a'}}><small>تخصيص الموظفين لهذا المدير (مستقل عن مدير المشروع)</small>{staff.map(e=>{const a=employeeManagerAssignment(e,rows);const assigned=a.email===email;return <label key={e.id} style={{display:'flex',gap:8,alignItems:'center'}}><input type="checkbox" aria-label={'تخصيص '+(e.data?.name||e.id)} disabled={disabled} checked={assigned} onChange={event=>{const checked=event.target.checked;if(window.confirm((checked?'تخصيص ':'إلغاء تخصيص ')+(e.data?.name||e.code)+' لهذا المدير؟ لن يتغير مدير المشروع.'))onAssign([{id:e.id,revision:e.revision,assigned:checked}])}}/><span>{e.data?.name||e.code} · {e.data?.code||e.code||'—'}<small style={{display:'block'}}>المدير المباشر: {a.directName||a.email||'غير مخصص'}</small></span></label>})}{!staff.length&&<small>لا يوجد موظفون ضمن شركة العمل</small>}</div>;
+ return <div style={{display:'grid',gap:4,padding:'6px 16px',borderInlineStart:'2px solid #d4c29a'}}><small>تخصيص الموظفين لهذا المدير (مستقل عن مدير المشروع)</small>{staff.map(e=>{const a=employeeManagerAssignment(e,rows);const assigned=a.email===email;const locked=employeeAssignmentLocked(a,email);const owner=rows.find(r=>r.module==='project_managers'&&String(r.data?.email||'').trim().toLowerCase()===a.email)?.data?.name||a.directName||a.email;return <label key={e.id} style={{display:'flex',gap:8,alignItems:'center'}}><input type="checkbox" aria-label={'تخصيص '+(e.data?.name||e.id)} disabled={disabled||locked} checked={assigned} onChange={event=>{if(locked)return;const checked=event.target.checked;if(window.confirm((checked?'تخصيص ':'إلغاء تخصيص ')+(e.data?.name||e.code)+' لهذا المدير؟ لن يتغير مدير المشروع.'))onAssign([{id:e.id,revision:e.revision,assigned:checked}])}}/><span><strong>{e.data?.name||e.code}</strong> · {e.data?.code||e.code||'—'}<small style={{display:'block',color:locked?'#875b26':undefined}}>{locked?'مقفل — مخصص لـ '+owner:assigned?'مخصص لهذا المدير':'متاح للتخصيص'}</small></span></label>})}{!staff.length&&<small>لا يوجد موظفون ضمن شركة العمل</small>}</div>;
 }
 function ManagerProjectPicker({projects,employeeIndex,companies,managerEmail,mode,selected,onModeChange,onSelectedChange,disabled=false,member,onStaffAssign}){
  const [query,setQuery]=useState('');
@@ -219,7 +219,7 @@ function ManagerProjectPicker({projects,employeeIndex,companies,managerEmail,mod
  <button type="button" disabled={mode==='all'||!matched.length} onClick={()=>onSelectedChange([...new Set([...selected,...matched.map(p=>p.id)])])}>تحديد النتائج</button>
  <button type="button" disabled={mode==='all'||!matched.length} onClick={()=>onSelectedChange(selected.filter(id=>!matched.some(p=>p.id===id)))}>إلغاء تحديد النتائج</button></div>
  <div className="member-project-list" role="group" aria-label="قائمة مشاريع مدير المشروع">
- {matched.map(p=><div key={p.id}><label className="member-project-option"><input type="checkbox" disabled={mode==='all'} checked={mode==='all'||selected.includes(p.id)} onChange={e=>toggle(p.id,e.target.checked)}/><ProjectScopeLabel project={p} employeeIndex={employeeIndex} companies={companies}/></label>{member&&onStaffAssign&&<ProjectStaffAssignment project={p} rows={projects} member={member} disabled={disabled} onAssign={onStaffAssign}/>}</div>)}
+ {matched.map(p=><div key={p.id}><label className="member-project-option"><input type="checkbox" disabled={mode==='all'} checked={mode==='all'||selected.includes(p.id)} onChange={e=>toggle(p.id,e.target.checked)}/><ProjectScopeLabel project={p} employeeIndex={employeeIndex} companies={companies} showStaff={!member||!onStaffAssign}/></label>{member&&onStaffAssign&&<ProjectStaffAssignment project={p} rows={projects} member={member} disabled={disabled} onAssign={onStaffAssign}/>}</div>)}
  {!matched.length&&<p>لا توجد مشاريع مطابقة. راجع الشركة المختارة أو البحث.</p>}
  </div>
  <small>لتعيين مدير لمشروع، افتح سجل المشاريع.</small>
@@ -269,6 +269,7 @@ function ManagerEmployeePicker({records,member,members=[],disabled=false,onAssig
   return next;
  });
  async function save(){
+  if(!draft.length)return;
   if(await onAssign(draft))setEdits({});
  }
  return <fieldset className="member-project-access manager-employee-scope" dir="rtl" disabled={disabled}>
@@ -290,13 +291,14 @@ function ManagerEmployeePicker({records,member,members=[],disabled=false,onAssig
     <small>مدير المشروع: {items[0].assignment.project?.data?.manager_name||items[0].assignment.project?.data?.manager_email||'غير محدد'}</small>
     {items.sort((a,b)=>String(a.row.data.name||'').localeCompare(String(b.row.data.name||''),'ar')).map(({row,assignment:a})=>{
      const delegated=a.email===email;
-     const editable=!pendingScope&&!!onAssign&&a.validProject;
+     const locked=employeeAssignmentLocked(a,email);
+     const editable=!pendingScope&&!!onAssign&&a.validProject&&!locked;
      return <div className="manager-employee-item" key={row.id}>
       <strong>{row.data.name||row.data.employee_name||'موظف بلا اسم'} · {row.data.code||row.code||'بلا رقم'}</strong>
       <small>{companyDisplayName(a.company)} · {department(row)} · المدير المباشر: {a.directName||'غير محدد'}</small>
       <small>مصدر التبعية: {sourceLabel[a.source]}{a.email?' · '+(identities.get(a.email)||a.email):''}{!a.validProject?' · راجع المشروع الأساسي':''}</small>
       {!supervisionOnly&&view==='missing'&&!pendingScope&&!draft.length&&!a.email&&onLinkDirect&&<button type="button" onClick={()=>onLinkDirect(row)}>تعيين {member.username||member.original_email} مديرًا مباشرًا</button>}
-      {editable&&<label><input type="checkbox" checked={edits[row.id]?.assigned??delegated} onChange={e=>toggle(row,delegated,e.target.checked)}/>تخصيص لهذا المدير</label>}
+      {!!onAssign&&<label><input type="checkbox" disabled={!editable} checked={locked?false:(edits[row.id]?.assigned??delegated)} onChange={e=>{if(editable)toggle(row,delegated,e.target.checked)}}/>{locked?'مقفل — مخصص لمدير آخر':delegated?'مخصص لهذا المدير':'تخصيص لهذا المدير'}</label>}
      </div>;
     })}
    </section>)}
@@ -533,6 +535,7 @@ async function saveManagerSetup(e){
  const selectedProjects=rows.filter(r=>r.module==='projects'&&managerSetup.ids.includes(r.id));
  if(selectedProjects.length!==managerSetup.ids.length||selectedProjects.some(r=>!canSelectManagerProject(r)||r.data?._archived||r.data?._deleted))return notify('أحد المشاريع لم يعد متاحًا؛ أعد الاختيار');
  const employeeSelections=selectedProjects.map(project=>{const staff=managerProjectStaff(rows,project);const checked=new Set(managerSetup.employeeSelections?.[project.id]||[]);const employees=staff.filter(e=>checked.has(e.id)).map(e=>({id:e.id,revision:e.revision}));return {project_id:project.id,mode:managerSetup.transferProjects?.includes(project.id)?'all':'staff',employees};});
+ if(employeeSelections.some(x=>x.mode==='staff'&&x.employees.some(e=>employeeAssignmentLocked(employeeManagerAssignment(rows.find(r=>r.id===e.id),rows),email))))return notify('ألغ تخصيص الموظف من مديره الحالي أولًا');
  if(employeeSelections.some(x=>x.mode==='staff'&&!x.employees.length))return notify('اختر الموظفين المطلوب تخصيصهم، أو اختر نقل إدارة المشروع صراحةً');
  if(employeeSelections.some(x=>x.mode==='all'&&x.employees.length!==managerProjectStaff(rows,selectedProjects.find(p=>p.id===x.project_id)).length))return notify('لنقل إدارة المشروع حدد جميع موظفيه أو ألغ خيار نقل الإدارة');
  const fullCount=employeeSelections.filter(x=>x.mode==='all').length,staffCount=employeeSelections.reduce((n,x)=>n+x.employees.length,0);
@@ -1797,7 +1800,7 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
     <strong style={{fontSize:13}}>المشاريع المختارة: {managerSetup.ids.length} من {eligible.length} متاحة</strong>
     <div style={{display:'flex',gap:6,flexWrap:'wrap'}}>
      <button type="button" disabled={!shownEligible.length} onClick={()=>setManagerSetup(p=>({...p,ids:[...new Set([...p.ids,...shownEligible.map(r=>r.id)])]}))}>تحديد كل المشاريع المعروضة</button>
-     <button type="button" disabled={!managerSetup.ids.length} onClick={()=>setManagerSetup(p=>({...p,employeeSelections:Object.fromEntries(allProjects.filter(r=>p.ids.includes(r.id)).map(r=>[r.id,managerProjectStaff(rows,r).map(e=>e.id)]))}))}>تحديد جميع موظفي المشاريع المختارة</button><button type="button" disabled={!managerSetup.ids.length} onClick={()=>setManagerSetup(p=>({...p,ids:[],employeeSelections:{},transferProjects:[]}))}>إلغاء التحديد</button>
+     <button type="button" disabled={!managerSetup.ids.length} onClick={()=>setManagerSetup(p=>({...p,employeeSelections:Object.fromEntries(allProjects.filter(r=>p.ids.includes(r.id)).map(r=>[r.id,managerProjectStaff(rows,r).filter(e=>p.transferProjects?.includes(r.id)||!employeeAssignmentLocked(employeeManagerAssignment(e,rows),p.email)).map(e=>e.id)]))}))}>تحديد جميع موظفي المشاريع المختارة</button><button type="button" disabled={!managerSetup.ids.length} onClick={()=>setManagerSetup(p=>({...p,ids:[],employeeSelections:{},transferProjects:[]}))}>إلغاء التحديد</button>
     </div>
    </div>
    <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><select aria-label="شركة المشروع" value={managerSetup.projectCompanyFilter||''} onChange={e=>setManagerSetup(p=>({...p,projectCompanyFilter:e.target.value}))}><option value="">جميع الشركات</option>{[...new Set(allProjects.map(r=>r.company))].map(co=><option key={co} value={co}>{companyDisplayName(co)}</option>)}</select><input type="search" aria-label="فلترة مشاريع المدير" placeholder="بحث باسم المشروع أو رمزه" value={managerSetup.projectSearch||''} onChange={e=>setManagerSetup(p=>({...p,projectSearch:e.target.value}))}/></div>
@@ -1807,6 +1810,8 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
      const other=assigned&&assigned!==String(managerSetup.email||'').trim().toLowerCase();
      const employees=managerProjectStaff(rows,r);
      const selectedStaff=managerSetup.employeeSelections?.[r.id]||[];const selectedProject=managerSetup.ids.includes(r.id);
+     const staffLocked=e=>!managerSetup.transferProjects?.includes(r.id)&&employeeAssignmentLocked(employeeManagerAssignment(e,rows),managerSetup.email);
+     const selectableStaff=employees.filter(e=>!staffLocked(e));
      const toggleStaff=(ids,on)=>setManagerSetup(p=>({...p,ids:[...new Set([...p.ids,r.id])],employeeSelections:{...(p.employeeSelections||{}),[r.id]:on?[...new Set([...(p.employeeSelections?.[r.id]||[]),...ids])]: (p.employeeSelections?.[r.id]||[]).filter(id=>!ids.includes(id))}}));
      return <div key={r.id} style={{padding:'8px 9px',border:'1px solid #e8ddc8',borderRadius:7,opacity:isEligible(r)?1:0.6,display:'grid',gap:4}}>
       <label style={{display:'flex',alignItems:'center',gap:9,fontSize:13,cursor:isEligible(r)?'pointer':'not-allowed'}}>
@@ -1814,7 +1819,7 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
        <span style={{flex:1}}><strong>{r.data?.name||r.code}</strong> <small>· {companyDisplayName(r.company)} · {employees.length} موظف · {other?'مدير المشروع مختلف':assigned?'مرتبط بهذا المدير':'متاح للتعيين'}</small></span>
       </label>
       {selectedProject&&<label style={{display:'flex',gap:8,alignItems:'center',paddingInlineStart:20}}><input type="checkbox" checked={!!managerSetup.transferProjects?.includes(r.id)} disabled={managerSetupBusy||!isEligible(r)} onChange={e=>{const checked=e.target.checked;setManagerSetup(p=>({...p,transferProjects:checked?[...new Set([...(p.transferProjects||[]),r.id])]: (p.transferProjects||[]).filter(id=>id!==r.id),employeeSelections:checked?{...(p.employeeSelections||{}),[r.id]:employees.map(e=>e.id)}:p.employeeSelections}))}}/>نقل إدارة المشروع نفسه (اختياري)</label>}
-      {!!employees.length&&<details open={selectedProject||undefined} style={{fontSize:12,paddingInlineStart:25}}><summary style={{cursor:'pointer'}}>عرض أسماء موظفي المشروع ({employees.length}) · المحدد {selectedStaff.length}</summary><div style={{display:'flex',gap:8,flexWrap:'wrap',padding:'6px 0'}}><button type="button" disabled={!isEligible(r)||managerSetupBusy} onClick={()=>toggleStaff(employees.map(e=>e.id),true)}>تحديد جميع الموظفين</button><button type="button" disabled={!selectedStaff.length||managerSetupBusy} onClick={()=>toggleStaff(employees.map(e=>e.id),false)}>إلغاء تحديد الموظفين</button></div><div style={{display:'grid',gap:4}}>{employees.map(e=><label key={e.id} style={{display:'flex',alignItems:'center',gap:8,padding:'5px 8px',background:'#faf7ef',borderRadius:5}}><input type="checkbox" aria-label={'اختيار الموظف '+(e.data?.name||e.id)} disabled={!isEligible(r)||managerSetupBusy} checked={selectedProject&&selectedStaff.includes(e.id)} onChange={event=>toggleStaff([e.id],event.target.checked)}/><span><strong>{e.data?.name||e.data?.code||'غير مسمى'}</strong> · {e.data?.code||e.code||'—'} · {e.data?.job||'—'}<small style={{display:'block'}}>المدير الحالي: {e.data?.manager||'غير محدد'}</small></span></label>)}</div></details>}
+      {!!employees.length&&<details open={selectedProject||undefined} style={{fontSize:12,paddingInlineStart:25}}><summary style={{cursor:'pointer'}}>عرض أسماء موظفي المشروع ({employees.length}) · المحدد {selectedStaff.length}</summary><div style={{display:'flex',gap:8,flexWrap:'wrap',padding:'6px 0'}}><button type="button" disabled={!isEligible(r)||managerSetupBusy} onClick={()=>toggleStaff(selectableStaff.map(e=>e.id),true)}>تحديد جميع الموظفين المتاحين</button><button type="button" disabled={!selectedStaff.length||managerSetupBusy} onClick={()=>toggleStaff(employees.map(e=>e.id),false)}>إلغاء تحديد الموظفين</button></div><div style={{display:'grid',gap:4}}>{employees.map(e=><label key={e.id} style={{display:'flex',alignItems:'center',gap:8,padding:'5px 8px',background:'#faf7ef',borderRadius:5}}><input type="checkbox" aria-label={'اختيار الموظف '+(e.data?.name||e.id)} disabled={!isEligible(r)||managerSetupBusy||staffLocked(e)} checked={!staffLocked(e)&&selectedProject&&selectedStaff.includes(e.id)} onChange={event=>toggleStaff([e.id],event.target.checked)}/><span><strong>{e.data?.name||e.data?.code||'غير مسمى'}</strong> · {e.data?.code||e.code||'—'} · {e.data?.job||'—'}<small style={{display:'block'}}>المدير الحالي: {e.data?.manager||'غير محدد'}{staffLocked(e)?' — مقفل لتخصيصه لمدير آخر':''}</small></span></label>)}</div></details>}
      </div>;
     })}
     {!shown.length&&<small>لا توجد مشاريع مطابقة لبحثك</small>}
@@ -2555,7 +2560,7 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
     try{const result=await post({module:'employees',action:'assign_manager_employees',assignment_mode:'direct_selection',email:memberEdit.original_email,edits});await refresh();notify('تم تحديث تكليف '+result.changed+' موظف');return true}
     catch(error){notify(error.message||'تعذر حفظ تكليف الموظفين');return false}finally{setMemberBusy(false)}
    }}/>}
-   {memberEdit.role!=='project_manager'&&memberEdit.projectMode==='selected'&&<fieldset className="member-scope-picker scope-project-grid"><legend>حدد المشاريع المسموحة</legend>{rows.filter(x=>x.module==='projects'&&(memberEdit.companyMode==='all'||memberEdit.selectedCompanies.includes(x.company))) .map(x=><div key={x.id}><label><input type="checkbox" disabled={memberEdit.role==='admin'} checked={memberEdit.selectedProjects.includes(x.id)} onChange={e=>setMemberEdit(p=>({...p,selectedProjects:e.target.checked?[...p.selectedProjects,x.id]:p.selectedProjects.filter(id=>id!==x.id)}))}/><ProjectScopeLabel project={x} employeeIndex={scopeEmployees}/></label>{memberEdit.role==='projects_director'&&<ProjectStaffAssignment project={x} rows={rows} member={memberEdit} disabled={memberBusy||saving} onAssign={saveIndependentStaff}/>}</div>)}{!rows.some(x=>x.module==='projects')&&<span>لا توجد مشاريع ظاهرة في السجلات.</span>}</fieldset>}
+   {memberEdit.role!=='project_manager'&&memberEdit.projectMode==='selected'&&<fieldset className="member-scope-picker scope-project-grid"><legend>حدد المشاريع المسموحة</legend>{rows.filter(x=>x.module==='projects'&&(memberEdit.companyMode==='all'||memberEdit.selectedCompanies.includes(x.company))) .map(x=><div key={x.id}><label><input type="checkbox" disabled={memberEdit.role==='admin'} checked={memberEdit.selectedProjects.includes(x.id)} onChange={e=>setMemberEdit(p=>({...p,selectedProjects:e.target.checked?[...p.selectedProjects,x.id]:p.selectedProjects.filter(id=>id!==x.id)}))}/><ProjectScopeLabel project={x} employeeIndex={scopeEmployees} showStaff={memberEdit.role!=='projects_director'}/></label>{memberEdit.role==='projects_director'&&<ProjectStaffAssignment project={x} rows={rows} member={memberEdit} disabled={memberBusy||saving} onAssign={saveIndependentStaff}/>}</div>)}{!rows.some(x=>x.module==='projects')&&<span>لا توجد مشاريع ظاهرة في السجلات.</span>}</fieldset>}
   </div>
   {memberEdit.role==='projects_director'&&<ManagerEmployeePicker key={memberEdit.original_email+'-supervision'} records={rows} member={memberEdit} members={members} disabled={memberBusy||saving} supervisionOnly onAssign={saveIndependentStaff}/>}
   {['project_manager','projects_director'].includes(memberEdit.role)&&<fieldset className="member-scope-picker"><legend>مهام مدراء المشاريع</legend><label><input type="checkbox" disabled={memberBusy} checked={memberEditPermissions['manager_employee_profile:edit']!==false} onChange={e=>setMemberEditPermissions(p=>({...p,'manager_employee_profile:edit':e.target.checked}))}/>تعديل البيانات الإدارية للموظفين المخصصين للمدير</label></fieldset>}
