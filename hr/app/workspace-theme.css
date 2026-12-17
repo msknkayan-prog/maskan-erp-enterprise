@@ -240,3 +240,126 @@
 }
 @media screen and (max-width:600px){.review-custom>div {grid-template-columns:1fr}}
 @media screen {.review-blank label.review-manual {display:flex;align-items:center;gap:6px}}
+
+/* Dense screen tables: preserve all values and keep paper/printing unchanged. */
+@media screen and (min-width: 761px) {
+  .app :is(.table-wrap,.cf-table,.payroll-management-list,.dashboard-company-summary,.executive-dashboard) table:not(.record-paper table,.maskan-standard-paper table),
+  .app .members-directory-table,
+  .app .workspace > main table:not(.record-paper table,.maskan-standard-paper table,.cf-certificate table) {
+    table-layout: auto;
+    white-space: normal;
+    border-spacing: 0;
+  }
+  .app :is(.table-wrap,.cf-table,.payroll-management-list,.dashboard-company-summary,.executive-dashboard) table:not(.record-paper table,.maskan-standard-paper table) :is(th,td),
+  .app .members-directory-table :is(th,td),
+  .app .workspace > main table:not(.record-paper table,.maskan-standard-paper table,.cf-certificate table) :is(th,td) {
+    padding: 4px 6px !important;
+    font-size: 12px !important;
+    line-height: 1.35 !important;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    vertical-align: middle;
+    text-align: start;
+  }
+  .app .table-wrap table.employee-register {
+    border-spacing: 0 1px !important;
+  }
+  /* Sticky offsets must equal the sum of the preceding fixed column widths. */
+  .app .table-wrap .employee-register :is(th,td):nth-child(1) {
+    right: 0; width: 104px; min-width: 104px; max-width: 104px;
+  }
+  .app .table-wrap .employee-register :is(th,td):nth-child(2) {
+    right: 104px; width: 108px; min-width: 108px; max-width: 108px;
+  }
+  .app .table-wrap .employee-register :is(th,td):nth-child(3) {
+    right: 212px; width: 76px; min-width: 76px; max-width: 76px;
+  }
+  .app .table-wrap .employee-register :is(th,td):nth-child(4) {
+    right: 288px; width: 152px; min-width: 152px; max-width: 152px;
+  }
+  .app .table-wrap .employee-register :is(th,td):nth-child(5) {
+    right: 440px; width: 84px; min-width: 84px; max-width: 84px;
+  }
+  .app .table-wrap .employee-register.employee-register-limited :is(th,td):nth-child(2) {
+    right: 104px; width: 76px; min-width: 76px; max-width: 76px;
+  }
+  .app .table-wrap .employee-register.employee-register-limited :is(th,td):nth-child(3) {
+    right: 180px; width: 152px; min-width: 152px; max-width: 152px;
+  }
+  .app .table-wrap .employee-register.employee-register-limited :is(th,td):nth-child(4) {
+    right: 332px; width: 90px; min-width: 90px; max-width: 90px;
+  }
+  .app .table-wrap .employee-register.employee-register-limited :is(th,td):nth-child(5) {
+    right: auto; width: auto; min-width: 0; max-width: none;
+  }
+  .app .table-wrap .employee-register:not(.employee-register-limited) :is(th,td):nth-child(6) {
+    width: 235px; min-width: 200px; max-width: 235px;
+  }
+  .app .table-wrap .employee-register :is(th,td):nth-child(n+7) {
+    max-width: 190px;
+    min-width: 74px;
+  }
+  .app .table-wrap .employee-register .employee-direct-manager {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    min-width: 0 !important;
+    max-width: 100%;
+    width: 100%;
+    white-space: normal !important;
+    gap: 4px !important;
+  }
+  .app .table-wrap .employee-register .employee-direct-manager strong {
+    flex: 1 1 105px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .app .table-wrap .employee-register .employee-direct-manager > small {
+    flex: 1 1 100%;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 11px;
+    line-height: 1.4;
+  }
+  .app .table-wrap .employee-register .employee-direct-manager > select {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 30px;
+    font-size: 12px;
+    padding: 3px 5px;
+  }
+  .app .table-wrap .employee-register .employee-direct-manager > .row-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    min-width: 0;
+    width: auto;
+    gap: 3px;
+  }
+  .app .table-wrap .employee-register .employee-direct-manager button {
+    width: auto;
+    min-width: 0;
+    min-height: 28px;
+    padding: 3px 6px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .app .table-wrap .employee-register .employee-actions-horizontal {
+    flex-wrap: wrap !important;
+    min-width: 0;
+    max-width: 178px;
+  }
+  .app :is(.table-wrap,.cf-table,.payroll-management-list,.members-directory-table) td > .row-actions {
+    min-width: 0;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 3px;
+  }
+  .app :is(.table-wrap,.cf-table,.payroll-management-list,.members-directory-table) td > .row-actions > button {
+    width: auto;
+    min-width: 0;
+    min-height: 28px;
+    padding: 3px 6px;
+    font-size: 11px;
+  }
+}
