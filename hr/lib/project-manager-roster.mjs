@@ -1,13 +1,13 @@
 import {canonicalCompany} from './modules.mjs';
 export const preferredProjectManagers=[
- {id:'mohamed_ahmed',name:'م محمداحمد',aliases:['محمد احمد','محمداحمد']},
- {id:'alhadi',name:'م الهادي الرحيمة',aliases:['الهادي الرحيمة','الهادي الرحمة']},
- {id:'mohamed_yousef',name:'م محمد يوسف',aliases:['محمد يوسف']},
+ {id:'mohamed_ahmed',name:'م محمداحمد',aliases:['محمد احمد','محمداحمد','محمداحمد محمد']},
+ {id:'alhadi',name:'م الهادي الرحيمة',aliases:['الهادي الرحيمة','الهادي الرحمة','الهادى الرحيمه على حمدين']},
+ {id:'mohamed_yousef',name:'م محمد يوسف',aliases:['محمد يوسف','محمد يوسف محمد بدوي']},
  {id:'musab',name:'أ مصعب عبد القيوم',aliases:['مصعب عبد القيوم','مصعب عبدالقيوم']},
- {id:'magdi',name:'م مجدي محجوب',aliases:['مجدي محجوب']},
+ {id:'magdi',name:'م مجدي محجوب',aliases:['مجدي محجوب','مجدي محجوب ابراهيم عثمان']},
  {id:'othman',name:'أ. عثمان محمد أحمد',aliases:['عثمان محمداحمد','عثمان محمد احمد','أ عثمان محمداحمد']},
- {id:'mohamed_ismail',name:'م محمد إسماعيل',aliases:['محمد إسماعيل','محمد اسماعيل','محمداسماعيل']},
- {id:'amjad_fouad',name:'م. أمجد الدعاس',aliases:['أمجد الدعاس','امجد الدعاس','أمجد فؤاد','امجد فؤاد','امجد فواد','أمجد فواد']}
+ {id:'mohamed_ismail',name:'م محمد إسماعيل',aliases:['محمد إسماعيل','محمد اسماعيل','محمداسماعيل','محمد إسماعيل سليمان إسحاق']},
+ {id:'amjad_fouad',name:'م. أمجد الدعاس',aliases:['أمجد الدعاس','امجد الدعاس','أمجد فؤاد','امجد فؤاد','امجد فواد','أمجد فواد','امجد فؤاد محمد راجح']}
 ];
 
 export function normalizeManagerName(value){
@@ -71,6 +71,8 @@ export function employeeDirectManagerOptions(records=[],members=[],company=''){
    if(admin){
     choice.email=magdiGeneralManagerEmail;
     choice.hasLogin=true;
+    const employee=records.find(r=>r.module==='employees'&&r.id===admin.employee_id&&!r.data?._deleted&&!r.data?._archived);
+    if(employee?.data?.name||admin.employee_name)choice.name=employee?.data?.name||admin.employee_name;
     const linked=relevant.find(r=>r.module==='project_managers'&&String(r.data?.email||'').trim().toLowerCase()===magdiGeneralManagerEmail);
     choice.phone=String(linked?.data?.phone||'');
     choice.directory_id=linked?.id||'';
