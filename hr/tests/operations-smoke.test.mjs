@@ -4084,3 +4084,32 @@ test('the unified project register lives only under projects and does not expose
  assert.ok(ui.includes("['projects','project_customers'].includes(module)"));
  assert.ok(!ui.includes("project_directory"));
 });
+
+test('manager registration is part of projects and opens existing member permissions, without restoring duplicate allocation screens',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.ok(ui.includes('إضافة مدير مشروع من سجل الموظفين'));
+ assert.ok(ui.includes('function ManagerRegistration('));
+ assert.ok(ui.includes("if(user?.role!=='admin'||managerRegistrationBusy)return"));
+ assert.ok(ui.includes('automatic.length>1'));
+ assert.ok(ui.includes("account.role==='employee'&&!window.confirm"));
+ assert.ok(ui.includes("action:'register_project_manager',employee_id:employee.id,email:account.email"));
+ assert.ok(ui.includes("action:'member',register_project_manager:true,employee_id:employee.id"));
+ assert.ok(ui.includes("setManagerRegistrationOpen(false);setModule('members')"));
+});
+test('manager registration validates employee identity, account role and company and never transfers staff or projects',()=>{
+ const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ const registration=erp.slice(erp.indexOf('async function prepareManagerRegistration'),erp.indexOf('async function prepareManagerRegistration')+erp.slice(erp.indexOf('async function prepareManagerRegistration')).indexOf('\n}'));
+ assert.ok(registration.includes("module='employees'"));
+ assert.ok(registration.includes('WHERE employee_id=? AND lower(email)<>?'));
+ assert.ok(registration.includes('employee_id:employeeId'));
+ assert.ok(registration.includes('is_project_manager:true,project_manager_account:email'));
+ assert.ok(!registration.includes("module='projects'"));
+ const action=erp.slice(erp.indexOf("if(body.action==='register_project_manager')"),erp.indexOf("if(body.action==='member')"));
+ assert.ok(action.includes("if(u.role!=='admin')throw Error('403')"));
+ assert.ok(action.includes("!['project_manager','projects_director','employee'].includes(account.role)"));
+ assert.ok(action.includes('body.confirm_promote!==true'));
+ assert.ok(action.includes('account.employee_id!==employeeId'));
+ assert.ok(action.includes('account.companies'));
+ assert.ok(action.includes('db.transaction'));
+ assert.ok(erp.includes('body.register_project_manager===true?await prepareManagerRegistration'));
+});

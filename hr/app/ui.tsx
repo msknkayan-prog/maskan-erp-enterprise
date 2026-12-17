@@ -411,9 +411,76 @@ function SearchableEmployeePicker({items,value,onChange,required=false}) {
  {query.trim()&&<div style={{maxHeight:220,overflowY:'auto',display:'grid',gap:3}}>{matches.length?matches.map(r=><button key={r.id} type="button" style={{textAlign:'right'}} onClick={()=>{onChange(r.id);setQuery('')}}>{r.data.name||r.data.employee_name} · {r.data.code||r.code}</button>):<small>لا توجد نتائج مطابقة</small>}</div>}
  </div>;
 }
+
+function ManagerRegistration({rows,members,initialCompany,busy,onClose,onRegister,onOpenAccount}){
+ const [employeeId,setEmployeeId]=useState(''),[initialKey,setInitialKey]=useState(''),[query,setQuery]=useState(''),[companyFilter,setCompanyFilter]=useState(initialCompany||''),[username,setUsername]=useState(''),[contact,setContact]=useState('');
+ const key=v=>String(v||'').trim().toLowerCase();
+ const staff=rows.filter(r=>r.module==='employees'&&!r.data?._archived&&!r.data?._deleted&&['active','نشط','على رأس العمل','علي راس العمل'].includes(String(r.data?.employment_status||r.data?.employee_status||'').trim())).sort((a,b)=>String(a.data?.name||'').localeCompare(String(b.data?.name||''),'ar'));
+ const dirs=rows.filter(r=>r.module==='project_managers'&&!r.data?._deleted&&!r.data?._archived);
+ const initial=new Map();
+ // One entry per verified account, with named legacy profiles as a starting list.
+ for(const d of dirs){
+  const email=key(d.data?.email),profile=preferredManagerForName(d.data?.name);
+  const id=email?'account:'+email:'name:'+(profile?.id||normalizeManagerName(d.data?.name));
+  if(d.data?.name&&!initial.has(id))initial.set(id,{id,name:profile?.name||d.data.name,email,employeeId:d.data.employee_id||''});
+ }
+ for(const m of members){
+  const email=key(m.email),id='account:'+email;
+  if(!email)continue;
+  const existing=initial.get(id);
+  const employee=staff.find(r=>r.id===m.employee_id);
+  const label=existing?.name||employee?.data?.name||m.display_name||m.username||email;
+  const profile=preferredManagerForName(label);
+  initial.set(id,{id,name:profile?.name||label,email,employeeId:m.employee_id||existing?.employeeId||'',role:m.role,active:m.is_active!==false});
+ }
+ for(const p of preferredProjectManagers){
+  if(![...initial.values()].some(m=>preferredManagerForName(m.name)?.id===p.id))initial.set('name:'+p.id,{id:'name:'+p.id,name:p.name,email:'',employeeId:''});
+ }
+ const choices=[...initial.values()].filter(entry=>entry.email||![...initial.values()].some(other=>other.email&&(entry.employeeId&&entry.employeeId===other.employeeId||normalizeManagerName(entry.name)===normalizeManagerName(other.name)||preferredManagerForName(entry.name)&&preferredManagerForName(entry.name)?.id===preferredManagerForName(other.name)?.id))).sort((a,b)=>a.name.localeCompare(b.name,'ar'));
+ const selectedInitial=initial.get(initialKey);
+ const employee=staff.find(r=>r.id===employeeId);
+ const workCompany=canonicalCompany(employee?.data?.working_company||employee?.company);
+ const employeeEmails=new Set([employee?.data?.email,employee?.data?.project_manager_account,...dirs.filter(d=>d.data?.employee_id===employeeId&&employeeId).map(d=>d.data?.email)].map(key).filter(Boolean));
+ const automatic=employee?members.filter(m=>m.employee_id===employee.id||employeeEmails.has(key(m.email))):[];
+ const selectedAccount=selectedInitial?.email?members.find(m=>key(m.email)===selectedInitial.email):null;
+ const candidate=automatic.length===1?automatic[0]:automatic.length===0?selectedAccount:null;
+ const conflict=automatic.length>1||Boolean(employee&&candidate?.employee_id&&candidate.employee_id!==employee.id)||Boolean(employee&&automatic.length===1&&selectedAccount&&key(automatic[0].email)!==key(selectedAccount.email));
+ const account=candidate||null;
+ const supported=account&&['employee','project_manager','projects_director'].includes(account.role)&&account.is_active!==false;
+ const roleLabel={employee:'موظف',project_manager:'مدير مشروع',projects_director:'إدارة المشاريع',admin:'المدير العام',hr:'شؤون الموظفين',finance:'الإدارة المالية',administrative_assistant:'مساعد الإدارة',procurement:'المشتريات',administrative_manager:'المدير الإداري'};
+ const filtered=staff.filter(r=>(!companyFilter||canonicalCompany(r.data?.working_company||r.company)===canonicalCompany(companyFilter)||r.id===employeeId)&&(!query||payrollSearchNormalize([r.data?.name,r.data?.code,r.code,r.data?.department,r.company,r.data?.working_company].join(' ')).includes(payrollSearchNormalize(query))||r.id===employeeId));
+ const selectEmployee=id=>{setEmployeeId(id);const e=staff.find(r=>r.id===id);setUsername(String(e?.data?.name||'').trim());setContact(String(e?.data?.email||''));};
+ const chooseInitial=id=>{setInitialKey(id);const entry=initial.get(id);const match=entry&&staff.find(r=>r.id===entry.employeeId||entry.email&&key(r.data?.project_manager_account)===entry.email);setCompanyFilter('');setQuery('');selectEmployee(match?.id||'');};
+ async function submit(e){
+  e.preventDefault();
+  if(!employee||conflict||account&&!supported)return;
+  if(account&&account.role==='employee'&&!window.confirm('تأكيد تحويل حساب الموظف الحالي إلى مدير مشروع لشركة '+companyDisplayName(workCompany)+' دون إنشاء حساب جديد؟'))return;
+  if(account&&account.role!=='employee'&&!window.confirm('ربط الموظف بالحساب الحالي دون تغيير صلاحياته أو تخصيصاته؟'))return;
+  const form=new FormData(e.currentTarget);
+  await onRegister({employee,account,username,contact,password:String(form.get('manager_password')||''),confirmation:String(form.get('manager_confirmation')||'')});
+ }
+ return <div className="modal-backdrop" role="presentation"><section className="modal" dir="rtl" role="dialog" aria-modal="true" aria-label="إضافة مدير مشروع من سجل الموظفين" style={{width:'min(96vw,850px)',maxHeight:'90vh',overflowY:'auto',padding:20}}>
+ <div className="modal-head"><div><h2>إضافة مدير مشروع</h2><small>تسجيل المدير وربطه بحساب، ثم تخصيص المشاريع والموظفين من المستخدمون والصلاحيات.</small></div><button type="button" disabled={busy} onClick={onClose} aria-label="إغلاق"><X/></button></div>
+ <form onSubmit={submit} style={{display:'grid',gap:12}}>
+ <label>القائمة المبدئية للأسماء الحالية<select value={initialKey} onChange={e=>chooseInitial(e.target.value)} disabled={busy}><option value="">اختر مديرًا حاليًا أو موظفًا جديدًا</option>{choices.map(m=><option key={m.id} value={m.id}>{m.name}{m.role?' — '+(roleLabel[m.role]||m.role):m.email?' — مدير مسجل':' — اسم مبدئي'}</option>)}</select></label>
+ {selectedInitial&&!employee&&selectedAccount&&<div style={{padding:10,background:'#f8f3e7'}}><b>{selectedInitial.name}</b> · {roleLabel[selectedAccount.role]||selectedAccount.role}<button type="button" disabled={busy} onClick={()=>onOpenAccount(selectedAccount)}>فتح الحساب الحالي في الصلاحيات</button><small style={{display:'block'}}>يمكن اختيار الموظف من السجل لربطه بهذا الحساب إذا كان الدور ملائمًا.</small></div>}
+ <fieldset disabled={busy} style={{display:'grid',gap:8}}><legend>اختيار الموظف المراد تسجيله مديرًا</legend>
+ <div className="form-grid"><label>شركة العمل<select value={companyFilter} onChange={e=>setCompanyFilter(e.target.value)}><option value="">جميع الشركات</option>{[...new Set(staff.map(r=>canonicalCompany(r.data?.working_company||r.company)))].map(co=><option key={co} value={co}>{companyDisplayName(co)}</option>)}</select></label><label>البحث<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="الاسم، الرقم الوظيفي، القسم"/></label></div>
+ <label>الموظف<select required value={employeeId} onChange={e=>selectEmployee(e.target.value)}><option value="">اختر من الموظفين النشطين ({filtered.length})</option>{filtered.map(r=><option key={r.id} value={r.id}>{r.data?.name} · {r.data?.code||r.code||'—'} · {companyDisplayName(r.data?.working_company||r.company)}</option>)}</select></label>
+ </fieldset>
+ {employee&&<div style={{background:'#f8f3e7',padding:10}}><b>{employee.data?.name}</b> · {companyDisplayName(workCompany)} · {employee.data?.job||'—'}</div>}
+ {employee&&conflict&&<p role="alert">يوجد تعارض في ربط الحساب؛ راجع الحساب الحالي قبل التسجيل. لن يُنشأ حساب مكرر.</p>}
+ {employee&&!conflict&&account&&<section style={{padding:10,border:'1px solid #e3d7bc'}}><b>الحساب الموجود: {account.username||account.email}</b><p>{roleLabel[account.role]||account.role} · {account.is_active===false?'غير نشط':'نشط'}</p>{supported?<small>{account.role==='employee'?'سيتم تحويل هذا الحساب إلى مدير مشروع بعد تأكيدك.':'سيُستخدم الحساب نفسه دون تغيير صلاحياته الحالية.'}</small>:<><small>لا يمكن تحويل هذا الدور تلقائيًا. راجع الحساب في الصلاحيات.</small><button type="button" disabled={busy} onClick={()=>onOpenAccount(account)}>فتح الصلاحيات</button></>}</section>}
+ {employee&&!conflict&&!account&&<fieldset disabled={busy} className="form-grid"><legend>إنشاء حساب الدخول الجديد</legend><label>اسم المستخدم<input required minLength={3} maxLength={64} value={username} onChange={e=>setUsername(e.target.value)}/></label><label>بريد التواصل (اختياري)<input type="email" dir="ltr" value={contact} onChange={e=>setContact(e.target.value)}/></label><label>كلمة المرور<input name="manager_password" type="password" autoComplete="new-password" minLength={8} required/></label><label>تأكيد كلمة المرور<input name="manager_confirmation" type="password" autoComplete="new-password" minLength={8} required/></label></fieldset>}
+ <small>لن يُنقل أي موظف أو مشروع عند تسجيل المدير؛ يتم التخصيص من نافذة الصلاحيات، حسب شركة العمل.</small>
+ <div className="row-actions"><button type="submit" className="primary" disabled={busy||!employee||conflict||Boolean(account&&!supported)}>{busy?'جارٍ الحفظ…':account?'ربط الحساب وفتح الصلاحيات':'إنشاء الحساب وفتح الصلاحيات'}</button><button type="button" onClick={onClose} disabled={busy}>إلغاء</button></div>
+ </form></section></div>;
+}
+
 function ERPContent(){
 const [askComment,commentDialog]=useCommentPrompt();
 const [requestNoticeOpen,setRequestNoticeOpen]=useState(false),[integrityReport,setIntegrityReport]=useState(null),[integrityBusy,setIntegrityBusy]=useState(false),[managerSetup,setManagerSetup]=useState(null),[managerSetupBusy,setManagerSetupBusy]=useState(false),[leaveHolidayCandidate,setLeaveHolidayCandidate]=useState(''),[module,setModule]=useState('overview'),[pendingType,setPendingType]=useState(''),[pendingStage,setPendingStage]=useState(''),[pendingSearch,setPendingSearch]=useState(''),[payrollStage,setPayrollStage]=useState('__all__'),[company,setCompany]=useState(''),[payrollCompany,setPayrollCompany]=useState('__all__'),[payrollEdit,setPayrollEdit]=useState(null),[cycleEdit,setCycleEdit]=useState(null),[payrollManageBatchId,setPayrollManageBatchId]=useState(null),[payrollAllOpen,setPayrollAllOpen]=useState(false),[payrollBulkSelected,setPayrollBulkSelected]=useState([]),[advanceBulkSelected,setAdvanceBulkSelected]=useState([]),[advancePaymentSelected,setAdvancePaymentSelected]=useState([]),[advancePaymentProgress,setAdvancePaymentProgress]=useState(null),[payrollAddEmployeeId,setPayrollAddEmployeeId]=useState(''),[payrollEmployeeSearch,setPayrollEmployeeSearch]=useState(''),[payrollListedSearch,setPayrollListedSearch]=useState(''),[payrollMonth,setPayrollMonth]=useState(new Date(Date.now()+3*3600000).toISOString().slice(0,7)),[rows,setRows]=useState([]),[user,setUser]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[search,setSearch]=useState(''),[employeeProjectSearch,setEmployeeProjectSearch]=useState(''),[employeeManagerSearch,setEmployeeManagerSearch]=useState(''),[projectCompanySearch,setProjectCompanySearch]=useState(''),[projectCustomerFilter,setProjectCustomerFilter]=useState(''),[projectManagerSearch,setProjectManagerSearch]=useState(''),[managerRecordSearch,setManagerRecordSearch]=useState(''),[employeeFilterOpen,setEmployeeFilterOpen]=useState(false),[employeeFieldFilters,setEmployeeFieldFilters]=useState({}),[iqamaFilter,setIqamaFilter]=useState(''),[iqamaDay,setIqamaDay]=useState(saudiDate()),[edit,setEdit]=useState(null),[employeeReadOnly,setEmployeeReadOnly]=useState(false),[contractEmployee,setContractEmployee]=useState(null),[showArchivedEmployees,setShowArchivedEmployees]=useState(false),[saving,setSaving]=useState(false),[formError,setFormError]=useState(''),[toast,setToast]=useState(''),[importRows,setImportRows]=useState(null),[members,setMembers]=useState([]),[audit,setAudit]=useState([]),[memberEmail,setMemberEmail]=useState(''),[memberContactEmail,setMemberContactEmail]=useState(''),[memberRole,setMemberRole]=useState('hr'),[memberEmployee,setMemberEmployee]=useState(''),[memberCompany,setMemberCompany]=useState('*'),[memberProject,setMemberProject]=useState('*'),[memberSelectedProjects,setMemberSelectedProjects]=useState([]),[memberPermissions,setMemberPermissions]=useState({}),[memberUsername,setMemberUsername]=useState(''),[memberEdit,setMemberEdit]=useState(null),[memberEditPermissions,setMemberEditPermissions]=useState({}),[memberBusy,setMemberBusy]=useState(false),[linkedEmployee,setLinkedEmployee]=useState(null),[memberSearch,setMemberSearch]=useState(''),[memberRoleFilter,setMemberRoleFilter]=useState(''),[memberUserFilter,setMemberUserFilter]=useState(''),[memberStatusFilter,setMemberStatusFilter]=useState(''),[memberFormOpen,setMemberFormOpen]=useState(false),[expandedPermissions,setExpandedPermissions]=useState(null),[passwordResetDialog,setPasswordResetDialog]=useState(null),[generatedPassword,setGeneratedPassword]=useState(null),[credentialPhone,setCredentialPhone]=useState(''),[newMemberCredential,setNewMemberCredential]=useState(null),[today,setToday]=useState(()=>saudiDate());
+const [managerRegistrationOpen,setManagerRegistrationOpen]=useState(false),[managerRegistrationBusy,setManagerRegistrationBusy]=useState(false);
 const [newHire,setNewHire]=useState(null);
 const [newHireManagerOpen,setNewHireManagerOpen]=useState(false);
 const [advanceProjectFilter,setAdvanceProjectFilter]=useState(''),[advanceStatusFilter,setAdvanceStatusFilter]=useState('all'),[advancePaymentFilter,setAdvancePaymentFilter]=useState('all');
@@ -435,7 +502,7 @@ assignmentModalOpen.current=Boolean(memberEdit);
 const assignmentModule=useRef(module);assignmentModule.current=module;
 const [lastSync,setLastSync]=useState(null),[syncWarning,setSyncWarning]=useState(false);
 const viewingEmployee=Boolean(module==='employees'&&employeeReadOnly&&edit?.id&&!edit.profileOnly&&!edit.assignmentOnly);
-syncPaused.current=Boolean((edit&&!viewingEmployee)||saving||memberBusy||memberFormOpen||managerSetup||managerSetupBusy||payrollEdit||cycleEdit||openingForm||schedulePanel||linkedFinance||importRows||newHire||repairRequest||passwordResetDialog);
+syncPaused.current=Boolean((edit&&!viewingEmployee)||saving||memberBusy||memberFormOpen||managerSetup||managerSetupBusy||managerRegistrationOpen||managerRegistrationBusy||payrollEdit||cycleEdit||openingForm||schedulePanel||linkedFinance||importRows||newHire||repairRequest||passwordResetDialog);
 // A record opened for reading follows the latest server projection for this account.
 useEffect(()=>{
  if(!viewingEmployee)return;
@@ -565,6 +632,32 @@ async function saveMemberEdit(e){e.preventDefault();if(!memberEdit)return;if(mem
  let linkMessage='';if(memberEdit.username?.trim()&&!members.find(m=>m.email===memberEdit.original_email)?.username){try{const sent=await post({action:'send_password_link',email:memberEdit.email});linkMessage=sent.method==='invitation'?' وتم إرسال دعوة كلمة المرور':' وتم إرسال رابط كلمة المرور'}catch(err){linkMessage='؛ تعذر إرسال رابط كلمة المرور: '+err.message}}const result=await (await fetch('/api/erp?module=members',{cache:'no-store'})).json();if(!Array.isArray(result.rows))throw Error(result.error||'تعذر تحديث القائمة');
  setMembers(result.rows);setMemberEdit(null);setPasswordResetDialog(null);await refresh();notify('تم حفظ بيانات المستخدم والصلاحيات'+linkMessage);
  }catch(err){notify(err.message||'تعذر حفظ الصلاحيات')}finally{setMemberBusy(false)}}
+function openManagerRegistrationAccount(m){
+ setManagerRegistrationOpen(false);setModule('members');setMemberFormOpen(false);startMemberEdit(m);
+}
+async function openManagerRegistration(){
+ if(user?.role!=='admin')return;
+ try{const result=await fetch('/api/erp?module=members',{cache:'no-store'});const d=await result.json();if(!result.ok||!Array.isArray(d.rows))throw Error(d.error||'تعذر تحميل الحسابات');setMembers(d.rows);setManagerRegistrationOpen(true)}catch(err){notify(err.message)}
+}
+async function registerEmployeeManager({employee,account,username,contact,password,confirmation}){
+ if(user?.role!=='admin'||managerRegistrationBusy)return;
+ setManagerRegistrationBusy(true);
+ try{
+  let result;
+  if(account)result=await post({action:'register_project_manager',employee_id:employee.id,email:account.email,confirm_promote:account.role==='employee'});
+  else{
+   if(password.length<8||password!==confirmation)throw Error('كلمة المرور وتأكيدها يجب أن يتطابقا (8 أحرف على الأقل)');
+   result=await post({action:'member',register_project_manager:true,employee_id:employee.id,email:'',role:'project_manager',username,contact_email:contact,password,password_confirmation:confirmation,companies:[canonicalCompany(employee.data?.working_company||employee.company)],projects:'*',permissions:{}});
+  }
+  setManagerRegistrationOpen(false);setModule('members');setMemberFormOpen(false);
+  await refresh();
+  const response=await fetch('/api/erp?module=members',{cache:'no-store'});const d=await response.json();
+  if(!response.ok||!Array.isArray(d.rows)){notify('تم تسجيل المدير؛ حدّث قائمة المستخدمين لفتح الحساب');return;}
+  setMembers(d.rows);const saved=d.rows.find(m=>String(m.email||'').toLowerCase()===String(result.email||'').toLowerCase());
+  if(saved)startMemberEdit(saved);
+  notify('تم تسجيل المدير وربط الحساب؛ أكمل تخصيص المشاريع والموظفين من الصلاحيات');
+ }catch(err){notify(err.message||'تعذر تسجيل مدير المشروع')}finally{setManagerRegistrationBusy(false)}
+}
 function openManagerAllocation(m=null){
  if(user?.role!=='admin')return;
  const email=String(m?.email||'').trim().toLowerCase();
@@ -630,7 +723,7 @@ async function scanIntegrity(){
   notify(data.issue_count?'تم الفحص وتوجد '+data.issue_count+' ملاحظة تحتاج مراجعة':'نجح فحص الروابط دون ملاحظات');
  }catch(error){notify(error.message||'تعذر إجراء الفحص')}finally{setIntegrityBusy(false)}
 }
-async function post(body){const r=await fetch('/api/erp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error);if(['set_employee_direct_manager','assign_manager_employees','onboard_project_manager','assign_project_manager','rename_project_manager','update_member'].includes(body.action)||(body.action==='save'&&body.module==='employees')){try{localStorage.setItem('maskan:employee-manager-changed',String(Date.now())+Math.random())}catch{}}return d}
+async function post(body){const r=await fetch('/api/erp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error);if(['set_employee_direct_manager','assign_manager_employees','onboard_project_manager','assign_project_manager','rename_project_manager','update_member','register_project_manager'].includes(body.action)||body.register_project_manager===true||(body.action==='save'&&body.module==='employees')){try{localStorage.setItem('maskan:employee-manager-changed',String(Date.now())+Math.random())}catch{}}return d}
 async function deleteLeaveRequest(row){
  const ref=row.data?.document_no||row.code||row.id.slice(0,8);
  if(!window.confirm('حذف طلب الإجازة رقم '+ref+' من السجل؟ إذا كان معتمدًا فسيعاد احتساب رصيد الإجازة.'))return;
@@ -1712,9 +1805,11 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
 {['projects','project_customers'].includes(module)&&<nav className="panel" dir="rtl" aria-label="تبويبات المشاريع" style={{display:'flex',flexWrap:'wrap',gap:8,padding:10,marginBottom:12}}>
  {allowed.includes('projects')&&<button type="button" className={module==='projects'?'primary':''} aria-current={module==='projects'?'page':undefined} onClick={()=>setModule('projects')}>المشاريع والتكليفات</button>}
  {allowed.includes('projects')&&<button type="button" className={module==='project_customers'?'primary':''} aria-current={module==='project_customers'?'page':undefined} onClick={()=>setModule('project_customers')}>العملاء</button>}
+ {user?.role==='admin'&&allowed.includes('projects')&&<button type="button" onClick={openManagerRegistration}>إضافة مدير مشروع</button>}
  {permittedWrite(user||{},'projects')&&<button type="button" style={{marginInlineStart:'auto'}} onClick={()=>{if(!company)return notify('اختر الشركة أولًا لإضافة مشروع تكلفة');setFormError('');setModule('projects');setEdit({company,data:Object.fromEntries(modules.projects.fields.map(f=>[f.key,f.type==='number'?'0':'']))});}}>إضافة مشروع تكلفة جديد</button>}
  </nav>}
 
+{['projects','project_customers'].includes(module)&&managerRegistrationOpen&&user?.role==='admin'&&<ManagerRegistration rows={rows} members={members} initialCompany={company} busy={managerRegistrationBusy} onClose={()=>setManagerRegistrationOpen(false)} onRegister={registerEmployeeManager} onOpenAccount={openManagerRegistrationAccount}/>}
 {module==='projects'&&allowed.includes('projects')&&<UnifiedProjectList rows={rows} company={company} user={user} onSave={async(p,name,customer)=>{await post({action:'save',...p,module:'projects',data:{...p.data,name,main_customer:customer}});await refresh()}} onDelete={deleteProject} onOpen={p=>{setModule('projects');setFormError('');setEdit({...p,data:{...p.data}})}} onAdd={()=>{setModule('projects');setFormError('');setEdit({company:company||companies[0],data:Object.fromEntries(modules.projects.fields.map(f=>[f.key,f.type==='number'?'0':'']))})}}/>}
 {module==='project_customers'&&allowed.includes('projects')&&<CustomerProjectRegister rows={rows} company={company} user={user} onSave={async (project,customer)=>{await post({action:'save',...project,module:'projects',data:{...project.data,main_customer:customer}});await refresh()}}/>}
 {['leave','advances','resignations'].includes(module)&&<section className="panel request-approval-guide" aria-label="مسار اعتماد طلبات الموظفين" dir="rtl">

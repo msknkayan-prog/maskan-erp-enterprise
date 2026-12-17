@@ -213,6 +213,46 @@ async function pendingManagerUpdates(db:any,employees:any[],now:string,mutation:
  return updates;
 }
 
+
+// Register an employee as a manager without assigning any project or subordinate.
+async function prepareManagerRegistration(db:any,employeeId:string,email:string,actor:string,now:string,mutation:string){
+ const record=await db.prepare("SELECT id,company,data,revision FROM records WHERE id=? AND module='employees'").bind(employeeId).first<any>();
+ if(!record)throw Error('سجل الموظف غير موجود');
+ const d=JSON.parse(record.data||'{}');
+ if(d._deleted||d._archived||!['active','نشط','على رأس العمل','علي راس العمل'].includes(String(d.employment_status||d.employee_status||'').trim()))throw Error('اختر موظفًا نشطًا');
+ const company=canonicalCompany(d.working_company||record.company);
+ if(!companies.includes(company))throw Error('شركة عمل الموظف غير معتمدة');
+ const name=String(d.name||'').trim();
+ if(name.length<3||name.length>160)throw Error('اسم الموظف غير مكتمل');
+ const other=await db.prepare('SELECT email FROM members WHERE employee_id=? AND lower(email)<>?').bind(employeeId,email).first();
+ if(other)throw Error('هذا الموظف لديه حساب آخر؛ اربطه بالحساب الحالي');
+ const employeeAccount=String(d.project_manager_account||'').trim().toLowerCase();
+ if(employeeAccount&&employeeAccount!==email)throw Error('الموظف مرتبط مسبقًا بحساب مدير مختلف');
+ const contact=String(d.email||'').trim().toLowerCase();
+ if(contact&&contact!==email&&await db.prepare('SELECT email FROM members WHERE lower(email)=?').bind(contact).first())throw Error('بريد الموظف مرتبط بحساب موجود؛ استخدم الحساب الحالي');
+ const all=(await db.prepare("SELECT id,company,data,revision FROM records WHERE module='project_managers'").all()).results.map(parse).filter((r:any)=>!r.data?._deleted&&!r.data?._archived);
+ const emailOf=(v:any)=>String(v||'').trim().toLowerCase();
+ const sameCompany=all.filter((r:any)=>canonicalCompany(r.company)===company);
+ const conflicts=all.filter((r:any)=>r.data?.employee_id===employeeId&&emailOf(r.data?.email)&&emailOf(r.data?.email)!==email);
+ if(conflicts.length)throw Error('الموظف مسجل في دليل المدراء بحساب مختلف');
+ const sameIdentity=sameCompany.filter((r:any)=>emailOf(r.data?.email)===email||r.data?.employee_id===employeeId);
+ if(sameIdentity.length>1||sameIdentity.some((r:any)=>r.data?.employee_id&&r.data.employee_id!==employeeId))throw Error('يوجد سجل مدير متكرر أو مرتبط بموظف آخر؛ راجع الدليل');
+ const profile=preferredManagerForName(name);
+ const sameName=sameCompany.filter((r:any)=>normalizeManagerName(r.data?.name)===normalizeManagerName(name)||profile&&preferredManagerForName(r.data?.name)?.id===profile.id);
+ if(sameName.some((r:any)=>emailOf(r.data?.email)&&emailOf(r.data?.email)!==email))throw Error('يوجد مدير مطابق للاسم بحساب آخر؛ راجع الحساب قبل إنشاء مدير جديد');
+ const available=sameName.filter((r:any)=>!emailOf(r.data?.email)&&(!r.data?.employee_id||r.data.employee_id===employeeId));
+ if(!sameIdentity.length&&available.length>1)throw Error('يوجد أكثر من سجل للاسم؛ راجع دليل المدراء');
+ const directory=sameIdentity[0]||available[0];
+ const managerName=String(directory?.data?.name||name);
+ const payload={...(directory?.data||{}),name:managerName,email,employee_id:employeeId,phone:String(d.phone||directory?.data?.phone||''),job:'مدير مشروع',department:String(d.department||directory?.data?.department||'إدارة المشاريع')};
+ const commands:any[]=[];
+ if(directory)commands.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='project_managers' AND revision=?").bind(JSON.stringify(payload),now,mutation,directory.id,directory.revision));
+ else commands.push(db.prepare("INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation) VALUES(?,'project_managers',?,?,?,'draft',1,?,?,?,?)").bind(crypto.randomUUID(),company,null,JSON.stringify(payload),actor,now,now,mutation));
+ commands.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='employees' AND revision=?").bind(JSON.stringify({...d,is_project_manager:true,project_manager_account:email}),now,mutation,employeeId,record.revision));
+ commands.push(db.prepare('INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),actor,employeeId,'project_manager_registered',now,JSON.stringify({email,company,project_assignment_unchanged:true})));
+ return {commands,company,name:managerName};
+}
+
 export async function POST(req:Request){try{// Same-origin CSRF checks occur at the Next.js proxy before forwarding.
 // Supabase edge routing rewrites req.url, so its origin is not the browser origin.
 // JWT, active session, and module/role permission checks remain mandatory.
@@ -704,6 +744,26 @@ if(body.action==='onboard_project_manager'){
  return json({ok:true,email,username:username||existing?.username||'',created:!existing,employee_id:employeeId||null,projects:ids.length,transferred_projects:fullProjectIds.length,employees_linked:syncEmployees.length});
  });
 }
+if(body.action==='register_project_manager'){
+ if(u.role!=='admin')throw Error('403');
+ return await db.transaction(async()=>{
+  const employeeId=String(body.employee_id||'').trim(),email=String(body.email||'').trim().toLowerCase();
+  const account=await db.prepare('SELECT * FROM members WHERE lower(email)=?').bind(email).first<any>();
+  if(!account||account.is_active===false)throw Error('اختر حساب دخول نشطًا');
+  if(account.employee_id&&account.employee_id!==employeeId)throw Error('الحساب مرتبط بموظف آخر');
+  if(!['project_manager','projects_director','employee'].includes(account.role))throw Error('دور الحساب الحالي محمي؛ راجع صلاحياته أولًا دون إنشاء حساب مكرر');
+  if(account.role==='employee'&&body.confirm_promote!==true)throw Error('يلزم تأكيد ترقية حساب الموظف إلى مدير مشروع');
+  const plan=await prepareManagerRegistration(db,employeeId,email,u.email,now,mutation);
+  if(account.role!=='employee'&&account.companies!=='*'){
+   let scope:any=[];try{scope=JSON.parse(account.companies||'[]')}catch{}
+   if(!Array.isArray(scope)||!scope.some((co:string)=>canonicalCompany(co)===plan.company))throw Error('شركة عمل الموظف خارج صلاحيات الحساب؛ راجع نطاق الشركات أولًا');
+  }
+  const commands=[account.role==='employee'?db.prepare("UPDATE members SET role='project_manager',employee_id=?,companies=?,projects='*' WHERE email=? AND role='employee' AND is_active=true").bind(employeeId,JSON.stringify([plan.company]),email):db.prepare("UPDATE members SET employee_id=? WHERE email=? AND role IN ('project_manager','projects_director') AND is_active=true").bind(employeeId,email),...plan.commands];
+  const result=await db.batch(commands);
+  if(result.some((r:any)=>r.meta?.changes!==1))throw Error('تغير سجل أثناء التعيين؛ حدّث الصفحة وأعد المحاولة');
+  return json({ok:true,email,name:plan.name});
+ });
+}
 if(body.action==='member'){if(u.role!=='admin')throw Error('403');const suppliedEmail=String(body.email||'').trim().toLowerCase();const email=suppliedEmail||('hr-'+crypto.randomUUID()+'@accounts.maskan.invalid');if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!['hr','administrative_assistant','finance','procurement','administrative_manager','project_manager','projects_director','employee'].includes(body.role))throw Error('بيانات المستخدم غير صالحة');const username=String(body.username||'').trim().replace(/\s+/g,' ').toLowerCase();if(!username||(!/^[\p{L}][\p{L}\p{N} ._-]{2,63}$/u.test(username)||username.includes('  ')))throw Error('اسم المستخدم من 3 إلى 64 حرفًا ويقبل الحروف العربية والإنجليزية والمسافات');if(body.permissions&&(typeof body.permissions!=='object'||Array.isArray(body.permissions)||Object.entries(body.permissions).some(([k,v])=>typeof v!=='boolean'||!/^([a-z_]+):(view|create|edit|delete|approve|print|export)$/.test(k))))throw Error('صلاحيات غير صالحة');if(body.projects!=='*'&&body.projects!==undefined&&(!Array.isArray(body.projects)||body.projects.some((id:any)=>typeof id!=='string')))throw Error('نطاق مشاريع غير صالح');
 if(body.role==='project_manager'&&body.projects!=='*'){
  if(!Array.isArray(body.projects)||!body.projects.length)throw Error('حدد مشروعًا واحدًا على الأقل لمدير المشروع');
@@ -722,7 +782,7 @@ if(body.companies!=='*'&&body.companies!==undefined&&(!Array.isArray(body.compan
 if(contactEmail&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail))throw Error('بريد التواصل غير صالح');
 if(await db.prepare('SELECT 1 FROM members WHERE email=?').bind(email).first())throw Error('بريد الدخول مسجل مسبقًا؛ استخدم بريد دخول مختلفًا واسم مستخدم فريدًا، ويمكن تكرار بريد التواصل');
 if(await db.prepare('SELECT 1 FROM auth.users WHERE lower(email)=? LIMIT 1').bind(email).first())throw Error('بريد الدخول مستخدم في حساب مصادقة آخر');
-if(typeof body.password!=='string'||body.password.length<8||body.password.length>256||body.password!==body.password_confirmation)throw Error('كلمة المرور وتأكيدها مطلوبان ومتطابقان (8 أحرف على الأقل)');if(await db.prepare('SELECT 1 FROM members WHERE lower(username)=?').bind(username).first())throw Error('اسم المستخدم مستخدم بالفعل');const service=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');if(!service)throw Error('خدمة المصادقة غير مهيأة');const authUrl=Deno.env.get('SUPABASE_URL')+'/auth/v1/admin/users';const headers={apikey:service,Authorization:'Bearer '+service,'Content-Type':'application/json'};const authResponse=await fetch(authUrl,{method:'POST',headers,body:JSON.stringify({email,password:body.password,email_confirm:true}),cache:'no-store'});if(!authResponse.ok)throw Error('تعذر إنشاء حساب المصادقة؛ تحقق من سياسة كلمة المرور');const authUser=await authResponse.json();try{await db.batch([db.prepare('INSERT INTO members(email,role,employee_id,companies,projects,permissions,username,contact_email) VALUES(?,?,?,?,?,?,?,?)').bind(email,body.role,body.employee_id||null,body.companies==='*'||body.companies===undefined?'*':JSON.stringify(body.companies),body.projects==='*'||body.projects===undefined?'*':JSON.stringify(body.projects),JSON.stringify(body.permissions||{}),username||null,contactEmail||null),db.prepare('INSERT INTO audit VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.email,email,'member',now,JSON.stringify({role:body.role}))]);}catch(error){if(authUser.id)await fetch(authUrl+'/'+encodeURIComponent(authUser.id),{method:'DELETE',headers}).catch(()=>{});throw error;}return json({ok:true,email,username});}
+if(body.register_project_manager===true&&(body.role!=='project_manager'||!body.employee_id||body.projects!=='*'||!Array.isArray(body.companies)||body.companies.length!==1))throw Error('تهيئة حساب مدير المشروع غير صالحة');if(typeof body.password!=='string'||body.password.length<8||body.password.length>256||body.password!==body.password_confirmation)throw Error('كلمة المرور وتأكيدها مطلوبان ومتطابقان (8 أحرف على الأقل)');if(await db.prepare('SELECT 1 FROM members WHERE lower(username)=?').bind(username).first())throw Error('اسم المستخدم مستخدم بالفعل');const service=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');if(!service)throw Error('خدمة المصادقة غير مهيأة');const authUrl=Deno.env.get('SUPABASE_URL')+'/auth/v1/admin/users';const headers={apikey:service,Authorization:'Bearer '+service,'Content-Type':'application/json'};const authResponse=await fetch(authUrl,{method:'POST',headers,body:JSON.stringify({email,password:body.password,email_confirm:true}),cache:'no-store'});if(!authResponse.ok)throw Error('تعذر إنشاء حساب المصادقة؛ تحقق من سياسة كلمة المرور');const authUser=await authResponse.json();try{await db.transaction(async()=>{const managerPlan=body.register_project_manager===true?await prepareManagerRegistration(db,String(body.employee_id),email,u.email,now,mutation):null;if(managerPlan&&canonicalCompany(body.companies[0])!==managerPlan.company)throw Error('شركة عمل المدير لا تطابق نطاق الحساب');const applied=await db.batch([db.prepare('INSERT INTO members(email,role,employee_id,companies,projects,permissions,username,contact_email) VALUES(?,?,?,?,?,?,?,?)').bind(email,body.role,body.employee_id||null,body.companies==='*'||body.companies===undefined?'*':JSON.stringify(body.companies),body.projects==='*'||body.projects===undefined?'*':JSON.stringify(body.projects),JSON.stringify(body.permissions||{}),username||null,contactEmail||null),db.prepare('INSERT INTO audit VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.email,email,'member',now,JSON.stringify({role:body.role})),...(managerPlan?.commands||[])]);if(applied.some((r:any)=>r.meta?.changes!==1))throw Error('تعذر حفظ بيانات الحساب؛ أعد المحاولة');});}catch(error){if(authUser.id)await fetch(authUrl+'/'+encodeURIComponent(authUser.id),{method:'DELETE',headers}).catch(()=>{});throw error;}return json({ok:true,email,username});}
 if(body.action==='set_member_status'){
  if(u.role!=='admin')throw Error('403');
  const email=String(body.email||'').trim().toLowerCase();
