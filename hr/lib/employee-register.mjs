@@ -1,13 +1,14 @@
+import {employeeProjectCompanyMatches} from './employee-project-company.mjs';
 import {employeeManagerAssignment} from './employee-manager-scope.mjs';
 import {annualLeave,leaveAccrualAsOf,leaveEntitlement,leaveBalanceCharge,nextContractExpiry,serviceDuration,companyDisplayName} from './modules.mjs';
 export const employeeRegisterFields = [
- ['working_company','الشركة التي يعمل بها'],['code','الرقم الوظيفي'],['name','اسم الموظف'],['sponsorship','حالة الكفالة'],['manager','المدير المباشر'],['project_code','رمز المشروع'],['project_manager_name','اسم مدير المشروع'],
+ ['working_company','الشركة التي يعمل بها'],['code','الرقم الوظيفي'],['name','اسم الموظف'],['sponsorship','حالة الكفالة'],['manager','مدير المشروع (المدير المباشر)'],['project_code','رمز المشروع'],['project_manager_name','مدير المشروع (المدير المباشر)'],
  ['hire_date','تاريخ التعيين'],['contract_start','تاريخ بداية العقد الحالي'],['job','المسمى الوظيفي'],['department','القسم'],
  ['nationality','الجنسية'],['gender','الجنس'],['identity','الهوية أو الإقامة'],['phone','الجوال'],
  ['email','البريد الإلكتروني'],['basic','الراتب الأساسي'],['housing','بدل السكن'],
  ['transport','بدل النقل'],['salary','الراتب الشهري الإجمالي'],['bank_amount','تحويل بنكي'],['cash_amount','المتبقي كاش'],['payment_method','طريقة الصرف'],['bank','البنك'],
  ['iban','الآيبان'],['opening_leave','رصيد افتتاحي للإجازات'],
- ['supervisor_account','رقم حساب المدير المباشر'],
+ ['supervisor_account','حساب مدير المشروع (المدير المباشر)'],
  ['home_phone','هاتف الموظف في البلد الأم'],['employment_status','حالة الموظف'],
  ['project_id','اسم المشروع'],
  ['leave_restart_date','تاريخ بداية الاستحقاق بعد التسوية'],['current_leave','رصيد الإجازات الحالي'],['latest_leave','آخر طلب إجازة معتمد'],
@@ -16,6 +17,12 @@ export const employeeRegisterFields = [
 export function employeeHasProject(data,id){
  if(!id)return false;
  return data?.project_id===id||(Array.isArray(data?.cost_allocations)&&data.cost_allocations.some(part=>part?.project_id===id));
+}
+// Cost links are a display relationship, not a grant of project-level access.
+export function employeeLinkedProjects(employee,records){
+ const data=employee.data||{};
+ const ids=new Set([data.project_id,data.cost_project_id,...(Array.isArray(data.cost_allocations)?data.cost_allocations.map(p=>p?.project_id):[])].filter(Boolean));
+ return records.filter(p=>p.module==='projects'&&ids.has(p.id)&&!p.data?._deleted&&!p.data?._archived&&employeeProjectCompanyMatches(p.company,p.data?._shared_companies,employee.company,data.working_company));
 }
 export function employeeRegisterValue(row,key,rows){
  const data=row.data||{};

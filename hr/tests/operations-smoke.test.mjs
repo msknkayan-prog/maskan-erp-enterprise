@@ -4215,3 +4215,20 @@ test('employee project selector filters by working company and finds reversed le
  assert.deepEqual(employeeProjectChoices(projects,employee,'١٠٤٣',{role:'admin'}).found.map(p=>p.id),['b']);
  const inactive={...projects[2],data:{...projects[2].data,_archived:true}};assert.deepEqual(employeeProjectChoices([inactive,projects[3]],employee,'جو',{role:'admin'}).found.map(p=>p.id),['b']);
 });
+
+test('unified manager label and associated cost projects do not grant access to another manager',async()=>{
+ const {employeeRegisterFields,employeeLinkedProjects,employeeRegisterValue}=await import('../lib/employee-register.mjs');
+ const {employeeManagerAssignment,managerRegisterIncludes}=await import('../lib/employee-manager-scope.mjs');
+ const company='مسكن الكيان',a={email:'a@example.test',companies:'*',projects:'*'},b={email:'b@example.test',companies:'*',projects:'*'};
+ const project=(id,email,companyName=company)=>({id,module:'projects',company:companyName,data:{name:id,manager_email:email}});
+ const projects=[project('primary',a.email),project('cost',a.email),project('foreign',a.email,'شركة البلد المتحدة')];
+ const e={id:'e',module:'employees',company,data:{project_id:'primary',manager_email:b.email,cost_allocations:[{project_id:'cost',percent:50},{project_id:'primary',percent:50},{project_id:'foreign',percent:0}]}};
+ const records=[e,...projects,{id:'dir',module:'project_managers',company,data:{email:b.email,name:'المدير الجديد'}}];
+ assert.deepEqual(employeeLinkedProjects(e,records).map(p=>p.id),['primary','cost']);
+ assert.equal(employeeRegisterFields.find(f=>f.key==='manager').label,'مدير المشروع (المدير المباشر)');
+ assert.equal(employeeRegisterValue(e,'manager',records),'المدير الجديد');
+ assert.equal(employeeRegisterValue(e,'project_manager_name',records),'المدير الجديد');
+ assert.equal(managerRegisterIncludes(a,e,employeeManagerAssignment(e,records)),false);
+ assert.equal(managerRegisterIncludes(b,e,employeeManagerAssignment(e,records)),true);
+ assert.equal(projects[0].data.manager_email,a.email);
+});

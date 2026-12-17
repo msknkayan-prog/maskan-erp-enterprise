@@ -7,7 +7,7 @@ import {DraftField,useCommentPrompt} from './draft-field';
 import {draftFacts,draftKindFor,isDraftField} from '../lib/hr-draft.mjs';
 import SuspensionReasonPicker from './suspension-reason-picker';
 import {Component,useEffect,useState,useRef,useMemo,Fragment} from 'react';
-import {employeeRegisterFields,employeeRegisterValue,employeeHasProject} from '../lib/employee-register.mjs';
+import {employeeRegisterFields,employeeRegisterValue,employeeHasProject,employeeLinkedProjects} from '../lib/employee-register.mjs';
 import {projectRegisterFields as projectRegisterBaseFields,projectRegisterValue} from '../lib/project-register.mjs';
 import {requestApprovalStages,advanceFinanceStage,advanceDisbursementStage,requestStageView,requestStageTimestamp} from '../lib/request-approval.mjs';
 import {approvedPaidLeaves,eligibleForPayroll,isFullyPaidLeave} from '../lib/paid-leave.mjs';
@@ -86,7 +86,7 @@ function UnifiedProjectList({rows,company,user,onSave,onDelete,onOpen,onAdd,onOp
  {notice&&<p role="status">{notice}</p>}
  {needsLink.length>0&&<details open style={{margin:'12px 0',padding:10,border:'1px solid #d5b978'}}><summary><b>أسماء مشاريع تحتاج ربطًا بالسجل المركزي ({needsLink.length})</b></summary><table><thead><tr><th>الموظف</th><th>شركة العمل</th><th>الاسم السابق</th><th>الإجراء</th></tr></thead><tbody>{needsLink.map(e=><tr key={e.id}><td>{e.data?.name} · {e.data?.code||e.code}</td><td>{companyDisplayName(e.data?.working_company||e.company)}</td><td>{e.data?.project_name||e.data?.['اسم المشروع']||'مرجع غير متاح'}</td><td>{onOpenEmployee&&<button type="button" onClick={()=>onOpenEmployee(e)}>اختيار مشروع من القائمة</button>}</td></tr>)}</tbody></table><small>الأسماء السابقة للرجوع فقط؛ لا تُعتبر مشاريع مستقلة ولا تُربط تلقائيًا عند تشابه أكثر من سجل.</small></details>}
  {review.length>0&&<details style={{margin:'12px 0',padding:10,border:'1px solid #d5b978'}}><summary><b>تخصيصات تحتاج مراجعة ({review.length})</b></summary><table><thead><tr><th>الموظف</th><th>الاسم السابق</th><th>المشروع المرتبط</th><th>الإجراء</th></tr></thead><tbody>{review.map(e=><tr key={e.id}><td>{e.data?.name} · {e.data?.code||e.code}</td><td>{e.data._project_name_review}</td><td>{e.data.project_name}</td><td>{onOpenEmployee&&<button type="button" onClick={()=>onOpenEmployee(e)}>مراجعة المشروع</button>}</td></tr>)}</tbody></table></details>}
- <div className="cf-table" style={{maxHeight:550,overflow:'auto'}}><table><thead><tr>{canEdit&&<th>اختيار</th>}<th>اسم المشروع</th><th>الرمز</th><th>الشركة</th><th>العميل الرئيسي</th><th>مدير المشروع</th><th>الموظفون المرتبطون</th><th>إدارة</th></tr></thead><tbody>{groupedProjectOptions(shown).flatMap(group=>group.projects.map((p,index)=><tr key={p.id}>{canEdit&&<td><input type="checkbox" aria-label={'اختيار '+p.data?.name} checked={selected.includes(p.id)} disabled={busy||p.status!=='draft'} onChange={e=>toggle(p.id,e.target.checked)}/></td>}{index===0&&<td rowSpan={group.projects.length}><strong>{group.name}</strong>{group.projects.length>1&&<small style={{display:'block'}}>{group.projects.length} مراكز تكلفة</small>}</td>}<td>{p.data?.code||p.code}</td><td>{p.company}</td><td>{p.data?.main_customer||'—'}</td><td>{p.data?.manager_name||p.data?.manager_email||'غير محدد'}</td><td><details><summary>{staff.filter(e=>e.data?.project_id===p.id).length} موظف</summary>{managerProjectStaff(staff,p).map(e=><div key={e.id}>{e.data?.name} · {e.data?.code||e.code} — {employeeRegisterValue(e,'manager',rows)||'غير محدد'}</div>)}</details></td><td><button type="button" disabled={busy} onClick={()=>onOpen(p)}>{canEdit?'فتح / تعديل':'عرض'}</button>{user?.role==='admin'&&<button type="button" className="danger-action" disabled={busy} onClick={()=>onDelete(p)}>حذف</button>}</td></tr>))}</tbody></table></div>
+ <div className="cf-table" style={{maxHeight:550,overflow:'auto'}}><table><thead><tr>{canEdit&&<th>اختيار</th>}<th>اسم المشروع</th><th>الرمز</th><th>الشركة</th><th>العميل الرئيسي</th><th>مدير المشروع (المدير المباشر)</th><th>الموظفون المرتبطون</th><th>إدارة</th></tr></thead><tbody>{groupedProjectOptions(shown).flatMap(group=>group.projects.map((p,index)=><tr key={p.id}>{canEdit&&<td><input type="checkbox" aria-label={'اختيار '+p.data?.name} checked={selected.includes(p.id)} disabled={busy||p.status!=='draft'} onChange={e=>toggle(p.id,e.target.checked)}/></td>}{index===0&&<td rowSpan={group.projects.length}><strong>{group.name}</strong>{group.projects.length>1&&<small style={{display:'block'}}>{group.projects.length} مراكز تكلفة</small>}</td>}<td>{p.data?.code||p.code}</td><td>{p.company}</td><td>{p.data?.main_customer||'—'}</td><td>{p.data?.manager_name||p.data?.manager_email||'غير محدد'}</td><td><details><summary>{staff.filter(e=>e.data?.project_id===p.id).length} موظف</summary>{managerProjectStaff(staff,p).map(e=><div key={e.id}>{e.data?.name} · {e.data?.code||e.code} — {employeeRegisterValue(e,'manager',rows)||'غير محدد'}</div>)}</details></td><td><button type="button" disabled={busy} onClick={()=>onOpen(p)}>{canEdit?'فتح / تعديل':'عرض'}</button>{user?.role==='admin'&&<button type="button" className="danger-action" disabled={busy} onClick={()=>onDelete(p)}>حذف</button>}</td></tr>))}</tbody></table></div>
  </section>
 }
 function CustomerProjectRegister({rows,company,user,onSave}){
@@ -158,11 +158,13 @@ function projectEmployeeIndex(rows,members){
  for(const row of rows){
   const d=row.data;
   if(row.module!=='employees'||!d?.project_id||d._deleted||d._archived)continue;
-  const list=grouped.get(d.project_id)||[];
   const assignment=employeeManagerAssignment(row,rows);
+  for(const project of employeeLinkedProjects(row,rows)){
+  const list=grouped.get(project.id)||[];
   list.push({id:row.id,name:d.name||'موظف بلا اسم',code:d.code||row.code,
    company:assignment.company,owner:assignment.email,reviewer:employeeRegisterValue(row,'manager',rows)||names.get(assignment.email)||assignment.directName||assignment.email});
-  grouped.set(d.project_id,list);
+  grouped.set(project.id,list);
+  }
  }
  for(const list of grouped.values())list.sort((a,b)=>a.name.localeCompare(b.name,'ar'));
  return grouped;
@@ -171,15 +173,15 @@ function ProjectScopeLabel({project,employeeIndex,manager,companies,showStaff=tr
  const employees=(employeeIndex.get(project.id)||[]).filter(e=>!manager||(e.owner===manager&&scopeIncludes(companies,e.company,canonicalCompany))),d=project.data;
  return <span className="scope-project-details">{showName&&<strong>{d.name||'مشروع بدون اسم'}</strong>}
  <small>{project.company} · {d.code||d.project_number||project.code||project.id}</small>
- <small>مدير المشروع: {d.manager_name||d.manager_email||'غير محدد'}</small>
- {showStaff&&(employees.length?<span>الموظفون: {employees.map((e,i)=><span key={e.id}>{i?'، ':''}{e.name}{e.code?' ('+e.code+')':''}{e.reviewer&&e.reviewer!==d.manager_name&&e.reviewer!==d.manager_email?' — المسؤول: '+e.reviewer:''}</span>)}</span>:<small>لا يوجد موظف مرتبط بالمشروع كمشروع أساسي</small>)}
+ <small>مدير المشروع (المدير المباشر): {d.manager_name||d.manager_email||'غير محدد'}</small>
+ {showStaff&&(employees.length?<span>الموظفون: {employees.map((e,i)=><span key={e.id}>{i?'، ':''}{e.name}{e.code?' ('+e.code+')':''}{e.reviewer&&e.reviewer!==d.manager_name&&e.reviewer!==d.manager_email?' — المسؤول: '+e.reviewer:''}</span>)}</span>:<small>لا يوجد موظف مرتبط بالمشروع</small>)}
  </span>;
 }
 function ProjectStaffAssignment({project,rows,member,disabled,onAssign}){
  const email=String(member.original_email||member.email||'').trim().toLowerCase();
  const scope=member.companyMode==='all'?'*':member.selectedCompanies||[];
  const staff=managerProjectStaff(rows,project).filter(e=>scopeIncludes(scope,canonicalCompany(e.data?.working_company||e.company),canonicalCompany));
- return <div style={{display:'grid',gap:4,padding:'6px 16px',borderInlineStart:'2px solid #d4c29a'}}><small>تخصيص الموظفين لهذا المدير (مستقل عن مدير المشروع)</small>{staff.map(e=>{const a=employeeManagerAssignment(e,rows);const assigned=a.email===email;const locked=employeeAssignmentLocked(a,email);const owner=employeeRegisterValue(e,'manager',rows)||'غير محدد';return <label key={e.id} style={{display:'flex',gap:8,alignItems:'center'}}><input type="checkbox" aria-label={'تخصيص '+(e.data?.name||e.id)} disabled={disabled||locked} checked={assigned} onChange={event=>{if(locked)return;const checked=event.target.checked;if(window.confirm((checked?'تخصيص ':'إلغاء تخصيص ')+(e.data?.name||e.code)+' لهذا المدير؟ لن يتغير مدير المشروع.'))onAssign([{id:e.id,revision:e.revision,assigned:checked}])}}/><span><strong>{e.data?.name||e.code}</strong> · {e.data?.code||e.code||'—'}<small style={{display:'block',color:locked?'#875b26':undefined}}>المدير الفعلي: {owner} · {locked?'مقفل':assigned?'مخصص لهذا المدير':'متاح للتخصيص'}</small></span></label>})}{!staff.length&&<small>لا يوجد موظفون ضمن شركة العمل</small>}</div>;
+ return <div style={{display:'grid',gap:4,padding:'6px 16px',borderInlineStart:'2px solid #d4c29a'}}><small>تخصيص الموظفين لهذا المدير (دون تغيير إدارة المشروع)</small>{staff.map(e=>{const a=employeeManagerAssignment(e,rows);const assigned=a.email===email;const locked=employeeAssignmentLocked(a,email);const owner=employeeRegisterValue(e,'manager',rows)||'غير محدد';return <label key={e.id} style={{display:'flex',gap:8,alignItems:'center'}}><input type="checkbox" aria-label={'تخصيص '+(e.data?.name||e.id)} disabled={disabled||locked} checked={assigned} onChange={event=>{if(locked)return;const checked=event.target.checked;if(window.confirm((checked?'تخصيص ':'إلغاء تخصيص ')+(e.data?.name||e.code)+' لهذا المدير؟ لن يتغير مدير المشروع.'))onAssign([{id:e.id,revision:e.revision,assigned:checked}])}}/><span><strong>{e.data?.name||e.code}</strong> · {e.data?.code||e.code||'—'}<small style={{display:'block',color:locked?'#875b26':undefined}}>المدير الفعلي: {owner} · {locked?'مقفل':assigned?'مخصص لهذا المدير':'متاح للتخصيص'}</small></span></label>})}{!staff.length&&<small>لا يوجد موظفون ضمن شركة العمل</small>}</div>;
 }
 function groupedProjectOptions(projects){return groupApprovedProjects(projects);}
 function ManagerProjectPicker({projects,employeeIndex,companies,managerEmail,mode,selected,onModeChange,onSelectedChange,disabled=false,member,onStaffAssign}){
@@ -190,6 +192,7 @@ function ManagerProjectPicker({projects,employeeIndex,companies,managerEmail,mod
   if(p.module!=='projects'||p.data?._deleted||p.data?._archived||!manager||normalize(p.data?.manager_email)!==manager)return false;
   return [p.company,...(Array.isArray(p.data?._shared_companies)?p.data._shared_companies:[])].some(c=>scopeIncludes(companies,c,canonicalCompany));
  });
+ const linkedOnly=projects.filter(p=>p.module==='projects'&&!p.data?._deleted&&!p.data?._archived&&!eligible.some(owned=>owned.id===p.id)&&(employeeIndex.get(p.id)||[]).some(e=>e.owner===manager&&scopeIncludes(companies,e.company,canonicalCompany)));
  const matched=eligible.filter(p=>normalize([p.data.name,p.data.code,p.data.project_number,p.code,p.company].join(' ')).includes(normalize(query)));
  const toggle=(id,checked)=>onSelectedChange(checked?[...new Set([...selected,id])]:selected.filter(x=>x!==id));
  return <fieldset className="member-project-access" disabled={disabled} dir="rtl">
@@ -205,6 +208,7 @@ function ManagerProjectPicker({projects,employeeIndex,companies,managerEmail,mod
  {groupedProjectOptions(matched).map(group=><section className="manager-project-group" key={group.key}><h4>{group.name}</h4>{group.projects.map(p=><div key={p.id}><label className="member-project-option"><input type="checkbox" disabled={mode==='all'} checked={mode==='all'||selected.includes(p.id)} onChange={e=>toggle(p.id,e.target.checked)}/><ProjectScopeLabel project={p} employeeIndex={employeeIndex} companies={companies} showName={false} showStaff={!member||!onStaffAssign}/></label>{member&&onStaffAssign&&<ProjectStaffAssignment project={p} rows={projects} member={member} disabled={disabled} onAssign={onStaffAssign}/>}</div>)}</section>)}
  {!matched.length&&<p>لا توجد مشاريع مطابقة. راجع الشركة المختارة أو البحث.</p>}
  </div>
+ {linkedOnly.length>0&&<div className="member-project-list"><h4>المشاريع المرتبطة بموظفي هذا المدير</h4><small>ارتباط الموظف فقط؛ لا يمنح صلاحية إدارة المشروع أو موظفي مدير آخر.</small>{groupedProjectOptions(linkedOnly).map(group=><section key={group.key} className="manager-project-group"><h4>{group.name}</h4>{group.projects.map(p=><ProjectScopeLabel key={p.id} project={p} employeeIndex={employeeIndex} manager={manager} companies={companies} showName={false}/>)}</section>)}</div>}
  <small>لتعيين مدير لمشروع جديد استخدم زر تخصيص المشاريع والموظفين في دليل المستخدمين.</small>
  </fieldset>;
 }
@@ -221,11 +225,11 @@ function ManagerEmployeePicker({records,member,members=[],disabled=false,onAssig
  };
  const pendingScope=scopeChanged(member.companies,companies)||scopeChanged(member.projects,projects)||member.original_role!==member.role;
  const identities=new Map(members.map(m=>[String(m.email||'').trim().toLowerCase(),m.display_name||m.username||m.email]));
- const sourceLabel={delegated:'تكليف بالاسم',direct:'المدير المباشر',project:'مدير المشروع الأساسي',unresolved:'يلزم ربط المدير بحساب',unassigned:'لم يُحدد مدير'};
+ const sourceLabel={delegated:'تخصيص الموظف',direct:'مدير المشروع (المدير المباشر)',project:'مدير المشروع الأساسي',unresolved:'يلزم ربط المدير بحساب',unassigned:'لم يُحدد مدير'};
  const roster=useMemo(()=>records.filter(r=>r.module==='employees'&&!r.data?._deleted&&!r.data?._archived).map(row=>({row,assignment:employeeManagerAssignment(row,records)})),[records]);
  const candidates=roster.filter(({row,assignment:a})=>{
   if(!scopeIncludes(companies,a.company,canonicalCompany))return false;
-  if(supervisionOnly)return a.validProject&&scopeIncludes(projects,row.data.project_id);
+  if(supervisionOnly)return managerRegisterIncludes(account,row,a)||a.validProject&&scopeIncludes(projects,row.data.project_id);
   if(view==='all')return a.validProject||a.email===email;
   if(view==='team')return managerRegisterIncludes(account,row,a);
   if(view==='available')return canDelegateEmployee(account,row,a)&&a.source!=='delegated';
@@ -278,7 +282,7 @@ function ManagerEmployeePicker({records,member,members=[],disabled=false,onAssig
      const editable=!pendingScope&&!!onAssign&&a.validProject&&!locked;
      return <div className="manager-employee-item" key={row.id}>
       <strong>{row.data.name||row.data.employee_name||'موظف بلا اسم'} · {row.data.code||row.code||'بلا رقم'}</strong>
-      <small>{companyDisplayName(a.company)} · {department(row)} · المدير المباشر: {a.directName||'غير محدد'}</small>
+      <small>{companyDisplayName(a.company)} · {department(row)} · مدير المشروع (المدير المباشر): {employeeRegisterValue(row,'manager',records)||'غير محدد'}</small>
       <small>مصدر التبعية: {sourceLabel[a.source]}{a.email?' · '+(identities.get(a.email)||a.email):''}{!a.validProject?' · راجع المشروع الأساسي':''}</small>
       {!supervisionOnly&&view==='missing'&&!pendingScope&&!draft.length&&!a.email&&onLinkDirect&&<button type="button" onClick={()=>onLinkDirect(row)}>تعيين {member.username||member.original_email} مديرًا مباشرًا</button>}
       {!!onAssign&&<label><input type="checkbox" disabled={!editable} checked={locked?false:(edits[row.id]?.assigned??delegated)} onChange={e=>{if(editable)toggle(row,delegated,e.target.checked)}}/>{locked?'مقفل — مخصص لمدير آخر':delegated?'مخصص لهذا المدير':'تخصيص لهذا المدير'}</label>}
@@ -457,7 +461,7 @@ function ManagerRegistration({rows,members,initialCompany,busy,onClose,onRegiste
  const conflict=automatic.length>1||Boolean(employee&&candidate?.employee_id&&candidate.employee_id!==employee.id)||Boolean(employee&&automatic.length===1&&selectedAccount&&key(automatic[0].email)!==key(selectedAccount.email));
  const account=candidate||null;
  const supported=account&&['employee','project_manager','projects_director'].includes(account.role)&&account.is_active!==false;
- const roleLabel={employee:'موظف',project_manager:'مدير مشروع',projects_director:'إدارة المشاريع',admin:'المدير العام',hr:'شؤون الموظفين',finance:'الإدارة المالية',administrative_assistant:'مساعد الإدارة',procurement:'المشتريات',administrative_manager:'المدير الإداري'};
+ const roleLabel={employee:'موظف',project_manager:'مدير المشروع (المدير المباشر)',projects_director:'إدارة المشاريع',admin:'المدير العام',hr:'شؤون الموظفين',finance:'الإدارة المالية',administrative_assistant:'مساعد الإدارة',procurement:'المشتريات',administrative_manager:'المدير الإداري'};
  const filtered=staff.filter(r=>(!companyFilter||canonicalCompany(r.data?.working_company||r.company)===canonicalCompany(companyFilter)||r.id===employeeId)&&(!query||payrollSearchNormalize([r.data?.name,r.data?.code,r.code,r.data?.department,r.company,r.data?.working_company].join(' ')).includes(payrollSearchNormalize(query))||r.id===employeeId));
  const selectEmployee=id=>{setEmployeeId(id);const e=staff.find(r=>r.id===id);setUsername(String(e?.data?.name||'').trim());setContact(String(e?.data?.email||''));};
  const chooseInitial=id=>{setInitialKey(id);const entry=initial.get(id);const match=entry&&staff.find(r=>r.id===entry.employeeId||entry.email&&key(r.data?.project_manager_account)===entry.email);setCompanyFilter('');setQuery('');selectEmployee(match?.id||'');};
@@ -1113,7 +1117,7 @@ const managerEmployeeCompany=r=>user?.role==='project_manager'&&['leave','advanc
  canonicalCompany(rows.find(e=>e.module==='employees'&&e.id===r.data?.employee_id)?.data?.working_company||r.company):r.module==='employees'&&['project_manager','projects_director'].includes(user?.role)?canonicalCompany(r.data?.working_company||r.company):canonicalCompany(r.company);
 let scoped=rows.filter(r=>r.in_manager_register!==false&&(!company||managerEmployeeCompany(r)===canonicalCompany(company))),spec=modules[module];
 const searchWords=normalizeSearch(search).split(' ').filter(Boolean);
-const employeeFilterFields=[{key:'company',label:'الشركة'},...employeeRegisterFields,...(modules.employees.fields||[]).filter(f=>['iqama_expiry','health_insurance_expiry','contract_expiry','notes'].includes(f.key))];
+const employeeFilterFields=[{key:'company',label:'الشركة'},...employeeRegisterFields.filter(f=>f.key!=='project_manager_name'),...(modules.employees.fields||[]).filter(f=>['iqama_expiry','health_insurance_expiry','contract_expiry','notes'].includes(f.key))];
 const availableEmployeeFields=employeeFilterFields.filter(f=>f.key==='company'||!['project_manager','projects_director'].includes(user?.role)||['name','code','sponsorship','job','department','project_id','employment_status','iqama_expiry','health_insurance_expiry'].includes(f.key));
 const employeeProjectIds=new Set(scoped.filter(r=>r.module==='employees').flatMap(r=>[r.data.project_id,...(Array.isArray(r.data.cost_allocations)?r.data.cost_allocations.map(p=>p?.project_id):[])]));
 const registerProjects=rows.filter(r=>r.module==='projects'&&!r.data?._deleted&&(!company||r.company===company||employeeProjectIds.has(r.id)));
@@ -1279,7 +1283,7 @@ const projectManagerName=row=>{
  return manager?.data?.name||row.data?.manager_name||(email?'بحاجة لمراجعة':'غير معيّن');
 };
 const projectRegisterFields=module==='projects'?projectRegisterBaseFields.filter(f=>!['latitude','longitude','radius'].includes(f.key)&&(f.key!=='monthly_salary_total'||['admin','hr','finance'].includes(user?.role))):module==='office_rents'?[...fieldsFor,{key:'remaining_amount',label:'المبلغ المتبقي (ريال)',type:'number'}]:fieldsFor;
-const tableFields=module==='employees'?[...employeeRegisterFields,...spec.fields.filter(f=>['iqama_expiry','health_insurance_expiry','contract_expiry','notes'].includes(f.key))].filter(f=>!['project_manager','projects_director'].includes(user?.role)||['name','code','job','department','project_id','employment_status','iqama_expiry','health_insurance_expiry'].includes(f.key)):module==='office_rents'?projectRegisterFields.filter(f=>['name','contract_no','lessor','start','end','due_date','annual_amount','paid_amount','remaining_amount','payment_date'].includes(f.key)):projectRegisterFields.slice(0,module==='projects'?11:7);
+const tableFields=module==='employees'?[...employeeRegisterFields.filter(f=>f.key!=='project_manager_name'),...spec.fields.filter(f=>['iqama_expiry','health_insurance_expiry','contract_expiry','notes'].includes(f.key))].filter(f=>!['project_manager','projects_director'].includes(user?.role)||['name','code','job','department','project_id','employment_status','iqama_expiry','health_insurance_expiry'].includes(f.key)):module==='office_rents'?projectRegisterFields.filter(f=>['name','contract_no','lessor','start','end','due_date','annual_amount','paid_amount','remaining_amount','payment_date'].includes(f.key)):projectRegisterFields.slice(0,module==='projects'?11:7);
 // Payroll previews use the imported employee source of truth. A preview is not a paid or approved payroll.
 const payrollCompanies=[...new Set(rows.filter(r=>r.module==='payroll_batches'||r.module==='employees'&&r.in_manager_register!==false).map(r=>canonicalCompany(r.module==='employees'?r.data.working_company:'')||canonicalCompany(r.company)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ar'));
 const paidEmployeeIds=new Set(approvedPaidLeaves(rows,payrollMonth).map(r=>r.data.employee_id));
