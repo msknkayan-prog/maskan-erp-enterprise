@@ -4276,3 +4276,21 @@ test('general project allocation wizard exposes the direct transfer editor on lo
  assert.match(ui,/async function saveManagerSetupTransfer\(employee,choice\)[\s\S]*await saveEmployeeDirectManager\(employee,choice\)/);
  assert.match(ui,/const selections=\(p.employeeSelections\?\.\[projectId\]\|\|\[\]\)\.filter\(id=>id!==employee.id\)/);
 });
+
+test('onboarding reuses a linked active projects-director account and only changes explicit project scope, not role or credentials',async()=>{
+ const {isAuthorizedProjectManagerAccount}=await import('../lib/project-manager-roster.mjs');
+ const m={role:'projects_director',is_active:true,employee_id:'e',email:'director@example.invalid'};
+ assert.equal(isAuthorizedProjectManagerAccount(m,'مدير مسجل'),true);
+ assert.equal(isAuthorizedProjectManagerAccount({...m,is_active:false},'مدير مسجل'),false);
+ assert.equal(isAuthorizedProjectManagerAccount({...m,employee_id:null},'مدير مسجل'),false);
+ const s=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ const block=s.slice(s.indexOf("if(body.action==='onboard_project_manager'){"),s.indexOf("if(body.action==='register_project_manager'){"));
+ assert.match(block,/const existingDirector=existing\?\.role==='projects_director'&&isAuthorizedProjectManagerAccount\(existing,name\)/);
+ assert.match(block,/existing&&!adminMagdi&&!existingDirector&&/);
+ assert.match(block,/existingDirector&&!Array.isArray\(body.employee_selections\)/);
+ assert.match(block,/existingDirector&&currentScope!=='\*'/);
+ const update=block.slice(block.indexOf('}else if(existingDirector){'),block.indexOf('}else if(!adminMagdi){'));
+ assert.match(update,/UPDATE members SET projects=\? WHERE lower\(email\)=\? AND role='projects_director' AND is_active=true AND projects IS NOT DISTINCT FROM \?/);
+ assert.match(update,/fullProjectIds.length/);
+ assert.doesNotMatch(update,/SET role=|permissions=|username=|companies=|employee_id=|contact_email=/);
+});
