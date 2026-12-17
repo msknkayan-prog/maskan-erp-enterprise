@@ -1029,7 +1029,7 @@ test('project editor supports searchable company and name and displays ownership
  assert.match(ui,/project-name-entry/);
  assert.match(ui,/إضافة مشروع جديد/);
  assert.match(ui,/aria-label="مدير المشروع الحالي" readOnly/);
- assert.match(ui,/members\.filter\(m=>\(m\.role==='project_manager'\|\|isRegisteredDirectorAccount\(m\)\|\|isMagdiGeneralManagerAccount\(m\)\)/);
+ assert.match(ui,/members\.filter\(m=>isAllocationManagerAccount\(m\)/);
  assert.match(ui,/const isAhmedDirectorAccount=m=>m\?\.is_active!==false&&m\?\.role==='projects_director'&&m\?\.email===/);
  assert.match(ui,/module==='projects'&&f\.key==='code'/);
  assert.match(ui,/يُولّد تلقائيًا عند الحفظ/);
@@ -4286,11 +4286,22 @@ test('onboarding reuses a linked active projects-director account and only chang
  const s=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  const block=s.slice(s.indexOf("if(body.action==='onboard_project_manager'){"),s.indexOf("if(body.action==='register_project_manager'){"));
  assert.match(block,/const existingDirector=existing\?\.role==='projects_director'&&isAuthorizedProjectManagerAccount\(existing,name\)/);
- assert.match(block,/existing&&!adminMagdi&&!existingDirector&&/);
- assert.match(block,/existingDirector&&!Array.isArray\(body.employee_selections\)/);
- assert.match(block,/existingDirector&&currentScope!=='\*'/);
+ assert.match(block,/existing&&!adminMagdi&&!existingDirector&&!existingHrManager&&/);
+ assert.match(block,/preserveAdministrativeRole&&!Array.isArray\(body.employee_selections\)/);
+ assert.match(block,/preserveAdministrativeRole&&currentScope!=='\*'/);
  const update=block.slice(block.indexOf('}else if(existingDirector){'),block.indexOf('}else if(!adminMagdi){'));
  assert.match(update,/UPDATE members SET projects=\? WHERE lower\(email\)=\? AND role='projects_director' AND is_active=true AND projects IS NOT DISTINCT FROM \?/);
  assert.match(update,/fullProjectIds.length/);
  assert.doesNotMatch(update,/SET role=|permissions=|username=|companies=|employee_id=|contact_email=/);
+});
+
+test('known linked HR manager appears in the allocation tools and preserves HR role and company scope when saving',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const s=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ assert.match(ui,/const isAllocationManagerAccount=\(m,name=magdiProjectManagerName\)=>isAuthorizedProjectManagerAccount\(m,name\)/);
+ assert.match(ui,/isAllocationManagerAccount\(m\)&&<button type="button" disabled=\{memberBusy\} onClick=\{\(\)=>openManagerAllocation\(m\)\}/);
+ assert.match(s,/const existingHrManager=existing\?\.role==='hr'&&Boolean\(existing.employee_id\)&&isAuthorizedProjectManagerAccount\(existing,name\)/);
+ const block=s.slice(s.indexOf('}else if(existingHrManager){'),s.indexOf('}else if(existingDirector){'));
+ assert.match(block,/UPDATE members SET projects=\? WHERE lower\(email\)=\? AND role='hr' AND is_active=true/);
+ assert.doesNotMatch(block,/SET role=|permissions=|username=|companies=|employee_id=|contact_email=/);
 });

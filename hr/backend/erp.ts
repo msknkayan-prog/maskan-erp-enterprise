@@ -657,8 +657,10 @@ if(body.action==='onboard_project_manager'){
  const existing=await db.prepare('SELECT * FROM members WHERE lower(email)=?').bind(email).first<any>();
  const adminMagdi=isMagdiGeneralManagerAccount(existing,name);
  const existingDirector=existing?.role==='projects_director'&&isAuthorizedProjectManagerAccount(existing,name);
- if(existingDirector&&!Array.isArray(body.employee_selections))throw Error('حدد الموظفين أو نقل إدارة المشروع صراحةً للحساب الإداري الحالي');
- if(existing&&!adminMagdi&&!existingDirector&&(existing.is_active===false||!['project_manager',...(employeeId?['employee']:[])].includes(existing.role)))throw Error('البريد مرتبط بحساب آخر لا يمكن تحويله إلى مدير مشروع نشط');
+ const existingHrManager=existing?.role==='hr'&&Boolean(existing.employee_id)&&isAuthorizedProjectManagerAccount(existing,name);
+ const preserveAdministrativeRole=existingDirector||existingHrManager;
+ if(preserveAdministrativeRole&&!Array.isArray(body.employee_selections))throw Error('حدد الموظفين أو نقل إدارة المشروع صراحةً للحساب الإداري الحالي');
+ if(existing&&!adminMagdi&&!existingDirector&&!existingHrManager&&(existing.is_active===false||!['project_manager',...(employeeId?['employee']:[])].includes(existing.role)))throw Error('البريد مرتبط بحساب آخر لا يمكن تحويله إلى مدير مشروع نشط');
  if(email===magdiGeneralManagerEmail&&!adminMagdi)throw Error('حساب المدير العام يمكن ربطه باسم م. مجدي محجوب فقط دون تغيير صلاحياته');
  if(adminMagdi&&employeeId)throw Error('ربط حساب المدير العام بسجل موظف يحتاج مراجعة مستقلة؛ اربطه بالمشاريع مباشرة');
  if(employeeId&&existing?.employee_id&&existing.employee_id!==employeeId)throw Error('هذا الحساب مرتبط بموظف آخر، ولا يمكن إعادة استخدامه');
@@ -700,7 +702,7 @@ if(body.action==='onboard_project_manager'){
   if(assigned&&assigned!==email&&transferProjectIds.has(p.id))transferredProjects.set(assigned,[...(transferredProjects.get(assigned)||[]),p.id]);
  }
  const currentScope=existing?.role==='employee'?[]:existing?.companies==='*'?'*':(()=>{try{return JSON.parse(existing?.companies||'[]')}catch{return []}})();
- if(existingDirector&&currentScope!=='*'&&(!Array.isArray(currentScope)||allowedCompanies.some(co=>!currentScope.map(canonicalCompany).includes(canonicalCompany(co)))))throw Error('شركة المشروع خارج نطاق حساب إدارة المشاريع الحالي؛ عدّل نطاق الشركات من الصلاحيات أولًا');
+ if(preserveAdministrativeRole&&currentScope!=='*'&&(!Array.isArray(currentScope)||allowedCompanies.some(co=>!currentScope.map(canonicalCompany).includes(canonicalCompany(co)))))throw Error('شركة المشروع خارج نطاق حساب إدارة المشاريع الحالي؛ عدّل نطاق الشركات من الصلاحيات أولًا');
  const nextCompanies=currentScope==='*'?'*':[...new Set([...(Array.isArray(currentScope)?currentScope:[]),...allowedCompanies])];
  const currentProjects=existing?.role==='employee'?[]:existing?.projects==='*'?'*':(()=>{try{return JSON.parse(existing?.projects||'[]')}catch{return []}})();
  const nextProjects=currentProjects==='*'?'*':[...new Set([...(Array.isArray(currentProjects)?currentProjects:[]),...fullProjectIds])];
@@ -734,6 +736,12 @@ if(body.action==='onboard_project_manager'){
   if(clash)throw Error('اسم المستخدم مستخدم بالفعل');
   commands.push(db.prepare('INSERT INTO members(email,role,employee_id,companies,projects,permissions,username,contact_email) VALUES(?,?,?,?,?,?,?,?)')
    .bind(email,'project_manager',employeeId||null,JSON.stringify(allowedCompanies),JSON.stringify(fullProjectIds),'{}',username,projectManagerContactEmail));
+ }else if(existingHrManager){
+  // The approved HR/direct-manager account keeps HR permissions and credentials.
+  if(nextProjects!=='*'&&Array.isArray(nextProjects)&&JSON.stringify(nextProjects)!==existing.projects&&fullProjectIds.length){
+   commands.push(db.prepare("UPDATE members SET projects=? WHERE lower(email)=? AND role='hr' AND is_active=true AND projects IS NOT DISTINCT FROM ?")
+    .bind(JSON.stringify(nextProjects),email,existing.projects));
+  }
  }else if(existingDirector){
   // Existing director account: explicit transferred projects only, no role,
   // permissions, employee link, company scope or credential changes.
@@ -765,10 +773,10 @@ if(body.action==='onboard_project_manager'){
    const d=JSON.parse(recorded.data);
    if(adminMagdi&&preferredManagerForName(d.name)?.id!=='magdi')throw Error('ملف المدير العام يحتوي على اسم غير مطابق؛ يلزم مراجعته أولًا');
    commands.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='project_managers'")
-   .bind(JSON.stringify({...d,name:adminMagdi?magdiProjectManagerName:name,email,phone:phone||d.phone||'',employee_id:employeeId||d.employee_id||(existingDirector?existing.employee_id:null)||null}),now,mutation,recorded.id));
+   .bind(JSON.stringify({...d,name:adminMagdi?magdiProjectManagerName:name,email,phone:phone||d.phone||'',employee_id:employeeId||d.employee_id||(preserveAdministrativeRole?existing.employee_id:null)||null}),now,mutation,recorded.id));
   }else{
    commands.push(db.prepare("INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation) VALUES(?,'project_managers',?,?,?,'draft',1,?,?,?,?)")
-    .bind(directoryIds.get(co),co,null,JSON.stringify({name:adminMagdi?magdiProjectManagerName:name,email,phone,job:'مدير مشروع',department:adminMagdi?'إدارة المشاريع':'',employee_id:employeeId||(existingDirector?existing.employee_id:null)||null}),u.email,now,now,mutation));
+    .bind(directoryIds.get(co),co,null,JSON.stringify({name:adminMagdi?magdiProjectManagerName:name,email,phone,job:'مدير مشروع',department:adminMagdi?'إدارة المشاريع':'',employee_id:employeeId||(preserveAdministrativeRole?existing.employee_id:null)||null}),u.email,now,now,mutation));
   }
  }
  if(employeeId){
