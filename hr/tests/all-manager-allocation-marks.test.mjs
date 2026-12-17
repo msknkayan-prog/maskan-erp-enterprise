@@ -1,0 +1,24 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {prioritizeManagerProjects,projectAssignmentSummary,savedManagerAllocation} from '../lib/manager-assignment.mjs';
+import {readFileSync} from 'node:fs';
+test('saved allocation markers cover other managers without changing active manager checkboxes',()=>{
+ const company='مسكن الكيان',a='a@example.test',b='b@example.test';
+ const p=(id,manager_email)=>({id,module:'projects',company,data:{manager_email}});
+ const e=(id,project_id,manager_email)=>({id,module:'employees',company,data:{project_id,manager_email,employment_status:'active'}});
+ const p1=p('mine',a),p2=p('other',b),p3=p('unassigned','');
+ const staff=[e('staff-a','other',a),e('staff-b','other',b)];
+ const rows=[p3,p2,p1,...staff];
+ assert.deepEqual(savedManagerAllocation(rows,a).ids,['other','mine']);
+ assert.deepEqual(savedManagerAllocation(rows,b).ids,['other']);
+ assert.deepEqual(prioritizeManagerProjects([p3,p1,p2],['other','mine'],[],false).map(p=>p.id),['mine','other','unassigned']);
+ assert.deepEqual(prioritizeManagerProjects([p3,p1,p2],['other','mine'],[],true).map(p=>p.id),['mine','other']);
+ assert.deepEqual(projectAssignmentSummary(p2,staff,rows),{projectManagerEmail:b,projectManagerName:'',staffManagers:[{email:a,name:'',count:1},{email:b,name:'',count:1}]});
+ // Ownership of another manager is not an editable checkbox for the opened account.
+ assert.equal(savedManagerAllocation([p1,p2],a).ids.includes('other'),false);
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.match(ui,/checked=\{managerSetup.ids.includes\(r.id\)\}/);
+ assert.match(ui,/<SavedAllocationMark label=\{'مدير المشروع: '/);
+ assert.match(ui,/savedSummary.staffManagers.map\(m=><SavedAllocationMark/);
+ assert.match(ui,/savedOnly:true,projectSearch:'',projectCompanyFilter:''/);
+});

@@ -72,3 +72,25 @@ export function reconcileIndependentTransfer(state,projectId,employeeId,targetEm
  const ids=targetIsCurrent?[...new Set([...next.ids,projectId])]:!selected.length&&!owned?next.ids.filter(id=>id!==projectId):next.ids;
  return {...next,ids,employeeSelections:{...next.employeeSelections,[projectId]:selected}};
 }
+
+// Search results may include other managers' projects. Order saved assignments
+// for the opened account first, without excluding the rest unless requested.
+export function prioritizeManagerProjects(projects,savedIds=[],selectedIds=[],savedOnly=false){
+ const saved=new Set(savedIds),selected=new Set(selectedIds);
+ const rank=p=>saved.has(p.id)?0:selected.has(p.id)?1:2;
+ return projects.filter(p=>!savedOnly||saved.has(p.id)).sort((a,b)=>rank(a)-rank(b));
+}
+
+// A saved assignment marker is informational and MUST NOT set the editable
+// checkbox for a different manager. Staff ownership is independent of project ownership.
+export function projectAssignmentSummary(project,employees,records){
+ const byManager=new Map();
+ for(const employee of employees){
+  const a=employeeManagerAssignment(employee,records);
+  if(!a.validProject||!a.email)continue;
+  const entry=byManager.get(a.email)||{email:a.email,name:a.directName||'',count:0};
+  entry.count++;
+  byManager.set(a.email,entry);
+ }
+ return {projectManagerEmail:normalizedEmail(project.data?.manager_email),projectManagerName:String(project.data?.manager_name||'').trim(),staffManagers:[...byManager.values()]};
+}
