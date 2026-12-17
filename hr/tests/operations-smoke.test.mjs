@@ -4113,3 +4113,13 @@ test('manager registration validates employee identity, account role and company
  assert.ok(action.includes('db.transaction'));
  assert.ok(erp.includes('body.register_project_manager===true?await prepareManagerRegistration'));
 });
+
+test('pending requests has a dedicated, permission-scoped projects approval queue without ordinary drafts',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.ok(ui.includes('اعتمادات إدارة المشاريع ({projectsApprovalRows.length})'));
+ assert.ok(ui.includes("['admin','projects_director'].includes(user?.role)"));
+ assert.ok(ui.includes("const projectsApprovalStage=r=>r.status==='projects_director'||r.module==='payroll_batches'&&r.status==='projects_review'||r.module==='scheduled_deductions'&&r.status==='draft'"));
+ assert.ok(ui.includes('projectsApprovalStage(r)&&requestCanApprove(r)'));
+ assert.ok(ui.includes("r.module!=='payroll_batches'&&r.module!=='leave_dues'&&requestCanApprove(r)"));
+ assert.ok(ui.includes("transition(r,'return',note)"));
+});
