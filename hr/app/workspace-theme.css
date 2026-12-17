@@ -257,7 +257,7 @@
     font-size: 12px !important;
     line-height: 1.35 !important;
     white-space: normal;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
     vertical-align: middle;
     text-align: start;
   }
@@ -361,5 +361,129 @@
     min-height: 28px;
     padding: 3px 6px;
     font-size: 11px;
+  }
+}
+
+/* User/permissions directory: a balanced table with bounded action groups.
+   Keep the whole word visible; long technical addresses may wrap separately. */
+@media screen {
+  .app .members-table-scroll {
+    overflow-x: auto;
+    max-width: 100%;
+  }
+  .app .members-directory .members-directory-table {
+    width: 100%;
+    min-width: 1290px;
+    table-layout: fixed !important;
+    border-collapse: collapse;
+  }
+  .app .members-directory .members-directory-table > thead > tr > th,
+  .app .members-directory .members-directory-table > tbody > tr > td {
+    padding: 8px 7px !important;
+    font-size: 12px !important;
+    line-height: 1.5 !important;
+    white-space: normal;
+    word-break: normal;
+    overflow-wrap: normal;
+    vertical-align: middle;
+  }
+  .app .members-directory .members-directory-table > thead > tr > th:nth-child(1) {width: 34px;}
+  .app .members-directory .members-directory-table > thead > tr > th:nth-child(2) {width: 245px;}
+  .app .members-directory .members-directory-table > thead > tr > th:nth-child(3) {width: 112px;}
+  .app .members-directory .members-directory-table > thead > tr > th:nth-child(4) {width: 112px;}
+  .app .members-directory .members-directory-table > thead > tr > th:nth-child(5) {width: 83px;}
+  .app .members-directory .members-directory-table > thead > tr > th:nth-child(6) {width: 83px;}
+  .app .members-directory .members-directory-table > thead > tr > th:nth-child(7) {width: 82px;}
+  .app .members-directory .members-directory-table > thead > tr > th:nth-child(8) {width: 155px;}
+  .app .members-directory .members-directory-table > thead > tr > th:nth-child(9) {width: auto;}
+  .app .members-directory .members-directory-table > thead > tr > th:nth-child(n+3):nth-child(-n+8),
+  .app .members-directory .members-directory-table > tbody > tr:not(.members-permissions-expanded) > td:nth-child(n+3):nth-child(-n+8) {
+    text-align: center;
+  }
+  .app .members-directory .members-directory-table > tbody > tr > td:nth-child(2) strong {
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.45;
+    overflow-wrap: break-word;
+  }
+  .app .members-directory .members-directory-table > tbody > tr > td:nth-child(2) small {
+    font-size: 10px;
+    line-height: 1.4;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .app .members-directory-table :is(.members-soft-pill,.members-active-pill,.members-project-pill) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: normal;
+    padding: 4px 7px;
+    min-width: 0;
+    height: auto;
+    min-height: 24px;
+    font-size: 11px;
+    line-height: 1.2;
+  }
+  .app .members-directory-table .members-project-pill {
+    border-radius: 8px;
+    min-width: 34px;
+  }
+  .app .members-directory-table .members-permissions-toggle {
+    display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    white-space: normal;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    font-size: 11px;
+    line-height: 1.4;
+    padding: 6px 4px;
+    min-height: 34px;
+  }
+  .app .members-directory .members-directory-table > tbody > tr > td:last-child > .row-actions {
+    display: grid !important;
+    grid-template-columns: repeat(3,minmax(0,1fr));
+    align-items: stretch !important;
+    direction: rtl;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100%;
+    gap: 4px !important;
+    white-space: normal !important;
+  }
+  .app .members-directory .members-directory-table > tbody > tr > td:last-child > .row-actions > button {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100%;
+    min-height: 32px !important;
+    padding: 5px 5px !important;
+    white-space: normal !important;
+    overflow-wrap: break-word;
+    word-break: normal;
+    line-height: 1.35;
+    text-align: center;
+    font-size: 11px !important;
+  }
+  .app .members-directory .members-directory-table > tbody > tr > td:last-child > .row-actions > button:first-child {
+    background: #f5edda;
+    border-color: #c9b47f;
+    font-weight: 700;
+  }
+  .app .members-directory .members-directory-table > tbody > tr > td:last-child > .row-actions > button:last-child {
+    color: #963c36;
+    border-color: #e5c7c1;
+  }
+   .app .members-directory .members-directory-table .members-permissions-matrix {
+    table-layout: auto;
+    min-width: 550px;
+  }
+  .app .members-directory-table .members-permissions-matrix :is(th,td) {
+    padding: 7px 10px !important;
+    white-space: normal;
+    overflow-wrap: break-word;
+    word-break: normal;
   }
 }
