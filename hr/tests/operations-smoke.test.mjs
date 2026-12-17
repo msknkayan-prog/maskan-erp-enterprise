@@ -855,7 +855,7 @@ test('request workflow requires an assigned active manager before routing and ch
  assert.match(backend,/هذا الطلب بانتظار اعتماد المدير المباشر المحدد/);
  assert.match(backend,/const managerEmail=employeeRequestManager\(assignment,details\.direct_manager\?\.email\)/);
  assert.match(ui,/module==='projects'&&f\.key==='manager_email'/);
- assert.match(ui,/directManagerChoices\(rows,members,edit\.company\)/);
+ assert.match(ui,/aria-label="مدير المشروع الحالي" readOnly/);
 });
 
 test('the deployed shared visibility rule restricts managers to their assigned projects',async()=>{
@@ -1021,13 +1021,13 @@ test('project filter provides clickable immediate search results and retains cor
  assert.match(ui,/المشروع المحدد:/);
 });
 
-test('project editor supports searchable company, name and account-scoped manager choices',()=>{
+test('project editor supports searchable company and name and displays ownership read-only',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.match(ui,/aria-label="بحث الشركة"/);
  assert.match(ui,/aria-label="اسم المشروع الجديد"/);
  assert.match(ui,/project-name-entry/);
  assert.match(ui,/إضافة مشروع جديد/);
- assert.match(ui,/aria-label="فلتر مدير المشروع"/);
+ assert.match(ui,/aria-label="مدير المشروع الحالي" readOnly/);
  assert.match(ui,/members\.filter\(m=>\(m\.role==='project_manager'\|\|isAhmedDirectorAccount\(m\)\|\|isMagdiGeneralManagerAccount\(m\)\)/);
  assert.match(ui,/const isAhmedDirectorAccount=m=>m\?\.is_active!==false&&m\?\.role==='projects_director'&&m\?\.email===/);
  assert.match(ui,/module==='projects'&&f\.key==='code'/);
@@ -2123,16 +2123,16 @@ test('project manager contact email is shared while login identities remain uniq
  assert.ok(ui.includes("بريد التواصل (اختياري ويمكن مشاركته)"));
  assert.match(ui,/بريد التواصل: <span dir="ltr">\{m\.contact_email\|\|'غير محدد'\}/);
 });
-test('project manager directory uses actual members columns and lives within projects workspace',()=>{
+test('project manager directory records remain internal and assignment lives in users and permissions',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  assert.doesNotMatch(erp,/SELECT [^\n]*display_name[^\n]* FROM members/);
  assert.match(erp,/SELECT email,role,is_active,companies,username FROM members WHERE lower\(email\)=\?/);
  assert.match(erp,/member\.username\|\|data\.email/);
  assert.match(ui,/allowed\.filter\(k=>modules\[k\]\.group===g&&!\['project_managers','repayments','leave_dues','returns'\]\.includes\(k\)\)/);
- assert.match(ui,/k==='projects'&&module==='project_managers'/);
- assert.match(ui,/aria-label="تبويبات المشاريع ومدراء المشاريع"/);
- assert.match(ui,/onClick=\{\(\)=>setModule\('project_managers'\)\}>مدراء المشاريع وربط الموظفين/);
+ assert.match(ui,/k==='projects'&&\['project_customers','project_directory'\]\.includes\(module\)/);
+ assert.match(ui,/aria-label="تبويبات المشاريع"/);
+ assert.doesNotMatch(ui,/setModule\('project_managers'\)/); assert.doesNotMatch(ui,/مدراء المشاريع وربط الموظفين/); assert.ok(ui.includes("module==='members'&&user?.role==='admin'&&managerSetup"));
 });
 test('project manager directory supports audited, guarded deletion without removing login accounts',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
@@ -2317,12 +2317,12 @@ test('project manager can see own employee requests but a separate supervisor ca
  assert.equal(visible(owner,project,rows),true);
  assert.equal(visible({...owner,companies:'["رياح الاعمار"]'},requests[0],rows),false);
 });
-test('project manager picker offers onboarding for an inactive roster member rather than disabled choices',()=>{
+test('user permissions offers onboarding and account-linked project assignment',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- assert.match(ui,/value\.startsWith\('pending:'\)/);
- assert.match(ui,/setManagerSetup\(\{employeeId:'',name:selected\.name/);
- assert.match(ui,/setModule\('project_managers'\)/);
- assert.match(ui,/m\.eligible\?m\.email:'pending:'\+m\.id/);
+ assert.ok(ui.includes('function openManagerAllocation(m=null)'));
+ assert.ok(ui.includes('onClick={()=>openManagerAllocation()}>تخصيص المشاريع والموظفين'));
+ assert.ok(ui.includes('onClick={()=>openManagerAllocation(m)}>تخصيص المشاريع والموظفين'));
+ assert.ok(ui.includes('اختيار مدير المشروع من القائمة المعتمدة'));
  assert.doesNotMatch(ui,/key=\{m\.id\} disabled=\{!m\.eligible\}/);
 });
 test('advance repayment ledger is embedded and sidebar hides redundant repayment navigation without losing finance modules',()=>{
@@ -4008,12 +4008,12 @@ test('manager identity corrections propagate to projects and live staff without 
  assert.ok(backend.includes("status IN ('draft','project_manager')"));
  assert.ok(backend.includes("current_project_manager_name:directory?.data?.name||project.data.manager_name"));
  assert.ok(backend.includes("pendingManagerUpdates(db,syncEmployees,now,mutation)"));
- assert.ok(ui.includes("function ProjectManagerLinkSummary("));
- assert.ok(ui.includes("تكلفة رواتب المشاريع التي يديرها"));
+ assert.ok(!ui.includes("function ProjectManagerLinkSummary("));
+ assert.ok(ui.includes("onClick={()=>renameProjectManager(d)}>تعديل اسم المدير"));
  assert.ok(ui.includes("employeeManagerAssignment(e,rows)"));
  assert.ok(ui.includes("إضافة مشروع تكلفة جديد"));
- assert.ok(ui.includes("إضافة مدير مشروع جديد"));
- assert.ok(ui.includes("قائمة الإضافة الموحدة"));
+ assert.ok(ui.includes("onClick={()=>openManagerAllocation()}>تخصيص المشاريع والموظفين"));
+ assert.ok(ui.includes("module==='members'&&user?.role==='admin'&&managerSetup"));
  assert.ok(ui.includes("مدير المشروع الحالي"));
 });
 
