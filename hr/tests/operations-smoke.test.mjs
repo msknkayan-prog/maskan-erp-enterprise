@@ -2183,7 +2183,10 @@ test('eight approved project managers are selectable without duplicating Othman'
  const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  assert.match(ui,/suggestedProjectsForManager\(rows,m\.profileId,m\.company,m\.email\)/);
  assert.match(ui,/ids:suggested/);
- assert.match(ui,/اختر أحد المدراء السبعة/);
+ assert.match(ui,/اختر مدير المشروع المسجل/);
+ assert.match(ui,/شركة تخصيص المدير/);
+ assert.match(ui,/m\.role!=='project_manager'\|\|m\.is_active===false/);
+ assert.ok(ui.includes("profileId:'registered:'"));
  assert.match(erp,/updatedEmployee=\{\.\.\.d,manager:String\(directory\.name/);
  assert.match(erp,/employees_linked:syncEmployees\.length/);
 });
