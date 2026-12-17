@@ -4007,7 +4007,10 @@ test('manager identity corrections propagate to projects and live staff without 
  assert.ok(backend.includes("current_project_manager_name:directory?.data?.name||project.data.manager_name"));
  assert.ok(backend.includes("pendingManagerUpdates(db,syncEmployees,now,mutation)"));
  assert.ok(ui.includes("function ProjectManagerLinkSummary("));
- assert.ok(ui.includes("تكلفة الرواتب الشهرية الموزعة"));
+ assert.ok(ui.includes("تكلفة رواتب المشاريع التي يديرها"));
+ assert.ok(ui.includes("employeeManagerAssignment(e,rows)"));
+ assert.ok(ui.includes("إضافة مشروع تكلفة جديد"));
+ assert.ok(ui.includes("إضافة مدير مشروع جديد"));
  assert.ok(ui.includes("مدير المشروع الحالي"));
 });
 
