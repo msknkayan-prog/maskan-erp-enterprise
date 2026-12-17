@@ -1089,7 +1089,7 @@ test('HR directory choices expose only active project manager identities without
  const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.match(erp,/if\(mod==='project_manager_choices'\)/);
- assert.match(erp,/SELECT email,username,contact_email,role,is_active,companies FROM members WHERE is_active=true AND/);
+ assert.match(erp,/SELECT email,username,contact_email,role,is_active,companies,employee_id FROM members WHERE is_active=true AND/);
  assert.match(erp,/\['admin','hr','projects_director'\]\.includes\(u\.role\)/);
  assert.match(ui,/user\?\.role==='admin'\?'members':'project_manager_choices'/);
 });
@@ -4162,3 +4162,5 @@ test('linked manager names use the employee record, both manager columns use the
  assert.ok(register.includes("if(key==='project_manager_name')return employeeRegisterValue(row,'manager',rows)"));
  assert.ok(ui.includes('غير مرتبط بسجل موظف'));
 });
+
+test('project permission scopes group same-name projects visually but preserve individual project IDs and effective employee managers',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('groupedProjectOptions(matched).map(group=>'));assert.ok(ui.includes('group.projects.map(x=>'));assert.ok(ui.includes('المدير الفعلي: {owner}'));assert.ok(ui.includes('checked={memberEdit.selectedProjects.includes(x.id)}'));});
