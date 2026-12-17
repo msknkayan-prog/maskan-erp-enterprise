@@ -177,13 +177,13 @@ function ProjectScopeLabel({project,employeeIndex,manager,companies,showStaff=tr
  {showStaff&&(employees.length?<span>الموظفون: {employees.map((e,i)=><span key={e.id}>{i?'، ':''}{e.name}{e.code?' ('+e.code+')':''}{e.reviewer&&e.reviewer!==d.manager_name&&e.reviewer!==d.manager_email?' — المسؤول: '+e.reviewer:''}</span>)}</span>:<small>لا يوجد موظف مرتبط بالمشروع</small>)}
  </span>;
 }
-function PermissionManagerTransfer({employee,rows,managerOptions,disabled,onTransfer}){
+function PermissionManagerTransfer({employee,rows,managerOptions,disabled,onTransfer,preferredEmail}){
  const [editing,setEditing]=useState(false),[choice,setChoice]=useState('');
  const current=employeeManagerAssignment(employee,rows);
  const options=(managerOptions?.[canonicalCompany(employee.data?.working_company||employee.company)]||[]).filter(m=>m.hasLogin&&m.email&&String(m.email).trim().toLowerCase()!==current.email);
  if(!onTransfer)return null;
  return <div className="permission-manager-transfer">
-  {!editing?<button type="button" disabled={disabled||!options.length} onClick={()=>{setChoice('');setEditing(true)}} aria-label={'تغيير المدير المباشر للموظف '+(employee.data?.name||employee.id)}>تغيير المدير المباشر</button>:
+  {!editing?<button type="button" disabled={disabled||!options.length} title={!options.length?'لا يوجد مدير آخر بحساب نشط ومخول لشركة عمل الموظف':disabled?'انتظر اكتمال الحفظ أو ألغ نقل إدارة المشروع بالكامل':undefined} onClick={()=>{setChoice(options.find(m=>String(m.email).trim().toLowerCase()===String(preferredEmail||'').trim().toLowerCase())?.key||'');setEditing(true)}} aria-label={'تغيير المدير المباشر للموظف '+(employee.data?.name||employee.id)}>تغيير المدير المباشر</button>:
   <><label>المدير الجديد<select value={choice} disabled={disabled} onChange={e=>setChoice(e.target.value)} aria-label={'اختيار المدير الجديد للموظف '+(employee.data?.name||employee.id)}><option value="">اختر مديرًا آخر</option>{options.map(m=><option key={m.key} value={m.key}>{m.name}</option>)}</select></label>
    <div className="permission-transfer-actions"><button type="button" className="primary" disabled={disabled||!options.some(m=>m.key===choice)} onClick={async()=>{const target=options.find(m=>m.key===choice);if(!target)return;if(!window.confirm('نقل الموظف «'+(employee.data?.name||employee.code)+'» من '+(employeeRegisterValue(employee,'manager',rows)||'بدون مدير')+' إلى «'+target.name+'»؟ سيُحدّث سجل الموظف والصلاحيات وطلبات الاعتماد المعلقة دون تغيير إدارة المشروع.'))return;if(await onTransfer(employee,choice))setEditing(false)}}>حفظ التغيير</button><button type="button" disabled={disabled} onClick={()=>setEditing(false)}>إلغاء</button></div></>}
  </div>;
@@ -614,7 +614,7 @@ async function saveIndependentStaff(edits){
  catch(error){notify(error.message||'تعذر حفظ التخصيص');return false}finally{setMemberBusy(false)}
 }
 async function saveManagerSetup(e){
- e.preventDefault();if(!managerSetup||managerSetupBusy)return;
+ e.preventDefault();if(!managerSetup||managerSetupBusy||saving)return;
  if(!managerSetup.ids.length)return notify('اختر مشروعًا واحدًا على الأقل');
  const profileId=preferredManagerForName(managerSetup.name)?.id||'';
  const resolved=resolveExistingManagerAccount(members,profileId,managerSetup.name,managerSetup.email,managerSetup.selectedCompany||managerSetup.rosterCompany||'');
@@ -921,6 +921,22 @@ async function saveEmployeeDirectManager(row,choice){
   return true;
  }catch(error){notify(error.message||'تعذر حفظ المدير المباشر');return false}
  finally{setSaving(false)}
+}
+async function saveManagerSetupTransfer(employee,choice){
+ if(!canTransferFromPermissions||managerSetupBusy||saving)return false;
+ const options=employeeManagerOptions[canonicalCompany(employee.data?.working_company||employee.company)]||[];
+ const target=options.find(m=>m.hasLogin&&m.key===choice);
+ if(!target)return false;
+ const ok=await saveEmployeeDirectManager(employee,choice);
+ if(ok)setManagerSetup(p=>{
+  if(!p)return p;
+  const projectId=employee.data?.project_id;
+  if(!projectId)return p;
+  const selections=(p.employeeSelections?.[projectId]||[]).filter(id=>id!==employee.id);
+  if(p.ids.includes(projectId)&&String(p.email||'').trim().toLowerCase()===String(target.email||'').trim().toLowerCase())selections.push(employee.id);
+  return {...p,employeeSelections:{...(p.employeeSelections||{}),[projectId]:selections}};
+ });
+ return ok;
 }
 function openProjectAssignment(row,employeeDraft=null){
  setEmployeeProjectSearch('');
@@ -1948,21 +1964,21 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
        <span style={{flex:1}}><strong>{r.data?.name||r.code}</strong> <small>· {companyDisplayName(r.company)} · {employees.length} موظف · {other?'مدير المشروع مختلف':assigned?'مرتبط بهذا المدير':'متاح للتعيين'}</small></span>
       </label>
       {selectedProject&&<label style={{display:'flex',gap:8,alignItems:'center',paddingInlineStart:20}}><input type="checkbox" checked={!!managerSetup.transferProjects?.includes(r.id)} disabled={managerSetupBusy||!isEligible(r)} onChange={e=>{const checked=e.target.checked;setManagerSetup(p=>({...p,transferProjects:checked?[...new Set([...(p.transferProjects||[]),r.id])]: (p.transferProjects||[]).filter(id=>id!==r.id),employeeSelections:checked?{...(p.employeeSelections||{}),[r.id]:employees.map(e=>e.id)}:p.employeeSelections}))}}/>نقل إدارة المشروع نفسه (اختياري)</label>}
-      {!!employees.length&&<details open={selectedProject||undefined} style={{fontSize:12,paddingInlineStart:25}}><summary style={{cursor:'pointer'}}>عرض أسماء موظفي المشروع ({employees.length}) · المحدد {selectedStaff.length}</summary><div style={{display:'flex',gap:8,flexWrap:'wrap',padding:'6px 0'}}><button type="button" disabled={!isEligible(r)||managerSetupBusy} onClick={()=>toggleStaff(selectableStaff.map(e=>e.id),true)}>تحديد جميع الموظفين المتاحين</button><button type="button" disabled={!selectedStaff.length||managerSetupBusy} onClick={()=>toggleStaff(employees.map(e=>e.id),false)}>إلغاء تحديد الموظفين</button></div><div style={{display:'grid',gap:4}}>{employees.map(e=><label key={e.id} style={{display:'flex',alignItems:'center',gap:8,padding:'5px 8px',background:'#faf7ef',borderRadius:5}}><input type="checkbox" aria-label={'اختيار الموظف '+(e.data?.name||e.id)} disabled={!isEligible(r)||managerSetupBusy||staffLocked(e)} checked={!staffLocked(e)&&selectedProject&&selectedStaff.includes(e.id)} onChange={event=>toggleStaff([e.id],event.target.checked)}/><span><strong>{e.data?.name||e.data?.code||'غير مسمى'}</strong> · {e.data?.code||e.code||'—'} · {e.data?.job||'—'}<small style={{display:'block'}}>المدير الحالي: {e.data?.manager||'غير محدد'}{staffLocked(e)?' — مقفل لتخصيصه لمدير آخر':''}</small></span></label>)}</div></details>}
+      {!!employees.length&&<details open={selectedProject||undefined} style={{fontSize:12,paddingInlineStart:25}}><summary style={{cursor:'pointer'}}>عرض أسماء موظفي المشروع ({employees.length}) · المحدد {selectedStaff.length}</summary><div style={{display:'flex',gap:8,flexWrap:'wrap',padding:'6px 0'}}><button type="button" disabled={!isEligible(r)||managerSetupBusy} onClick={()=>toggleStaff(selectableStaff.map(e=>e.id),true)}>تحديد جميع الموظفين المتاحين</button><button type="button" disabled={!selectedStaff.length||managerSetupBusy} onClick={()=>toggleStaff(employees.map(e=>e.id),false)}>إلغاء تحديد الموظفين</button></div><div style={{display:'grid',gap:4}}>{employees.map(e=><div key={e.id} className="permission-staff-row" style={{background:'#faf7ef',padding:'5px 8px',borderRadius:5}}><label style={{display:'flex',alignItems:'center',gap:8,padding:'5px 8px',background:'#faf7ef',borderRadius:5}}><input type="checkbox" aria-label={'اختيار الموظف '+(e.data?.name||e.id)} disabled={!isEligible(r)||managerSetupBusy||saving||staffLocked(e)} checked={!staffLocked(e)&&selectedProject&&selectedStaff.includes(e.id)} onChange={event=>toggleStaff([e.id],event.target.checked)}/><span><strong>{e.data?.name||e.data?.code||'غير مسمى'}</strong> · {e.data?.code||e.code||'—'} · {e.data?.job||'—'}<small style={{display:'block'}}>المدير الحالي: {employeeRegisterValue(e,'manager',rows)||'غير محدد'}{staffLocked(e)?' — مخصص لمدير آخر':''}</small></span></label><PermissionManagerTransfer key={e.id+':'+e.revision} employee={e} rows={rows} managerOptions={employeeManagerOptions} preferredEmail={managerSetup.email} disabled={managerSetupBusy||saving||Boolean(managerSetup.transferProjects?.includes(r.id))} onTransfer={canTransferFromPermissions?saveManagerSetupTransfer:undefined}/></div>)}</div></details>}
      </div>;
     })}
     {!shown.length&&<small>لا توجد مشاريع مطابقة لبحثك</small>}
    </div>
    <div style={{display:'grid',gap:4,padding:'9px 10px',background:'#f7f2e7',borderRadius:8,fontSize:13}}>
     <strong>ملخص الربط: {managerSetup.ids.length} مشروع · {linkedEmployees.length} موظف</strong>
-    <small>اختر الموظفين تحت كل مشروع. يبقى مدير المشروع ثابتًا حتى عند تحديد جميع الموظفين، إلا إذا اخترت «نقل إدارة المشروع نفسه» صراحةً. لا تتغير الرواتب أو توزيع التكلفة.</small>
+    <small>اختر الموظفين تحت كل مشروع. يبقى مدير المشروع ثابتًا حتى عند تحديد جميع الموظفين، إلا إذا اخترت «نقل إدارة المشروع نفسه» صراحةً. لا تتغير الرواتب أو توزيع التكلفة. لتغيير مدير موظف مخصص لمدير آخر استخدم زر «تغيير المدير المباشر» بجواره؛ يُحفظ النقل فور تأكيده.</small>
     {linkedEmployees.length>0&&<details><summary style={{cursor:'pointer'}}>أسماء الموظفين الذين سيُربطون بهذا المدير</summary><div style={{paddingTop:5,lineHeight:1.8}}>{linkedEmployees.map(e=><span key={e.id} style={{display:'inline-block',marginInlineEnd:9}}>{e.data?.name||e.data?.code||'غير مسمى'}</span>)}</div></details>}
    </div>
   </>;
  })()}</fieldset>
  <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',justifyContent:'flex-start'}}>
- <button className="primary" type="submit" disabled={managerSetupBusy}>{managerSetupBusy?'جارٍ الحفظ…':'حفظ وتعيين المدير'}</button>
- <button type="button" disabled={managerSetupBusy} onClick={()=>setManagerSetup(null)}>إلغاء</button>
+ <button className="primary" type="submit" disabled={managerSetupBusy||saving}>{managerSetupBusy?'جارٍ الحفظ…':'حفظ وتعيين المدير'}</button>
+ <button type="button" disabled={managerSetupBusy||saving} onClick={()=>setManagerSetup(null)}>إلغاء</button>
  </div></form></section></div>}
  {module==='pending_requests'&&<section className="panel" dir="rtl" style={{padding:20}}>
  <div className="panel-head"><div><h2>{projectsApprovalView?'اعتمادات إدارة المشاريع':'الطلبات قيد الإجراء'}</h2><span>الطلبات ضمن صلاحيات حسابك والشركات المتاحة له</span></div><span className="members-count">{pendingRequestRows.length} طلب</span></div>

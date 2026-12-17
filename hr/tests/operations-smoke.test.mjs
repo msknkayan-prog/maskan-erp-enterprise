@@ -4267,3 +4267,12 @@ test('permissions transfer uses the canonical active manager picker and the secu
  assert.match(ui,/post\(\{action:'set_employee_direct_manager',module:'employees',id:row.id,revision:row.revision/);
  assert.match(erp,/pendingManagerUpdates\(db,\[\{record:old,data:updated\}\],now,mutation\)/);
 });
+
+test('general project allocation wizard exposes the direct transfer editor on locked employees without enabling duplicate checkbox allocation',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const wizard=ui.slice(ui.indexOf('!!employees.length&&<details open={selectedProject||undefined}'),ui.indexOf('ملخص الربط:'));
+ assert.match(wizard,/disabled=\{!isEligible\(r\)\|\|managerSetupBusy\|\|saving\|\|staffLocked\(e\)\}/);
+ assert.match(wizard,/<PermissionManagerTransfer[\s\S]*preferredEmail=\{managerSetup.email\}[\s\S]*onTransfer=\{canTransferFromPermissions\?saveManagerSetupTransfer:undefined\}/);
+ assert.match(ui,/async function saveManagerSetupTransfer\(employee,choice\)[\s\S]*await saveEmployeeDirectManager\(employee,choice\)/);
+ assert.match(ui,/const selections=\(p.employeeSelections\?\.\[projectId\]\|\|\[\]\)\.filter\(id=>id!==employee.id\)/);
+});
