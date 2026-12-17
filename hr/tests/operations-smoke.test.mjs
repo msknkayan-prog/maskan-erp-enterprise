@@ -2130,7 +2130,7 @@ test('project manager directory records remain internal and assignment lives in 
  assert.match(erp,/SELECT email,role,is_active,companies,username FROM members WHERE lower\(email\)=\?/);
  assert.match(erp,/member\.username\|\|data\.email/);
  assert.match(ui,/allowed\.filter\(k=>modules\[k\]\.group===g&&!\['project_managers','repayments','leave_dues','returns'\]\.includes\(k\)\)/);
- assert.match(ui,/k==='projects'&&\['project_customers','project_directory'\]\.includes\(module\)/);
+ assert.match(ui,/k==='projects'&&module==='project_customers'/);
  assert.match(ui,/aria-label="تبويبات المشاريع"/);
  assert.doesNotMatch(ui,/setModule\('project_managers'\)/); assert.doesNotMatch(ui,/مدراء المشاريع وربط الموظفين/); assert.ok(ui.includes("module==='members'&&user?.role==='admin'&&managerSetup"));
 });
@@ -4076,4 +4076,11 @@ test('both manager assignment views refresh canonical records, and direct releas
  assert.ok(ui.includes('assignmentModalOpen.current=Boolean(memberEdit)'));
  assert.ok(ui.includes('const syncTimer=setInterval(recheck,5000);'));
  assert.ok(ui.includes("direct_manager_mode:choice==='__project__'?'project':choice==='__unassigned__'?'unassigned':'selected'"));
+});
+
+test('the unified project register lives only under projects and does not expose a duplicated project list tab',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.ok(ui.includes("module==='projects'&&allowed.includes('projects')&&<UnifiedProjectList"));
+ assert.ok(ui.includes("['projects','project_customers'].includes(module)"));
+ assert.ok(!ui.includes("project_directory"));
 });
