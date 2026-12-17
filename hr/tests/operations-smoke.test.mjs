@@ -116,7 +116,7 @@ test('Magdi onboarding and project approval preserve the general manager role in
 
 test('all approved direct managers are selectable before login identities are created',()=>{
  const options=employeeDirectManagerOptions([],[],'مسكن الكيان');
- assert.equal(options.filter(option=>option.key.startsWith('roster:')).length,8);
+ assert.equal(options.filter(option=>option.key.startsWith('roster:')).length,9);
  for(const name of ['م مجدي محجوب','أ. عثمان محمد أحمد','م محمد يوسف','م. أمجد الدعاس']){
   assert.ok(options.some(option=>normalizeManagerName(option.name)===normalizeManagerName(name)),name);
  }
@@ -147,7 +147,7 @@ test('Edge and frontend use identical direct-manager selection rules',async()=>{
  const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.match(erp,/from '\.\/project-manager-roster\.mjs'/);
- assert.match(erp,/const match=options\.find\(m=>m\.key===key/);
+ assert.match(erp,/const match=email\?options\.find\(m=>m\.email===email\):options\.find\(m=>m\.key===key/);
  assert.match(erp,/resolved=await resolveEmployeeDirectManager\(db,canonicalCompany\(original\.working_company\|\|old\.company\),String\(projectData\.manager_email\|\|''\),String\(projectData\.manager_name\|\|''\),false\)/);
  assert.ok(ui.includes("manager_key:choice.startsWith('__')?'':choice"));
 });
@@ -1089,7 +1089,7 @@ test('HR directory choices expose only active project manager identities without
  const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.match(erp,/if\(mod==='project_manager_choices'\)/);
- assert.match(erp,/SELECT email,username,contact_email,role,is_active,companies,employee_id FROM members WHERE is_active=true AND/);
+ assert.match(erp,/SELECT email,username,contact_email,role,is_active,companies,employee_id,\(SELECT e\.data::jsonb->>\x27name\x27.*? AS employee_name FROM members WHERE is_active=true AND/);
  assert.match(erp,/\['admin','hr','projects_director'\]\.includes\(u\.role\)/);
  assert.match(ui,/user\?\.role==='admin'\?'members':'project_manager_choices'/);
 });
@@ -2162,9 +2162,9 @@ test('project manager editor shows selected name and preserves registered accoun
  assert.match(erp,/if\(recordData&&String\(recordData\.email/);
  assert.match(erp,/لا يمكن تغيير حساب مدير مشروع مسجل إلى حساب آخر/);
 });
-test('eight approved project managers are selectable without duplicating Othman',async()=>{
+test('nine approved project managers are selectable without duplicating Othman',async()=>{
  const {preferredProjectManagers,preferredManagerForName,suggestedProjectsForManager}=await import('../lib/project-manager-roster.mjs');
- assert.deepEqual(preferredProjectManagers.map(p=>p.name),['م محمداحمد','م الهادي الرحيمة','م محمد يوسف','أ مصعب عبد القيوم','م مجدي محجوب','أ. عثمان محمد أحمد','م محمد إسماعيل','م. أمجد الدعاس']);
+ assert.deepEqual(preferredProjectManagers.map(p=>p.name),['م محمداحمد','م الهادي الرحيمة','م محمد يوسف','أ مصعب عبد القيوم','م مجدي محجوب','أ. عثمان محمد أحمد','م محمد إسماعيل','محمد عبدالله يوسف رحمة الله','م. أمجد الدعاس']);
  assert.equal(preferredManagerForName('م محمد اسماعيل')?.id,'mohamed_ismail');
  assert.equal(preferredManagerForName('أ.عثمان محمداحمد')?.id,'othman');
  assert.equal(preferredManagerForName('م امجد فؤاد')?.id,'amjad_fouad');
@@ -4168,3 +4168,18 @@ test('project permission scopes group same-name projects visually but preserve i
 test('member identity uses a searchable employee picker and protects duplicate account links',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');assert.ok(ui.includes('مدير المشروع (المدير المباشر)'));assert.ok(ui.includes('بحث الموظف بالاسم أو الرقم الوظيفي أو الشركة'));assert.ok(ui.includes('key={memberEdit.original_email}'));assert.ok(ui.includes('m.employee_id===x.id&&m.email!==memberEdit.original_email'));assert.ok(erp.includes('await validateLinkedEmployee(db,body.employee_id,oldEmail)'));assert.ok(erp.includes('هذا الموظف مرتبط بحساب مستخدم آخر'));});
 
  test('approved project groups preserve distinct financial IDs and never merge unrelated homonyms',async()=>{const {groupedProjectOptions}=await import('../lib/project-groups.mjs');const projects=[{id:'a',company:'A',data:{name:'اسم',code:'101',_project_group_id:'g'}},{id:'b',company:'B',data:{name:'اسم',code:'102',_project_group_id:'g'}},{id:'c',data:{name:'اسم',code:'103'}},{id:'d',data:{name:'اسم',code:'104'}}];const grouped=groupedProjectOptions(projects);assert.equal(grouped.length,3);assert.deepEqual(grouped.find(x=>x.key==='group:g').projects.map(p=>p.id),['a','b']);assert.deepEqual(grouped.flatMap(g=>g.projects.map(p=>p.data.code)).sort(),['101','102','103','104']);});
+
+test('active linked directors and legacy aliases appear once using canonical employee identity',()=>{
+ const company='مسكن الكيان';
+ const member={email:'abdullah@example.test',role:'projects_director',username:'محمد عبد الله',employee_id:'40291',is_active:true,companies:'*'};
+ const other={email:'hadi@example.test',role:'project_manager',username:'م الهادي الرحيمة',employee_id:'40122',is_active:true,companies:JSON.stringify([company])};
+ const records=[{id:'40291',module:'employees',company,data:{name:'محمد عبدالله يوسف رحمة الله'}},{id:'40122',module:'employees',company,data:{name:'الهادى الرحيمه على حمدين'}},{id:'dir',module:'project_managers',company,data:{name:'محمد عبد الله',email:member.email}},{module:'projects',company,data:{manager_name:'م محمد عبد الله',manager_email:member.email}},{module:'employees',company,data:{name:'موظف',manager:'الهادى الرحيمه على حمدين',manager_email:other.email}}];
+ const options=employeeDirectManagerOptions(records,[member,other],company);
+ assert.equal(options.filter(x=>x.email===member.email).length,1);
+ assert.equal(options.find(x=>x.email===member.email).name,'محمد عبدالله يوسف رحمة الله');
+ assert.equal(options.filter(x=>x.key==='roster:mohamed_abdullah').length,1);
+ assert.equal(options.filter(x=>x.email===other.email).length,1);
+ assert.ok(!options.some(x=>x.name==='م الهادي الرحيمة'));
+ assert.equal(employeeDirectManagerOptions([], [{...member,employee_name:'محمد عبدالله يوسف رحمة الله'}],company).find(x=>x.email===member.email).name,'محمد عبدالله يوسف رحمة الله');
+ assert.ok(!employeeDirectManagerOptions(records,[{...member,is_active:false}],company).some(x=>x.email===member.email));
+});

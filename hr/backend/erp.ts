@@ -17,7 +17,7 @@ import {modules,companies,canonicalCompany,normalize,workflow,canWrite,canRead,o
 import {isReturnEligibleLeave,employeeOnLeave} from '../lib/return-to-work.mjs';
 import {calculateScheduledAdvances,advanceCents} from '../lib/payroll-advance-schedule.mjs';
 import {returnPeriodAttendance,salaryAbsenceDeduction,payrollMonthDays} from '../lib/payroll-attendance.mjs';
-import {employeeDirectManagerOptions,normalizeManagerName,magdiGeneralManagerEmail,magdiProjectManagerName,isMagdiGeneralManagerAccount,isAuthorizedProjectManagerAccount,preferredManagerForName} from './project-manager-roster.mjs';
+import {employeeDirectManagerOptions,managerOptionMatchesName,normalizeManagerName,magdiGeneralManagerEmail,magdiProjectManagerName,isMagdiGeneralManagerAccount,isAuthorizedProjectManagerAccount,preferredManagerForName} from './project-manager-roster.mjs';
 export const dynamic='force-dynamic';
 async function usedAnnualLeave(db:any,employeeId:string,company:string,restart:string){
  const approved=(await db.prepare("SELECT data FROM records WHERE module='leave' AND status='approved' AND company=? AND json_extract(data,'$.employee_id')=?").bind(company,employeeId).all()).results;
@@ -122,7 +122,7 @@ export async function GET(req:Request){try{const u=await identity();const db=env
 if(mod==='drafting_access')return json({actor:u.userId});
 if(mod==='suspension_drafting'){if(!permittedWrite(u,'work_suspensions'))throw Error('403');return json({allowed:true});}if(!permission(u,'salary_data','view')&&mod==='record_history')throw Error('403');if(mod==='audit'){if(u.role!=='admin')throw Error('403');return json({rows:(await db.prepare('SELECT * FROM audit ORDER BY at DESC LIMIT 100').all()).results});}if(mod==='record_history'){const all=(await db.prepare('SELECT * FROM records').all()).results.map(parse);const row=all.find((r:any)=>r.id===query.get('id'));if(!row||!permittedRead(u,row.module)||!visible(u,row,all)||(row.module==='payroll_batches'&&!permittedRead(u,'payroll')))throw Error('403');const current=(await db.prepare('SELECT * FROM audit WHERE record_id=? ORDER BY at').bind(row.id).all()).results.map((r:any)=>({at:r.at,actor:r.actor,action:r.action,details:u.role==='project_manager'&&row.module==='payroll_batches'?'{}':r.details,source:'cloud'}));const old=row.data._legacy;if(old){const archive=(await db.prepare('SELECT table_name,payload FROM legacy WHERE source=?').bind(old.source).all()).results.map((r:any)=>({...r,payload:JSON.parse(r.payload)}));const users=Object.fromEntries(archive.filter((r:any)=>r.table_name==='users').map((r:any)=>[r.payload.id,r.payload.display_name]));for(const item of archive){const r=item.payload;let match=item.table_name==='approval_events'&&((old.table==='leave_requests'&&r.leave_request_id===old.id)||(old.table==='advance_requests'&&r.advance_request_id===old.id))||item.table_name==='resignation_events'&&old.table==='resignation_requests'&&r.resignation_id===old.id;if(match)current.push({at:r.decided_at,actor:users[r.actor_user_id]||'مستخدم مرحّل',action:r.decision,details:JSON.stringify({step:r.step,note:r.note}),source:'python'});}}return json({rows:current.sort((a:any,b:any)=>String(a.at).localeCompare(String(b.at)))});}if(mod==='project_manager_choices'){
  if(!['admin','hr','projects_director'].includes(u.role))throw Error('403');
- const result=(await db.prepare("SELECT email,username,contact_email,role,is_active,companies,employee_id FROM members WHERE is_active=true AND role IN ('project_manager','admin','hr','projects_director')").all()).results.filter((m:any)=>isAuthorizedProjectManagerAccount(m,magdiProjectManagerName));
+ const result=(await db.prepare("SELECT email,username,contact_email,role,is_active,companies,employee_id,(SELECT e.data::jsonb->>'name' FROM records e WHERE e.id=members.employee_id AND e.module='employees' AND coalesce(e.data::jsonb->>'_deleted','false') NOT IN ('true','1') AND coalesce(e.data::jsonb->>'_archived','false') NOT IN ('true','1')) AS employee_name FROM members WHERE is_active=true AND role IN ('project_manager','admin','hr','projects_director')").all()).results.filter((m:any)=>isAuthorizedProjectManagerAccount(m,magdiProjectManagerName));
  return json({rows:result.filter((m:any)=>{
   const userScope=u.companies==='*'||!u.companies?null:(()=>{try{return JSON.parse(u.companies)}catch{return []}})();
   const managerScope=m.companies==='*'||!m.companies?null:(()=>{try{return JSON.parse(m.companies)}catch{return []}})();
@@ -1068,7 +1068,7 @@ if(body.action==='record_opening_advance_repayment'){
    const key=String(body.manager_key||'').trim();
    const email=String(body.manager_email||'').trim().toLowerCase();
    const options=await availableEmployeeDirectManagers(db,canonicalCompany(original.working_company||old.company));
-   const match=options.find(m=>m.key===key||(email&&m.email===email));
+   const match=email?options.find(m=>m.email===email):options.find(m=>m.key===key);
    if(!match)throw Error('المدير المباشر غير موجود ضمن المدراء المسجلين؛ حدّث القائمة');
    resolved=match;
   }else if(mode==='project'&&original.project_id){
@@ -1707,7 +1707,7 @@ if(mod==='employees'){
   setEmployeeDirectManager(data,{email:'',name:'',phone:'',directory_id:''},true);data._manager_assignment_excluded=true;
  }else if(data._direct_manager_manual){
   const choices=await availableEmployeeDirectManagers(db,canonicalCompany(data.working_company||body.company));
-  resolved=choices.find(m=>m.email&&m.email===String(data.manager_email||'').trim().toLowerCase())||choices.find(m=>normalizeManagerName(m.name)===normalizeManagerName(data.manager));
+  resolved=choices.find(m=>m.email&&m.email===String(data.manager_email||'').trim().toLowerCase())||choices.find(m=>managerOptionMatchesName(m,data.manager));
   if(!resolved)throw Error('المدير المباشر المحدد غير مسجل ضمن قائمة المدراء؛ أعد اختياره');
  }else if(data.project_id){
   resolved=await resolveEmployeeDirectManager(db,canonicalCompany(data.working_company||body.company),projectOwnerEmail,projectOwnerName,false);

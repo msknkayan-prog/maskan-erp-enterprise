@@ -28,7 +28,7 @@ import {iqamaAlert,matchesIqamaFilter} from '../lib/iqama-expiry.mjs';
 import EmployeeReportsDashboard from './employee-dashboard';
 import {companyLogoPath,companyOfficialName} from '../lib/company-brand.mjs';
 import {readXlsx,workbookBytes} from '../lib/sheets.mjs';
-import {preferredProjectManagers,preferredManagerForName,suggestedProjectsForManager,employeeDirectManagerOptions,normalizeManagerName,magdiGeneralManagerEmail,magdiProjectManagerName,isMagdiGeneralManagerAccount} from '../lib/project-manager-roster.mjs';
+import {preferredProjectManagers,preferredManagerForName,suggestedProjectsForManager,employeeDirectManagerOptions,managerOptionMatchesName,normalizeManagerName,magdiGeneralManagerEmail,magdiProjectManagerName,isMagdiGeneralManagerAccount} from '../lib/project-manager-roster.mjs';
 import {canSelectManagerProject,managerReassignmentConflicts} from '../lib/manager-assignment.mjs';
 const icons={users:Users,building:Building2,file:FileText,wallet:Wallet,cart:ShoppingCart,calendar:CalendarDays,alert:TriangleAlert,chart:ChartNoAxesCombined};
 const standardJobTitles=['حارس','مهندس','مشرف','فني','عامل','محاسب','إداري','مدير مشروع','مدير','سائق','مندوب','أمين مستودع','سكرتير','مساح','كهربائي','سباك','نجار','حداد'];
@@ -296,7 +296,7 @@ function EmployeeDirectManagerCell({employee,rows,managers,disabled,onSave}){
  const [editing,setEditing]=useState(false);
  const [selected,setSelected]=useState('__project__');
  const assignment=employeeManagerAssignment(employee,rows);
- const currentKey=managers.find(m=>assignment.email&&m.email===assignment.email)?.key||managers.find(m=>normalizeManagerName(m.name)===normalizeManagerName(assignment.directName))?.key;
+ const currentKey=managers.find(m=>assignment.email&&m.email===assignment.email)?.key||managers.find(m=>managerOptionMatchesName(m,assignment.directName))?.key;
  const currentChoice=employee.data?._manager_assignment_excluded&&!assignment.email?'__unassigned__':(!employee.data?._direct_manager_manual&&assignment.source!=='delegated')?'__project__':currentKey||(employee.data?._direct_manager_manual?'__unavailable__':'__project__');
  const display=employeeRegisterValue(employee,'manager',rows)||'غير محدد';
  return <div className="employee-direct-manager" style={{display:'flex',flexDirection:'row',alignItems:'center',flexWrap:'nowrap',gap:7,minWidth:'max-content',whiteSpace:'nowrap'}}>
@@ -898,7 +898,7 @@ async function saveEmployeeDirectManager(row,choice){
  if(!['admin','hr'].includes(user?.role)||!permittedWrite(user||{},'employees'))return false;
  setSaving(true);
  try{
-  const result=await post({action:'set_employee_direct_manager',module:'employees',id:row.id,revision:row.revision,direct_manager_mode:choice==='__project__'?'project':choice==='__unassigned__'?'unassigned':'selected',manager_key:choice.startsWith('__')?'':choice});
+  const result=await post({action:'set_employee_direct_manager',module:'employees',id:row.id,revision:row.revision,direct_manager_mode:choice==='__project__'?'project':choice==='__unassigned__'?'unassigned':'selected',manager_key:choice.startsWith('__')?'':choice,manager_email:(employeeManagerOptions[canonicalCompany(row.data?.working_company||row.company)]||[]).find(m=>m.key===choice)?.email||''});
   await refresh();notify('تم تحديث المدير المباشر للموظف إلى: '+(result.manager_name||'غير محدد'));
   return true;
  }catch(error){notify(error.message||'تعذر حفظ المدير المباشر');return false}
@@ -2762,7 +2762,7 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
  }))}
  {(()=>{const available=employeeManagerOptions[canonicalCompany(edit.data?.working_company||edit.company)]||[];
   const search=normalizeManagerName(newHire.manager||'');
-  const filtered=available.filter(m=>!search||normalizeManagerName(m.name).includes(search)).slice(0,30);
+  const filtered=available.filter(m=>!search||[m.name,...(m.aliases||[])].some(n=>normalizeManagerName(n).includes(search))).slice(0,30);
   const chosen=available.find(m=>normalizeManagerName(m.name)===search);
   const activeCount=available.filter(m=>m.hasLogin&&m.email).length;
   return <div style={{position:'relative',minWidth:0}}><label htmlFor="new-hire-manager-search">المدير المباشر</label>
@@ -2899,11 +2899,11 @@ module==='employees'&&f.key==='probation'?<div><input aria-label="مدة فتر�
 module==='employees'&&f.key==='manager'?<div className="employee-manager-picker">
  <input type="search" aria-label="بحث المدير المباشر" placeholder="ابحث باسم المدير المسجل" value={employeeManagerSearch} onChange={e=>setEmployeeManagerSearch(e.target.value)} autoComplete="off"/>
  {(()=>{const available=employeeManagerOptions[canonicalCompany(edit.data?.working_company||edit.company)]||[];
- const choices=available.filter(m=>!employeeManagerSearch||normalizeSearch([m.name,m.email].join(' ')).includes(normalizeSearch(employeeManagerSearch))||normalizeManagerName(m.name)===normalizeManagerName(edit.data.manager));
+ const choices=available.filter(m=>!employeeManagerSearch||normalizeSearch([m.name,m.email,...(m.aliases||[])].join(' ')).includes(normalizeSearch(employeeManagerSearch))||managerOptionMatchesName(m,edit.data.manager));
  const chosenProject=rows.find(r=>r.module==='projects'&&r.id===edit.data.project_id);
  const projectManagerEmail=String(chosenProject?.data?.manager_email||'').trim().toLowerCase();
  const assignment=employeeManagerAssignment(edit,rows);
- const selectedManager=available.find(m=>assignment.email&&m.email===assignment.email)||available.find(m=>normalizeManagerName(m.name)===normalizeManagerName(edit.data.manager));
+ const selectedManager=available.find(m=>assignment.email&&m.email===assignment.email)||available.find(m=>managerOptionMatchesName(m,edit.data.manager));
  const choice=edit.data._manager_assignment_excluded&&!assignment.email?'__unassigned__':edit.data._direct_manager_manual||assignment.source==='delegated'?selectedManager?.key||'__unavailable__':'__project__';
  return <><select aria-label="اختيار المدير المباشر من قائمة المدراء المعتمدين" value={choice} onChange={e=>{
   const selected=available.find(x=>x.key===e.target.value);
