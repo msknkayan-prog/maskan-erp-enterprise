@@ -541,6 +541,28 @@ if(body.action==='onboard_project_manager'){
   const other=await db.prepare('SELECT email FROM members WHERE employee_id=? AND lower(email)<>?').bind(employeeId,email).first();
   if(other)throw Error('الموظف مرتبط بحساب دخول آخر؛ استخدم حسابه الحالي بدل إنشاء حساب مكرر');
  }
+ const linkedEmployees=(await db.prepare("SELECT id,company,data,revision FROM records WHERE module='employees'").all()).results;
+ const transferProjectIds=new Set<string>(ids);
+ const chosenEmployeeIds=new Set<string>();
+ if(body.employee_selections!==undefined){
+  const selections=body.employee_selections;
+  if(!Array.isArray(selections)||selections.length!==ids.length||new Set(selections.map((x:any)=>x?.project_id)).size!==ids.length)throw Error('قائمة اختيار الموظفين غير صالحة');
+  transferProjectIds.clear();
+  for(const selection of selections){
+   const project=selected.find((p:any)=>p.id===selection?.project_id);
+   if(!project||!['all','partial'].includes(selection.mode)||!Array.isArray(selection.employees)||new Set(selection.employees.map((e:any)=>e?.id)).size!==selection.employees.length)throw Error('قائمة موظفي المشروع غير صالحة');
+   const projectData=JSON.parse(project.data||'{}');
+   const staff=linkedEmployees.filter((employee:any)=>{const d=JSON.parse(employee.data||'{}');return !d._deleted&&!d._archived&&d.project_id===project.id&&employeeProjectCompanyMatches(project.company,projectData._shared_companies,employee.company,d.working_company)});
+   if(selection.mode==='all'&&selection.employees.length!==staff.length||selection.mode==='partial'&&(!selection.employees.length||selection.employees.length>=staff.length))throw Error('تغير عدد موظفي المشروع؛ حدّث القائمة وأعد الاختيار');
+   for(const e of selection.employees){
+    const row=staff.find((r:any)=>r.id===e?.id);
+    if(!row||row.revision!==e.revision||chosenEmployeeIds.has(e.id))throw Error('تغير سجل موظف محدد أو لا ينتمي للمشروع؛ حدّث القائمة');
+    chosenEmployeeIds.add(e.id);
+   }
+   if(selection.mode==='all')transferProjectIds.add(project.id);
+  }
+ }
+ const fullProjectIds=ids.filter((id:string)=>transferProjectIds.has(id));
  const allowedCompanies=[...new Set(selected.flatMap((p:any)=>{const d=JSON.parse(p.data||'{}');return [p.company,...(Array.isArray(d._shared_companies)?d._shared_companies:[])].filter((co:any)=>typeof co==='string'&&co.trim());}))];
 
  const transferredProjects=new Map<string,string[]>();
@@ -548,12 +570,12 @@ if(body.action==='onboard_project_manager'){
   const data=JSON.parse(p.data||'{}');
   const assigned=String(data.manager_email||'').trim().toLowerCase();
   if(assigned&&assigned!==email&&!body.confirm_reassign)throw Error('المشروع '+(data.name||p.id)+' مرتبط بمدير آخر؛ يلزم تأكيد إعادة التكليف');
-  if(assigned&&assigned!==email)transferredProjects.set(assigned,[...(transferredProjects.get(assigned)||[]),p.id]);
+  if(assigned&&assigned!==email&&transferProjectIds.has(p.id))transferredProjects.set(assigned,[...(transferredProjects.get(assigned)||[]),p.id]);
  }
  const currentScope=existing?.role==='employee'?[]:existing?.companies==='*'?'*':(()=>{try{return JSON.parse(existing?.companies||'[]')}catch{return []}})();
  const nextCompanies=currentScope==='*'?'*':[...new Set([...(Array.isArray(currentScope)?currentScope:[]),...allowedCompanies])];
  const currentProjects=existing?.role==='employee'?[]:existing?.projects==='*'?'*':(()=>{try{return JSON.parse(existing?.projects||'[]')}catch{return []}})();
- const nextProjects=currentProjects==='*'?'*':[...new Set([...(Array.isArray(currentProjects)?currentProjects:[]),...ids])];
+ const nextProjects=currentProjects==='*'?'*':[...new Set([...(Array.isArray(currentProjects)?currentProjects:[]),...fullProjectIds])];
  const duplicateDirectory=(await db.prepare("SELECT id,company,data FROM records WHERE module='project_managers'").all()).results;
  const accountDirectories=duplicateDirectory.map((r:any)=>JSON.parse(r.data||'{}')).filter((d:any)=>!d._deleted&&!d._archived&&String(d.email||'').trim().toLowerCase()===email);
  if(existing&&!adminMagdi&&accountDirectories.length&&accountDirectories.some((d:any)=>String(d.name||'').trim()!==name))throw Error('اسم الحساب يختلف عن دليل المدراء؛ استخدم زر تعديل اسم المدير أولًا لمزامنة جميع المشاريع والموظفين');
@@ -561,11 +583,10 @@ if(body.action==='onboard_project_manager'){
   const matching=duplicateDirectory.find((r:any)=>r.company===co&&String(JSON.parse(r.data||'{}').email||'').trim().toLowerCase()===email);
   return [co,matching?.id||crypto.randomUUID()];
  }));
- const linkedEmployees=(await db.prepare("SELECT id,company,data,revision FROM records WHERE module='employees'").all()).results;
  const syncEmployees:any[]=[];
  for(const employee of linkedEmployees){
   const d=JSON.parse(employee.data||'{}');
-  if(d._archived||d._deleted||!ids.includes(String(d.project_id||'')))continue;
+  if(d._archived||d._deleted||!ids.includes(String(d.project_id||''))||body.employee_selections!==undefined&&!chosenEmployeeIds.has(employee.id))continue;
   const project=selected.find((p:any)=>p.id===d.project_id);
   const projectData=JSON.parse(project.data||'{}');
   if(!employeeProjectCompanyMatches(project.company,projectData._shared_companies,employee.company,d.working_company))continue;
@@ -573,6 +594,7 @@ if(body.action==='onboard_project_manager'){
   const updated={...d,manager:name,manager_email:email,manager_phone:phone,supervisor_account:email,direct_manager_id:directoryIds.get(project.company)||'',_direct_manager_manual:false};
   if(directoryIds.has(employeeWorkCompany))updated.direct_manager_id=directoryIds.get(employeeWorkCompany);
   delete updated.delegated_manager_email;
+  if(!transferProjectIds.has(project.id)){updated._direct_manager_manual=true;updated._selected_project_manager=true;}else delete updated._selected_project_manager;
   syncEmployees.push({record:employee,data:updated});
  }
  if(syncEmployees.length>1500)throw Error('عدد الموظفين كبير؛ قسّم ربط المشاريع إلى دفعات أصغر');
@@ -582,7 +604,7 @@ if(body.action==='onboard_project_manager'){
   const clash=await db.prepare('SELECT email FROM members WHERE lower(username)=?').bind(username).first();
   if(clash)throw Error('اسم المستخدم مستخدم بالفعل');
   commands.push(db.prepare('INSERT INTO members(email,role,employee_id,companies,projects,permissions,username,contact_email) VALUES(?,?,?,?,?,?,?,?)')
-   .bind(email,'project_manager',employeeId||null,JSON.stringify(allowedCompanies),JSON.stringify(ids),'{}',username,projectManagerContactEmail));
+   .bind(email,'project_manager',employeeId||null,JSON.stringify(allowedCompanies),JSON.stringify(fullProjectIds),'{}',username,projectManagerContactEmail));
  }else if(!adminMagdi){
   if(username&&username!==existing.username){
    const clash=await db.prepare('SELECT email FROM members WHERE lower(username)=? AND lower(email)<>?').bind(username,email).first();
@@ -620,6 +642,7 @@ if(body.action==='onboard_project_manager'){
    .bind(JSON.stringify(revised),now,mutation,employeeId,employeeRow.revision));
  }
  for(const project of selected){
+  if(!transferProjectIds.has(project.id))continue;
   const data=JSON.parse(project.data||'{}');
   commands.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='projects' AND revision=?")
    .bind(JSON.stringify({...data,manager_email:email,manager_name:adminMagdi?magdiProjectManagerName:name,manager_phone:phone}),now,mutation,project.id,project.revision));
@@ -630,10 +653,10 @@ if(body.action==='onboard_project_manager'){
  }
  commands.push(...await pendingManagerUpdates(db,syncEmployees,now,mutation));
  commands.push(db.prepare('INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)')
-  .bind(crypto.randomUUID(),u.email,email,'project_manager_onboarding',now,JSON.stringify({project_ids:ids,companies:allowedCompanies,employee_id:employeeId||null,existing_account:!!existing,employees_linked:syncEmployees.length,reassigned_from:[...transferredProjects.keys()]})));
+  .bind(crypto.randomUUID(),u.email,email,'project_manager_onboarding',now,JSON.stringify({project_ids:ids,transferred_projects:fullProjectIds,selected_employee_ids:body.employee_selections===undefined?undefined:[...chosenEmployeeIds],companies:allowedCompanies,employee_id:employeeId||null,existing_account:!!existing,employees_linked:syncEmployees.length,reassigned_from:[...transferredProjects.keys()]})));
  const applied=await db.batch(commands);
  if(applied.slice(0,-1).some((result:any)=>result?.meta?.changes!==1))throw Error('تغير أحد المشاريع أثناء الربط؛ أعد تحديث البيانات');
- return json({ok:true,email,username:username||existing?.username||'',created:!existing,employee_id:employeeId||null,projects:ids.length,employees_linked:syncEmployees.length});
+ return json({ok:true,email,username:username||existing?.username||'',created:!existing,employee_id:employeeId||null,projects:ids.length,transferred_projects:fullProjectIds.length,employees_linked:syncEmployees.length});
  });
 }
 if(body.action==='member'){if(u.role!=='admin')throw Error('403');const suppliedEmail=String(body.email||'').trim().toLowerCase();const email=suppliedEmail||('hr-'+crypto.randomUUID()+'@accounts.maskan.invalid');if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!['hr','administrative_assistant','finance','procurement','administrative_manager','project_manager','projects_director','employee'].includes(body.role))throw Error('بيانات المستخدم غير صالحة');const username=String(body.username||'').trim().replace(/\s+/g,' ').toLowerCase();if(!username||(!/^[\p{L}][\p{L}\p{N} ._-]{2,63}$/u.test(username)||username.includes('  ')))throw Error('اسم المستخدم من 3 إلى 64 حرفًا ويقبل الحروف العربية والإنجليزية والمسافات');if(body.permissions&&(typeof body.permissions!=='object'||Array.isArray(body.permissions)||Object.entries(body.permissions).some(([k,v])=>typeof v!=='boolean'||!/^([a-z_]+):(view|create|edit|delete|approve|print|export)$/.test(k))))throw Error('صلاحيات غير صالحة');if(body.projects!=='*'&&body.projects!==undefined&&(!Array.isArray(body.projects)||body.projects.some((id:any)=>typeof id!=='string')))throw Error('نطاق مشاريع غير صالح');

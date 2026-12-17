@@ -311,7 +311,7 @@ export function visible(user,row,all=[],reviewOnly=false,payrollScope=null){
  const isPayroll=['payroll','payroll_batches'].includes(row.module);
  const project=isPayroll?null:row.module==='projects'?row.id:row.data?.project_id||all.find(r=>r.id===row.data?.employee_id)?.data?.project_id;
   const accountEmail=String(user.email||'').trim().toLowerCase();
-  if(row.module==='projects'&&all.some(e=>e.module==='employees'&&e.data?.project_id===row.id&&(!companyScope||companyScope.map(canonicalCompany).includes(canonicalCompany(e.data?.working_company||e.company)))&&String(e.data?.delegated_manager_email||'').trim().toLowerCase()===accountEmail))return true;
+  if(row.module==='projects'&&all.some(e=>e.module==='employees'&&e.data?.project_id===row.id&&(!companyScope||companyScope.map(canonicalCompany).includes(canonicalCompany(e.data?.working_company||e.company)))&&(String(e.data?.delegated_manager_email||'').trim().toLowerCase()===accountEmail||e.data?._selected_project_manager===true&&!e.data?._deleted&&!e.data?._archived&&managerRegisterIncludes(user,e,employeeManagerAssignment(e,all)))))return true;
  if(user.role==='project_manager'){
   if(!project)return false;
   // A manager must be both assigned to the project and inside the explicit access scope.

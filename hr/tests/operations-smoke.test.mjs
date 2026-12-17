@@ -4019,3 +4019,5 @@ test('projects director request review is scoped and accessible in opened reques
  assert.match(ui,/const pendingRequestRows=allPendingRequestRows\.filter/);
  assert.match(ui,/const adminApprovalRows=allPendingRequestRows\.filter/);
 });
+
+ test('manager onboarding saves only explicitly selected staff and preserves project ownership on partial selection',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');assert.ok(ui.includes('employee_selections:employeeSelections'));assert.ok(ui.includes('تحديد جميع الموظفين'));assert.ok(erp.includes('!chosenEmployeeIds.has(employee.id)'));assert.ok(erp.includes('if(!transferProjectIds.has(project.id))continue;'));assert.ok(erp.includes('row.revision!==e.revision'));assert.ok(erp.includes('updated._selected_project_manager=true'));});
