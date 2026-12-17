@@ -1729,26 +1729,33 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
    const email=adminMagdi?magdiGeneralManagerEmail:ahmed?ahmed.email:emails.length===1?emails[0]:'';
    return {profileId:profile.id,label:profile.name,name:adminMagdi?magdiProjectManagerName:registered[0]?.data?.name||related[0]?.data?.manager||profile.name,email,company:co,phone:registered[0]?.data?.phone||related[0]?.data?.manager_phone||'',ambiguous:!adminMagdi&&!ahmed&&emails.length>1};
   }));
+  // Include registered managers and existing active manager accounts beyond the original roster.
+  for(const co of companiesForRoster){
+   const extra=directory.filter(d=>canonicalCompany(d.company)===canonicalCompany(co)&&!d.data?._deleted&&!d.data?._archived).map(d=>({name:d.data?.name,email:String(d.data?.email||'').trim().toLowerCase(),phone:d.data?.phone||'',id:d.id}));
+   for(const m of members){if(m.role!=='project_manager'||m.is_active===false)continue;let scope=m.companies;try{if(typeof scope==='string'&&scope!=='*')scope=JSON.parse(scope)}catch{scope=[]}if(scope!=='*'&&(!Array.isArray(scope)||!scope.some(c=>canonicalCompany(c)===canonicalCompany(co))))continue;const email=String(m.email||'').trim().toLowerCase();const employee=staff.find(e=>e.id===m.employee_id);extra.push({name:employee?.data?.name||m.display_name||m.username,email,phone:employee?.data?.phone||'',id:email});}
+   for(const d of extra){if(!d.name||choices.some(x=>canonicalCompany(x.company)===canonicalCompany(co)&&(d.email?x.email===d.email:normalizeManagerName(x.name)===normalizeManagerName(d.name))))continue;choices.push({profileId:'registered:'+ (d.email||d.id),label:d.name,name:d.name,email:d.email,company:co,phone:d.phone,ambiguous:false});}
+  }
   const keyOf=m=>m.company+'|'+m.profileId;
-  const found=choices.filter(m=>!managerSetup.managerSearch||normalizeSearch([m.label,m.name,m.email,m.company].join(' ')).includes(normalizeSearch(managerSetup.managerSearch)));
+  const found=choices.filter(m=>(!managerSetup.rosterCompany||canonicalCompany(m.company)===canonicalCompany(managerSetup.rosterCompany))&&(!managerSetup.managerSearch||normalizeSearch([m.label,m.name,m.email,m.company].join(' ')).includes(normalizeSearch(managerSetup.managerSearch))));
   const selected=choices.find(m=>keyOf(m)===(managerSetup.choiceKey||''));
   return <div style={{display:'grid',gap:7}}>
+   <label>شركة المدير / التخصيص<select aria-label="شركة تخصيص المدير" value={managerSetup.rosterCompany||''} onChange={e=>{const co=e.target.value;setManagerSetup(p=>({...p,rosterCompany:co,projectCompanyFilter:co,choiceKey:'',ids:[],employeeSelections:{},transferProjects:[]}))}}><option value="">جميع الشركات</option>{companiesForRoster.map(co=><option key={co} value={co}>{companyDisplayName(co)}</option>)}</select></label>
    <label>اختيار مدير المشروع من القائمة المعتمدة
     <input type="search" aria-label="فلترة المدراء المباشرين" placeholder="بحث بالاسم أو البريد" value={managerSetup.managerSearch||''} onChange={e=>setManagerSetup(p=>({...p,managerSearch:e.target.value}))}/>
     <select aria-label="اختيار المدير المباشر لتعيينه مدير مشروع" value={selected?keyOf(selected):''} onChange={e=>{
       const m=choices.find(x=>keyOf(x)===e.target.value);
-      const employee=m?.email&&staff.find(x=>String(x.data?.email||'').trim().toLowerCase()===m.email&&canonicalCompany(x.data?.working_company||x.company)===m.company&&preferredManagerForName(x.data?.name)?.id===m.profileId);
+      const employee=m?.email&&staff.find(x=>String(x.data?.email||'').trim().toLowerCase()===m.email&&canonicalCompany(x.data?.working_company||x.company)===m.company&&(m.profileId.startsWith('registered:')||preferredManagerForName(x.data?.name)?.id===m.profileId));
       const account=m?.email&&members.find(x=>String(x.email||'').trim().toLowerCase()===m.email);
       const identity=employee?.data||{};
-      const suggested=m?suggestedProjectsForManager(rows,m.profileId,m.company,m.email):[];
-      setManagerSetup(p=>({...p,choiceKey:m?keyOf(m):'',employeeId:employee?.id||'',name:identity.name||m?.name||'',email:m?.email||'',phone:m?.phone||identity.phone||'',username:account?.username||'',ids:p.ids.length?p.ids:suggested,employeeSelections:{},transferProjects:[],showDetails:!m?.email||!account,selectedCompany:m?.company||'',managerSearch:''}));
+      const suggested=m?(m.profileId.startsWith('registered:')?rows.filter(r=>r.module==='projects'&&!r.data?._deleted&&!r.data?._archived&&canonicalCompany(r.company)===canonicalCompany(m.company)&&m.email&&String(r.data?.manager_email||'').trim().toLowerCase()===m.email).map(r=>r.id):suggestedProjectsForManager(rows,m.profileId,m.company,m.email)):[];
+      setManagerSetup(p=>({...p,choiceKey:m?keyOf(m):'',employeeId:employee?.id||'',name:identity.name||m?.name||'',email:m?.email||'',phone:m?.phone||identity.phone||'',username:account?.username||'',ids:p.ids.length?p.ids:suggested,employeeSelections:{},transferProjects:[],showDetails:!m?.email||!account,selectedCompany:m?.company||'',rosterCompany:m?.company||p.rosterCompany||'',projectCompanyFilter:m?.company||'',managerSearch:''}));
     }}>
-     <option value="">اختر أحد المدراء السبعة…</option>
+     <option value="">اختر مدير المشروع المسجل…</option>
      {found.map(m=><option key={keyOf(m)} value={keyOf(m)}>{m.label} — {companyDisplayName(m.company)}{m.ambiguous?' · راجع تكرار البريد':!m.email?' · يتطلب ربط بريد':''}</option>)}
      {selected&&!found.some(m=>keyOf(m)===keyOf(selected))&&<option value={keyOf(selected)}>{selected.label} — {companyDisplayName(selected.company)}</option>}
     </select>
    </label>
-   <small>{found.length} خيار مطابق من قائمة المدراء السبعة. تُحدد مشاريع المدير تلقائيًا بناءً على «المدير المباشر» في سجل الموظفين، ويمكن مراجعتها وتعديلها قبل الحفظ. لا يُنشأ حساب دون بريد حقيقي.</small>
+   <small>{found.length} خيار مطابق من سجل المدراء وحساباتهم النشطة. تُحدد مشاريع المدير تلقائيًا بناءً على «المدير المباشر» في سجل الموظفين، ويمكن مراجعتها وتعديلها قبل الحفظ. لا يُنشأ حساب دون بريد حقيقي.</small>
   </div>;
  })()}
  {managerSetup.email&&!managerSetup.showDetails&&<div style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap',background:'#f7f2e7',padding:10,borderRadius:8,fontSize:13}}>
