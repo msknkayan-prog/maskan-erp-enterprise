@@ -35,7 +35,7 @@ export function isMagdiGeneralManagerAccount(member,managerName=magdiProjectMana
 }
 export function isAuthorizedProjectManagerAccount(member,managerName=''){
  return !!member&&member.is_active!==false&&
-  (member.role==='project_manager'||(member.role==='projects_director'&&String(member.email||'').trim().toLowerCase()==='hr-6bb5416a-aa25-43e8-8249-ce9cd5ade042@accounts.maskan.invalid')||isMagdiGeneralManagerAccount(member,managerName)||(member.role==='hr'&&String(member.email||'').trim().toLowerCase()==='magdiosman0@gmail.com'));
+  (member.role==='project_manager'||(member.role==='projects_director'&&(Boolean(member.employee_id)||String(member.email||'').trim().toLowerCase()==='hr-6bb5416a-aa25-43e8-8249-ce9cd5ade042@accounts.maskan.invalid'))||isMagdiGeneralManagerAccount(member,managerName)||(member.role==='hr'&&String(member.email||'').trim().toLowerCase()==='magdiosman0@gmail.com'));
 }
 
 // Direct-supervisor names are operational personnel data, not login identities.
@@ -64,7 +64,7 @@ export function employeeDirectManagerOptions(records=[],members=[],company=''){
   if(!m.companies||m.companies==='*')return true;
   try{return JSON.parse(m.companies||'[]').includes(company)}catch{return false}
  });
- for(const member of active.filter(m=>m.role==='project_manager'))add(member.username||member.display_name);
+ for(const member of active.filter(m=>m.role==='project_manager'||m.role==='projects_director'))add(records.find(r=>r.module==='employees'&&r.id===member.employee_id)?.data?.name||member.employee_name||member.username||member.display_name);
  for(const choice of choices.values()){
   if(choice.key==='roster:magdi'){
    const admin=active.find(m=>isMagdiGeneralManagerAccount(m,choice.name));
@@ -82,17 +82,21 @@ export function employeeDirectManagerOptions(records=[],members=[],company=''){
   const emails=new Set([
    ...relatedDirectory.map(r=>r.data?.email),
    ...relatedProjects.map(r=>r.data?.manager_email),
-   ...active.filter(m=>(normalizeManagerName(m.username||m.display_name)===normalizeManagerName(choice.name)||!!preferredManagerForName(choice.name)&&preferredManagerForName(m.username||m.display_name)?.id===preferredManagerForName(choice.name)?.id)).map(m=>m.email)
+   ...active.filter(m=>(normalizeManagerName(records.find(r=>r.module==='employees'&&r.id===m.employee_id)?.data?.name||m.employee_name)===normalizeManagerName(choice.name)||normalizeManagerName(m.username||m.display_name)===normalizeManagerName(choice.name)||!!preferredManagerForName(choice.name)&&preferredManagerForName(m.username||m.display_name)?.id===preferredManagerForName(choice.name)?.id)).map(m=>m.email)
   ].map(x=>String(x||'').trim().toLowerCase()).filter(Boolean));
   const valid=active.filter(m=>['project_manager','hr','projects_director'].includes(m.role)&&emails.has(String(m.email||'').trim().toLowerCase()));
   if(valid.length!==1)continue;
   choice.email=String(valid[0].email).trim().toLowerCase();
   choice.hasLogin=true;
+  const linked=records.find(r=>r.module==='employees'&&r.id===valid[0].employee_id&&!r.data?._deleted&&!r.data?._archived);
+  if(linked?.data?.name||valid[0].employee_name)choice.name=linked?.data?.name||valid[0].employee_name;
   const directory=relatedDirectory.find(r=>String(r.data?.email||'').trim().toLowerCase()===choice.email);
   choice.phone=String(directory?.data?.phone||'');
   choice.directory_id=directory?.id||'';
  }
- return [...choices.values()].sort((a,b)=>{
+ const byAccount=new Map();
+ for(const choice of choices.values()){const key=choice.email||choice.key;if(!byAccount.has(key)||choice.directory_id)byAccount.set(key,choice);}
+ return [...byAccount.values()].sort((a,b)=>{
   const ai=preferredProjectManagers.findIndex(p=>a.key==='roster:'+p.id);
   const bi=preferredProjectManagers.findIndex(p=>b.key==='roster:'+p.id);
   if(ai!==-1||bi!==-1)return ai===-1?1:bi===-1?-1:ai-bi;

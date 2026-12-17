@@ -1842,7 +1842,7 @@ test('payroll cost center follows employee project on synchronizing existing pay
  assert.match(api,/employeeProjectById=new Map/);
  assert.match(api,/cost_project_id:costProjectId,project_id:employeeProjectId/);
  assert.match(ui,/const cycleCostProjectName=\(id,fallback=''/);
- assert.match(ui,/e\?\.data\?\.project_id\|\|row.data.cost_project_id/);
+ assert.match(ui,/row.data.cost_project_id\|\|row.data.project_id/);
 });
 test('employee opening leave starts zero and previously confirmed manual balances are retained',()=>{
  const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
@@ -4007,7 +4007,7 @@ test('manager identity corrections propagate to projects and live staff without 
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.ok(backend.includes("if(body.action==='rename_project_manager')"));
  assert.ok(backend.includes("status IN ('draft','project_manager')"));
- assert.ok(backend.includes("current_project_manager_name:directory?.data?.name||project.data.manager_name"));
+ assert.ok(backend.includes("current_project_manager_name:managerLabel(project.data.manager_email)||directory?.data?.name||project.data.manager_name"));
  assert.ok(backend.includes("pendingManagerUpdates(db,syncEmployees,now,mutation)"));
  assert.ok(!ui.includes("function ProjectManagerLinkSummary("));
  assert.ok(ui.includes("onClick={()=>renameProjectManager(d)}>تعديل اسم المدير"));
@@ -4141,4 +4141,24 @@ test('employee writes require a real active central project instead of a free pr
  assert.ok(erp.includes("SELECT id,data FROM records WHERE id=? AND module='projects'"));
  assert.ok(erp.includes("!projectData||projectData._deleted||projectData._archived"));
  assert.ok(erp.includes("data.project_name=String(projectData.name||'')"));
+});
+
+test('central project renames are resolved by saved transaction and cost project IDs, without modifying transaction amounts or approval snapshots',()=>{
+ const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const cf=readFileSync(new URL('../backend/client-finance.ts',import.meta.url),'utf8');
+ assert.ok(erp.includes('rows.map(withProjectNames)'));
+ assert.ok(erp.includes('labelFor(d.project_id),costName=labelFor(d.cost_project_id)'));
+ assert.ok(erp.includes('next.cost_allocations=d.cost_allocations.map'));
+ assert.ok(ui.includes('cycleCostProjectName(row.data.cost_project_id||row.data.project_id'));
+ assert.ok(cf.includes('c.project_record_id?String(r.id)===String(c.project_record_id)'));
+});
+test('linked manager names use the employee record, both manager columns use the effective assignment, and account choices are deduplicated',()=>{
+ const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ const register=readFileSync(new URL('../lib/employee-register.mjs',import.meta.url),'utf8');
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.ok(erp.includes('const canonicalManagerNames=new Map'));
+ assert.ok(erp.includes('const managerName=name;'));
+ assert.ok(register.includes("if(key==='project_manager_name')return employeeRegisterValue(row,'manager',rows)"));
+ assert.ok(ui.includes('غير مرتبط بسجل موظف'));
 });

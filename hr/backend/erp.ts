@@ -66,7 +66,7 @@ const projectManagerContactEmail='mskn.kayan@gmail.com';
 async function resolveEmployeeDirectManager(db:any,company:string,emailValue:string,fallbackName='',requireActive=true){
  const email=String(emailValue||'').trim().toLowerCase();
  if(!email)return {email:'',name:fallbackName,phone:'',directory_id:''};
- const account=await db.prepare("SELECT email,username,role,is_active,companies FROM members WHERE lower(email)=?").bind(email).first<any>();
+ const account=await db.prepare("SELECT email,username,role,is_active,companies,employee_id FROM members WHERE lower(email)=?").bind(email).first<any>();
  if(!isAuthorizedProjectManagerAccount(account,fallbackName)){
   if(!requireActive)return {email:'',name:fallbackName,phone:'',directory_id:''};
   throw Error('المدير المباشر المختار ليس حساب مدير مشروع نشطًا');
@@ -86,7 +86,7 @@ async function resolveEmployeeDirectManager(db:any,company:string,emailValue:str
 }
 async function availableEmployeeDirectManagers(db:any,company:string){
  const records=(await db.prepare("SELECT id,module,company,data FROM records WHERE module IN ('projects','employees','project_managers')").all()).results.map(parse);
- const members=(await db.prepare("SELECT email,username,role,is_active,companies FROM members WHERE role IN ('project_manager','admin','hr','projects_director') AND is_active=true").all()).results;
+ const members=(await db.prepare("SELECT email,username,role,is_active,companies,employee_id FROM members WHERE role IN ('project_manager','admin','hr','projects_director') AND is_active=true").all()).results;
  return employeeDirectManagerOptions(records,members,company);
 }
 function setEmployeeDirectManager(data:any,manager:any,manual:boolean){
@@ -109,7 +109,7 @@ export async function GET(req:Request){try{const u=await identity();const db=env
 if(mod==='drafting_access')return json({actor:u.userId});
 if(mod==='suspension_drafting'){if(!permittedWrite(u,'work_suspensions'))throw Error('403');return json({allowed:true});}if(!permission(u,'salary_data','view')&&mod==='record_history')throw Error('403');if(mod==='audit'){if(u.role!=='admin')throw Error('403');return json({rows:(await db.prepare('SELECT * FROM audit ORDER BY at DESC LIMIT 100').all()).results});}if(mod==='record_history'){const all=(await db.prepare('SELECT * FROM records').all()).results.map(parse);const row=all.find((r:any)=>r.id===query.get('id'));if(!row||!permittedRead(u,row.module)||!visible(u,row,all)||(row.module==='payroll_batches'&&!permittedRead(u,'payroll')))throw Error('403');const current=(await db.prepare('SELECT * FROM audit WHERE record_id=? ORDER BY at').bind(row.id).all()).results.map((r:any)=>({at:r.at,actor:r.actor,action:r.action,details:u.role==='project_manager'&&row.module==='payroll_batches'?'{}':r.details,source:'cloud'}));const old=row.data._legacy;if(old){const archive=(await db.prepare('SELECT table_name,payload FROM legacy WHERE source=?').bind(old.source).all()).results.map((r:any)=>({...r,payload:JSON.parse(r.payload)}));const users=Object.fromEntries(archive.filter((r:any)=>r.table_name==='users').map((r:any)=>[r.payload.id,r.payload.display_name]));for(const item of archive){const r=item.payload;let match=item.table_name==='approval_events'&&((old.table==='leave_requests'&&r.leave_request_id===old.id)||(old.table==='advance_requests'&&r.advance_request_id===old.id))||item.table_name==='resignation_events'&&old.table==='resignation_requests'&&r.resignation_id===old.id;if(match)current.push({at:r.decided_at,actor:users[r.actor_user_id]||'مستخدم مرحّل',action:r.decision,details:JSON.stringify({step:r.step,note:r.note}),source:'python'});}}return json({rows:current.sort((a:any,b:any)=>String(a.at).localeCompare(String(b.at)))});}if(mod==='project_manager_choices'){
  if(!['admin','hr','projects_director'].includes(u.role))throw Error('403');
- const result=(await db.prepare("SELECT email,username,contact_email,role,is_active,companies FROM members WHERE is_active=true AND role IN ('project_manager','admin','hr','projects_director')").all()).results.filter((m:any)=>isAuthorizedProjectManagerAccount(m,magdiProjectManagerName));
+ const result=(await db.prepare("SELECT email,username,contact_email,role,is_active,companies,employee_id FROM members WHERE is_active=true AND role IN ('project_manager','admin','hr','projects_director')").all()).results.filter((m:any)=>isAuthorizedProjectManagerAccount(m,magdiProjectManagerName));
  return json({rows:result.filter((m:any)=>{
   const userScope=u.companies==='*'||!u.companies?null:(()=>{try{return JSON.parse(u.companies)}catch{return []}})();
   const managerScope=m.companies==='*'||!m.companies?null:(()=>{try{return JSON.parse(m.companies)}catch{return []}})();
@@ -150,7 +150,7 @@ if(mod==='integrity_report'){
  }
  return json({ok:true,generated_at:new Date().toISOString(),counts:{projects:projects.length,employees:employees.length,directory:directory.length,requests:requests.length,payroll:payrolls.length,batches:batches.length},issues,issue_count:issues.length,truncated:issues.length===500});
 }
-if(mod==='members'){if(u.role!=='admin')throw Error('403');return json({rows:(await db.prepare('SELECT m.*, EXISTS(SELECT 1 FROM auth.users a WHERE lower(a.email)=lower(m.email)) AS auth_ready, EXISTS(SELECT 1 FROM auth.users a WHERE lower(a.email)=lower(m.email) AND a.email_confirmed_at IS NOT NULL) AS auth_confirmed FROM members m ORDER BY m.email').all()).results});}
+if(mod==='members'){if(u.role!=='admin')throw Error('403');return json({rows:(await db.prepare('SELECT m.*, (SELECT e.data::jsonb->>'name' FROM records e WHERE e.id=m.employee_id AND e.module='employees' AND coalesce(e.data::jsonb->>'_deleted','false') NOT IN ('true','1') AND coalesce(e.data::jsonb->>'_archived','false') NOT IN ('true','1')) AS employee_name, EXISTS(SELECT 1 FROM auth.users a WHERE lower(a.email)=lower(m.email)) AS auth_ready, EXISTS(SELECT 1 FROM auth.users a WHERE lower(a.email)=lower(m.email) AND a.email_confirmed_at IS NOT NULL) AS auth_confirmed FROM members m ORDER BY m.email').all()).results});}
 const all=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMIT 10000').all()).results.map(parse);const payrollScope=u.role==='project_manager'?managerPayrollScope(u,all):null;const rows=all.filter((r:any)=>!r.data?._deleted&&(modules as any)[r.module]&&permittedRead(u,r.module)&&visible(u,r,all,false,payrollScope)).map((r:any)=>{
  if(r.module==='employees'&&['project_manager','projects_director'].includes(u.role)){
   const inRegister=u.role!=='project_manager'||visible(u,r,all,true);
@@ -182,7 +182,29 @@ if(!['project_manager','projects_director'].includes(u.role))return r;if(r.modul
  return worker?{...r,data:{...r.data,employee_snapshot:{name:worker.data.name,code:worker.data.code||worker.code}}}:r;
 });
 const rawById=new Map(all.map((r:any)=>[r.id,r]));
- const currentRows=rows.map((r:any)=>{
+ const mgrAccounts=(await db.prepare("SELECT email,employee_id FROM members WHERE is_active=true AND employee_id IS NOT NULL AND role IN ('project_manager','projects_director','admin')").all()).results;
+ const canonicalManagerNames=new Map(mgrAccounts.map((m:any)=>{const employee:any=rawById.get(m.employee_id);return [String(m.email||'').trim().toLowerCase(),employee?.module==='employees'&&!employee.data?._deleted&&!employee.data?._archived?String(employee.data.name||''):'' ]}).filter((pair:any)=>pair[1]));
+ const managerLabel=(email:any)=>canonicalManagerNames.get(String(email||'').trim().toLowerCase())||'';
+ const visibleProjects=new Map(rows.filter((p:any)=>p.module==='projects'&&!p.data?._deleted&&!p.data?._archived).map((p:any)=>[p.id,p]));
+ const labelFor=(id:any)=>String(visibleProjects.get(String(id||''))?.data?.name||'');
+ const withProjectNames=(r:any)=>{
+  const d=r.data||{};
+  const projectName=labelFor(d.project_id),costName=labelFor(d.cost_project_id);
+  const next={...d};
+  if(r.module==='project_managers'&&d.email&&managerLabel(d.email))next.name=managerLabel(d.email);
+  if(r.module==='projects'&&d.manager_email&&managerLabel(d.manager_email))next.manager_name=managerLabel(d.manager_email);
+  if(r.module==='employees'&&Object.prototype.hasOwnProperty.call(d,'project_id')){const raw:any=rawById.get(r.id);const assignment=employeeManagerAssignment(raw,all);const name=managerLabel(assignment.email);if(name)next.manager=name;}
+  if(projectName)next.project_name=projectName;
+  if(costName)next.cost_project_name=costName;
+  if(Array.isArray(d.cost_allocations))next.cost_allocations=d.cost_allocations.map((part:any)=>{const name=labelFor(part?.project_id);return name?{...part,project_name:name}:part});
+  if(d.employee_snapshot&&typeof d.employee_snapshot==='object'){
+   const name=labelFor(d.employee_snapshot.project_id||d.project_id);
+   if(name)next.employee_snapshot={...d.employee_snapshot,project_name:name};
+  }
+  return {...r,data:next};
+ };
+
+ const currentRows=rows.map(withProjectNames).map((r:any)=>{
   const raw:any=rawById.get(r.id),d=raw?.data||{};
   const parent:any=rawById.get(d.leave_id||d.advance_id);
   const employee:any=raw?.module==='employees'?raw:rawById.get(d.employee_id||parent?.data?.employee_id);
@@ -190,7 +212,7 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
   if(!project||project.module!=='projects'||project.data?._deleted||project.data?._archived||!project.data?.manager_email)return r;
   const key=String(project.data.manager_email).trim().toLowerCase();
   const directory=all.find((m:any)=>m.module==='project_managers'&&!m.data?._deleted&&!m.data?._archived&&canonicalCompany(m.company)===canonicalCompany(project.company)&&String(m.data?.email||'').trim().toLowerCase()===key);
-  return {...r,current_project_manager_name:directory?.data?.name||project.data.manager_name||''};
+  return {...r,current_project_manager_name:managerLabel(project.data.manager_email)||directory?.data?.name||project.data.manager_name||''};
  });
  const hasDelegation=u.role!=='admin'&&u.userId&&Boolean(await db.prepare("SELECT 1 FROM gm_delegations WHERE deputy_id=?::uuid AND revoked_at IS NULL AND ends_on>=?::date LIMIT 1").bind(u.userId,saudiDate()).first());
 return json({user:{has_gm_delegation:!!hasDelegation,name:u.username||u.displayName,email:u.email,role:u.role,employee_id:u.employee_id,companies:u.companies,projects:u.projects,permissions:u.permissions},rows:currentRows,companies});}catch(e:any){return json({error:e.message==='401'?'يرجى تسجيل الدخول':e.message==='403'?'الحساب غير مخوّل':'تعذر قراءة البيانات'},['401','403'].includes(e.message)?Number(e.message):500);}}
@@ -243,7 +265,7 @@ async function prepareManagerRegistration(db:any,employeeId:string,email:string,
  const available=sameName.filter((r:any)=>!emailOf(r.data?.email)&&(!r.data?.employee_id||r.data.employee_id===employeeId));
  if(!sameIdentity.length&&available.length>1)throw Error('يوجد أكثر من سجل للاسم؛ راجع دليل المدراء');
  const directory=sameIdentity[0]||available[0];
- const managerName=String(directory?.data?.name||name);
+ const managerName=name;
  const payload={...(directory?.data||{}),name:managerName,email,employee_id:employeeId,phone:String(d.phone||directory?.data?.phone||''),job:'مدير مشروع',department:String(d.department||directory?.data?.department||'إدارة المشاريع')};
  const commands:any[]=[];
  if(directory)commands.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='project_managers' AND revision=?").bind(JSON.stringify(payload),now,mutation,directory.id,directory.revision));
@@ -464,7 +486,8 @@ if(body.action==='rename_project_manager'){
   if(!selected||selected.revision!==body.revision)throw Error('تغير سجل المدير؛ حدّث الصفحة');
   const key=(value:any)=>String(value||'').trim().toLowerCase();
   const email=key(selected.data.email);
-  const account=await db.prepare('SELECT email,role,is_active FROM members WHERE lower(email)=?').bind(email).first<any>();
+  const account=await db.prepare('SELECT email,role,is_active,employee_id FROM members WHERE lower(email)=?').bind(email).first<any>();
+  if(account?.employee_id){const staff=records.find((r:any)=>r.module==='employees'&&r.id===account.employee_id&&!r.data?._deleted&&!r.data?._archived);if(staff&&name!==String(staff.data.name||'').trim())throw Error('اسم المدير مرتبط بسجل الموظف؛ عدّل الاسم من قائمة الموظفين أولًا');}
   if(!email||!isAuthorizedProjectManagerAccount(account,selected.data.name)||isMagdiGeneralManagerAccount(account))throw Error('هذا الحساب الإداري محمي أو غير نشط');
   const directories=records.filter((r:any)=>r.module==='project_managers'&&!r.data._deleted&&!r.data._archived&&key(r.data.email)===email);
   const directoryIds=new Set(directories.map((r:any)=>r.id));
@@ -490,7 +513,7 @@ if(body.action==='assign_project_manager'){
  const project=await db.prepare("SELECT id,company,data,revision FROM records WHERE id=? AND module='projects'").bind(projectId).first<any>();
  if(!project)throw Error('المشروع غير موجود');
  if(project.revision!==Number(body.revision))throw Error('تغير المشروع بواسطة مستخدم آخر؛ حدّث السجل قبل إعادة التعيين');
- const manager=await db.prepare('SELECT email,role,is_active,companies,projects FROM members WHERE lower(email)=?').bind(email).first<any>();
+ const manager=await db.prepare('SELECT email,role,is_active,companies,projects,employee_id FROM members WHERE lower(email)=?').bind(email).first<any>();
  if(!isAuthorizedProjectManagerAccount(manager,magdiProjectManagerName))throw Error('يجب اختيار حساب مدير مشروع نشط');
  if(manager.companies!=='*'){
   let companyScope:any=[];try{companyScope=JSON.parse(manager.companies||'[]')}catch{}
@@ -1587,7 +1610,7 @@ if(mod==='projects'&&old&&String(data.manager_email||'').trim().toLowerCase()!==
 if(mod==='employees'&&previous&&body.salary_edit_source!=='basic'&&Number(previous.salary??previous.total_monthly_salary)===Number(data.salary))for(const key of ['basic','housing','transport'])if(previous[key]!==undefined)data[key]=previous[key];if(mod==='employees'){data._review_flags=[...(!data.hire_date?['تاريخ التعيين يحتاج استكمال']:[]),...(data.company==='غير محددة'?['الشركة تحتاج مراجعة']:[])];}if(mod==='warnings'&&data.warning_type!=='notice'&&!Number(data.sequence)){data.sequence=({first:1,second:2,final:3} as any)[data.warning_type];}if(!visible(u,{module:mod,company:body.company,data},(await db.prepare('SELECT * FROM records').all()).results.map(parse)))throw Error('403');if(mod==='project_managers'){
  if(!['admin','hr'].includes(u.role))throw Error('403');
  data.email=String(data.email||'').trim().toLowerCase();
- const member=await db.prepare('SELECT email,role,is_active,companies,username FROM members WHERE lower(email)=?').bind(data.email).first<any>();
+ const member=await db.prepare('SELECT email,role,is_active,companies,username,employee_id FROM members WHERE lower(email)=?').bind(data.email).first<any>();
  if(!isAuthorizedProjectManagerAccount(member,data.name))throw Error('يجب ربط بيانات المدير بحساب نشط بصلاحية مدير مشروع');
  if(member.companies&&member.companies!=='*'){
   let valid=false;try{valid=JSON.parse(member.companies).includes(body.company)}catch{}

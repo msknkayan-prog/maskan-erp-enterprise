@@ -41,7 +41,7 @@ export function employeeRegisterValue(row,key,rows){
   const code=String(project?.data.code||data.project_number||data.project_code||data.extra_fields?.['رقم المشروع']||'').trim();
   return /^\d+$/.test(code)?code:'';
  }
- if(key==='project_manager_name')return project?.data.manager_name||data.project_manager_name||'';
+ if(key==='project_manager_name')return employeeRegisterValue(row,'manager',rows)||'';
  if(key==='project_id'){
   const legacy=String(data.project_name||data['اسم المشروع']||'').trim();
   const primary=project?.data.name||(legacy?'غير مرتبط — '+legacy:data.project_id?'مرجع مشروع يحتاج مراجعة':'');
