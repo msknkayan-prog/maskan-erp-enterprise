@@ -1,3 +1,4 @@
+import {normalizedJobTitle} from './job-titles.mjs';
 import {unifiedProjectCode} from './project-groups.mjs';
 import {employeeProjectCompanyMatches} from './employee-project-company.mjs';
 import {employeeManagerAssignment} from './employee-manager-scope.mjs';
@@ -103,7 +104,7 @@ export function employeeRegisterValue(row,key,rows){
     if(value==='no'||value==='خارج الكفالة')return 'خارج الكفالة';
     return 'غير محددة';
    }
-   return value;
+   return key==='job'?normalizedJobTitle(value):value;
   }
  }
  return '';

@@ -38,3 +38,15 @@ test('project management stays visibly checked after saving, without queuing ano
  assert.match(ui,/checked=\{ownership.checked\} disabled=\{ownership.saved/);
  assert.match(ui,/mode:projectTransferCheckboxState\(project,email,managerSetup.transferProjects\|\|\[\]\).pending\?'all':'staff'/);
 });
+
+test('canonical job titles merge spelling variants but retain specialty and rank',async()=>{
+ const {normalizedJobTitle,jobTitleChoices}=await import('../lib/job-titles.mjs');
+ for(const [old,title] of [['مهنديس انشائي','مهندس إنشائي'],['مهندس انشائي','مهندس إنشائي'],['مهندس كهرباي','مهندس كهربائي'],['مهندس كهرباء','مهندس كهربائي'],['مهندس ميكانيكا','مهندس ميكانيكي'],['مشرف كهربائي','مشرف كهرباء'],['مسئوول مشتريات','مسؤول مشتريات'],['حارس ليل','حارس ليلي'],['حارس -بديل','حارس - بديل']])assert.equal(normalizedJobTitle(old),title);
+ for(const title of ['مهندس مدني','مهندس معماري','مهندس متدرب','مشرف','مدير مشاريع','مدير مشروع','مندوب مشتريات','مدير مشتريات','س'])assert.equal(normalizedJobTitle(title),title);
+ const rows=['مهنديس انشائي','مهندس انشائي','مهندس مدني','مهندس كهرباي','مهندس كهرباء'].map(job=>({module:'employees',data:{job}}));
+ const choices=jobTitleChoices(rows);
+ assert.equal(choices.filter(x=>x==='مهندس إنشائي').length,1);
+ assert.equal(choices.filter(x=>x==='مهندس كهربائي').length,1);
+ assert.ok(choices.includes('مهندس مدني'));
+ assert.ok(!choices.includes('مهنديس انشائي'));
+});
