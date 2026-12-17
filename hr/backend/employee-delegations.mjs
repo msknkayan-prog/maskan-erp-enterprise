@@ -1,4 +1,4 @@
-import {canDelegateEmployee,employeeManagerAssignment,scopeIncludes} from '../lib/employee-manager-scope.mjs';
+import {isEmployeeAllocationEligible,canDelegateEmployee,employeeManagerAssignment,scopeIncludes} from '../lib/employee-manager-scope.mjs';
 import {canonicalCompany} from './modules.mjs';
 import {validatedProjectAllocation} from './project-allocation.mjs';
 import {isAuthorizedProjectManagerAccount,magdiProjectManagerName} from './project-manager-roster.mjs';
@@ -9,6 +9,7 @@ export async function saveEmployeeDelegations(db,actor,body,now,mutation){
  const manager=await db.prepare('SELECT email,role,is_active,companies,projects FROM members WHERE lower(email)=?').bind(email).first();
  if(!isAuthorizedProjectManagerAccount(manager,magdiProjectManagerName))throw Error('اختر حساب مدير مشروع نشطًا');
  const records=(await db.prepare("SELECT id,module,company,data,revision FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(r=>({...r,data:JSON.parse(r.data)}));
+ const allocationDecisions=(await db.prepare("SELECT id,module,status,data FROM records WHERE module IN ('work_suspensions','terminations')").all()).results.map(r=>({...r,data:JSON.parse(r.data)}));
  const byId=new Map(records.map(r=>[r.id,r]));
  let edits=body.edits;
  if(edits===undefined){
@@ -20,7 +21,7 @@ export async function saveEmployeeDelegations(db,actor,body,now,mutation){
   for(const row of records.filter(r=>r.module==='employees')){
    const assignment=employeeManagerAssignment(row,records);
    const current=assignment.source==='delegated'&&assignment.email===email;
-   if(!selected.has(row.id)&&(!current||row.data._deleted||row.data._archived||!assignment.validProject||!scopeIncludes(manager.companies,assignment.company,canonicalCompany)))continue;
+   if(!selected.has(row.id)&&(!current||!isEmployeeAllocationEligible(row,allocationDecisions)||!assignment.validProject||!scopeIncludes(manager.companies,assignment.company,canonicalCompany)))continue;
    if(current!==selected.has(row.id))edits.push({id:row.id,revision:row.revision,assigned:!current});
   }
  }
@@ -31,7 +32,7 @@ export async function saveEmployeeDelegations(db,actor,body,now,mutation){
   if(row?.module!=='employees'||typeof edit.assigned!=='boolean'||row.revision!==edit.revision)throw Error('تغير سجل الموظف؛ حدّث القائمة وأعد المحاولة');
   const assignment=employeeManagerAssignment(row,records);
   const current=assignment.source==='delegated'&&assignment.email===email;
-  if(edit.assigned&&!canDelegateEmployee(manager,row,assignment))throw Error('تعذر التكليف. راجع المدير المباشر والمشروع وشركة العمل في بيانات الموظف.');
+  if(edit.assigned&&(!isEmployeeAllocationEligible(row,allocationDecisions)||!canDelegateEmployee(manager,row,assignment)))throw Error('تعذر التكليف. راجع المدير المباشر والمشروع وشركة العمل في بيانات الموظف.');
   if(!edit.assigned&&!current)throw Error('تغيّر تكليف الموظف؛ حدّث القائمة');
   if(edit.assigned===current)continue;
   const data={...row.data};

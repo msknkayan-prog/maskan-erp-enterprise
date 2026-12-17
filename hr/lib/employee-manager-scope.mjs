@@ -65,3 +65,18 @@ export function canDelegateEmployee(member,employee,assignment){
   (managerRegisterIncludes(member,employee,assignment)||
    (assignment.source==='unassigned'&&scopeIncludes(member.projects,employee.data.project_id)));
 }
+
+/** Current allocation roster only. Employment/financial history is not deleted. */
+export function isEmployeeAllocationEligible(employee,records=[],today=new Date(Date.now()+3*3600000).toISOString().slice(0,10)){
+ const d=employee?.data||{};
+ const active=['active','نشط','على رأس العمل','علي راس العمل'];
+ const flag=v=>v===true||v===1||v==='true'||v==='1';
+ if(employee?.module!=='employees'||employee.status==='inactive'||flag(d._deleted)||flag(d._archived)||flag(d.excluded)||flag(d._excluded)||!active.includes(String(d.employment_status||d.employee_status||'').trim()))return false;
+ return !records.some(r=>{
+  const x=r.data||{};
+  if(x.employee_id!==employee.id||flag(x._deleted)||flag(x._archived))return false;
+  if(r.module==='work_suspensions'&&r.status==='approved')return !x.start_date||String(x.start_date).slice(0,10)<=today;
+  if(r.module==='terminations'&&['approved','completed','paid'].includes(r.status))return !x.date||String(x.date).slice(0,10)<=today;
+  return false;
+ });
+}

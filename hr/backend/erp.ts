@@ -1,4 +1,4 @@
-import {employeeManagerAssignment,employeeAssignmentLocked,employeeRequestManager} from '../lib/employee-manager-scope.mjs';
+import {isEmployeeAllocationEligible,employeeManagerAssignment,employeeAssignmentLocked,employeeRequestManager} from '../lib/employee-manager-scope.mjs';
 import {missingPaidLeavePayrollRows,syncSuspensionPayroll} from './payroll-cycle.ts';
 import {payrollAttendanceFromRecords} from '../lib/payroll-month-bridges.mjs';
 import {isFullyPaidLeave} from '../lib/paid-leave.mjs';
@@ -565,9 +565,10 @@ if(body.action==='assign_project_manager'){
    if(Array.isArray(oldScope)&&oldScope.includes(projectId))statements.push(db.prepare("UPDATE members SET projects=? WHERE lower(email)=? AND role='project_manager'").bind(JSON.stringify(oldScope.filter((id:string)=>id!==projectId)),previousManager));
   }
  }
- const affected=(await db.prepare("SELECT id,company,data,revision FROM records WHERE module='employees'").all()).results.filter((r:any)=>{
+ const allocationDecisions=(await db.prepare("SELECT id,module,status,data FROM records WHERE module IN ('work_suspensions','terminations')").all()).results.map(parse);
+ const affected=(await db.prepare("SELECT id,company,data,revision,status FROM records WHERE module='employees'").all()).results.filter((r:any)=>{
   const d=JSON.parse(r.data||'{}');
-  return !d._archived&&!d._deleted&&employeeProjectCompanyMatches(project.company,prior._shared_companies,r.company,d.working_company)&&String(d.project_id||'')===projectId;
+  return isEmployeeAllocationEligible({...r,module:'employees',data:d},allocationDecisions)&&employeeProjectCompanyMatches(project.company,prior._shared_companies,r.company,d.working_company)&&String(d.project_id||'')===projectId;
  });
  if(affected.length>1500)throw Error('عدد الموظفين في المشروع كبير؛ راجع إدارة المشاريع قبل إعادة التعيين');
  const syncedStaff:any[]=[];
@@ -596,11 +597,13 @@ if(body.action==='assign_manager_employees'&&body.assignment_mode==='direct_sele
   const edits=body.edits;
   if(!Array.isArray(edits)||!edits.length||edits.length>1000||new Set(edits.map((e:any)=>e?.id)).size!==edits.length)throw Error('اختيار الموظفين غير صالح');
   const records=(await db.prepare("SELECT id,module,company,data,revision FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse);
+  const allocationDecisions=(await db.prepare("SELECT id,module,status,data FROM records WHERE module IN ('work_suspensions','terminations')").all()).results.map(parse);
   const scope=manager.companies==='*'?null:JSON.parse(manager.companies||'[]');
   const changes:any[]=[];
   for(const edit of edits){
    const row=records.find((r:any)=>r.module==='employees'&&r.id===edit?.id);
    if(!row||row.revision!==edit.revision||typeof edit.assigned!=='boolean'||row.data?._deleted||row.data?._archived)throw Error('تغير سجل الموظف؛ حدّث القائمة');
+   if(!isEmployeeAllocationEligible(row,allocationDecisions))throw Error('الموظف غير نشط أو موقوف أو انتهت خدمته؛ حدّث القائمة');
    const a=employeeManagerAssignment(row,records);
    if(!a.validProject||scope&&(!Array.isArray(scope)||!scope.some((co:string)=>canonicalCompany(co)===a.company)))throw Error('شركة عمل الموظف خارج صلاحية المدير');
    if(edit.assigned&&employeeAssignmentLocked(a,email))throw Error('الموظف مخصص لمدير آخر؛ ألغ تخصيصه لدى المدير الحالي أولًا');
@@ -669,7 +672,8 @@ if(body.action==='onboard_project_manager'){
   const other=await db.prepare('SELECT email FROM members WHERE employee_id=? AND lower(email)<>?').bind(employeeId,email).first();
   if(other)throw Error('الموظف مرتبط بحساب دخول آخر؛ استخدم حسابه الحالي بدل إنشاء حساب مكرر');
  }
- const linkedEmployees=(await db.prepare("SELECT id,company,data,revision FROM records WHERE module='employees'").all()).results;
+ const allocationDecisions=(await db.prepare("SELECT id,module,status,data FROM records WHERE module IN ('work_suspensions','terminations')").all()).results.map(parse);
+ const linkedEmployees=(await db.prepare("SELECT id,company,data,revision,status FROM records WHERE module='employees'").all()).results;
  const transferProjectIds=new Set<string>(ids);
  const chosenEmployeeIds=new Set<string>();
  const assignmentDirectory=[...allProjects.map((p:any)=>({...p,module:'projects',data:JSON.parse(p.data||'{}')})),...(await db.prepare("SELECT id,module,company,data FROM records WHERE module='project_managers'").all()).results.map(parse)];
@@ -681,7 +685,7 @@ if(body.action==='onboard_project_manager'){
    const project=selected.find((p:any)=>p.id===selection?.project_id);
    if(!project||!['all','partial','staff'].includes(selection.mode)||!Array.isArray(selection.employees)||new Set(selection.employees.map((e:any)=>e?.id)).size!==selection.employees.length)throw Error('قائمة موظفي المشروع غير صالحة');
    const projectData=JSON.parse(project.data||'{}');
-   const staff=linkedEmployees.filter((employee:any)=>{const d=JSON.parse(employee.data||'{}');return !d._deleted&&!d._archived&&d.project_id===project.id&&employeeProjectCompanyMatches(project.company,projectData._shared_companies,employee.company,d.working_company)});
+   const staff=linkedEmployees.filter((employee:any)=>{const d=JSON.parse(employee.data||'{}');return isEmployeeAllocationEligible({...employee,module:'employees',data:d},allocationDecisions)&&d.project_id===project.id&&employeeProjectCompanyMatches(project.company,projectData._shared_companies,employee.company,d.working_company)});
    if(selection.mode==='all'&&selection.employees.length!==staff.length||selection.mode==='partial'&&(!selection.employees.length||selection.employees.length>=staff.length)||selection.mode==='staff'&&!selection.employees.length)throw Error('تغير عدد موظفي المشروع؛ حدّث القائمة وأعد الاختيار');
    for(const e of selection.employees){
     const row=staff.find((r:any)=>r.id===e?.id);
@@ -717,7 +721,7 @@ if(body.action==='onboard_project_manager'){
  const syncEmployees:any[]=[];
  for(const employee of linkedEmployees){
   const d=JSON.parse(employee.data||'{}');
-  if(d._archived||d._deleted||!ids.includes(String(d.project_id||''))||body.employee_selections!==undefined&&!chosenEmployeeIds.has(employee.id))continue;
+  if(!isEmployeeAllocationEligible({...employee,module:'employees',data:d},allocationDecisions)||!ids.includes(String(d.project_id||''))||body.employee_selections!==undefined&&!chosenEmployeeIds.has(employee.id))continue;
   const project=selected.find((p:any)=>p.id===d.project_id);
   const projectData=JSON.parse(project.data||'{}');
   if(!employeeProjectCompanyMatches(project.company,projectData._shared_companies,employee.company,d.working_company))continue;
@@ -1084,6 +1088,7 @@ if(body.action==='record_opening_advance_repayment'){
   if(mod!=='employees'||!old||!['admin','hr'].includes(u.role)||!permittedWrite(u,'employees')||!permission(u,'employees','edit'))throw Error('403');
   const original=JSON.parse(old.data||'{}');
   if(original._archived||original._deleted)throw Error('لا يمكن تعديل مدير موظف مؤرشف أو محذوف');
+  {const decisions=(await db.prepare("SELECT id,module,status,data FROM records WHERE module IN ('work_suspensions','terminations')").all()).results.map(parse);if(!isEmployeeAllocationEligible({...old,module:'employees',data:original},decisions))throw Error('الموظف غير نشط أو موقوف أو انتهت خدمته؛ حدّث القائمة');}
   const mode=String(body.direct_manager_mode||'');
   if(!['selected','project','unassigned'].includes(mode))throw Error('اختر مديرًا مباشرًا أو ارجع إلى مدير المشروع');
   let resolved:any={email:'',name:'',phone:'',directory_id:''};

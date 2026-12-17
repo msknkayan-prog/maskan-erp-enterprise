@@ -1,7 +1,7 @@
 // @ts-nocheck
 'use client';
 import {installSinglePagePrint} from '../lib/single-page-print.mjs';
-import {employeeManagerAssignment,employeeAssignmentLocked,managerRegisterIncludes,canDelegateEmployee,scopeIncludes} from '../lib/employee-manager-scope.mjs';
+import {isEmployeeAllocationEligible,employeeManagerAssignment,employeeAssignmentLocked,managerRegisterIncludes,canDelegateEmployee,scopeIncludes} from '../lib/employee-manager-scope.mjs';
 import {employeeProjectCompanyMatches} from '../lib/employee-project-company.mjs';
 import {DraftField,useCommentPrompt} from './draft-field';
 import {draftFacts,draftKindFor,isDraftField} from '../lib/hr-draft.mjs';
@@ -56,7 +56,7 @@ function ProjectCustomerPicker({rows,value,onChange,company,financeAllowed}){
 }
 
 function managerProjectStaff(rows,project){
- return rows.filter(e=>e.module==='employees'&&!e.data?._archived&&!e.data?._deleted&&String(e.data?.project_id||'')===project.id&&employeeProjectCompanyMatches(project.company,project.data?._shared_companies,e.company,e.data?.working_company)).sort((a,b)=>String(a.data?.name||'').localeCompare(String(b.data?.name||''),'ar'));
+ return rows.filter(e=>isEmployeeAllocationEligible(e,rows)&&String(e.data?.project_id||'')===project.id&&employeeProjectCompanyMatches(project.company,project.data?._shared_companies,e.company,e.data?.working_company)).sort((a,b)=>String(a.data?.name||'').localeCompare(String(b.data?.name||''),'ar'));
 }
 function UnifiedProjectList({rows,company,user,onSave,onDelete,onOpen,onAdd,onOpenEmployee}){
  const [query,setQuery]=useState(''),[selected,setSelected]=useState([]),[newName,setNewName]=useState(''),[customer,setCustomer]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
@@ -157,7 +157,7 @@ function projectEmployeeIndex(rows,members){
  const grouped=new Map();
  for(const row of rows){
   const d=row.data;
-  if(row.module!=='employees'||!d?.project_id||d._deleted||d._archived)continue;
+  if(!d?.project_id||!isEmployeeAllocationEligible(row,rows))continue;
   const assignment=employeeManagerAssignment(row,rows);
   for(const project of employeeLinkedProjects(row,rows)){
   const list=grouped.get(project.id)||[];
@@ -237,7 +237,7 @@ function ManagerEmployeePicker({records,member,members=[],disabled=false,onAssig
  const pendingScope=scopeChanged(member.companies,companies)||scopeChanged(member.projects,projects)||member.original_role!==member.role;
  const identities=new Map(members.map(m=>[String(m.email||'').trim().toLowerCase(),m.display_name||m.username||m.email]));
  const sourceLabel={delegated:'تخصيص الموظف',direct:'مدير المشروع (المدير المباشر)',project:'مدير المشروع الأساسي',unresolved:'يلزم ربط المدير بحساب',unassigned:'لم يُحدد مدير'};
- const roster=useMemo(()=>records.filter(r=>r.module==='employees'&&!r.data?._deleted&&!r.data?._archived).map(row=>({row,assignment:employeeManagerAssignment(row,records)})),[records]);
+ const roster=useMemo(()=>records.filter(r=>isEmployeeAllocationEligible(r,records)).map(row=>({row,assignment:employeeManagerAssignment(row,records)})),[records]);
  const candidates=roster.filter(({row,assignment:a})=>{
   if(!scopeIncludes(companies,a.company,canonicalCompany))return false;
   if(supervisionOnly)return managerRegisterIncludes(account,row,a)||a.validProject&&scopeIncludes(projects,row.data.project_id);
@@ -914,6 +914,7 @@ function repairDraftManager(request){
 }
 const canTransferFromPermissions=['admin','hr'].includes(user?.role)&&permittedWrite(user||{},'employees')&&permission(user||{},'employees','edit')&&permission(user||{},'cost_changes','edit');
 async function saveEmployeeDirectManager(row,choice){
+ if(!isEmployeeAllocationEligible(row,rows))return false;
  if(!['admin','hr'].includes(user?.role)||!permittedWrite(user||{},'employees'))return false;
  setSaving(true);
  try{
@@ -924,6 +925,7 @@ async function saveEmployeeDirectManager(row,choice){
  finally{setSaving(false)}
 }
 async function saveManagerSetupTransfer(employee,choice){
+ if(!isEmployeeAllocationEligible(employee,rows))return false;
  if(!canTransferFromPermissions||managerSetupBusy||saving)return false;
  const options=employeeManagerOptions[canonicalCompany(employee.data?.working_company||employee.company)]||[];
  const target=options.find(m=>m.hasLogin&&m.key===choice);
@@ -1924,7 +1926,7 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
   const employee=rows.find(r=>r.module==='employees'&&r.id===e.target.value);
   const d=employee?.data||{};const email=String(d.email||'').trim().toLowerCase();const account=members.find(m=>String(m.email||'').toLowerCase()===email);
   setManagerSetup(p=>({...p,choiceKey:'',employeeId:employee?.id||'',name:d.name||'',email,phone:d.phone||'',username:account?.username||'',ids:p.ids,employeeSelections:{},transferProjects:[],selectedCompany:d.working_company||employee?.company||''}));
- }}><option value="">مدير مستقل غير مرتبط بسجل موظف</option>{rows.filter(r=>r.module==='employees'&&!r.data?._archived&&['active','نشط','على رأس العمل','علي راس العمل'].includes(String(r.data?.employment_status||r.data?.employee_status||'').trim())&&(!company||canonicalCompany(r.data?.working_company||r.company)===canonicalCompany(company))).map(r=><option value={r.id} key={r.id}>{r.data?.name} — {r.data?.code||r.code} — {companyDisplayName(r.data?.working_company||r.company)}</option>)}</select></label>
+ }}><option value="">مدير مستقل غير مرتبط بسجل موظف</option>{rows.filter(r=>isEmployeeAllocationEligible(r,rows)&&(!company||canonicalCompany(r.data?.working_company||r.company)===canonicalCompany(company))).map(r=><option value={r.id} key={r.id}>{r.data?.name} — {r.data?.code||r.code} — {companyDisplayName(r.data?.working_company||r.company)}</option>)}</select></label>
  <label>مدير مشروع لديه حساب سابق
  <select disabled={!!managerSetup.employeeId} value={members.some(m=>m.email===managerSetup.email&&isAllocationManagerAccount(m,managerSetup.name))?managerSetup.email:'new'} onChange={e=>{const email=e.target.value;const account=members.find(x=>x.email===email);const directory=rows.find(r=>r.module==='project_managers'&&r.data?.email===email);setManagerSetup(p=>({...p,choiceKey:'',employeeId:'',email:account?.email||'',name:isMagdiGeneralManagerAccount(account)?magdiProjectManagerName:directory?.data?.name||account?.display_name||account?.username||'',username:account?.username||'',phone:directory?.data?.phone||'',ids:p.ids,employeeSelections:{},transferProjects:[]}))}}><option value="new">+ مدير مشروع جديد</option>{members.filter(m=>isAllocationManagerAccount(m)).map(m=><option value={m.email} key={m.email}>{isMagdiGeneralManagerAccount(m)?magdiProjectManagerName+' — حساب المدير العام':rows.find(r=>r.module==='project_managers'&&r.data?.email===m.email)?.data?.name||m.display_name||m.username||m.email}</option>)}</select></label>
  <div className="form-grid">
@@ -1939,7 +1941,7 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
   const isEligible=r=>canSelectManagerProject(r);
   const eligible=allProjects.filter(isEligible);
   const shown=allProjects.filter(r=>(!managerSetup.projectCompanyFilter||canonicalCompany(r.company)===canonicalCompany(managerSetup.projectCompanyFilter))&&(!managerSetup.projectSearch||normalizeSearch([r.data?.name,r.data?.code,r.code,r.company].join(' ')).includes(normalizeSearch(managerSetup.projectSearch))));
-  const linkedEmployees=rows.filter(r=>r.module==='employees'&&!r.data?._archived&&!r.data?._deleted&&managerSetup.ids.includes(String(r.data?.project_id||''))&&managerSetup.employeeSelections?.[r.data?.project_id]?.includes(r.id)&&allProjects.some(p=>p.id===r.data.project_id&&employeeProjectCompanyMatches(p.company,p.data?._shared_companies,r.company,r.data?.working_company)));
+  const linkedEmployees=rows.filter(r=>isEmployeeAllocationEligible(r,rows)&&managerSetup.ids.includes(String(r.data?.project_id||''))&&managerSetup.employeeSelections?.[r.data?.project_id]?.includes(r.id)&&allProjects.some(p=>p.id===r.data.project_id&&employeeProjectCompanyMatches(p.company,p.data?._shared_companies,r.company,r.data?.working_company)));
   const shownEligible=shown.filter(isEligible);
   return <>
    <div style={{display:'flex',gap:7,flexWrap:'wrap',alignItems:'center',justifyContent:'space-between'}}>
@@ -1955,7 +1957,7 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
      const assigned=String(r.data?.manager_email||'').trim().toLowerCase();
      const other=assigned&&assigned!==String(managerSetup.email||'').trim().toLowerCase();
      const employees=managerProjectStaff(rows,r);
-     const selectedStaff=managerSetup.employeeSelections?.[r.id]||[];const selectedProject=managerSetup.ids.includes(r.id);
+     const selectedStaff=(managerSetup.employeeSelections?.[r.id]||[]).filter(id=>employees.some(e=>e.id===id));const selectedProject=managerSetup.ids.includes(r.id);
      const staffLocked=e=>!managerSetup.transferProjects?.includes(r.id)&&employeeAssignmentLocked(employeeManagerAssignment(e,rows),managerSetup.email);
      const selectableStaff=employees.filter(e=>!staffLocked(e));
      const toggleStaff=(ids,on)=>setManagerSetup(p=>({...p,ids:[...new Set([...p.ids,r.id])],employeeSelections:{...(p.employeeSelections||{}),[r.id]:on?[...new Set([...(p.employeeSelections?.[r.id]||[]),...ids])]: (p.employeeSelections?.[r.id]||[]).filter(id=>!ids.includes(id))}}));
@@ -1971,7 +1973,7 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
     {!shown.length&&<small>لا توجد مشاريع مطابقة لبحثك</small>}
    </div>
    <div style={{display:'grid',gap:4,padding:'9px 10px',background:'#f7f2e7',borderRadius:8,fontSize:13}}>
-    <strong>ملخص الربط: {managerSetup.ids.length} مشروع · {linkedEmployees.length} موظف</strong>
+    <strong>ملخص الربط: {managerSetup.ids.length} مشروع · {linkedEmployees.length} موظف نشط</strong>
     <small>اختر الموظفين تحت كل مشروع. يبقى مدير المشروع ثابتًا حتى عند تحديد جميع الموظفين، إلا إذا اخترت «نقل إدارة المشروع نفسه» صراحةً. لا تتغير الرواتب أو توزيع التكلفة. لتغيير مدير موظف مخصص لمدير آخر استخدم زر «تغيير المدير المباشر» بجواره؛ يُحفظ النقل فور تأكيده.</small>
     {linkedEmployees.length>0&&<details><summary style={{cursor:'pointer'}}>أسماء الموظفين الذين سيُربطون بهذا المدير</summary><div style={{paddingTop:5,lineHeight:1.8}}>{linkedEmployees.map(e=><span key={e.id} style={{display:'inline-block',marginInlineEnd:9}}>{e.data?.name||e.data?.code||'غير مسمى'}</span>)}</div></details>}
    </div>
