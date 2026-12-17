@@ -229,7 +229,8 @@ test('canonical and imported staff attributes resolve in one employee register',
  assert.equal(employeeRegisterValue(row,'name',[]),'موظف اختبار');
  assert.equal(employeeRegisterValue(row,'job',[]),'مهندس');
  assert.equal(employeeRegisterValue(row,'basic',[]),3500);
- assert.equal(employeeRegisterValue(row,'project_id',[]),'مشروع الاختبار');
+ assert.equal(employeeRegisterValue(row,'project_id',[]),'غير مرتبط — مشروع الاختبار');
+ assert.equal(employeeRegisterValue({...row,data:{...row.data,project_id:'p-test'}},'project_id',[{id:'p-test',module:'projects',data:{name:'الاسم المركزي الجديد'}}]),'الاسم المركزي الجديد');
  assert.equal(employeeRegisterValue(row,'manager',[]),'المدير');
  assert.ok(employeeRegisterFields.some(f=>f.key==='employment_status'));
 });
