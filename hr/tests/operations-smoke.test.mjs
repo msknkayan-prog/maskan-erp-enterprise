@@ -4007,3 +4007,15 @@ test('manager identity corrections propagate to projects and live staff without 
  assert.ok(ui.includes("تكلفة الرواتب الشهرية الموزعة"));
  assert.ok(ui.includes("مدير المشروع الحالي"));
 });
+
+
+test('projects director request review is scoped and accessible in opened request; inbox and notices share pending rows',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ assert.match(backend,/routedRequest&&current==='projects_director'&&u.role==='projects_director'&&u.is_active!==false/);
+ assert.match(ui,/row.status==='projects_director'&&user\?\.role==='projects_director'/);
+ assert.match(ui,/edit\.status==='projects_director'&&requestCanApprove/);
+ assert.match(ui,/const requestNotices=allPendingRequestRows\.filter/);
+ assert.match(ui,/const pendingRequestRows=allPendingRequestRows\.filter/);
+ assert.match(ui,/const adminApprovalRows=allPendingRequestRows\.filter/);
+});
