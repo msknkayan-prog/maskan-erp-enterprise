@@ -328,6 +328,18 @@ function EmployeeDirectManagerCell({employee,rows,managers,disabled,onSave}){
 // The employee register is the source of direct-manager assignments. Keep the
 // project-manager directory as the canonical identity for saving assignments.
 const isAhmedDirectorAccount=m=>m?.is_active!==false&&m?.role==='projects_director'&&m?.email==='hr-6bb5416a-aa25-43e8-8249-ce9cd5ade042@accounts.maskan.invalid';
+function resolveExistingManagerAccount(members,profileId,name,email,company=''){
+ const key=v=>String(v||'').trim().toLowerCase();
+ const eligible=members.filter(m=>m.is_active!==false&&(m.role==='project_manager'||isAhmedDirectorAccount(m)||isMagdiGeneralManagerAccount(m,name)));
+ const exact=eligible.filter(m=>key(m.email)===key(email)&&key(email));
+ const sameProfile=m=>profileId&&!profileId.startsWith('registered:')&&[m.username,m.display_name].some(n=>preferredManagerForName(n)?.id===profileId);
+ const byName=eligible.filter(m=>sameProfile(m)||(name&&[m.username,m.display_name].some(n=>normalizeManagerName(n)===normalizeManagerName(name))));
+ const special=profileId==='mohamed_ahmed'?eligible.filter(isAhmedDirectorAccount):profileId==='magdi'?eligible.filter(m=>isMagdiGeneralManagerAccount(m,name)):[];
+ const matches=special.length?special:exact.length?exact:byName;
+ if(matches.length===1)return {account:matches[0],ambiguous:false};
+ if(matches.length>1&&company){const scoped=matches.filter(m=>scopeIncludes(m.companies,company,canonicalCompany));if(scoped.length===1)return {account:scoped[0],ambiguous:false};}
+ return {account:null,ambiguous:matches.length>1};
+}
 function directManagerChoices(rows,members,company){
  const directory=rows.filter(r=>r.module==='project_managers'&&r.company===company);
  const staff=rows.filter(r=>r.module==='employees'&&r.company===company&&!r.data?._archived);
@@ -522,9 +534,12 @@ async function saveIndependentStaff(edits){
 async function saveManagerSetup(e){
  e.preventDefault();if(!managerSetup||managerSetupBusy)return;
  if(!managerSetup.ids.length)return notify('اختر مشروعًا واحدًا على الأقل');
- const ahmed=members.find(m=>isAhmedDirectorAccount(m)&&normalizeManagerName(managerSetup.username)==='محمداحمد'&&preferredManagerForName(managerSetup.name)?.id==='mohamed_ahmed');
- const email=ahmed?.email||String(managerSetup.email||'').trim().toLowerCase();
- const existingAccount=members.find(m=>String(m.email||'').trim().toLowerCase()===email);
+ const profileId=preferredManagerForName(managerSetup.name)?.id||'';
+ const resolved=resolveExistingManagerAccount(members,profileId,managerSetup.name,managerSetup.email,managerSetup.selectedCompany||managerSetup.rosterCompany||'');
+ if(resolved.ambiguous)return notify('يوجد أكثر من حساب مطابق؛ اختر الحساب الصحيح من الصلاحيات');
+ const existingAccount=resolved.account;
+ const email=String(existingAccount?.email||managerSetup.email||'').trim().toLowerCase();
+ if(existingAccount&&isAhmedDirectorAccount(existingAccount)){setManagerSetup(null);startMemberEdit(existingAccount);setModule('members');notify('تم ربط حساب المدير الحالي؛ أكمل تخصيص الموظفين من الصلاحيات دون تغيير دوره');return;}
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){
   setManagerSetup(p=>({...p,showDetails:true}));return notify('حدد المشاريع ثم أدخل البريد الإلكتروني الصحيح للمدير');
  }
@@ -543,7 +558,7 @@ async function saveManagerSetup(e){
  if(!window.confirm('تأكيد تعيين '+managerSetup.name+' على '+selectedProjects.length+' مشروع.\n'+(conflicts.length?'المشاريع المرتبطة بمدراء آخرين:\n'+conflicts.map(p=>'• '+(p.data?.name||p.code||p.id)).join('\n')+'\n':'')+'سيُربط '+staffCount+' موظف محدد فقط، وتُنقل إدارة '+fullCount+' مشروع فقط عند اختيار نقل الإدارة صراحةً. في بقية المشاريع يبقى مدير المشروع الحالي كما هو. يُلغى تخصيص الموظف السابق، دون تغيير الرواتب أو توزيع التكلفة. هل تؤكد؟'))return;
  setManagerSetupBusy(true);
  try{
-  const result=await post({action:'onboard_project_manager',name:managerSetup.name,email,phone:managerSetup.phone,username:managerSetup.username,project_ids:managerSetup.ids,employee_selections:employeeSelections,employee_id:managerSetup.employeeId||null,confirm_reassign:conflicts.length>0});
+  const result=await post({action:'onboard_project_manager',name:managerSetup.name,email,phone:managerSetup.phone,username:existingAccount?.username||managerSetup.username,project_ids:managerSetup.ids,employee_selections:employeeSelections,employee_id:managerSetup.employeeId||null,confirm_reassign:conflicts.length>0});
   let msg='تم ربط المدير بـ '+result.projects+' مشروع وربط '+(result.employees_linked||0)+' موظف وتحديث صلاحياته';
   const currentAccount=members.find(m=>String(m.email||'').toLowerCase()===String(result.email||'').toLowerCase());
   if(result.created||currentAccount?.auth_ready===false){
@@ -1731,8 +1746,9 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
    const adminMagdi=profile.id==='magdi'&&members.find(m=>isMagdiGeneralManagerAccount(m,profile.name));
    const ahmed=profile.id==='mohamed_ahmed'&&members.find(m=>isAhmedDirectorAccount(m)&&(!m.companies||m.companies==='*'||(()=>{try{return JSON.parse(m.companies).includes(co)}catch{return false}})()));
    const rosterAccounts=members.filter(m=>m.role==='project_manager'&&m.is_active!==false&&preferredManagerForName(m.display_name||m.username)?.id===profile.id&&scopeIncludes(m.companies,co,canonicalCompany));
-   const email=adminMagdi?magdiGeneralManagerEmail:ahmed?ahmed.email:emails.length===1?emails[0]:!emails.length&&rosterAccounts.length===1?String(rosterAccounts[0].email).trim().toLowerCase():'';
-   return {profileId:profile.id,label:profile.name,name:adminMagdi?magdiProjectManagerName:registered[0]?.data?.name||related[0]?.data?.manager||profile.name,email,company:co,phone:registered[0]?.data?.phone||related[0]?.data?.manager_phone||'',ambiguous:!adminMagdi&&!ahmed&&emails.length>1};
+   const matched=resolveExistingManagerAccount(members,profile.id,profile.name,emails.length===1?emails[0]:'',co);
+   const email=adminMagdi?magdiGeneralManagerEmail:ahmed?ahmed.email:matched.account?String(matched.account.email).trim().toLowerCase():emails.length===1?emails[0]:!emails.length&&rosterAccounts.length===1?String(rosterAccounts[0].email).trim().toLowerCase():'';
+   return {profileId:profile.id,label:profile.name,name:adminMagdi?magdiProjectManagerName:registered[0]?.data?.name||related[0]?.data?.manager||profile.name,email,company:co,phone:registered[0]?.data?.phone||related[0]?.data?.manager_phone||'',ambiguous:!adminMagdi&&!ahmed&&(matched.ambiguous||!matched.account&&emails.length>1)};
   }));
   // Include registered managers and existing active manager accounts beyond the original roster.
   for(const co of companiesForRoster){
@@ -1750,10 +1766,10 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
     <select aria-label="اختيار المدير المباشر لتعيينه مدير مشروع" value={selected?keyOf(selected):''} onChange={e=>{
       const m=choices.find(x=>keyOf(x)===e.target.value);
       const employee=m?.email&&staff.find(x=>String(x.data?.email||'').trim().toLowerCase()===m.email&&canonicalCompany(x.data?.working_company||x.company)===m.company&&(m.profileId.startsWith('registered:')||preferredManagerForName(x.data?.name)?.id===m.profileId));
-      const account=m?.email&&members.find(x=>String(x.email||'').trim().toLowerCase()===m.email);
+      const account=m&&resolveExistingManagerAccount(members,m.profileId,m.name,m.email,m.company).account;
       const identity=employee?.data||{};
       const suggested=m?(m.profileId.startsWith('registered:')?rows.filter(r=>r.module==='projects'&&!r.data?._deleted&&!r.data?._archived&&canonicalCompany(r.company)===canonicalCompany(m.company)&&m.email&&String(r.data?.manager_email||'').trim().toLowerCase()===m.email).map(r=>r.id):suggestedProjectsForManager(rows,m.profileId,m.company,m.email)):[];
-      setManagerSetup(p=>({...p,choiceKey:m?keyOf(m):'',employeeId:employee?.id||'',name:identity.name||m?.name||'',email:m?.email||'',phone:m?.phone||identity.phone||'',username:account?.username||'',ids:p.ids.length?p.ids:suggested,employeeSelections:{},transferProjects:[],showDetails:!m?.email||!account,selectedCompany:m?.company||'',rosterCompany:m?.company||p.rosterCompany||'',projectCompanyFilter:m?.company||'',managerSearch:''}));
+      setManagerSetup(p=>({...p,choiceKey:m?keyOf(m):'',employeeId:employee?.id||'',name:identity.name||m?.name||'',email:account?.email||m?.email||'',phone:m?.phone||identity.phone||'',username:account?.username||'',ids:p.ids.length?p.ids:suggested,employeeSelections:{},transferProjects:[],showDetails:!account,selectedCompany:m?.company||'',rosterCompany:m?.company||p.rosterCompany||'',projectCompanyFilter:m?.company||'',managerSearch:''}));
     }}>
      <option value="">اختر مدير المشروع المسجل…</option>
      {found.map(m=><option key={keyOf(m)} value={keyOf(m)}>{m.label} — {companyDisplayName(m.company)}{m.ambiguous?' · راجع تكرار البريد':!m.email?' · يتطلب ربط بريد':''}</option>)}
@@ -1781,7 +1797,7 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
  <div className="form-grid">
  <label>اسم المدير<input required readOnly={!!managerSetup.employeeId} minLength={3} value={managerSetup.name} onChange={e=>setManagerSetup(p=>({...p,name:e.target.value}))}/></label>
  <label>البريد الإلكتروني<input required type="email" dir="ltr" value={managerSetup.email} onChange={e=>setManagerSetup(p=>({...p,email:e.target.value}))}/></label>
- <label>اسم المستخدم<input required={!members.some(m=>m.email===managerSetup.email)} value={managerSetup.username} onChange={e=>setManagerSetup(p=>({...p,username:e.target.value}))}/></label>
+ <label>اسم المستخدم<input readOnly={!!resolveExistingManagerAccount(members,preferredManagerForName(managerSetup.name)?.id||'',managerSetup.name,managerSetup.email,managerSetup.rosterCompany).account} required={!resolveExistingManagerAccount(members,preferredManagerForName(managerSetup.name)?.id||'',managerSetup.name,managerSetup.email,managerSetup.rosterCompany).account} value={resolveExistingManagerAccount(members,preferredManagerForName(managerSetup.name)?.id||'',managerSetup.name,managerSetup.email,managerSetup.rosterCompany).account?.username||managerSetup.username} onChange={e=>setManagerSetup(p=>({...p,username:e.target.value}))}/></label>
  <label>رقم الهاتف<input type="tel" dir="ltr" value={managerSetup.phone} onChange={e=>setManagerSetup(p=>({...p,phone:e.target.value}))}/></label>
  </div></div>}
  <fieldset style={{padding:10}}><legend>ربط المدير بمشروع واحد أو عدة مشاريع</legend>
