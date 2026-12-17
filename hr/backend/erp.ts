@@ -1552,6 +1552,19 @@ if(mod==='projects'&&!old)body.data={...(body.data||{}),code:'AUTO'};
 const allowRetroAdvance=mod==='advances'&&await validateAdvanceRetroMonth(db,String(body.data?.employee_id||''),String(body.data?.first_month||''),String(body.data?.date||'').slice(0,7));
 if(mod==='leave'&&body.data?.leave_type==='annual'&&!['paid','unpaid'].includes(body.data.leave_payment))throw Error('اختر إجازة مدفوعة الأجر أو مخصومة من الراتب');
  const data={...(previous||{}),...normalize(mod,body,allowRetroAdvance)};
+ if(mod==='employees'){
+  const projectId=String(data.project_id||'').trim();
+  const legacyName=String(previous?.project_name||previous?.['اسم المشروع']||body.data?.project_name||body.data?.['اسم المشروع']||'').trim();
+  if(!projectId&&(legacyName||previous?.project_id))throw Error('اختر مشروع الموظف من قائمة المشاريع والتكاليف؛ لا يمكن حفظ اسم مشروع يدويًا');
+  if(projectId){
+   const selectedProject=await db.prepare("SELECT id,data FROM records WHERE id=? AND module='projects'").bind(projectId).first<any>();
+   const projectData=selectedProject?JSON.parse(selectedProject.data||'{}'):null;
+   if(!projectData||projectData._deleted||projectData._archived)throw Error('اختر مشروعًا موجودًا ونشطًا من السجل المركزي');
+   data.project_id=projectId;
+   data.project_name=String(projectData.name||'');
+  }else delete data.project_name;
+ }
+
 if(mod==='leave'&&data.leave_type==='umrah'){await assertUmrahAvailable(db,data.employee_id,data.start,old?.id||'');data.leave_payment='paid';data.unpaid_days=0;data.balance_deducted=false;data.paid_days=0;data.ticket='no';data.ticket_due_date='';}
 if(mod==='advances')data.retro_payroll_month=allowRetroAdvance?data.first_month:null;
 if(mod==='employees'&&previous&&!Object.hasOwn(body.data||{},'leave_restart_date'))data.leave_restart_date=previous.leave_restart_date||'';

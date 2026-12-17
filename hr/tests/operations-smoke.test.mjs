@@ -818,7 +818,7 @@ test('employee form supports searchable department, project and direct manager w
  assert.match(ui,/aria-label="اختيار المدير المباشر من قائمة المدراء المعتمدين"/);
  assert.match(ui,/module==='employees'&&f\.key==='project_id'/);
  assert.match(ui,/aria-label="فلتر المشاريع حسب الاسم"/);
- assert.match(ui,/r\.module==='projects'&&\(r\.company===edit\.company/);
+ assert.match(ui,/r\.module==='projects'&&!r\.data\?\._archived&&!r\.data\?\._deleted&&\(r\.company===edit\.company/);
  assert.match(ui,/setEmployeeProjectSearch\(''\)/);
 });
 
@@ -1000,8 +1000,8 @@ test('employee project selection filters names and references and clearly handle
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.match(ui,/فلتر المشاريع حسب الاسم/);
  assert.match(ui,/نتائج البحث عن المشاريع/);
- assert.match(ui,/r\.module==='projects'&&\(r\.company===edit\.company/);
- assert.match(ui,/r.data.project_number,r.data.code,r.data.address/);
+ assert.match(ui,/r\.module==='projects'&&!r\.data\?\._archived&&!r\.data\?\._deleted&&\(r\.company===edit\.company/);
+ assert.match(ui,/r.data.project_number,r.data.code,r.code,r.data.address/);
  assert.match(ui,/لا توجد مشاريع متاحة ضمن صلاحياتك/);
  assert.match(ui,/const projects=rows\.filter\(r=>r\.module==='projects'&&!r\.data\?\._deleted&&!r\.data\?\._archived\)/);
  assert.match(ui,/project-name-entry/);
@@ -1015,7 +1015,7 @@ test('project filter provides clickable immediate search results and retains cor
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.match(ui,/role="listbox" aria-label="نتائج البحث عن المشاريع"/);
  assert.match(ui,/role="option" aria-selected=\{edit\.data\.project_id===r\.id\}/);
- assert.match(ui,/project_id:r\.id,_direct_manager_manual:false,direct_manager_id:manager\?\.id\|\|''/);
+ assert.match(ui,/project_id:r\.id,project_name:r\.data\.name\|\|'',_direct_manager_manual:false,direct_manager_id:manager\?\.id\|\|''/);
  assert.match(ui,/r\.company===edit\.company/);
  assert.match(ui,/r\.data\.project_number/);
  assert.match(ui,/المشروع المحدد:/);
@@ -4122,4 +4122,22 @@ test('pending requests has a dedicated, permission-scoped projects approval queu
  assert.ok(ui.includes('projectsApprovalStage(r)&&requestCanApprove(r)'));
  assert.ok(ui.includes("r.module!=='payroll_batches'&&r.module!=='leave_dues'&&requestCanApprove(r)"));
  assert.ok(ui.includes("transition(r,'return',note)"));
+});
+
+test('central project register displays all individual project IDs and exceptions, not just a normalized name group',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const picker=ui.slice(ui.indexOf('function renderProjectAssignment'),ui.indexOf('async function saveManagerProjects'));
+ assert.ok(picker.includes('found.map(r=>'));
+ assert.ok(picker.includes('project_id:r.id,project_name:r.data.name'));
+ assert.ok(picker.includes('الرمز'));
+ assert.ok(!picker.includes('groups.get('));
+ assert.ok(ui.includes('أسماء مشاريع تحتاج ربطًا بالسجل المركزي'));
+ assert.ok(ui.includes('onOpenEmployee(e)'));
+});
+test('employee writes require a real active central project instead of a free project label',()=>{
+ const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ assert.ok(erp.includes("if(!projectId&&(legacyName||previous?.project_id))"));
+ assert.ok(erp.includes("SELECT id,data FROM records WHERE id=? AND module='projects'"));
+ assert.ok(erp.includes("!projectData||projectData._deleted||projectData._archived"));
+ assert.ok(erp.includes("data.project_name=String(projectData.name||'')"));
 });

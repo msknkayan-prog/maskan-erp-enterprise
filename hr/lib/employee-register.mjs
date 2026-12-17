@@ -19,7 +19,7 @@ export function employeeHasProject(data,id){
 }
 export function employeeRegisterValue(row,key,rows){
  const data=row.data||{};
- const project=rows.find(item=>item.id===data.project_id&&item.module==='projects');
+ const project=rows.find(item=>item.id===data.project_id&&item.module==='projects'&&!item.data?._deleted&&!item.data?._archived);
  const service=annualLeave(data.hire_date,leaveAccrualAsOf(data));
  const leaves=rows.filter(item=>item.module==='leave'&&item.status==='approved'&&item.data.employee_id===row.id);
  const annual=leaves.filter(item=>item.data.balance_deducted??(!item.data.leave_type||item.data.leave_type==='annual'));
@@ -43,7 +43,8 @@ export function employeeRegisterValue(row,key,rows){
  }
  if(key==='project_manager_name')return project?.data.manager_name||data.project_manager_name||'';
  if(key==='project_id'){
-  const primary=project?.data.name||data.project_name||data['اسم المشروع']||'';
+  const legacy=String(data.project_name||data['اسم المشروع']||'').trim();
+  const primary=project?.data.name||(legacy?'غير مرتبط — '+legacy:data.project_id?'مرجع مشروع يحتاج مراجعة':'');
   const allocated=(Array.isArray(data.cost_allocations)?data.cost_allocations:[]).map(part=>{
    const record=rows.find(item=>item.module==='projects'&&item.id===part?.project_id&&!item.data?._deleted);
    const name=record?.data?.name||part?.project_name;
