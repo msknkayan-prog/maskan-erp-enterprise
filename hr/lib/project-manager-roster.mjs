@@ -36,7 +36,7 @@ export function isMagdiGeneralManagerAccount(member,managerName=magdiProjectMana
 }
 export function isAuthorizedProjectManagerAccount(member,managerName=''){
  return !!member&&member.is_active!==false&&
-  (member.role==='project_manager'||(member.role==='projects_director'&&(Boolean(member.employee_id)||String(member.email||'').trim().toLowerCase()==='hr-6bb5416a-aa25-43e8-8249-ce9cd5ade042@accounts.maskan.invalid'))||isMagdiGeneralManagerAccount(member,managerName)||(member.role==='hr'&&String(member.email||'').trim().toLowerCase()==='magdiosman0@gmail.com'));
+  (member.role==='project_manager'||(member.role==='projects_director'&&(Boolean(member.employee_id)||String(member.email||'').trim().toLowerCase()==='hr-6bb5416a-aa25-43e8-8249-ce9cd5ade042@accounts.maskan.invalid'))||isMagdiGeneralManagerAccount(member,managerName)||(member.role==='hr'&&String(member.email||'').trim().toLowerCase()==='magdiosman0@gmail.com')||(member.role==='finance'&&Boolean(member.employee_id)&&String(member.email||'').trim().toLowerCase()==='altoom1900@gmail.com'));
 }
 
 // Direct-supervisor names are operational personnel data, not login identities.

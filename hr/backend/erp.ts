@@ -99,7 +99,7 @@ async function validateLinkedEmployee(db:any,employeeId:any,email:string){
 }
 async function availableEmployeeDirectManagers(db:any,company:string){
  const records=(await db.prepare("SELECT id,module,company,data FROM records WHERE module IN ('projects','employees','project_managers')").all()).results.map(parse);
- const members=(await db.prepare("SELECT email,username,role,is_active,companies,employee_id FROM members WHERE role IN ('project_manager','admin','hr','projects_director') AND is_active=true").all()).results;
+ const members=(await db.prepare("SELECT email,username,role,is_active,companies,employee_id FROM members WHERE (role IN ('project_manager','admin','hr','projects_director') OR (role='finance' AND lower(email)='altoom1900@gmail.com' AND employee_id IS NOT NULL)) AND is_active=true").all()).results;
  return employeeDirectManagerOptions(records,members,company);
 }
 function setEmployeeDirectManager(data:any,manager:any,manual:boolean){
@@ -122,7 +122,7 @@ export async function GET(req:Request){try{const u=await identity();const db=env
 if(mod==='drafting_access')return json({actor:u.userId});
 if(mod==='suspension_drafting'){if(!permittedWrite(u,'work_suspensions'))throw Error('403');return json({allowed:true});}if(!permission(u,'salary_data','view')&&mod==='record_history')throw Error('403');if(mod==='audit'){if(u.role!=='admin')throw Error('403');return json({rows:(await db.prepare('SELECT * FROM audit ORDER BY at DESC LIMIT 100').all()).results});}if(mod==='record_history'){const all=(await db.prepare('SELECT * FROM records').all()).results.map(parse);const row=all.find((r:any)=>r.id===query.get('id'));if(!row||!permittedRead(u,row.module)||!visible(u,row,all)||(row.module==='payroll_batches'&&!permittedRead(u,'payroll')))throw Error('403');const current=(await db.prepare('SELECT * FROM audit WHERE record_id=? ORDER BY at').bind(row.id).all()).results.map((r:any)=>({at:r.at,actor:r.actor,action:r.action,details:u.role==='project_manager'&&row.module==='payroll_batches'?'{}':r.details,source:'cloud'}));const old=row.data._legacy;if(old){const archive=(await db.prepare('SELECT table_name,payload FROM legacy WHERE source=?').bind(old.source).all()).results.map((r:any)=>({...r,payload:JSON.parse(r.payload)}));const users=Object.fromEntries(archive.filter((r:any)=>r.table_name==='users').map((r:any)=>[r.payload.id,r.payload.display_name]));for(const item of archive){const r=item.payload;let match=item.table_name==='approval_events'&&((old.table==='leave_requests'&&r.leave_request_id===old.id)||(old.table==='advance_requests'&&r.advance_request_id===old.id))||item.table_name==='resignation_events'&&old.table==='resignation_requests'&&r.resignation_id===old.id;if(match)current.push({at:r.decided_at,actor:users[r.actor_user_id]||'مستخدم مرحّل',action:r.decision,details:JSON.stringify({step:r.step,note:r.note}),source:'python'});}}return json({rows:current.sort((a:any,b:any)=>String(a.at).localeCompare(String(b.at)))});}if(mod==='project_manager_choices'){
  if(!['admin','hr','projects_director'].includes(u.role))throw Error('403');
- const result=(await db.prepare("SELECT email,username,contact_email,role,is_active,companies,employee_id,(SELECT e.data::jsonb->>'name' FROM records e WHERE e.id=members.employee_id AND e.module='employees' AND coalesce(e.data::jsonb->>'_deleted','false') NOT IN ('true','1') AND coalesce(e.data::jsonb->>'_archived','false') NOT IN ('true','1')) AS employee_name FROM members WHERE is_active=true AND role IN ('project_manager','admin','hr','projects_director')").all()).results.filter((m:any)=>isAuthorizedProjectManagerAccount(m,magdiProjectManagerName));
+ const result=(await db.prepare("SELECT email,username,contact_email,role,is_active,companies,employee_id,(SELECT e.data::jsonb->>'name' FROM records e WHERE e.id=members.employee_id AND e.module='employees' AND coalesce(e.data::jsonb->>'_deleted','false') NOT IN ('true','1') AND coalesce(e.data::jsonb->>'_archived','false') NOT IN ('true','1')) AS employee_name FROM members WHERE is_active=true AND (role IN ('project_manager','admin','hr','projects_director') OR (role='finance' AND lower(email)='altoom1900@gmail.com' AND employee_id IS NOT NULL))").all()).results.filter((m:any)=>isAuthorizedProjectManagerAccount(m,magdiProjectManagerName));
  return json({rows:result.filter((m:any)=>{
   const userScope=u.companies==='*'||!u.companies?null:(()=>{try{return JSON.parse(u.companies)}catch{return []}})();
   const managerScope=m.companies==='*'||!m.companies?null:(()=>{try{return JSON.parse(m.companies)}catch{return []}})();
@@ -592,7 +592,7 @@ if(body.action==='assign_manager_employees'&&body.assignment_mode==='direct_sele
  return await db.transaction(async()=>{
   const email=String(body.email||'').trim().toLowerCase();
   const manager=await db.prepare('SELECT * FROM members WHERE lower(email)=?').bind(email).first<any>();
-  if(!manager||manager.is_active===false||!['project_manager','projects_director'].includes(manager.role))throw Error('اختر مدير مشروع نشطًا');
+  if(!manager||manager.is_active===false||!['project_manager','projects_director'].includes(manager.role)&&!(manager.role==='finance'&&isAuthorizedProjectManagerAccount(manager)))throw Error('اختر مدير مشروع نشطًا');
   const edits=body.edits;
   if(!Array.isArray(edits)||!edits.length||edits.length>1000||new Set(edits.map((e:any)=>e?.id)).size!==edits.length)throw Error('اختيار الموظفين غير صالح');
   const records=(await db.prepare("SELECT id,module,company,data,revision FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse);
@@ -658,9 +658,10 @@ if(body.action==='onboard_project_manager'){
  const adminMagdi=isMagdiGeneralManagerAccount(existing,name);
  const existingDirector=existing?.role==='projects_director'&&isAuthorizedProjectManagerAccount(existing,name);
  const existingHrManager=existing?.role==='hr'&&Boolean(existing.employee_id)&&isAuthorizedProjectManagerAccount(existing,name);
- const preserveAdministrativeRole=existingDirector||existingHrManager;
+ const existingFinanceManager=existing?.role==='finance'&&isAuthorizedProjectManagerAccount(existing,name);
+ const preserveAdministrativeRole=existingDirector||existingHrManager||existingFinanceManager;
  if(preserveAdministrativeRole&&!Array.isArray(body.employee_selections))throw Error('حدد الموظفين أو نقل إدارة المشروع صراحةً للحساب الإداري الحالي');
- if(existing&&!adminMagdi&&!existingDirector&&!existingHrManager&&(existing.is_active===false||!['project_manager',...(employeeId?['employee']:[])].includes(existing.role)))throw Error('البريد مرتبط بحساب آخر لا يمكن تحويله إلى مدير مشروع نشط');
+ if(existing&&!adminMagdi&&!existingDirector&&!existingHrManager&&!existingFinanceManager&&(existing.is_active===false||!['project_manager',...(employeeId?['employee']:[])].includes(existing.role)))throw Error('البريد مرتبط بحساب آخر لا يمكن تحويله إلى مدير مشروع نشط');
  if(email===magdiGeneralManagerEmail&&!adminMagdi)throw Error('حساب المدير العام يمكن ربطه باسم م. مجدي محجوب فقط دون تغيير صلاحياته');
  if(adminMagdi&&employeeId)throw Error('ربط حساب المدير العام بسجل موظف يحتاج مراجعة مستقلة؛ اربطه بالمشاريع مباشرة');
  if(employeeId&&existing?.employee_id&&existing.employee_id!==employeeId)throw Error('هذا الحساب مرتبط بموظف آخر، ولا يمكن إعادة استخدامه');
@@ -736,6 +737,10 @@ if(body.action==='onboard_project_manager'){
   if(clash)throw Error('اسم المستخدم مستخدم بالفعل');
   commands.push(db.prepare('INSERT INTO members(email,role,employee_id,companies,projects,permissions,username,contact_email) VALUES(?,?,?,?,?,?,?,?)')
    .bind(email,'project_manager',employeeId||null,JSON.stringify(allowedCompanies),JSON.stringify(fullProjectIds),'{}',username,projectManagerContactEmail));
+ }else if(existingFinanceManager){
+  // Keep the existing finance account, credentials and permissions unchanged.
+  // The employee assignment is the direct-approval scope, not a new finance role.
+  if(fullProjectIds.length&&currentProjects!=='*'&&fullProjectIds.some(id=>!currentProjects.includes(id)))throw Error('المشروع خارج نطاق الحساب المالي الحالي؛ راجع نطاق الصلاحيات أولًا');
  }else if(existingHrManager){
   // The approved HR/direct-manager account keeps HR permissions and credentials.
   if(nextProjects!=='*'&&Array.isArray(nextProjects)&&JSON.stringify(nextProjects)!==existing.projects&&fullProjectIds.length){
@@ -1442,8 +1447,8 @@ if(routedRequest&&details.employee_id&&(current==='draft'||current==='project_ma
  const managerName=assignment.source==='delegated'?'':String(employeeData.manager||'').trim();
  const adminOverride=u.role==='admin'&&u.is_active!==false;
  if(!managerEmail&&!adminOverride)throw Error('المدير المباشر للموظف لا يمتلك بريد اعتماد محدداً؛ حدّث سجل الموظف');
- const manager=managerEmail?await db.prepare('SELECT email,role,is_active,companies,projects,username FROM members WHERE lower(email)=?').bind(managerEmail).first<any>():null;
- if(!adminOverride&&(!manager||manager.is_active===false||!['project_manager','hr','admin','projects_director'].includes(manager.role)))throw Error('المدير المباشر لا يملك حساب اعتماد نشطاً');
+ const manager=managerEmail?await db.prepare('SELECT email,role,is_active,companies,projects,username,employee_id FROM members WHERE lower(email)=?').bind(managerEmail).first<any>():null;
+ if(!adminOverride&&(!manager||manager.is_active===false||!['project_manager','hr','admin','projects_director'].includes(manager.role)&&!(manager.role==='finance'&&isAuthorizedProjectManagerAccount(manager))))throw Error('المدير المباشر لا يملك حساب اعتماد نشطاً');
  if(!adminOverride&&manager?.companies&&manager.companies!=='*'){
   let scope:any=[];try{scope=JSON.parse(manager.companies)}catch{}
   if(!Array.isArray(scope)||!scope.some(co=>canonicalCompany(co)===assignment.company))throw Error('المدير المباشر لا يملك صلاحية شركة الموظف');
@@ -1454,7 +1459,8 @@ if(routedRequest&&details.employee_id&&(current==='draft'||current==='project_ma
  }
  const actorEmail=String(u.email||'').trim().toLowerCase();
  const isDirector=u.role==='admin'&&u.is_active!==false;
- const isManager=actorEmail===managerEmail;
+ const isManager=actorEmail===managerEmail&&(u.role!=='finance'||assignment.source!=='project'&&assignment.validProject&&isAuthorizedProjectManagerAccount(manager));
+ if(u.role==='finance'&&current==='project_manager'&&!isManager)throw Error('اعتماد المدير المباشر متاح للموظفين المخصصين لحسابك فقط');
  if(current==='draft'){
   details.project_id=projectId;
   details.direct_manager={name:managerName||manager?.username||managerEmail||'المدير العام — اعتماد استثنائي',email:managerEmail||u.email,project_name:projectData.name||'',approval_role:'project_manager',...(adminOverride?{admin_override:true}: {})};

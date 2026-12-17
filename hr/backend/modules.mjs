@@ -50,7 +50,7 @@ export const isRequestFinanceActor=user=>Boolean(user?.is_active!==false&&(user?
 export function isRequestStageActor(user,stage){
  if(!user||user.is_active===false)return false;
  const email=String(user.email||'').trim().toLowerCase();
- if(stage==='project_manager')return user.role==='project_manager'||user.role==='admin'&&email===requestApprovalOwners.projects_director.email||user.role==='hr'&&email===requestApprovalOwners.hr.email; // Backend additionally verifies the assigned project and manager email.
+ if(stage==='project_manager')return user.role==='project_manager'||user.role==='admin'&&email===requestApprovalOwners.projects_director.email||user.role==='hr'&&email===requestApprovalOwners.hr.email||user.role==='finance'&&email===requestApprovalOwners.finance.email; // Backend additionally verifies the assigned project and manager email.
  if(stage==='projects_director')return user.role==='admin'&&email===requestApprovalOwners.projects_director.email;
  if(stage==='hr')return user.role==='hr'&&email===requestApprovalOwners.hr.email||user.role==='admin'&&email===requestApprovalOwners.projects_director.email;
  if(stage==='finance')return isRequestFinanceActor(user);
@@ -295,6 +295,11 @@ export function visible(user,row,all=[],reviewOnly=false,payrollScope=null){
   row.data?.advance_id?all.find(r=>r.module==='advances'&&r.id===row.data.advance_id):null);
  const employeeId=row.data?.employee_id||parent?.data?.employee_id;
  const employee=row.module==='employees'?row:employeeId?all.find(e=>e.module==='employees'&&e.id===employeeId):null;
+ if(reviewOnly&&user.role==='finance'&&isRequestStageActor(user,'project_manager')&&['leave','advances','resignations'].includes(row.module)&&['draft','project_manager'].includes(row.status)){
+  if(!employee||employee.data?._deleted||employee.data?._archived)return false;
+  const assignment=employeeManagerAssignment(employee,all);
+  return assignment.source!=='project'&&assignment.validProject&&managerRegisterIncludes(user,employee,assignment)&&Boolean(employeeRequestManager(assignment,row.data?.direct_manager?.email));
+ }
  const scopeCompany=managerScope&&employee&&!['payroll','payroll_batches'].includes(row.module)?canonicalCompany(employee.data?.working_company||employee.company):canonicalCompany(row.company);
  const projectCompanies=row.module==='projects'&&managerScope&&Array.isArray(row.data?._shared_companies)?row.data._shared_companies.map(canonicalCompany):[];
  if(companyScope&&!companyScope.some(c=>canonicalCompany(c)===scopeCompany||projectCompanies.includes(canonicalCompany(c))))return false;
