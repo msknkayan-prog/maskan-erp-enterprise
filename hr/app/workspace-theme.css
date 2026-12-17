@@ -487,3 +487,13 @@
     word-break: normal;
   }
 }
+
+@media screen {
+ .permission-staff-row {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 9px;align-items:center;padding-block:4px;border-bottom:1px solid #eee8db}
+ .permission-manager-transfer {min-width:0;display:grid;gap:4px;justify-items:start;white-space:normal}
+ .permission-manager-transfer:has(select) {grid-column:1/-1;justify-items:stretch;padding:6px 8px;background:#f7f6ec;border:1px solid #dfd5bf;border-radius:5px}
+ .permission-manager-transfer label {display:grid;gap:4px;min-width:0}
+ .permission-manager-transfer select {width:100%;min-width:0;max-width:100%;font-size:12px;min-height:34px;padding:5px}
+ .permission-manager-transfer button {min-height:29px;padding:4px 8px;font-size:11px;white-space:normal}
+ .permission-transfer-actions {display:flex;flex-wrap:wrap;gap:5px}
+}

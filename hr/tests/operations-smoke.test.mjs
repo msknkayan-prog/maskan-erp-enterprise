@@ -4252,3 +4252,18 @@ test('canonical reporting code groups existing centres without changing cost all
  assert.equal(summarizeUnifiedCosts(items,[a,b,c],true).length,3);
  assert.equal(a.data.code,'1042');assert.equal(b.data.code,'1043');
 });
+
+test('permissions transfer uses the canonical active manager picker and the secured employee update, while locked checkboxes remain exclusive',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ const transfer=ui.slice(ui.indexOf('function PermissionManagerTransfer('),ui.indexOf('function groupedProjectOptions('));
+ assert.match(transfer,/m\.hasLogin&&m\.email&&String\(m\.email\)\.trim\(\)\.toLowerCase\(\)!==current\.email/);
+ assert.match(transfer,/window\.confirm\('نقل الموظف/);
+ assert.match(transfer,/await onTransfer\(employee,choice\)/);
+ assert.match(transfer,/disabled=\{disabled\|\|locked\}/);
+ assert.match(transfer,/<PermissionManagerTransfer[\s\S]+onTransfer=\{onTransfer\}/);
+ assert.match(ui,/onTransfer=\{canTransferFromPermissions\?saveEmployeeDirectManager:undefined\}/);
+ assert.match(ui,/const canTransferFromPermissions=\['admin','hr'\][^;]+permission\(user\|\|\{\},'cost_changes','edit'\)/);
+ assert.match(ui,/post\(\{action:'set_employee_direct_manager',module:'employees',id:row.id,revision:row.revision/);
+ assert.match(erp,/pendingManagerUpdates\(db,\[\{record:old,data:updated\}\],now,mutation\)/);
+});
