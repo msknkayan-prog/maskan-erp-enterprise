@@ -1772,7 +1772,7 @@ const canOpenProjectsApprovals=user?.is_active!==false&&['admin','projects_direc
 const projectsApprovalStage=r=>r.status==='projects_director'||r.module==='payroll_batches'&&r.status==='projects_review'||r.module==='scheduled_deductions'&&r.status==='draft';
 const projectsApprovalRows=canOpenProjectsApprovals?allPendingRequestRows.filter(r=>(!company||r.company===company)&&projectsApprovalStage(r)&&requestCanApprove(r)):[];
 const projectsApprovalView=canOpenProjectsApprovals&&pendingApprovalView==='projects';
-const pendingRequestRows=(projectsApprovalView?projectsApprovalRows:allPendingRequestRows).filter(r=>(!company||r.company===company)&&(!pendingType||r.module===pendingType)&&(!pendingStage||r.status===pendingStage)).filter(r=>{
+const pendingRequestRows=allPendingRequestRows.filter(r=>(!projectsApprovalView||projectsApprovalStage(r)&&requestCanApprove(r))&&(!company||r.company===company)&&(!pendingType||r.module===pendingType)&&(!pendingStage||r.status===pendingStage)).filter(r=>{
  if(!pendingSearch.trim())return true;
  const emp=pendingRecordIndex.get(r.data?.employee_id||pendingRecordIndex.get(r.data?.leave_id)?.data?.employee_id);
  return normalizeSearch([r.company,modules[r.module]?.label,r.code,isAdvancePendingPayout(r)?'قيد العمل':states[r.status]||cycleStatus[r.status],r.data?.month,emp?.data?.name,emp?.data?.code,r.data?.name,r.data?.notes].join(' ')).includes(normalizeSearch(pendingSearch));
