@@ -1,0 +1,101 @@
+/* Shared screen presentation. Keep the existing A4 paper styles untouched. */
+@media screen {
+  .app { --pro-ink:#23362e; --pro-muted:#586b61; --pro-line:#dce5df; --pro-head:#e8f0eb; --pro-alt:#f6f9f7; --pro-hover:#edf4ee; --pro-gold:#85672c; }
+  .app .workspace, .app .workspace > main { min-width:0; }
+  .app .workspace > main { width:100%; max-width:none; padding-inline:clamp(12px,1.5vw,24px); }
+  .app .workspace > header { gap:12px; padding-inline:clamp(12px,1.5vw,24px); }
+  .app :is(.panel,.modal):not(.record-paper,.maskan-standard-paper,.cf-certificate) { min-width:0; border-radius:12px; }
+  .app :is(.panel-head,.modal-head):not(.record-paper *,.maskan-standard-paper *) {
+    min-width:0; gap:8px 12px; padding-block:10px; margin-block-end:12px; flex-wrap:wrap;
+    border-color:var(--pro-line)!important;
+  }
+  .app :is(.panel-head,.modal-head) h2 { font-size:16px!important; font-weight:750; line-height:1.45!important; }
+  .app :is(.panel-head,.modal-head) > span { color:var(--pro-muted)!important; }
+
+  /* Leave actual print templates and their preview formatting independent. */
+  .app :is(.workspace,.modal) :is(.toolbar,.tools,.form-grid,.loan-register-filters,.member-account-actions,.payroll-management-add):not(.record-paper *,.maskan-standard-paper *) {
+    min-width:0; gap:8px!important;
+  }
+  .app :is(.toolbar,.tools,.member-account-actions) { flex-wrap:wrap; align-items:center; }
+  .app :is(.form-grid,.toolbar,.tools,.loan-register-filters,.payroll-management-add) > * { min-width:0; max-width:100%; }
+  .app :is(.form-grid,.loan-register-filters) label { font-size:13px!important; line-height:1.5; }
+  .app :is(.workspace,.modal) :is(input:not([type=checkbox]):not([type=radio]),select,textarea):not(.record-paper *,.maskan-standard-paper *,.platform-nav-search *) {
+    border-radius:7px; min-width:0; border-color:#cad7ce;
+    font-size:13px!important; color:var(--pro-ink);
+  }
+  .app :is(.workspace,.modal) :is(input:not([type=checkbox]):not([type=radio]),select):not(.record-paper *,.maskan-standard-paper *) { min-height:36px; padding:6px 10px; }
+  .app :is(.workspace,.modal) button:not(.record-paper *,.maskan-standard-paper *) { border-radius:7px; gap:5px; line-height:1.4; }
+  .app :is(.workspace,.modal) button:disabled:not(.record-paper *,.maskan-standard-paper *) { cursor:not-allowed; opacity:.60; }
+  .app :is(.workspace,.modal) .primary:not(.record-paper *,.maskan-standard-paper *) { font-weight:700; }
+  .app :is(.workspace,.modal) :is(.table-wrap,.members-table-scroll,.cf-table):not(.record-paper *,.maskan-standard-paper *) {
+    max-width:100%; min-width:0; overflow:auto; border:1px solid var(--pro-line); border-radius:9px;
+    scrollbar-color:#9daf9f #eef3ef; overscroll-behavior-inline:contain;
+  }
+  .app :is(.workspace,.modal) :is(.table-wrap,.members-table-scroll,.cf-table) table:not(.record-paper table,.maskan-standard-paper table,.cf-certificate table) {
+    border-collapse:separate!important; border-spacing:0!important;
+    color:var(--pro-ink); font-variant-numeric:tabular-nums;
+  }
+  .app :is(.workspace,.modal) :is(.table-wrap,.members-table-scroll,.cf-table) table:not(.record-paper table,.maskan-standard-paper table,.cf-certificate table) :is(th,td) {
+    padding:7px 8px!important; line-height:1.45!important; vertical-align:middle!important;
+    font-size:13px!important; word-break:normal!important; overflow-wrap:break-word;
+    border-block-end:1px solid var(--pro-line)!important;
+  }
+  .app :is(.workspace,.modal) :is(.table-wrap,.members-table-scroll,.cf-table) table:not(.record-paper table,.maskan-standard-paper table,.cf-certificate table) > thead > tr > th {
+    background:var(--pro-head)!important; color:#2b4939!important; font-weight:750;
+    border-block-end:2px solid #aabbaf!important; border-inline-end:1px solid #d5e1d9;
+  }
+  .app :is(.workspace,.modal) :is(.table-wrap,.members-table-scroll,.cf-table) table:not(.record-paper table,.maskan-standard-paper table,.cf-certificate table) > tbody > tr:not([style*="background"]) > td:not([style*="background"]) { background:#fff!important; color:var(--pro-ink); border-inline-end:1px solid #edf1ee; }
+  .app :is(.workspace,.modal) :is(.table-wrap,.members-table-scroll,.cf-table) table:not(.record-paper table,.maskan-standard-paper table,.cf-certificate table) > tbody > tr:nth-child(even):not([style*="background"]) > td:not([style*="background"]) { background:var(--pro-alt)!important; }
+  .app :is(.workspace,.modal) :is(.table-wrap,.members-table-scroll,.cf-table) table:not(.record-paper table,.maskan-standard-paper table,.cf-certificate table) > tbody > tr:hover:not([style*="background"]) > td:not([style*="background"]),
+  .app :is(.workspace,.modal) :is(.table-wrap,.members-table-scroll,.cf-table) table:not(.record-paper table,.maskan-standard-paper table,.cf-certificate table) > tbody > tr:focus-within:not([style*="background"]) > td:not([style*="background"]) { background:var(--pro-hover)!important; }
+  .app :is(.workspace,.modal) :is(.table-wrap,.members-table-scroll,.cf-table) td small:not(.record-paper *,.maskan-standard-paper *) { font-size:11px!important; line-height:1.45; }
+  .app :is(.workspace,.modal) :is(.table-wrap,.cf-table) td .row-actions:not(.record-paper *,.maskan-standard-paper *) { align-items:center; flex-wrap:wrap; gap:4px!important; min-width:0; }
+  .app :is(.workspace,.modal) :is(.table-wrap,.cf-table) td .row-actions > button:not(.record-paper *,.maskan-standard-paper *) { min-height:30px; padding:4px 7px!important; font-size:11.5px!important; }
+  .app .members-directory .members-directory-table > tbody > tr > td:last-child > .row-actions > button { font-size:11px!important; }
+  .app .members-directory-table td:nth-child(2) small { overflow-wrap:anywhere!important; }
+
+  /* Payroll: predictable widths, no giant empty date column, and visible identity while scrolling. */
+  .app .payroll-management-modal { padding:12px!important; }
+  .app .payroll-management-modal > .panel-head { position:sticky; inset-block-start:-12px; z-index:20; background:white; padding-inline:8px; }
+  .app .payroll-management-list { margin-block:0 12px; max-height:min(62vh,720px)!important; }
+  .app .payroll-management-list table.payroll-readable-grid { width:max(100%,1760px)!important; min-width:1760px!important; table-layout:fixed!important; }
+  .payroll-readable-grid .payroll-col-name { width:195px; }
+  .payroll-readable-grid .payroll-col-id { width:64px; }
+  .payroll-readable-grid .payroll-col-job { width:96px; }
+  .payroll-readable-grid .payroll-col-company { width:100px; }
+  .payroll-readable-grid .payroll-col-project { width:125px; }
+  .payroll-readable-grid .payroll-col-period { width:125px; }
+  .payroll-readable-grid .payroll-col-days { width:56px; }
+  .payroll-readable-grid .payroll-col-money { width:74px; }
+  .payroll-readable-grid .payroll-col-net { width:98px; }
+  .payroll-readable-grid .payroll-col-review { width:104px; }
+  .payroll-readable-grid .payroll-col-actions { width:208px; }
+  .app .payroll-management-list .payroll-readable-grid :is(th,td) { white-space:normal!important; word-break:normal!important; overflow-wrap:normal!important; text-align:start; }
+  .app .payroll-management-list .payroll-readable-grid thead th { position:sticky; inset-block-start:0; z-index:3; font-size:12px!important; text-align:center; }
+  .app .payroll-management-list .payroll-readable-grid :is(th,td):first-child { position:sticky; inset-inline-start:0; z-index:4; background-clip:padding-box; box-shadow:-2px 0 3px #1e382012; }
+  .app .payroll-management-list .payroll-readable-grid thead th:first-child { z-index:6; text-align:start; }
+  .app .payroll-management-list .payroll-readable-grid :is(th,td):nth-child(2) { text-align:center; }
+  .app .payroll-management-list .payroll-readable-grid td:nth-child(n+7):nth-child(-n+16) { text-align:center; font-variant-numeric:tabular-nums; }
+  .app .payroll-management-list .payroll-readable-grid td:nth-child(n+8):nth-child(-n+16) { white-space:nowrap!important; }
+  .app .payroll-management-list .payroll-readable-grid td:nth-child(14) { font-weight:750; color:#1e6545; background:#eaf5ee!important; }
+  .app .payroll-management-list .payroll-readable-grid td:nth-child(6) small { white-space:normal!important; overflow-wrap:break-word; }
+  .app .payroll-management-list .payroll-readable-grid td:first-child strong { font-size:13px!important; line-height:1.45; }
+  .app .payroll-management-list .payroll-readable-grid td:first-child small { margin-top:3px; color:var(--pro-muted); }
+  .app .payroll-management-list .payroll-readable-grid td:last-child { width:auto!important; min-width:0!important; white-space:normal!important; }
+  .app .payroll-management-list .payroll-readable-grid td:last-child > .row-actions { display:grid!important; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch!important; width:100%!important; gap:4px!important; }
+  .app .payroll-management-list .payroll-readable-grid td:last-child > .row-actions > button { width:100%!important; min-width:0!important; min-height:32px!important; padding:4px 5px!important; font-size:11px!important; white-space:normal!important; text-align:center; overflow-wrap:break-word; }
+  .app .payroll-management-list .payroll-readable-grid td:last-child svg { flex-shrink:0; width:14px; height:14px; }
+  .app .payroll-horizontal-controls { background:#f2f6f2!important; border-color:var(--pro-line)!important; gap:8px; margin-bottom:6px; }
+  .app .payroll-horizontal-controls span { color:var(--pro-muted); font-size:12px!important; }
+}
+@media screen and (max-width:760px) {
+  .app .workspace > main { padding-inline:10px; }
+  .app .workspace > header { flex-wrap:wrap; height:auto; min-height:56px; padding-block:8px; }
+  .app .page-heading,.app .toolbar,.app .tools { gap:8px!important; flex-wrap:wrap; }
+  .app .form-grid { grid-template-columns:minmax(0,1fr)!important; }
+  .app .payroll-management-modal { padding:8px!important; }
+  .app .payroll-management-modal > .panel-head { inset-block-start:-8px; }
+  .app .payroll-management-list .payroll-readable-grid :is(th,td):first-child { position:static; }
+  .app .payroll-management-list .payroll-readable-grid thead th:first-child { position:sticky; inset-block-start:0; inset-inline-start:auto; }
+  .app .payroll-horizontal-controls span { text-align:center; }
+}

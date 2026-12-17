@@ -50,3 +50,19 @@ test('canonical job titles merge spelling variants but retain specialty and rank
  assert.ok(choices.includes('مهندس مدني'));
  assert.ok(!choices.includes('مهنديس انشائي'));
 });
+
+test('professional screen tables preserve the full payroll column set and independent print styling',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const css=readFileSync(new URL('../app/professional-workspace.css',import.meta.url),'utf8');
+ const layout=readFileSync(new URL('../app/layout.tsx',import.meta.url),'utf8');
+ assert.match(layout,/import '\.\/professional-workspace.css'/);
+ const table=ui.slice(ui.indexOf('className="payroll-readable-grid"'),ui.indexOf('<tbody>{payrollManagedFilteredRows.map'));
+ const cols=[...table.matchAll(/<col className="[^"]+"(?: span=\{(\d+)\})?\/>/g)].reduce((n,m)=>n+Number(m[1]||1),0);
+ assert.equal(cols,18);
+ assert.equal((table.match(/<th>/g)||[]).length,18);
+ assert.match(css,/table-layout:fixed!important/);
+ assert.match(css,/grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+ assert.match(css,/@media screen and \(max-width:760px\)/);
+ assert.doesNotMatch(css,/@media print/);
+ assert.match(css,/not\(\.record-paper table,\.maskan-standard-paper table,\.cf-certificate table\)/);
+});
