@@ -147,7 +147,7 @@ test('Edge and frontend use identical direct-manager selection rules',async()=>{
  const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.match(erp,/from '\.\/project-manager-roster\.mjs'/);
- assert.match(erp,/const match=email\?options\.find\(m=>m\.email===email\):options\.find\(m=>m\.key===key/);
+ assert.match(erp,/const match=resolveDirectManagerChoice\(options,key,email\)/);
  assert.match(erp,/resolved=await resolveEmployeeDirectManager\(db,canonicalCompany\(original\.working_company\|\|old\.company\),String\(projectData\.manager_email\|\|''\),String\(projectData\.manager_name\|\|''\),false\)/);
  assert.ok(ui.includes("manager_key:choice.startsWith('__')?'':choice"));
 });
@@ -4182,4 +4182,23 @@ test('active linked directors and legacy aliases appear once using canonical emp
  assert.ok(!options.some(x=>x.name==='م الهادي الرحيمة'));
  assert.equal(employeeDirectManagerOptions([], [{...member,employee_name:'محمد عبدالله يوسف رحمة الله'}],company).find(x=>x.email===member.email).name,'محمد عبدالله يوسف رحمة الله');
  assert.ok(!employeeDirectManagerOptions(records,[{...member,is_active:false}],company).some(x=>x.email===member.email));
+});
+
+test('direct manager save accepts old normalized name key as well as canonical account key; ambiguous or unauthorized choices are rejected',async()=>{
+ const {resolveDirectManagerChoice,employeeDirectManagerOptions,normalizeManagerName}=await import('../lib/project-manager-roster.mjs');
+ const company='مسكن الكيان',member={email:'abdullah@example.test',role:'projects_director',employee_id:'40291',employee_name:'محمد عبدالله يوسف رحمة الله',username:'محمد عبد الله',companies:'*',is_active:true};
+ const options=employeeDirectManagerOptions([], [member],company);
+ const legacy='name:'+normalizeManagerName(member.employee_name);
+ const active=options.find(o=>o.email===member.email);
+ assert.ok(active);
+ assert.equal(resolveDirectManagerChoice(options,legacy)?.email,member.email);
+ assert.equal(resolveDirectManagerChoice(options,'name:'+normalizeManagerName(member.username))?.email,member.email);
+ assert.equal(resolveDirectManagerChoice(options,active.key)?.email,member.email);
+ assert.equal(resolveDirectManagerChoice(options,'account:'+member.email)?.email,member.email);
+ assert.equal(resolveDirectManagerChoice(options,legacy,member.email)?.email,member.email);
+ assert.equal(resolveDirectManagerChoice(options,legacy,'other@example.test'),null);
+ assert.equal(resolveDirectManagerChoice([...options,{...active,key:'account:other',email:'other@example.test'}],legacy),null);
+ assert.equal(resolveDirectManagerChoice(options,'name:unknown'),null);
+ const inactive=employeeDirectManagerOptions([], [{...member,is_active:false}],company);
+ assert.equal(resolveDirectManagerChoice(inactive,legacy,member.email),null);
 });

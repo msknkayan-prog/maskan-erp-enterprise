@@ -17,7 +17,7 @@ import {modules,companies,canonicalCompany,normalize,workflow,canWrite,canRead,o
 import {isReturnEligibleLeave,employeeOnLeave} from '../lib/return-to-work.mjs';
 import {calculateScheduledAdvances,advanceCents} from '../lib/payroll-advance-schedule.mjs';
 import {returnPeriodAttendance,salaryAbsenceDeduction,payrollMonthDays} from '../lib/payroll-attendance.mjs';
-import {employeeDirectManagerOptions,managerOptionMatchesName,normalizeManagerName,magdiGeneralManagerEmail,magdiProjectManagerName,isMagdiGeneralManagerAccount,isAuthorizedProjectManagerAccount,preferredManagerForName} from './project-manager-roster.mjs';
+import {employeeDirectManagerOptions,managerOptionMatchesName,resolveDirectManagerChoice,normalizeManagerName,magdiGeneralManagerEmail,magdiProjectManagerName,isMagdiGeneralManagerAccount,isAuthorizedProjectManagerAccount,preferredManagerForName} from './project-manager-roster.mjs';
 export const dynamic='force-dynamic';
 async function usedAnnualLeave(db:any,employeeId:string,company:string,restart:string){
  const approved=(await db.prepare("SELECT data FROM records WHERE module='leave' AND status='approved' AND company=? AND json_extract(data,'$.employee_id')=?").bind(company,employeeId).all()).results;
@@ -1068,7 +1068,7 @@ if(body.action==='record_opening_advance_repayment'){
    const key=String(body.manager_key||'').trim();
    const email=String(body.manager_email||'').trim().toLowerCase();
    const options=await availableEmployeeDirectManagers(db,canonicalCompany(original.working_company||old.company));
-   const match=email?options.find(m=>m.email===email):options.find(m=>m.key===key);
+   const match=resolveDirectManagerChoice(options,key,email);
    if(!match)throw Error('المدير المباشر غير موجود ضمن المدراء المسجلين؛ حدّث القائمة');
    resolved=match;
   }else if(mode==='project'&&original.project_id){

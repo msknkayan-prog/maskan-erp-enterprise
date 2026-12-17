@@ -45,6 +45,25 @@ export function managerOptionMatchesName(option,name){
  const value=normalizeManagerName(name);
  return !!value&&[option.name,...(option.aliases||[])].some(n=>normalizeManagerName(n)===value);
 }
+// Old open pages may send the normalized name key issued before the
+// account-based selector was deployed. Resolve only a single verified match.
+export function resolveDirectManagerChoice(options=[],key='',email=''){
+ const address=String(email||'').trim().toLowerCase();
+ const identifier=String(key||'').trim();
+ if(address)return options.find(m=>m.hasLogin&&m.email===address)||null;
+ const direct=options.find(m=>m.key===identifier);
+ if(direct)return direct;
+ if(identifier.startsWith('account:')){
+  const value=identifier.slice(8).trim().toLowerCase();
+  return options.find(m=>m.hasLogin&&m.email===value)||null;
+ }
+ if(identifier.startsWith('name:')){
+  const legacy=identifier.slice(5);
+  const matches=options.filter(m=>managerOptionMatchesName(m,legacy));
+  return matches.length===1?matches[0]:null;
+ }
+ return null;
+}
 export function employeeDirectManagerOptions(records=[],members=[],company=''){
  const emailOf=v=>String(v||'').trim().toLowerCase();
  const live=r=>!r.data?._deleted&&!r.data?._archived;
