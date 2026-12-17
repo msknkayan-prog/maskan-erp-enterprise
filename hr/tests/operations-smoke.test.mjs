@@ -4128,7 +4128,7 @@ test('pending requests has a dedicated, permission-scoped projects approval queu
 test('central project register displays all individual project IDs and exceptions, not just a normalized name group',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const picker=ui.slice(ui.indexOf('function renderProjectAssignment'),ui.indexOf('async function saveManagerProjects'));
- assert.ok(picker.includes('found.map(r=>'));
+ assert.ok(picker.includes('group.projects.map(r=>'));
  assert.ok(picker.includes('project_id:r.id,project_name:r.data.name'));
  assert.ok(picker.includes('الرمز'));
  assert.ok(!picker.includes('groups.get('));
@@ -4166,3 +4166,5 @@ test('linked manager names use the employee record, both manager columns use the
 test('project permission scopes group same-name projects visually but preserve individual project IDs and effective employee managers',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('groupedProjectOptions(matched).map(group=>'));assert.ok(ui.includes('group.projects.map(x=>'));assert.ok(ui.includes('المدير الفعلي: {owner}'));assert.ok(ui.includes('checked={memberEdit.selectedProjects.includes(x.id)}'));});
 
 test('member identity uses a searchable employee picker and protects duplicate account links',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');assert.ok(ui.includes('مدير المشروع (المدير المباشر)'));assert.ok(ui.includes('بحث الموظف بالاسم أو الرقم الوظيفي أو الشركة'));assert.ok(ui.includes('key={memberEdit.original_email}'));assert.ok(ui.includes('m.employee_id===x.id&&m.email!==memberEdit.original_email'));assert.ok(erp.includes('await validateLinkedEmployee(db,body.employee_id,oldEmail)'));assert.ok(erp.includes('هذا الموظف مرتبط بحساب مستخدم آخر'));});
+
+ test('approved project groups preserve distinct financial IDs and never merge unrelated homonyms',async()=>{const {groupedProjectOptions}=await import('../lib/project-groups.mjs');const projects=[{id:'a',company:'A',data:{name:'اسم',code:'101',_project_group_id:'g'}},{id:'b',company:'B',data:{name:'اسم',code:'102',_project_group_id:'g'}},{id:'c',data:{name:'اسم',code:'103'}},{id:'d',data:{name:'اسم',code:'104'}}];const grouped=groupedProjectOptions(projects);assert.equal(grouped.length,3);assert.deepEqual(grouped.find(x=>x.key==='group:g').projects.map(p=>p.id),['a','b']);assert.deepEqual(grouped.flatMap(g=>g.projects.map(p=>p.data.code)).sort(),['101','102','103','104']);});

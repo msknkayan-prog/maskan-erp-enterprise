@@ -208,8 +208,10 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
   if(r.module==='projects'&&d.manager_email&&managerLabel(d.manager_email))next.manager_name=managerLabel(d.manager_email);
   if(r.module==='employees'&&Object.prototype.hasOwnProperty.call(d,'project_id')){const raw:any=rawById.get(r.id);const assignment=employeeManagerAssignment(raw,all);const name=managerLabel(assignment.email);if(name)next.manager=name;}
   if(d.direct_manager&&typeof d.direct_manager==='object'&&managerLabel(d.direct_manager.email))next.direct_manager={...d.direct_manager,name:managerLabel(d.direct_manager.email)};
-  if(projectName)next.project_name=projectName;
+  if(projectName){if(r.module==='employees'&&d.project_name&&d.project_name!==projectName)next._project_name_review=d.project_name;next.project_name=projectName;}
   if(costName)next.cost_project_name=costName;
+  if(projectName&&d.project_manager&&typeof d.project_manager==='object')next.project_manager={...d.project_manager,project_name:projectName};
+  if(projectName&&d.direct_manager&&typeof d.direct_manager==='object')next.direct_manager={...next.direct_manager,project_name:projectName};
   if(Array.isArray(d.cost_allocations))next.cost_allocations=d.cost_allocations.map((part:any)=>{const name=labelFor(part?.project_id);return name?{...part,project_name:name}:part});
   if(d.employee_snapshot&&typeof d.employee_snapshot==='object'){
    const name=labelFor(d.employee_snapshot.project_id||d.project_id);
@@ -2022,6 +2024,24 @@ const stmt=old
   :db.prepare('INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
     .bind(id,mod,body.company,code,JSON.stringify(data),mod==='returns'?'completed':'draft',1,u.email,now,now,mutation);
 const result=await db.transaction(async()=>{
+ // Renaming an approved group is administrative; each financial identity stays intact.
+ if(mod==='projects'&&old&&previous?._project_group_id&&String(previous.name)!==String(data.name)){
+  if(u.role!=='admin')throw Error('تعديل اسم المشروع الموحد من صلاحيات المدير العام؛ يمكن تعديل بيانات مركز التكلفة الأخرى دون تغيير الاسم');
+  const labelUpdates=async(projectId:any,oldName:any)=>{
+   // Do not relink or recalculate any employee or payroll entry.
+   await db.prepare("UPDATE records SET data=jsonb_set(data::jsonb,'{project_name}',to_jsonb(?::text),true)::text,revision=revision+1,updated_at=?,mutation=? WHERE module='employees' AND json_extract(data,'$.project_id')=? AND json_extract(data,'$.project_name')=?").bind(data.name,now,mutation,projectId,oldName).run();
+  };
+  await labelUpdates(old.id,previous.name);
+  const siblings=(await db.prepare("SELECT * FROM records WHERE module='projects' AND id<>? AND json_extract(data,'$._project_group_id')=?").bind(old.id,previous._project_group_id).all()).results;
+  for(const sibling of siblings){
+   const details=JSON.parse(sibling.data||'{}');if(details._deleted||details._archived)continue;
+   if(sibling.status!=='draft'||!visible(u,parse(sibling),[]))throw Error('لا يمكن تعديل الاسم الموحد لجميع مراكز التكلفة');
+   const change=await db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=?").bind(JSON.stringify({...details,name:data.name}),now,mutation,sibling.id,sibling.revision).run();
+   if(change.meta.changes!==1)throw Error('تغير مركز تكلفة أثناء التعديل؛ حدّث الصفحة');
+   await labelUpdates(sibling.id,details.name);
+   await db.prepare('INSERT INTO audit VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.email,sibling.id,'project_group_rename',now,JSON.stringify({group:previous._project_group_id,old_name:details.name,new_name:data.name})).run();
+  }
+ }
  const managerFieldsChanged=mod==='employees'&&old&&['manager','manager_email','manager_phone','direct_manager_id','delegated_manager_email','_manager_assignment_excluded'].some(k=>String(previous?.[k]??'')!==String(data[k]??''));
  const managerUpdates=managerFieldsChanged?await pendingManagerUpdates(db,[{record:old,data}],now,mutation):[];
  const result=await db.batch([...returnSyncUpdates,stmt,...linkedPayrollUpdates,...managerUpdates,db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,id,old?'update':'create',now,JSON.stringify({module:mod,company:body.company,leave_id:mod==='returns'?data.leave_id:undefined,actual_return:mod==='returns'?data.actual_return:undefined,return_payroll_sync:mod==='returns'?returnPayrollSync:undefined,salary_changed:salaryFieldsChanged,synced_payroll_count:synchronizedMonths.length,...(transferringEmployee?{transfer_from:old.company,transfer_to:body.company,historical_records_preserved:true,linked_account_review_required:linkedAccount}:{})}),id,mutation)]);if(returnSyncUpdates.some((_:any,i:number)=>!result[i]?.meta?.changes)||!result[returnSyncUpdates.length]?.meta?.changes||linkedPayrollUpdates.some((_:any,i:number)=>i%2===0&&!result[returnSyncUpdates.length+1+i]?.meta?.changes)||managerUpdates.some((_:any,i:number)=>result[returnSyncUpdates.length+1+linkedPayrollUpdates.length+i]?.meta?.changes!==1))throw Error('تغير سجل الموظف أو المعاملة أثناء الحفظ؛ حدّث الصفحة وأعد المحاولة');return result;});return json({ok:true,id,...(mod==='employees'&&!old?{employee_code:result[0]?.results?.[0]?.code}:{}),payroll_synced:synchronizedMonths.length,return_payroll_sync:mod==='returns'?returnPayrollSync:undefined,company_transferred:transferringEmployee,linked_account_review_required:linkedAccount});}catch(e:any){return json({error:['401','403'].includes(e.message)?'غير مصرح':e.constraint_name==='hr_personal_day_employee_year' || e.message?.includes('hr_personal_day_employee_year')?'يوجد طلب يوم شخصي لهذا الموظف في السنة الميلادية المحددة':e.message?.includes('UNIQUE')?'الرقم أو السجل موجود مسبقًا':e.message||'تعذر الحفظ'},['401','403'].includes(e.message)?Number(e.message):400);}}
