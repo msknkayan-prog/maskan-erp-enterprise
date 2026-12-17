@@ -4268,10 +4268,16 @@ test('permissions transfer uses the canonical active manager picker and the secu
  assert.match(erp,/pendingManagerUpdates\(db,\[\{record:old,data:updated\}\],now,mutation\)/);
 });
 
-test('general project allocation wizard exposes the direct transfer editor on locked employees without enabling duplicate checkbox allocation',()=>{
+test('general project allocation wizard permits confirmed exclusive reassignment while retaining the individual transfer editor',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const wizard=ui.slice(ui.indexOf('!!employees.length&&<details open={selectedProject||undefined}'),ui.indexOf('ملخص الربط:'));
- assert.match(wizard,/disabled=\{!isEligible\(r\)\|\|managerSetupBusy\|\|saving\|\|staffLocked\(e\)\}/);
+ assert.match(wizard,/disabled=\{!isEligible\(r\)\|\|managerSetupBusy\|\|saving\}/);
+ assert.match(ui,/confirmed_employee_reassignments:employeeConflicts\.map/);
+ assert.match(ui,/employeeConflicts\.map\(e=>/);
+ const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ assert.match(backend,/entry\?\.id===e\.id&&entry\.from_email===assignment\.email/);
+ assert.match(backend,/row\.revision!==e\.revision\|\|chosenEmployeeIds\.has\(e\.id\)/);
+ assert.match(backend,/if\(!transferProjectIds\.has\(project\.id\)\)\{updated\._direct_manager_manual=true;updated\._selected_project_manager=true;/);
  assert.match(wizard,/<PermissionManagerTransfer[\s\S]*preferredEmail=\{managerSetup.email\}[\s\S]*onTransfer=\{canTransferFromPermissions\?saveManagerSetupTransfer:undefined\}/);
  assert.match(ui,/async function saveManagerSetupTransfer\(employee,choice\)[\s\S]*await saveEmployeeDirectManager\(employee,choice\)/);
  assert.match(ui,/const selections=\(p.employeeSelections\?\.\[projectId\]\|\|\[\]\)\.filter\(id=>id!==employee.id\)/);

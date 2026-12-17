@@ -676,6 +676,7 @@ if(body.action==='onboard_project_manager'){
  const linkedEmployees=(await db.prepare("SELECT id,company,data,revision,status FROM records WHERE module='employees'").all()).results;
  const transferProjectIds=new Set<string>(ids);
  const chosenEmployeeIds=new Set<string>();
+ const confirmedEmployeeTransfers:any[]=[];
  const assignmentDirectory=[...allProjects.map((p:any)=>({...p,module:'projects',data:JSON.parse(p.data||'{}')})),...(await db.prepare("SELECT id,module,company,data FROM records WHERE module='project_managers'").all()).results.map(parse)];
  if(body.employee_selections!==undefined){
   const selections=body.employee_selections;
@@ -690,7 +691,12 @@ if(body.action==='onboard_project_manager'){
    for(const e of selection.employees){
     const row=staff.find((r:any)=>r.id===e?.id);
     if(!row||row.revision!==e.revision||chosenEmployeeIds.has(e.id))throw Error('تغير سجل موظف محدد أو لا ينتمي للمشروع؛ حدّث القائمة');
-    if(selection.mode!=='all'&&employeeAssignmentLocked(employeeManagerAssignment({...row,module:'employees',data:JSON.parse(row.data||'{}')},assignmentDirectory),email))throw Error('الموظف مخصص لمدير آخر؛ ألغ تخصيصه أولًا');
+    const assignment=employeeManagerAssignment({...row,module:'employees',data:JSON.parse(row.data||'{}')},assignmentDirectory);
+    if(selection.mode!=='all'&&employeeAssignmentLocked(assignment,email)){
+     const confirmed=body.confirmed_employee_reassignments;
+     if(!Array.isArray(confirmed)||!confirmed.some((entry:any)=>entry?.id===e.id&&entry.from_email===assignment.email))throw Error('يلزم تأكيد نقل الموظف من مديره الحالي؛ حدّث القائمة وراجع الأسماء');
+     confirmedEmployeeTransfers.push({id:e.id,from_email:assignment.email});
+    }
     chosenEmployeeIds.add(e.id);
    }
    if(selection.mode==='all')transferProjectIds.add(project.id);
@@ -811,7 +817,7 @@ if(body.action==='onboard_project_manager'){
  }
  commands.push(...await pendingManagerUpdates(db,syncEmployees,now,mutation));
  commands.push(db.prepare('INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)')
-  .bind(crypto.randomUUID(),u.email,email,'project_manager_onboarding',now,JSON.stringify({project_ids:ids,transferred_projects:fullProjectIds,selected_employee_ids:body.employee_selections===undefined?undefined:[...chosenEmployeeIds],companies:allowedCompanies,employee_id:employeeId||null,existing_account:!!existing,employees_linked:syncEmployees.length,reassigned_from:[...transferredProjects.keys()]})));
+  .bind(crypto.randomUUID(),u.email,email,'project_manager_onboarding',now,JSON.stringify({project_ids:ids,transferred_projects:fullProjectIds,selected_employee_ids:body.employee_selections===undefined?undefined:[...chosenEmployeeIds],companies:allowedCompanies,employee_id:employeeId||null,existing_account:!!existing,employees_linked:syncEmployees.length,reassigned_from:[...transferredProjects.keys()],confirmed_employee_reassignments:confirmedEmployeeTransfers})));
  const applied=await db.batch(commands);
  if(applied.slice(0,-1).some((result:any)=>result?.meta?.changes!==1))throw Error('تغير أحد المشاريع أثناء الربط؛ أعد تحديث البيانات');
  return json({ok:true,email,username:username||existing?.username||'',created:!existing,employee_id:employeeId||null,projects:ids.length,transferred_projects:fullProjectIds.length,employees_linked:syncEmployees.length});
