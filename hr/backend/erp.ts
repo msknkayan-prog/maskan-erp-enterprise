@@ -169,7 +169,7 @@ if(mod==='members'){if(u.role!=='admin')throw Error('403');return json({rows:(aw
 const all=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMIT 10000').all()).results.map(parse);const payrollScope=u.role==='project_manager'?managerPayrollScope(u,all):null;const dashboardDecisions=all.filter((r:any)=>['work_suspensions','terminations'].includes(r.module));const dashboardDate=saudiDate();const rows=all.filter((r:any)=>!r.data?._deleted&&(modules as any)[r.module]&&permittedRead(u,r.module)&&visible(u,r,all,false,payrollScope)).map((r:any)=>{
  if(r.module==='employees')r={...r,dashboard_active:isEmployeeAllocationEligible(r,dashboardDecisions,dashboardDate)};
  if(r.module==='employees'&&['project_manager','projects_director'].includes(u.role)){
-  const inRegister=u.role!=='project_manager'||visible(u,r,all,true);
+  const inRegister=visible({...u,role:'project_manager'},r,all,true);
   if(!inRegister&&r.id!==u.employee_id)return {id:r.id,module:r.module,company:r.company,in_manager_register:false,data:{name:r.data.name,code:r.data.code}};
   const assigned=mayAssignEmployee(u,r,all);
   r={...r,in_manager_register:inRegister,can_assign_projects:assigned,can_edit_employee_profile:assigned&&permission(u,'manager_employee_profile','edit')};
