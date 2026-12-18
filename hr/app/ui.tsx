@@ -1324,6 +1324,13 @@ async function approveAdvanceBulk(all){
  }finally{try{await refresh()}finally{setSaving(false)}}
 }
 const name=id=>rows.find(r=>r.id===id)?.data.name||'غير متاح';
+const requestEmployeeName=row=>{
+ const d=row?.data||{},id=d.employee_id;
+ const current=rows.find(r=>r.module==='employees'&&r.id===id)?.data?.name;
+ const snapshot=d.employee_snapshot;
+ const historical=snapshot&&(!snapshot.employee_id||snapshot.employee_id===id)?snapshot.name:null;
+ return [current,historical,d.employee_name].find(v=>typeof v==='string'&&v.trim())||'غير متاح';
+};
 const registerDisplay=(row,f)=>{if(f.key==='job')return normalizedJobTitle(row.data?.job||row.data?.job_title)||'—';if(['iqama_expiry','health_insurance_expiry'].includes(f.key))return row.data?.[f.key]||'غير مسجل';if(f.key==='contract_expiry'&&row.data?.contract_expiry_mode!=='manual')return nextContractExpiry(row.data?.contract_start||row.data?.hire_date,today)||'—';const value=employeeRegisterValue(row,f.key,rows);if(f.key==='working_company')return value||'—';if(f.key==='sponsorship')return ['على الكفالة','خارج الكفالة'].includes(value)?value:'غير محددة';const original=modules.employees.fields.find(x=>x.key===f.key);return original&&enumOptions[original.type]?(enumOptions[original.type].find(o=>o[0]===value)?.[1]||'—'):value===0?'0':value||'—';};
 // Imported historical forms may contain nested employee/manager objects; React cannot render objects as text.
 const safeRecordText=value=>{
@@ -1343,12 +1350,13 @@ const display=(row,f)=>{
  if(row.module==='leave'&&f.key==='leave_payment'&&data.annual_balance_pending)return 'بانتظار استكمال رصيد الإجازة';
  if(row.module==='leave'&&f.key==='leave_payment'&&isFullyPaidLeave(data.leave_type))return 'مدفوعة بالكامل';
  if(row.module==='leave'&&f.key==='leave_payment'&&data.leave_type==='annual'&&data.leave_payment==='mixed')return 'مدفوعة جزئيًا (سجل سابق)';
+ if(f.type==='employee'&&f.key==='employee_id')return requestEmployeeName(row);
  if(relationModules[f.type])return name(data[f.key]);
  if(f.type==='number')return money(data[f.key]);
  if(enumOptions[f.type])return enumOptions[f.type].find(o=>o[0]===data[f.key])?.[1]||'—';
  return safeRecordText(data[f.key]);
 };
-const title=row=>row.data.name||(row.data.employee_id?name(row.data.employee_id):row.data.reference||row.code||modules[row.module]?.singular||'سجل');
+const title=row=>row.data.name||(row.data.employee_id?requestEmployeeName(row):row.data.reference||row.code||modules[row.module]?.singular||'سجل');
 const leaveVisibleDateKeys=new Set(['request_date','start','end']);
 const leaveHiddenKeys=new Set(['last_work_day','last_return','ticket_due_date','expected_return','holiday_dates']);
 const fieldsFor=spec?spec.fields.filter(f=>f.type!=='internal'&&(module!=='projects'||!['latitude','longitude','radius'].includes(f.key))&&!(module==='employees'&&f.key==='document_no')&&(module!=='leave'||(!leaveHiddenKeys.has(f.key)&&(f.type!=='date'||leaveVisibleDateKeys.has(f.key))))&&(!['project_manager','projects_director'].includes(user?.role)||module!=='employees'||['name','code','job','department','project_id','employment_status','iqama_expiry','health_insurance_expiry'].includes(f.key))):[];
