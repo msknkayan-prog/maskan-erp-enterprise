@@ -1018,6 +1018,7 @@ if(body.action==='backfill_appointment_numbers'){
 }
 const mod=body.module;if(u.role==='project_manager'&&['scheduled_deductions','payroll','payroll_batches'].includes(mod))throw Error('403');if(!(modules as any)[mod])throw Error('نافذة غير معروفة');const old=body.id?await db.prepare('SELECT * FROM records WHERE id=? AND module=?').bind(body.id,mod).first<any>():null;if(body.id&&!old)throw Error('السجل غير موجود');if(old&&!visible(u,parse(old),(await db.prepare('SELECT * FROM records').all()).results.map(parse)))throw Error('403');if(old&&old.revision!==body.revision)throw Error('تغير السجل؛ حدّث الصفحة');
 if(old&&JSON.parse(old.data)?._deleted)throw Error('هذا الطلب محذوف ولا يمكن تعديله أو إرساله للاعتماد');
+if(mod==='warnings'&&old&&u.role!=='admin'&&body.action!=='transition')throw Error('تعديل أو إلغاء الإنذار من صلاحية المدير العام فقط');
 
 
 if(body.action==='configure_advance_schedule'){
@@ -1417,6 +1418,23 @@ if(body.action==='delete_suspension_request'){
  ]);
  if(!result[0]?.meta?.changes)throw Error('تغير الطلب؛ حدّث الصفحة قبل الحذف');
  return json({ok:true,deleted:true});
+}
+if(body.action==='transition'&&mod==='warnings'){
+ if(!old||u.is_active===false||!permittedRead(u,mod))throw Error('403');
+ const decision=String(body.decision||'approve'),note=String(body.note||'').trim();
+ if(decision==='approve'){if(!['admin','hr','project_manager','projects_director','administrative_manager'].includes(u.role)||!permission(u,mod,'approve'))throw Error('403');}
+ else if(decision==='cancel'){if(u.role!=='admin'||!note)throw Error('إلغاء الإنذار متاح للمدير العام مع تسجيل السبب');}
+ else throw Error('قرار غير صالح');
+ if(!['draft','returned','project_manager','projects_director','hr','finance'].includes(old.status))throw Error('الطلب غير معلق');
+ const details=JSON.parse(old.data||'{}');
+ if(details._deleted||details._archived)throw Error('الطلب غير متاح');
+ const next=decision==='approve'?'approved':'cancelled';
+ const updated={...details,...(decision==='approve'?{warning_approved_at:now,warning_approved_by:u.email,warning_approved_role:u.role}:{cancelled_at:now,cancelled_by:u.email,cancel_reason:note})};
+ return await db.transaction(async()=>{
+ const result=await db.batch([db.prepare("UPDATE records SET status=?,data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='warnings' AND revision=? AND status=?").bind(next,JSON.stringify(updated),now,mutation,old.id,old.revision,old.status),db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,old.id,'warning_'+decision,now,JSON.stringify({from:old.status,to:next,note}),old.id,mutation)]);
+ if(!result[0]?.meta?.changes||!result[1]?.meta?.changes)throw Error('تغير السجل؛ حدّث الصفحة');
+ return json({ok:true,status:next});
+ });
 }
 if(body.action==='transition'&&mod==='appointments'){
  if(!old||!['admin','hr'].includes(u.role)||u.is_active===false||!permittedRead(u,mod)||!permission(u,mod,'approve'))throw Error('403');
