@@ -1418,6 +1418,24 @@ if(body.action==='delete_suspension_request'){
  if(!result[0]?.meta?.changes)throw Error('تغير الطلب؛ حدّث الصفحة قبل الحذف');
  return json({ok:true,deleted:true});
 }
+if(body.action==='transition'&&mod==='appointments'){
+ if(!old||!['admin','hr'].includes(u.role)||u.is_active===false||!permittedRead(u,mod)||!permission(u,mod,'approve'))throw Error('403');
+ if(!['draft','returned','project_manager','projects_director','hr','finance'].includes(old.status)||String(body.decision||'approve')!=='approve')throw Error('الإجراء غير متاح في الحالة الحالية');
+ const details=JSON.parse(old.data||'{}');
+ if(details._deleted||details._archived||!details.employee_id)throw Error('راجع بيانات الموظف المرتبط بالنموذج');
+ const validDay=v=>/^\d{4}-\d{2}-\d{2}$/.test(String(v||''))&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+ if(!validDay(details.date)||!validDay(details.actual_start))throw Error('حدد تاريخ النموذج وتاريخ المباشرة قبل الاعتماد');
+ const employee=await db.prepare("SELECT * FROM records WHERE id=? AND module='employees'").bind(String(details.employee_id)).first();
+ if(!employee||!visible(u,parse(employee),[]))throw Error('سجل الموظف غير موجود أو خارج نطاق الصلاحيات');
+ const employeeData=JSON.parse(employee.data||'{}');
+ if(employeeData._deleted||employeeData._archived)throw Error('الموظف محذوف أو مؤرشف');
+ const updated={...details,appointment_approved_at:now,appointment_approved_by:u.email,appointment_approved_role:u.role};
+ return await db.transaction(async()=>{
+ const result=await db.batch([db.prepare("UPDATE records SET status='approved',data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='appointments' AND revision=? AND status=?").bind(JSON.stringify(updated),now,mutation,old.id,old.revision,old.status),db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,old.id,'appointment_approved',now,JSON.stringify({from:old.status,to:'approved',role:u.role}),old.id,mutation)]);
+ if(!result[0]?.meta?.changes||!result[1]?.meta?.changes)throw Error('تغير السجل؛ حدّث الصفحة');
+ return json({ok:true,status:'approved'});
+ });
+}
 if(body.action==='transition'&&mod==='work_suspensions'){
  if(!old||!permittedRead(u,mod)||!permission(u,mod,'approve')||!['admin','projects_director'].includes(u.role))throw Error('اعتماد الإيقاف ورفعه من صلاحيات إدارة المشاريع');
  const decision=String(body.decision||'approve'),note=String(body.note||'').trim();
