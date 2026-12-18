@@ -480,15 +480,33 @@ test('employee register provides explicit view, editable form, safe archive and 
 });
 
 
-test('credential manager requires a freshly generated temporary password and explicit WhatsApp confirmation',()=>{
+test('credential manager shares login details without resetting passwords and confirms sensitive sharing',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const css=readFileSync(new URL('../app/globals.css',import.meta.url),'utf8');
- for(const phrase of ['بيانات الدخول / واتساب','credentialPhone','openCredentialManager','shareMemberOnWhatsApp','مشاركة بيانات الدخول عبر واتساب','كلمة المرور المؤقتة'])assert.ok(ui.includes(phrase),phrase);
- assert.match(ui,/window\.confirm\('سيتم فتح واتساب/);
- assert.match(ui,/https:\/\/wa\.me\//);
- assert.match(ui,/!generatedPassword\?\.password/);
- assert.match(ui,/!newMemberCredential.password/);
- assert.match(css,/\.credential-whatsapp-phone/);
+ for(const phrase of ['بيانات الدخول / واتساب','credentialPhone','openCredentialManager','shareMemberOnWhatsApp','إرسال بيانات الدخول عبر واتساب','كلمة المرور المؤقتة'])assert.ok(ui.includes(phrase),phrase);
+ const source=ui.slice(ui.indexOf('function shareMemberOnWhatsApp(account){'),ui.indexOf('async function generateMemberPassword()'));
+ assert.ok(source.includes("if(pass&&!window.confirm("));
+ assert.ok(source.includes("if(!pass&&!window.confirm("));
+ assert.ok(ui.includes('disabled={memberBusy||!passwordResetDialog.username}'));
+ assert.ok(ui.includes('disabled={memberBusy||!newMemberCredential.username}'));
+ assert.ok(css.includes('.credential-whatsapp-phone'));
+ function run(phone,account,confirm=true){
+  const opened=[],notices=[];
+  new Function('credentialPhone','notify','window',source+';shareMemberOnWhatsApp('+JSON.stringify(account)+');')(phone,v=>notices.push(v),{confirm:()=>confirm,open:(...args)=>opened.push(args)});
+  return {opened,notices};
+ }
+ const account={username:'test-user'};
+ for(const phone of ['0501234567','501234567','+966501234567','00966501234567','966501234567']){
+  const result=run(phone,account);assert.equal(result.opened.length,1);
+  const url=new URL(result.opened[0][0]);assert.equal(url.hostname,'wa.me');assert.equal(url.pathname,'/966501234567');
+  assert.ok(url.searchParams.get('text').includes('test-user'));assert.ok(!url.searchParams.get('text').includes('undefined'));assert.ok(!url.searchParams.get('text').includes('كلمة المرور المؤقتة:'));
+ }
+ const withPassword=run('0501234567',{...account,password:'test-only-password'});
+ assert.ok(new URL(withPassword.opened[0][0]).searchParams.get('text').includes('test-only-password'));
+ assert.equal(run('0501234567',account,false).opened.length,0);
+ assert.equal(run('0501234567',{...account,password:'test-only-password'},false).opened.length,0);
+ assert.equal(run('123',account).opened.length,0);
+ assert.equal(run('0501234567',{}).opened.length,0);
 });
 
 
