@@ -1107,7 +1107,7 @@ test('automatic refresh coalesces focus/visibility triggers and rejects out-of-o
  assert.match(ui,/refreshGeneration=useRef\(0\),lastBackgroundRefresh=useRef\(0\)/);
  assert.match(ui,/const generation=\+\+refreshGeneration\.current/);
  assert.match(ui,/if\(generation!==refreshGeneration\.current\)return/);
- assert.match(ui,/now-lastBackgroundRefresh\.current<2500/);
+ assert.match(ui,/now-lastBackgroundRefresh\.current<5000/);
  assert.match(ui,/refreshGeneration\.current\+\+/);
 });
 test('request search uses indexed records and appointment fields offer searchable historic options',()=>{
@@ -2936,7 +2936,7 @@ test('enterprise background refresh respects visibility and editing guards',()=>
  assert.ok(ui.includes('if(background&&(syncPaused.current||syncBusy.current||foregroundBusy.current))return;'));
  assert.ok(ui.includes("if(background&&(syncPaused.current||document.visibilityState!=='visible'))return;"));
  assert.ok(ui.includes('if(generation!==refreshGeneration.current)return;'));
- assert.ok(ui.includes('const syncTimer=setInterval(recheck,5000);'));
+ assert.ok(ui.includes('const syncTimer=setInterval(recheck,20000);'));
  assert.ok(ui.includes("document.removeEventListener('visibilitychange',recheck)"));
 });
 test('enterprise gold refinement is limited to screen presentation',()=>{
@@ -4085,7 +4085,7 @@ test('both manager assignment views refresh canonical records, and direct releas
  assert.ok(erp.includes("status IN ('draft','project_manager')"));
  assert.ok(ui.includes('maskan:employee-manager-changed'));
  assert.ok(ui.includes('assignmentModalOpen.current=Boolean(memberEdit)'));
- assert.ok(ui.includes('const syncTimer=setInterval(recheck,5000);'));
+ assert.ok(ui.includes('const syncTimer=setInterval(recheck,20000);'));
  assert.ok(ui.includes("direct_manager_mode:choice==='__project__'?'project':choice==='__unassigned__'?'unassigned':'selected'"));
 });
 
@@ -4386,3 +4386,5 @@ test('job title bulk management is admin-only, revision guarded and refreshes th
  test('executive classification center and company summary share active employee eligibility',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('const activeIds=dashboardActiveEmployeeIds(rows,today)'));assert.ok(ui.includes("r.module==='employees'&&r.in_manager_register!==false&&activeIds.has(r.id)"));assert.ok(ui.includes("r.module==='employees'&&dashboardActiveIds.has(r.id)"));assert.ok(ui.includes('الموظفون النشطون فقط'));});
 
 test('saved staff allocations expose individual unassignment without transferring project ownership',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('إلغاء تخصيص الموظف'));assert.ok(ui.includes("saveManagerSetupTransfer(e,'__unassigned__')"));});
+
+test('background refresh is throttled and authorized signature can be renewed from print preview',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');const ops=readFileSync(new URL('../app/operations.tsx',import.meta.url),'utf8');assert.ok(ui.includes('Date.now()-lastCalendarSync.current>=60000'));assert.ok(ui.includes('Date.now()-lastMemberSync.current>=60000'));assert.ok(ui.includes('signatureControl={module===\'work_suspensions\''));assert.ok(ops.includes('onSaved?.()'));});
