@@ -4466,3 +4466,21 @@ test('projects director register uses individual assignment scope instead of bro
  assert.ok(backend.includes("const inRegister=visible({...u,role:'project_manager'},r,all,true);"));
  assert.ok(backend.includes('in_manager_register:false,data:{name:r.data.name,code:r.data.code}'));
 });
+
+
+test('projects director sees only assigned staff requests even when project owner differs',async()=>{
+ const backend=await import('../backend/modules.mjs');
+ const director={role:'projects_director',email:'director@example.test',companies:'*',projects:'*'};
+ const emp={id:'employee1',module:'employees',company:'مسكن الكيان',data:{project_id:'p1',manager_email:'other@example.test'}};
+ const p={id:'p1',module:'projects',company:'مسكن الكيان',data:{manager_email:director.email}};
+ const leave={id:'leave1',module:'leave',company:'رياح الاعمار',status:'approved',data:{employee_id:emp.id}};
+ const dues={id:'due1',module:'leave_dues',company:leave.company,data:{leave_id:leave.id}};
+ for(const check of [visible,backend.visible]){
+  assert.equal(check(director,leave,[emp,p,leave,dues]),false);
+  assert.equal(check(director,dues,[emp,p,leave,dues]),false);
+  const assigned={...emp,data:{...emp.data,manager_email:director.email}};
+  assert.equal(check(director,leave,[assigned,p,leave,dues]),true);
+  assert.equal(check(director,dues,[assigned,p,leave,dues]),true);
+  assert.equal(check({...director,role:'admin'},leave,[emp,p,leave,dues]),true);
+ }
+});
