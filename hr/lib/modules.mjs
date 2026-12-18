@@ -305,6 +305,12 @@ export function visible(user,row,all=[],reviewOnly=false,payrollScope=null){
  if(!reviewOnly&&user.role==='project_manager'&&user.employee_id&&(row.module==='employees'&&row.id===user.employee_id||['leave','advances','resignations','returns'].includes(row.module)&&row.data?.employee_id===user.employee_id))return true;
  if(row.module==='project_managers'&&user.role==='project_manager')return String(row.data?.email||'').trim().toLowerCase()===String(user.email||'').trim().toLowerCase();
  const projectScope=safeScope(user.projects);
+ // Individual employee and request scope applies to projects directors as well as project managers.
+ if(user.role==='projects_director'&&['leave','advances','resignations','returns','warnings','terminations','work_suspensions','scheduled_deductions','leave_dues','settlements','repayments'].includes(row.module)){
+  const related=employee||all.find(e=>e.module==='employees'&&e.id===all.find(p=>p.id===(row.data?.leave_id||row.data?.advance_id)&&['leave','advances'].includes(p.module))?.data?.employee_id);
+  if(!related||related.data?._deleted)return false;
+  return managerRegisterIncludes(user,related,employeeManagerAssignment(related,all));
+ }
  if(user.role==='project_manager'&&(row.module==='employees'||employeeId||row.data?.leave_id||row.data?.advance_id)){
   if(!employee||employee.data?._deleted)return false;
   const assignment=employeeManagerAssignment(employee,all);
