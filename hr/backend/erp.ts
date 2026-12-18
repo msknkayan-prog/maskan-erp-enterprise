@@ -296,6 +296,28 @@ export async function POST(req:Request){try{// Same-origin CSRF checks occur at 
 // Supabase edge routing rewrites req.url, so its origin is not the browser origin.
 // JWT, active session, and module/role permission checks remain mandatory.
 const u=operationalActor(await identity());const db=env.DB!;const raw=await req.text();if(raw.length>1000000)throw Error('الطلب كبير');const body=JSON.parse(raw);const now=new Date().toISOString();const mutation=crypto.randomUUID();
+if(body.action==='merge_job_titles'){
+ if(u.role!=='admin'||!permittedWrite(u,'employees'))throw Error('403');
+ const source=Array.isArray(body.sources)?body.sources:[];
+ const target=typeof body.target==='string'?body.target.normalize('NFKC').trim().replace(/\s+/g,' '):'';
+ if(!source.length||source.length>100||source.some(x=>typeof x!=='string'||!x.trim()||x.length>160)||!target||target.length>160)throw Error('حدد المسميات والمسمى النهائي بصورة صحيحة');
+ const sourceSet=new Set(source);
+ return await db.transaction(async()=>{
+  const all=(await db.prepare("SELECT id,module,company,data,revision FROM records WHERE module='employees'").all()).results.map(parse);
+  const selected=all.filter(r=>!r.data?._deleted&&!r.data?._archived&&sourceSet.has(String(r.data?.job||r.data?.job_title||'')));
+  if(!selected.length)throw Error('لم تعد المسميات موجودة؛ حدّث القائمة');
+  if(selected.length!==Number(body.expected_count))throw Error('تغير عدد الموظفين؛ حدّث القائمة قبل الدمج');
+  const revisions=body.revisions||{};
+  if(selected.some(r=>Number(revisions[r.id])!==r.revision))throw Error('تغير سجل موظف؛ حدّث القائمة قبل الدمج');
+  const changes=selected.filter(r=>r.data.job!==target||('job_title' in r.data&&r.data.job_title!==target));
+  const statements=changes.map(r=>db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='employees' AND revision=?").bind(JSON.stringify({...r.data,job:target,...('job_title' in r.data?{job_title:target}:{})}),now,mutation,r.id,r.revision));
+  if(!statements.length)return json({ok:true,changed:0});
+  statements.push(db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),u.email,changes[0].id,'employee_job_titles_merge',now,JSON.stringify({sources:source,target,employee_ids:changes.map(r=>r.id)})));
+  const result=await db.batch(statements);
+  if(result.some(r=>r?.meta?.changes!==1))throw Error('تغيرت السجلات أثناء الحفظ؛ حدّث القائمة');
+  return json({ok:true,changed:changes.length});
+ });
+}
 if(body.action==='save_manager_employee_profile'){
  if(!['project_manager','projects_director'].includes(u.role)||!permission(u,'manager_employee_profile','edit'))throw Error('403');
  const records=(await db.prepare("SELECT id,module,company,data,revision FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse);
