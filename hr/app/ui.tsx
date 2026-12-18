@@ -1884,7 +1884,7 @@ const pendingEmployeeName=r=>{
 };
 
 
-const requestNotices=allPendingRequestRows.filter(r=>(r.status!=='draft'||r.module==='scheduled_deductions')&&(isAdvancePendingPayout(r)?permission(user||{},r.module,'approve')&&isRequestFinanceActor(user):requestCanApprove(r))).sort((a,b)=>String(b.updated_at||b.created_at||'').localeCompare(String(a.updated_at||a.created_at||'')));
+const requestNotices=allPendingRequestRows.filter(r=>user?.role==='admin'&&user?.is_active!==false||(isAdvancePendingPayout(r)?permission(user||{},r.module,'approve')&&isRequestFinanceActor(user):(r.status!=='draft'||r.module==='scheduled_deductions'||r.assigned_for_review===true)&&requestCanApprove(r))).sort((a,b)=>String(b.updated_at||b.created_at||'').localeCompare(String(a.updated_at||a.created_at||'')));
 const openNoticeInbox=(r)=>{setRequestNoticeOpen(false);if(r?.module==='leave_dues'&&['approved','finance','finance_approved'].includes(r.status)){setCompany(r.company);setModule('leave');setDuesPayment({method:'bank',reference:''});setLinkedFinance({kind:'leave_dues',parentId:r.data.leave_id});return;}setCompany(r?.company||'');setPendingType(r?.module||'');setPendingStage(r?.status||'');setPendingApprovalView('all');setPendingSearch(r?.code||'');setModule('pending_requests');};
 const reviewAccess=user&&reviewRoles.includes(user.role)&&permittedRead(user,'employees')&&permission(user,'performance_reviews','view');
 const navigationGroups=[
