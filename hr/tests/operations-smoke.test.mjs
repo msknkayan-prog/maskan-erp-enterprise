@@ -4459,3 +4459,10 @@ test('supervisor financial summary is read-only and restricted to explicit manag
  assert.equal(run(user.email,'direct',d,{...user,employee_id:'emp-1'}).supervisor_finance_summary,undefined);
  assert.ok(ui.includes('البيانات المالية للمشرف التابع لك — عرض فقط'));
 });
+
+
+test('projects director register uses individual assignment scope instead of broad department visibility',()=>{
+ const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ assert.ok(backend.includes("const inRegister=visible({...u,role:'project_manager'},r,all,true);"));
+ assert.ok(backend.includes('in_manager_register:false,data:{name:r.data.name,code:r.data.code}'));
+});
