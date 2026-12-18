@@ -993,13 +993,14 @@ function repairDraftManager(request){
  notify('اربط الطلب بموظف مسجل أولاً، ثم حدد المدير المباشر المخوّل للاعتماد');
 }
 const canTransferFromPermissions=['admin','hr'].includes(user?.role)&&permittedWrite(user||{},'employees')&&permission(user||{},'employees','edit')&&permission(user||{},'cost_changes','edit');
-async function saveEmployeeDirectManager(row,choice){
+async function saveEmployeeDirectManager(row,choice,onSaved){
  if(!isEmployeeAllocationEligible(row,rows))return false;
  if(!['admin','hr'].includes(user?.role)||!permittedWrite(user||{},'employees'))return false;
  setSaving(true);
  try{
   const result=await post({action:'set_employee_direct_manager',module:'employees',id:row.id,revision:row.revision,direct_manager_mode:choice==='__project__'?'project':choice==='__unassigned__'?'unassigned':'selected',manager_key:choice.startsWith('__')?'':choice,manager_email:(employeeManagerOptions[canonicalCompany(row.data?.working_company||row.company)]||[]).find(m=>m.key===choice)?.email||''});
   await refresh();notify('تم تحديث المدير المباشر للموظف إلى: '+(result.manager_name||'غير محدد'));
+  if(typeof onSaved==='function')onSaved(result);
   return true;
  }catch(error){notify(error.message||'تعذر حفظ المدير المباشر');return false}
  finally{setSaving(false)}
@@ -1010,14 +1011,15 @@ async function saveManagerSetupTransfer(employee,choice){
  const options=employeeManagerOptions[canonicalCompany(employee.data?.working_company||employee.company)]||[];
  const target=options.find(m=>m.hasLogin&&m.key===choice);
  if(!target&&!['__project__','__unassigned__'].includes(choice))return false;
- const ok=await saveEmployeeDirectManager(employee,choice);
+ let savedEmail='';
+ const ok=await saveEmployeeDirectManager(employee,choice,result=>{savedEmail=String(result.manager_email||'').trim().toLowerCase();});
  if(ok)setManagerSetup(p=>{
   if(!p)return p;
   const projectId=employee.data?.project_id;
   if(!projectId)return p;
   const selections=(p.employeeSelections?.[projectId]||[]).filter(id=>id!==employee.id);
-  const targetIsCurrent=String(p.email||'').trim().toLowerCase()===String(target?.email||'').trim().toLowerCase()&&Boolean(target);
-  if(p.transferProjects?.includes(projectId))return reconcileIndependentTransfer(p,projectId,employee.id,target?.email||'',rows);
+  const targetIsCurrent=Boolean(savedEmail)&&String(p.email||'').trim().toLowerCase()===savedEmail;
+  if(p.transferProjects?.includes(projectId))return reconcileIndependentTransfer(p,projectId,employee.id,savedEmail,rows);
   if(targetIsCurrent)selections.push(employee.id);
   const owned=rows.some(r=>r.module==='projects'&&r.id===projectId&&String(r.data?.manager_email||'').trim().toLowerCase()===String(p.email||'').trim().toLowerCase());
   return {...p,ids:targetIsCurrent?[...new Set([...p.ids,projectId])]:!selections.length&&!owned?p.ids.filter(id=>id!==projectId):p.ids,employeeSelections:{...(p.employeeSelections||{}),[projectId]:selections}};
