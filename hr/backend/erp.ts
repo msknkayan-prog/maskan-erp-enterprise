@@ -1419,6 +1419,25 @@ if(body.action==='delete_suspension_request'){
  if(!result[0]?.meta?.changes)throw Error('تغير الطلب؛ حدّث الصفحة قبل الحذف');
  return json({ok:true,deleted:true});
 }
+if(body.action==='transition'&&mod==='terminations'){
+ if(!old||!['admin','hr'].includes(u.role)||u.is_active===false||!permittedRead(u,mod)||!permission(u,mod,'approve'))throw Error('403');
+ if(!['draft','returned','project_manager','projects_director','hr','finance'].includes(old.status)||String(body.decision||'approve')!=='approve')throw Error('الإجراء غير متاح في الحالة الحالية');
+ const details=JSON.parse(old.data||'{}');
+ if(details._deleted||details._archived||!details.employee_id||!String(details.notes||'').trim())throw Error('راجع الموظف وسبب إنهاء الخدمة');
+ const date=String(details.date||'');
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)throw Error('حدد تاريخ إنهاء الخدمة الصحيح');
+ return await db.transaction(async()=>{
+ const employee=await db.prepare("SELECT * FROM records WHERE id=? AND module='employees'").bind(String(details.employee_id)).first();
+ if(!employee||!visible(u,parse(employee),[])||canonicalCompany(employee.company)!==canonicalCompany(old.company))throw Error('سجل الموظف غير موجود أو خارج نطاق الصلاحيات');
+ const ed=JSON.parse(employee.data||'{}');
+ if(ed._deleted||ed._archived||ed.hire_date&&date<ed.hire_date)throw Error('راجع حالة الموظف وتاريخ التعيين');
+ if(details.resignation_id){const resignation=await db.prepare("SELECT data FROM records WHERE module='resignations' AND (id=? OR code=?) AND status='approved'").bind(details.resignation_id,details.resignation_id).first();if(!resignation||JSON.parse(resignation.data).employee_id!==details.employee_id)throw Error('مرجع الاستقالة غير معتمد لهذا الموظف');}
+ const updated={...details,termination_approved_at:now,termination_approved_by:u.email,termination_approved_role:u.role};
+ const result=await db.batch([db.prepare("UPDATE records SET status='approved',data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='terminations' AND revision=? AND status=?").bind(JSON.stringify(updated),now,mutation,old.id,old.revision,old.status),db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,old.id,'termination_approved',now,JSON.stringify({from:old.status,to:'approved',date,role:u.role}),old.id,mutation)]);
+ if(!result[0]?.meta?.changes||!result[1]?.meta?.changes)throw Error('تغير السجل؛ حدّث الصفحة');
+ return json({ok:true,status:'approved'});
+ });
+}
 if(body.action==='transition'&&mod==='warnings'){
  if(!old||u.is_active===false||!permittedRead(u,mod))throw Error('403');
  const decision=String(body.decision||'approve'),note=String(body.note||'').trim();
