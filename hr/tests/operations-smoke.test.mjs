@@ -3497,9 +3497,11 @@ test('company overview counts explicitly non-sponsored employees by working comp
  assert.equal(calculate(moved,'Company A')[0].outside,2);
  assert.equal(calculate(moved,'Company B')[0].outside,1);
  const summary=ui.slice(ui.indexOf('ملخص الشركات'),ui.indexOf('ملخص رواتب كل شركة'));
- for(const label of ['على الكفالة','خارج الكفالة','النشطون خارج الكفالة','أجور النشطين خارج الكفالة شهريًا','كفالة أخرى داخل المجموعة','حالة كفالة غير محددة'])assert.ok(summary.includes(label),label);
+ for(const label of ['على الكفالة','خارج الكفالة','النشطون خارج الكفالة','أجور النشطين خارج الكفالة شهريًا','كفالة أخرى داخل المجموعة'])assert.ok(summary.includes(label),label);
+ assert.ok(!summary.includes('<th>حالة كفالة غير محددة</th>'));
+ assert.ok(!summary.includes('<th>السلف قيد الصرف</th>'));
  assert.ok(summary.includes('عرض كشف الموظفين خارج الكفالة'));
- assert.ok(summary.includes('colSpan={summaryWagesAllowed?12:11}'));
+ assert.ok(summary.includes('colSpan={summaryWagesAllowed?10:9}'));
  assert.ok(summary.includes('companyTotal(key)'));
  assert.ok(!ui.includes('<h2>ملخص الموظفين خارج الكفالة</h2>'));
  assert.match(ui,/summaryWagesAllowed=allowed.includes\('employees'\)&&permission\(user\|\|\{\},'salary_data','view'\)/);
@@ -4365,4 +4367,18 @@ test('payroll register keeps paid individual lines visible without including the
  const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  assert.ok(erp.includes('calculateScheduled!(old.id,d.month,beforeScheduled,bank)'));
  assert.ok(erp.includes("d.paid_at||r.status==='paid'"));
+});
+
+
+test('job title bulk management is admin-only, revision guarded and refreshes the register',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ const section=erp.slice(erp.indexOf("if(body.action==='merge_job_titles')"),erp.indexOf("if(body.action==='save_manager_employee_profile')"));
+ assert.ok(section.includes("u.role!=='admin'||!permittedWrite(u,'employees')"));
+ assert.ok(section.includes('selected.length!==Number(body.expected_count)'));
+ assert.ok(section.includes('Number(revisions[r.id])!==r.revision'));
+ assert.ok(section.includes('job:target'));
+ assert.ok(section.includes('employee_job_titles_merge'));
+ assert.ok(ui.includes('إدارة ودمج المسميات الوظيفية'));
+ assert.ok(ui.includes("setEmployeeFieldFilters(old=>({...old,job:''}));await refresh()"));
 });
