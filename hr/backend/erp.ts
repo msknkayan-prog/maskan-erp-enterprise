@@ -225,6 +225,14 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
   const raw:any=rawById.get(r.id),d=raw?.data||{};
   const parent:any=rawById.get(d.leave_id||d.advance_id);
   const employee:any=raw?.module==='employees'?raw:rawById.get(d.employee_id||parent?.data?.employee_id);
+  // Only enrich already-authorized requests; never return the private employee record or financial snapshot.
+  if(['leave','advances','resignations','warnings','returns','terminations','leave_dues','settlements','work_suspensions','scheduled_deductions'].includes(r.module)&&r.data?.employee_id&&r.data.employee_id===d.employee_id){
+   const snapshot=d.employee_snapshot;
+   const historical=snapshot&&snapshot.employee_id===d.employee_id?snapshot.name:'';
+   const current=employee?.module==='employees'&&employee.id===d.employee_id?employee.data?.name:'';
+   const employeeName=[current,historical].find(v=>typeof v==='string'&&v.trim());
+   if(employeeName)r={...r,data:{...r.data,employee_name:employeeName}};
+  }
   const project:any=rawById.get(employee?.data?.project_id||d.project_id||parent?.data?.project_id);
   if(!project||project.module!=='projects'||project.data?._deleted||project.data?._archived||!project.data?.manager_email)return r;
   const key=String(project.data.manager_email).trim().toLowerCase();
