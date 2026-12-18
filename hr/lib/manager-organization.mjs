@@ -43,5 +43,6 @@ export function approvedPayrollNotice(batch,origin){
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return null;
  const url=new URL('/',origin);
  if(url.protocol!=='https:')return null;
+ if(/^[a-zA-Z0-9_-]{1,100}$/.test(String(batch.id||'')))url.searchParams.set('payroll_batch',String(batch.id));
  return 'مسكن HR | '+batch.company+'\nمسير رواتب شهر '+month+' — '+(batch.status==='paid'?'تم الاعتماد والصرف':'تم اعتماد إدارة المشاريع، يرجى مراجعة المسير لدى المالية')+'\nللاطلاع على المسير سجّل الدخول بصلاحيتك: '+url.href;
 }
