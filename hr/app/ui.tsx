@@ -1457,7 +1457,7 @@ const cyclePayroll=rows.filter(r=>r.module==='payroll'&&(user?.role!=='project_m
 const payrollEmployeeIsActive=id=>eligibleForPayroll(rows.find(e=>e.module==='employees'&&e.id===id),paidEmployeeIds);
 const cycleRowShouldShow=row=>{const batch=cycleBatches.find(b=>b.id===row.data?.batch_id);return !row.data?._deleted&&(batch?.status==='draft'||!row.data?.excluded)&&(batch?.status==='paid'||payrollEmployeeIsActive(row.data?.employee_id))};
 const cycleRowIncluded=row=>!row.data?.excluded&&!row.data?._deleted&&cycleRowShouldShow(row);
-const visibleCyclePayroll=cyclePayroll.filter(r=>visibleCycleIds.has(r.data?.batch_id)&&cycleRowShouldShow(r));
+const visibleCyclePayroll=cyclePayroll.filter(r=>visibleCycleIds.has(r.data?.batch_id)&&cycleRowIncluded(r));
 const cycleBatchFor=row=>cycleBatches.find(b=>b.id===row.data?.batch_id);
 const registerAmounts=row=>payrollRegisterAmounts(row,cycleBatchFor(row));
 const registerIdentity=row=>payrollRegisterIdentity(row,cycleBatchFor(row),rows.find(e=>e.module==='employees'&&e.id===row.data?.employee_id));
