@@ -173,3 +173,18 @@
   }
   .app .workspace .table-wrap table.employee-register-compact thead th:nth-child(-n+5) {position:sticky;top:0;z-index:2;}
 }
+
+/* Consistent action buttons and readable wrapping for long RTL labels. */
+.app .workspace .organization-print-action {
+  display:inline-flex; align-items:center; justify-content:center;
+  gap:7px; white-space:normal; text-align:center; line-height:1.5;
+  border:1px solid #527960; background:#edf5ef; color:#234e36;
+  border-radius:8px; padding:8px 13px; min-height:38px;
+}
+.app .workspace .organization-print-action:hover {background:#dcece1}
+.app .workspace .organization-print-action:focus-visible {outline:2px solid #356548;outline-offset:2px}
+@media screen and (max-width:600px) {
+  .app .workspace .employee-register-actions>label {flex:1 1 100%;min-width:0}
+  .app .workspace .employee-register-actions select {width:100%;max-width:100%!important;min-width:0!important}
+  .app .workspace .organization-print-action {width:100%}
+}

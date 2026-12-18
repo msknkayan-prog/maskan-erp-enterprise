@@ -32,6 +32,7 @@ import {preferredProjectManagers,preferredManagerForName,suggestedProjectsForMan
 import {canSelectManagerProject,managerReassignmentConflicts,savedManagerAllocation,pendingManagerAllocation,setProjectTransferMode,reconcileIndependentTransfer,prioritizeManagerProjects,projectAssignmentSummary,projectTransferCheckboxState,includeSavedManagerAllocation} from '../lib/manager-assignment.mjs';
 const icons={users:Users,building:Building2,file:FileText,wallet:Wallet,cart:ShoppingCart,calendar:CalendarDays,alert:TriangleAlert,chart:ChartNoAxesCombined};
 import {normalizedJobTitle,jobTitleChoices} from '../lib/job-titles.mjs';
+import {organizationDirectory,matchingManager,organizationGroups,approvedPayrollNotice} from '../lib/manager-organization.mjs';
 const money=n=>Number(n||0).toLocaleString('ar-SA',{maximumFractionDigits:2});
 const payrollWholeMoney=n=>(Math.round(Number(n||0)*100)/100).toLocaleString('ar-SA',{minimumFractionDigits:0,maximumFractionDigits:0});
 // Build metadata reflects the actually deployed commit; no manually maintained V counter.
@@ -1164,25 +1165,11 @@ const employeeFilterFields=[{key:'company',label:'الشركة'},...employeeRegi
 const availableEmployeeFields=employeeFilterFields.filter(f=>f.key==='company'||!['project_manager','projects_director'].includes(user?.role)||['name','code','sponsorship','job','department','project_id','employment_status','iqama_expiry','health_insurance_expiry'].includes(f.key));
 const employeeProjectIds=new Set(scoped.filter(r=>r.module==='employees').flatMap(r=>[r.data.project_id,...(Array.isArray(r.data.cost_allocations)?r.data.cost_allocations.map(p=>p?.project_id):[])]));
 const registerProjects=rows.filter(r=>r.module==='projects'&&!r.data?._deleted&&(!company||r.company===company||employeeProjectIds.has(r.id)));
-const managerProjectDirectory=(()=>{
- const projects=registerProjects;
- const choices=new Map();
- for(const project of projects){
-  const email=String(project.data?.manager_email||'').trim().toLowerCase();
-  const related=rows.find(r=>r.module==='project_managers'&&r.company===project.company&&email&&String(r.data?.email||'').trim().toLowerCase()===email);
-  const managerName=String(related?.data?.name||project.data?.manager_name||'').trim();
-  if(!email&&!managerName)continue;
-  const key=project.company+'|'+(email||normalizeSearch(managerName));
-  const item=choices.get(key)||{key,company:project.company,name:managerName||email,projects:[]};
-  item.projects.push({id:project.id,name:String(project.data?.name||project.code||'مشروع غير مسمى')});
-  choices.set(key,item);
- }
- return [...choices.values()].sort((a,b)=>companyDisplayName(a.company).localeCompare(companyDisplayName(b.company),'ar')||a.name.localeCompare(b.name,'ar'));
-})();
+const managerProjectDirectory=organizationDirectory(rows,scoped.filter(r=>r.module==='employees'),registerProjects);
 const projectFilterChoices=registerProjects.filter(r=>(!employeeFieldFilters.project_manager_filter||managerProjectDirectory.some(m=>m.key===employeeFieldFilters.project_manager_filter&&m.projects.some(p=>p.id===r.id)))).sort((a,b)=>String(a.data?.name||'').localeCompare(String(b.data?.name||''),'ar'));
 const activeEmployeeFilters=Object.entries(employeeFieldFilters).filter(([key,value])=>value&&(['project_manager_filter','project_filter'].includes(key)||availableEmployeeFields.some(f=>f.key===key)));
 const employeeFilterMatch=(r)=>activeEmployeeFilters.every(([key,expected])=>{
- if(key==='project_manager_filter')return managerProjectDirectory.some(m=>m.key===expected&&m.projects.some(p=>employeeHasProject(r.data,p.id)));
+ if(key==='project_manager_filter')return matchingManager(r,rows,expected);
  if(key==='project_filter')return employeeHasProject(r.data,expected);
  if(key==='job')return normalizedJobTitle(r.data?.job||r.data?.job_title)===expected;
  if(key==='gender')return String(r.data?.gender||'')===expected;
@@ -1778,6 +1765,26 @@ function startEdit(row){
 }
 function exportRows(){const fields=module==='employees'?tableFields:projectRegisterFields,extras=[...new Set(list.flatMap(r=>Object.keys(r.data.extra_fields||{})))];const financial=false;const headers=['الشركة',...fields.map(f=>f.label),...(financial?['الراتب الأساسي (65%)','بدل السكن (25%)','بدل الترحيل (10%)','الاستحقاق السنوي الحالي','الرصيد المتبقي الحالي']:[]),...extras,'مرحلة الاعتماد'];const data=list.map(r=>{const used=rows.filter(x=>x.module==='leave'&&x.status==='approved'&&!isFullyPaidLeave(x.data.leave_type)&&(x.data.balance_deducted??(!x.data.leave_type||x.data.leave_type==='annual'))&&x.data.employee_id===r.id).reduce((n,x)=>n+Number(x.data.days),0);const service=annualLeave(r.data.hire_date);const balance=service||r.data.opening_leave_confirmed==='yes'?(service?.accrued||0)+(r.data.opening_leave_confirmed==='yes'?Number(r.data.opening_leave||0):0)-used:'أكمل تاريخ التعيين';return [r.company,...fields.map(f=>module==='employees'&&f.key==='contract_expiry'&&r.data?.contract_expiry_mode!=='manual'?nextContractExpiry(r.data?.hire_date,today):module==='employees'?employeeRegisterValue(r,f.key,rows):module==='projects'?projectRegisterValue(r,f.key,rows):r.data[f.key]??''),...(financial?[Number(r.data.basic||0),Number(r.data.housing||0),Number(r.data.transport||0),r.data.sponsorship==='yes'?(service?.annual??''):r.data.annual_days||'',balance]:[]),...extras.map(k=>r.data.extra_fields?.[k]??''),states[r.status]||r.status]});const bytes=workbookBytes([headers,...data]);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));a.download=module+'-export.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 
+function printManagerOrganization(){
+ const key=employeeFieldFilters.project_manager_filter;
+ if(!key||!permittedRead(user||{},'employees')||!permission(user,'employees','print'))return;
+ const manager=managerProjectDirectory.find(m=>m.key===key);
+ if(!manager)return;
+ const groups=organizationGroups(rows,scoped,key);
+ if(!groups.length){notify('لا يوجد موظفون مخصصون لهذا المدير');return;}
+ const safe=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
+ const table=groups.map(g=>'<section><h2>'+safe(g.name)+' · '+g.staff.length+' موظف</h2><table><thead><tr><th>الرقم الوظيفي</th><th>اسم الموظف</th><th>المسمى الوظيفي</th><th>القسم</th><th>الحالة</th></tr></thead><tbody>'+g.staff.map(e=>'<tr>'+[e.code,e.name,e.job,e.department,e.status].map(v=>'<td>'+safe(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></section>').join('');
+ const w=window.open('','_blank');if(!w){notify('يرجى السماح بالنوافذ المنبثقة للطباعة');return;}
+ w.document.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>الهيكل التنظيمي — ${safe(manager.name)}</title><style>@page{size:A4 portrait;margin:12mm}*{box-sizing:border-box}body{font:12px/1.6 Tahoma,Arial,sans-serif;color:#20382e;margin:0}section{border-inline-start:3px solid #a58b54;padding-inline-start:8px;margin-top:12px}header{text-align:center;border-bottom:2px solid #ad9259;padding:12px}h1{font-size:22px;margin:4px}h2{font-size:14px;background:#e8f1ed;padding:8px;margin-bottom:0;break-after:avoid}table{width:100%;border-collapse:collapse}thead{display:table-header-group}th,td{border:1px solid #d8e1dc;text-align:right;padding:6px}th{background:#f4f6f5}tr{break-inside:avoid}button{padding:9px;margin:10px 0}@media print{button{display:none}}</style></head><body><header><strong>${safe(companyOfficialName(manager.company,rows))}</strong><h1>الهيكل التنظيمي للموظفين</h1><div>مدير المشروع: <b>${safe(manager.name)}</b></div><div>${groups.length} مجموعة · ${groups.reduce((n,g)=>n+g.staff.length,0)} موظف · ${safe(saudiDate())}</div></header>${table}<button onclick="window.print()">طباعة / حفظ PDF</button></body></html>`);
+ w.document.close();
+}
+function shareApprovedPayroll(batch){
+ if(!canPrintPayroll()||!permittedRead(user||{},'payroll_batches'))return;
+ const message=approvedPayrollNotice(batch,window.location.origin);
+ if(!message){notify('المشاركة متاحة بعد اعتماد إدارة المشاريع فقط');return;}
+ if(!window.confirm('فتح واتساب لمشاركة إشعار المسير المعتمد ورابط الدخول الآمن؟ لا تُرسل مبالغ الرواتب أو بيانات الموظفين. اختر المستلم المخول فقط.'))return;
+ window.open('https://wa.me/?text='+encodeURIComponent(message),'_blank','noopener,noreferrer');
+}
 function printModuleRegister(){
  if(!spec)return;
  const safe=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
@@ -2153,6 +2160,7 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
  <label style={{display:'flex',alignItems:'center',gap:5,fontSize:12}}>حالة الكفالة<select aria-label="فلتر حالة الكفالة" value={employeeFieldFilters.sponsorship||''} onChange={e=>setEmployeeFieldFilters(old=>({...old,sponsorship:e.target.value}))} style={{minWidth:145,maxWidth:220,padding:'6px 8px'}}><option value="">جميع الحالات</option><option value="على الكفالة">على الكفالة</option><option value="خارج الكفالة">خارج الكفالة</option><option value="غير محددة">غير محددة</option></select></label>
  <button type="button" onClick={()=>setEmployeeFilterOpen(true)}><Search size={16}/> فلاتر تفصيلية لكل حقل {activeEmployeeFilters.length?'('+activeEmployeeFilters.length+')':''}</button>
  {activeEmployeeFilters.length>0&&<button type="button" onClick={()=>setEmployeeFieldFilters({})}>مسح جميع الفلاتر</button>}
+ {employeeFieldFilters.project_manager_filter&&permission(user||{},'employees','print')&&<button type="button" className="organization-print-action" onClick={printManagerOrganization}><FileText size={16}/>طباعة الهيكل التنظيمي للمدير</button>}
  <button type="button" onClick={()=>setShowArchivedEmployees(v=>!v)}>{showArchivedEmployees?'عرض الموظفين الحاليين':'عرض أرشيف الموظفين'}</button>
  <small>{list.length} موظف مطابق · {showArchivedEmployees?'الأرشيف للرجوع والاستعادة دون حذف البيانات المالية':'اضغط عرض للاطلاع أو تعديل لتغيير بيانات الموظف أو حذف لنقله للأرشيف'}</small>
  </div>}
@@ -2226,6 +2234,7 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
      <input type="search" aria-label="بحث موظفي المسير بالاسم أو الرقم الوظيفي" placeholder="اسم الموظف أو الرقم الوظيفي" value={payrollListedSearch} onChange={e=>setPayrollListedSearch(e.target.value)} autoComplete="off"/>
     </label>
     {canPrintPayroll()&&<button type="button" onClick={printManagedPayroll} disabled={!payrollManagedFilteredRows.some(printablePayrollRow)}><FileText size={16}/>طباعة المعروض / حفظ PDF</button>}
+    {canPrintPayroll()&&['finance_review','finance_approved','paid'].includes(payrollManagedBatch.status)&&<button type="button" className="organization-print-action" onClick={()=>shareApprovedPayroll(payrollManagedBatch)}>مشاركة المسير المعتمد عبر واتساب</button>}
     <span role="status">المعروض {payrollManagedFilteredRows.length} من {payrollManagedRows.length}</span>
     {(payrollListedSearch||payrollEmployeeSearch)&&<button type="button" onClick={()=>{setPayrollListedSearch('');setPayrollEmployeeSearch('');setPayrollAddEmployeeId('');}}>مسح البحث</button>}
    </div>

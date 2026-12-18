@@ -28,11 +28,10 @@ export function employeeLinkedProjects(employee,records){
 }
 export function employeeRegisterValue(row,key,rows){
  const data=row.data||{};
- const project=rows.find(item=>item.id===data.project_id&&item.module==='projects'&&!item.data?._deleted&&!item.data?._archived);
- const service=annualLeave(data.hire_date,leaveAccrualAsOf(data));
- const leaves=rows.filter(item=>item.module==='leave'&&item.status==='approved'&&item.data.employee_id===row.id);
- const annual=leaves.filter(item=>item.data.balance_deducted??(!item.data.leave_type||item.data.leave_type==='annual'));
- const used=annual.reduce((total,item)=>total+leaveBalanceCharge(item.data,data.leave_restart_date),0);
+ const project=['manager','supervisor_account','project_manager_name','project_code','project_id'].includes(key)?rows.find(item=>item.id===data.project_id&&item.module==='projects'&&!item.data?._deleted&&!item.data?._archived):null;
+ const service=key==='accrued_leave'?annualLeave(data.hire_date,leaveAccrualAsOf(data)):null;
+ const leaves=['current_leave','latest_leave'].includes(key)?rows.filter(item=>item.module==='leave'&&item.status==='approved'&&item.data.employee_id===row.id):[];
+ const used=key==='current_leave'?leaves.filter(item=>item.data.balance_deducted??(!item.data.leave_type||item.data.leave_type==='annual')).reduce((total,item)=>total+leaveBalanceCharge(item.data,data.leave_restart_date),0):0;
  if(key==='working_company')return companyDisplayName(data.working_company||row.company);
  if(key==='manager'||key==='supervisor_account'){
   const a=employeeManagerAssignment(row,rows);
