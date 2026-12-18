@@ -61,6 +61,42 @@ function SavedAllocationMark({label}){
 function managerProjectStaff(rows,project){
  return rows.filter(e=>isEmployeeAllocationEligible(e,rows)&&String(e.data?.project_id||'')===project.id&&employeeProjectCompanyMatches(project.company,project.data?._shared_companies,e.company,e.data?.working_company)).sort((a,b)=>String(a.data?.name||'').localeCompare(String(b.data?.name||''),'ar'));
 }
+const executiveJobCategories=['مهندسون','مشرفون','فنيون','عمال','حراس','إدارة المشاريع','إداريون','المالية والحسابات','المشتريات والمستودعات','أخرى'];
+function defaultExecutiveJobCategory(title){
+ const t=normalizedJobTitle(title);
+ if(/مدير مشروع|إدارة المشاريع|ادارة المشاريع/.test(t))return 'إدارة المشاريع';
+ if(/مهندس/.test(t))return 'مهندسون';
+ if(/مشرف|مراقب/.test(t))return 'مشرفون';
+ if(/فني|كهربائي|سباك|نجار|حداد|رسام|مساح/.test(t))return 'فنيون';
+ if(/عامل/.test(t))return 'عمال';
+ if(/حارس/.test(t))return 'حراس';
+ if(/محاسب|مالية|مالي/.test(t))return 'المالية والحسابات';
+ if(/مشتريات|مستودع/.test(t))return 'المشتريات والمستودعات';
+ if(/إداري|اداري|سكرتير|موارد بشرية|مدير|تسويق|مندوب/.test(t))return 'إداريون';
+ return 'أخرى';
+}
+function executiveJobCategory(title,rules=[]){
+ const normalized=normalizedJobTitle(title);
+ return rules.find(r=>r.title===normalized)?.category||defaultExecutiveJobCategory(normalized);
+}
+function JobClassificationCenter({rows,settings,onSave,onClose}){
+ const [rules,setRules]=useState(settings.rules||[]),[query,setQuery]=useState(''),[selected,setSelected]=useState([]),[target,setTarget]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const counts=new Map();
+ for(const r of rows.filter(r=>r.module==='employees'&&!r.data?._deleted&&!r.data?._archived)){const t=normalizedJobTitle(r.data?.job||r.data?.job_title)||'غير محدد';counts.set(t,(counts.get(t)||0)+1);}
+ const titles=[...new Set([...counts.keys(),...rules.map(r=>r.title)])].sort((a,b)=>a.localeCompare(b,'ar'));
+ const categories=[...new Set([...executiveJobCategories,...rules.map(r=>r.category)])];
+ const filtered=titles.filter(t=>(t+' '+executiveJobCategory(t,rules)).includes(query.trim()));
+ const apply=()=>{const category=target.trim();if(!category||!selected.length)return;setRules(old=>[...old.filter(r=>!selected.includes(r.title)),...selected.map(title=>({title,category}))]);setSelected([]);setTarget('')};
+ const renameCategory=(from,to)=>{if(!to||from===to)return;const affected=titles.filter(t=>executiveJobCategory(t,rules)===from);setRules(old=>[...old.filter(r=>!affected.includes(r.title)),...affected.map(title=>({title,category:to}))])};
+ async function save(){setBusy(true);setError('');try{await onSave({action:'save_job_classification',rules,revision:settings.revision||0});onClose()}catch(e){setError(e.message||'تعذر الحفظ')}finally{setBusy(false)}}
+ return <div className="modal-backdrop"><section className="modal" dir="rtl" role="dialog" aria-modal="true" aria-label="مركز التصنيفات الوظيفية" style={{width:'min(96vw,880px)',maxHeight:'90vh',overflowY:'auto',padding:20}}><div className="modal-head"><div><h2>مركز التصنيفات الوظيفية</h2><small>التصنيف للتقرير التنفيذي فقط؛ لا يغير المسمى الأصلي أو الراتب أو الصلاحيات.</small></div><button type="button" onClick={onClose} disabled={busy} aria-label="إغلاق"><X/></button></div>
+ <div style={{display:'flex',gap:8,flexWrap:'wrap',margin:'10px 0'}}>{categories.map(c=><button key={c} type="button" disabled={busy} onClick={()=>{setQuery(c);setSelected(titles.filter(t=>executiveJobCategory(t,rules)===c))}}>{c} · {titles.filter(t=>executiveJobCategory(t,rules)===c).reduce((n,t)=>n+(counts.get(t)||0),0)}</button>)}</div>
+ <label>بحث بالمسميات أو التصنيف<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+ <div className="table-wrap" style={{maxHeight:350,overflow:'auto'}}><table><thead><tr><th>اختيار</th><th>المسمى الوظيفي</th><th>عدد الموظفين</th><th>التصنيف التنفيذي</th></tr></thead><tbody>{filtered.map(t=><tr key={t}><td><input type="checkbox" checked={selected.includes(t)} onChange={e=>setSelected(old=>e.target.checked?[...new Set([...old,t])]:old.filter(v=>v!==t))}/></td><td>{t}</td><td>{counts.get(t)||0}</td><td>{executiveJobCategory(t,rules)}</td></tr>)}</tbody></table></div>
+ <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:12}}><button type="button" onClick={()=>setSelected(old=>[...new Set([...old,...filtered])])}>تحديد النتائج</button><button type="button" onClick={()=>setSelected([])}>إلغاء التحديد</button><label>التصنيف الموحد<input list="executive-job-categories" value={target} onChange={e=>setTarget(e.target.value)} maxLength={80} placeholder="اختر تصنيفًا أو اكتب تصنيفًا جديدًا"/></label><datalist id="executive-job-categories">{categories.map(c=><option key={c} value={c}/>)}</datalist><button type="button" disabled={!selected.length||!target.trim()||busy} onClick={apply}>دمج / تصنيف المسميات المحددة</button></div>
+ <small>{selected.length} مسمى مختار · {selected.reduce((n,t)=>n+(counts.get(t)||0),0)} موظف</small><div style={{display:'flex',gap:8,flexWrap:'wrap',margin:'12px 0'}}><label>تعديل أو دمج تصنيف كامل<select value="" onChange={e=>{const from=e.target.value;if(!from)return;const to=window.prompt('اسم التصنيف الجديد أو التصنيف المراد الدمج معه',from);if(to?.trim())renameCategory(from,to.trim())}}><option value="">اختر تصنيفًا…</option>{categories.map(c=><option key={c}>{c}</option>)}</select></label><button type="button" onClick={()=>{if(window.confirm('استعادة التصنيف الافتراضي؟'))setRules([])}}>استعادة الافتراضي</button></div>
+ {error&&<p role="alert">{error}</p>}<button type="button" className="primary" disabled={busy} onClick={save}>{busy?'جارٍ الحفظ…':'حفظ التصنيفات وتحديث التقرير التنفيذي'}</button></section></div>;
+}
 function JobTitleManagement({rows,company,onSave,onClose}){
  const [selected,setSelected]=useState([]),[target,setTarget]=useState(''),[query,setQuery]=useState(''),[scope,setScope]=useState(company||''),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const employees=rows.filter(r=>r.module==='employees'&&!r.data?._deleted&&!r.data?._archived);
@@ -535,6 +571,7 @@ function ManagerRegistration({rows,members,initialCompany,busy,onClose,onRegiste
 function ERPContent(){
 const [askComment,commentDialog]=useCommentPrompt();
 const [jobManagementOpen,setJobManagementOpen]=useState(false);
+const [classificationOpen,setClassificationOpen]=useState(false),[jobClassification,setJobClassification]=useState({rules:[],revision:0});
 const [requestNoticeOpen,setRequestNoticeOpen]=useState(false),[integrityReport,setIntegrityReport]=useState(null),[integrityBusy,setIntegrityBusy]=useState(false),[managerSetup,setManagerSetup]=useState(null),[managerSetupBusy,setManagerSetupBusy]=useState(false),[leaveHolidayCandidate,setLeaveHolidayCandidate]=useState(''),[module,setModule]=useState('overview'),[pendingType,setPendingType]=useState(''),[pendingStage,setPendingStage]=useState(''),[pendingApprovalView,setPendingApprovalView]=useState('all'),[pendingSearch,setPendingSearch]=useState(''),[payrollStage,setPayrollStage]=useState('__all__'),[company,setCompany]=useState(''),[payrollCompany,setPayrollCompany]=useState('__all__'),[payrollEdit,setPayrollEdit]=useState(null),[cycleEdit,setCycleEdit]=useState(null),[payrollManageBatchId,setPayrollManageBatchId]=useState(null),[payrollAllOpen,setPayrollAllOpen]=useState(false),[payrollBulkSelected,setPayrollBulkSelected]=useState([]),[advanceBulkSelected,setAdvanceBulkSelected]=useState([]),[advancePaymentSelected,setAdvancePaymentSelected]=useState([]),[advancePaymentProgress,setAdvancePaymentProgress]=useState(null),[payrollAddEmployeeId,setPayrollAddEmployeeId]=useState(''),[payrollEmployeeSearch,setPayrollEmployeeSearch]=useState(''),[payrollListedSearch,setPayrollListedSearch]=useState(''),[payrollMonth,setPayrollMonth]=useState(new Date(Date.now()+3*3600000).toISOString().slice(0,7)),[rows,setRows]=useState([]),[user,setUser]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[search,setSearch]=useState(''),[employeeProjectSearch,setEmployeeProjectSearch]=useState(''),[employeeManagerSearch,setEmployeeManagerSearch]=useState(''),[projectCompanySearch,setProjectCompanySearch]=useState(''),[projectCustomerFilter,setProjectCustomerFilter]=useState(''),[projectManagerSearch,setProjectManagerSearch]=useState(''),[managerRecordSearch,setManagerRecordSearch]=useState(''),[employeeFilterOpen,setEmployeeFilterOpen]=useState(false),[employeeFieldFilters,setEmployeeFieldFilters]=useState({}),[iqamaFilter,setIqamaFilter]=useState(''),[iqamaDay,setIqamaDay]=useState(saudiDate()),[edit,setEdit]=useState(null),[employeeReadOnly,setEmployeeReadOnly]=useState(false),[contractEmployee,setContractEmployee]=useState(null),[showArchivedEmployees,setShowArchivedEmployees]=useState(false),[saving,setSaving]=useState(false),[formError,setFormError]=useState(''),[toast,setToast]=useState(''),[importRows,setImportRows]=useState(null),[members,setMembers]=useState([]),[audit,setAudit]=useState([]),[memberEmail,setMemberEmail]=useState(''),[memberContactEmail,setMemberContactEmail]=useState(''),[memberRole,setMemberRole]=useState('hr'),[memberEmployee,setMemberEmployee]=useState(''),[memberCompany,setMemberCompany]=useState('*'),[memberProject,setMemberProject]=useState('*'),[memberSelectedProjects,setMemberSelectedProjects]=useState([]),[memberPermissions,setMemberPermissions]=useState({}),[memberUsername,setMemberUsername]=useState(''),[memberEdit,setMemberEdit]=useState(null),[memberEditPermissions,setMemberEditPermissions]=useState({}),[memberBusy,setMemberBusy]=useState(false),[linkedEmployee,setLinkedEmployee]=useState(null),[memberSearch,setMemberSearch]=useState(''),[memberRoleFilter,setMemberRoleFilter]=useState(''),[memberUserFilter,setMemberUserFilter]=useState(''),[memberStatusFilter,setMemberStatusFilter]=useState(''),[memberFormOpen,setMemberFormOpen]=useState(false),[expandedPermissions,setExpandedPermissions]=useState(null),[passwordResetDialog,setPasswordResetDialog]=useState(null),[generatedPassword,setGeneratedPassword]=useState(null),[credentialPhone,setCredentialPhone]=useState(''),[newMemberCredential,setNewMemberCredential]=useState(null),[today,setToday]=useState(()=>saudiDate());
 const [managerRegistrationOpen,setManagerRegistrationOpen]=useState(false),[managerRegistrationBusy,setManagerRegistrationBusy]=useState(false);
 const [newHire,setNewHire]=useState(null);
@@ -597,7 +634,7 @@ async function refresh(background=false){
       const fresh=await fetch('/api/erp',{cache:'no-store'});const latest=await fresh.json();
       if(fresh.status===401){location.href='/login';return}
       if(!fresh.ok||!Array.isArray(latest.rows)||!latest.user)throw Error('تعذر قراءة المسيرات بعد المزامنة');
-      d.rows=latest.rows;d.user=latest.user;
+      d.rows=latest.rows;d.user=latest.user;d.jobClassification=latest.jobClassification;
     }
   }
   if(background&&(syncPaused.current||document.visibilityState!=='visible'))return;
@@ -607,7 +644,7 @@ async function refresh(background=false){
    try{const response=await fetch('/api/erp?module='+(d.user.role==='admin'?'members':'project_manager_choices'),{cache:'no-store'});const latest=await response.json();if(response.ok&&Array.isArray(latest.rows)&&generation===refreshGeneration.current)setMembers(latest.rows);else payrollSyncFailed=true;}catch{payrollSyncFailed=true;}
   }
   if(generation!==refreshGeneration.current||(background&&syncPaused.current))return;
-  setRows(d.rows);setUser(d.user);setLastSync(new Date().toISOString());setSyncWarning(payrollSyncFailed);return d.rows;
+  setRows(d.rows);setUser(d.user);setJobClassification(d.jobClassification||{rules:[],revision:0});setLastSync(new Date().toISOString());setSyncWarning(payrollSyncFailed);return d.rows;
  }catch(e){if(generation===refreshGeneration.current){if(background)setSyncWarning(true);else setError(e.message)}}
  finally{if(background)syncBusy.current=false;else{foregroundBusy.current=false;if(generation===refreshGeneration.current)setLoading(false)}}
 }
@@ -1903,6 +1940,7 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
 {(['leave','leave_dues','appointments','returns'].includes(module))&&<nav className="panel" dir="rtl" aria-label={['leave','leave_dues'].includes(module)?'تبويبات الإجازات':'تبويبات التعيين والمباشرة'} style={{display:'flex',flexWrap:'wrap',alignItems:'center',gap:8,padding:10,marginBottom:12}}>
  {(['leave','leave_dues'].includes(module)?[['leave','طلبات الإجازات'],['leave_dues','مستحقات الإجازة']]:[['appointments','التعيين والمباشرة'],['returns','المباشرة بعد الإجازة']]).filter(([key])=>allowed.includes(key)).map(([key,label])=><button key={key} type="button" className={module===key?'primary':''} aria-current={module===key?'page':undefined} onClick={()=>{setEdit(null);setLinkedFinance(null);setModule(key)}}>{label}</button>)}
  </nav>}
+ {classificationOpen&&user?.role==='admin'&&<JobClassificationCenter rows={rows} settings={jobClassification} onClose={()=>setClassificationOpen(false)} onSave={async payload=>{await post(payload);await refresh();notify('تم حفظ التصنيفات وتحديث التقرير التنفيذي')}}/>}
  {error&&<div className="error-box">{error}<button onClick={refresh}>إعادة المحاولة</button></div>}
 {['projects','project_customers'].includes(module)&&<nav className="panel" dir="rtl" aria-label="تبويبات المشاريع" style={{display:'flex',flexWrap:'wrap',gap:8,padding:10,marginBottom:12}}>
  {allowed.includes('projects')&&<button type="button" className={module==='projects'?'primary':''} aria-current={module==='projects'?'page':undefined} onClick={()=>setModule('projects')}>المشاريع والتكليفات</button>}
@@ -2131,11 +2169,11 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
   </div>
  </section>
  {allowed.includes('employees')&&(()=>{const companyCounts=new Map(),jobTotals=new Map();
- for(const r of activeEmployeeRows){const co=dashboardWorkCompany(r),job=normalizedJobTitle(r.data?.job||r.data?.job_title)||'غير محدد';if(!companyCounts.has(co))companyCounts.set(co,{total:0,jobs:new Map()});const group=companyCounts.get(co);group.total++;group.jobs.set(job,(group.jobs.get(job)||0)+1);jobTotals.set(job,(jobTotals.get(job)||0)+1);}
+ for(const r of activeEmployeeRows){const co=dashboardWorkCompany(r),job=executiveJobCategory(r.data?.job||r.data?.job_title,jobClassification.rules);if(!companyCounts.has(co))companyCounts.set(co,{total:0,jobs:new Map()});const group=companyCounts.get(co);group.total++;group.jobs.set(job,(group.jobs.get(job)||0)+1);jobTotals.set(job,(jobTotals.get(job)||0)+1);}
  const companyKeys=[...companyCounts.keys()].sort((a,b)=>String(a||'').localeCompare(String(b||''),'ar'));
  const jobKeys=[...jobTotals.keys()].sort((a,b)=>jobTotals.get(b)-jobTotals.get(a)||a.localeCompare(b,'ar'));
  const cellStyle={textAlign:'center',whiteSpace:'nowrap',padding:'7px 9px'};
- return <section className="panel" dir="rtl" style={{padding:14}}><h2>أعداد الموظفين حسب الوظيفة والشركة</h2><small>حسب شركة العمل · الموظفون غير المؤرشفين</small><div className="table-wrap" style={{overflowX:'auto'}}><table style={{minWidth:'max-content'}}><thead><tr><th style={{whiteSpace:'nowrap',padding:'7px 9px'}}>الشركة</th><th style={cellStyle}>الإجمالي</th>{jobKeys.map(job=><th key={job} style={cellStyle}>{job}</th>)}</tr></thead><tbody>{companyKeys.map(co=>{const group=companyCounts.get(co);return <tr key={co||'__unknown__'}><td style={{whiteSpace:'nowrap',padding:'7px 9px'}}>{companyDisplayName(co)||'غير محدد'}</td><td style={{...cellStyle,fontWeight:700}}>{group.total}</td>{jobKeys.map(job=><td key={job} style={cellStyle}>{group.jobs.get(job)||0}</td>)}</tr>})}</tbody><tfoot><tr><th>الإجمالي</th><th style={cellStyle}>{activeEmployeeRows.length}</th>{jobKeys.map(job=><th key={job} style={cellStyle}>{jobTotals.get(job)}</th>)}</tr></tfoot></table></div>{!companyKeys.length&&<p>لا توجد بيانات موظفين مطابقة.</p>}</section>
+ return <section className="panel" dir="rtl" style={{padding:14}}><div className="panel-head"><div><h2>أعداد الموظفين حسب الوظيفة والشركة</h2><small>حسب التصنيف الوظيفي الموحد وشركة العمل · الموظفون غير المؤرشفين</small></div>{user?.role==='admin'&&permittedWrite(user||{},'employees')&&<button type="button" onClick={()=>setClassificationOpen(true)}>مركز التصنيفات الوظيفية</button>}</div><div className="table-wrap" style={{overflowX:'auto'}}><table style={{minWidth:'max-content'}}><thead><tr><th style={{whiteSpace:'nowrap',padding:'7px 9px'}}>الشركة</th><th style={cellStyle}>الإجمالي</th>{jobKeys.map(job=><th key={job} style={cellStyle}>{job}</th>)}</tr></thead><tbody>{companyKeys.map(co=>{const group=companyCounts.get(co);return <tr key={co||'__unknown__'}><td style={{whiteSpace:'nowrap',padding:'7px 9px'}}>{companyDisplayName(co)||'غير محدد'}</td><td style={{...cellStyle,fontWeight:700}}>{group.total}</td>{jobKeys.map(job=><td key={job} style={cellStyle}>{group.jobs.get(job)||0}</td>)}</tr>})}</tbody><tfoot><tr><th>الإجمالي</th><th style={cellStyle}>{activeEmployeeRows.length}</th>{jobKeys.map(job=><th key={job} style={cellStyle}>{jobTotals.get(job)}</th>)}</tr></tfoot></table></div>{!companyKeys.length&&<p>لا توجد بيانات موظفين مطابقة.</p>}</section>
  })()}
  {lastSync&&<DashboardFollowUp key={JSON.stringify([user?.email,company])}
   employees={activeEmployeeRows} today={iqamaDay} lastSync={lastSync} syncIssue={Boolean(error||syncWarning)}
@@ -2195,6 +2233,7 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
   </select>
  </label>
  {user?.role==='admin'&&permittedWrite(user||{},'employees')&&<button type="button" onClick={()=>setJobManagementOpen(true)}>إدارة ودمج المسميات الوظيفية</button>}
+ {user?.role==='admin'&&permittedWrite(user||{},'employees')&&<button type="button" onClick={()=>setClassificationOpen(true)}>مركز التصنيفات الوظيفية</button>}
  {jobManagementOpen&&user?.role==='admin'&&<JobTitleManagement rows={rows} company={company} onClose={()=>setJobManagementOpen(false)} onSave={async payload=>{const result=await post(payload);setEmployeeFieldFilters(old=>({...old,job:''}));await refresh();notify('تم تحديث المسمى الوظيفي لعدد '+result.changed+' موظف')}}/>}
  <label style={{display:'flex',alignItems:'center',gap:5,fontSize:12}}>المسمى الوظيفي<select aria-label="فلتر المسمى الوظيفي" value={employeeFieldFilters.job||''} onChange={e=>setEmployeeFieldFilters(old=>({...old,job:e.target.value}))}><option value="">جميع المسميات</option>{jobTitleChoices(rows).map(v=><option key={v} value={v}>{v}</option>)}</select></label>
  <label style={{display:'flex',alignItems:'center',gap:5,fontSize:12}}>حالة الكفالة<select aria-label="فلتر حالة الكفالة" value={employeeFieldFilters.sponsorship||''} onChange={e=>setEmployeeFieldFilters(old=>({...old,sponsorship:e.target.value}))} style={{minWidth:145,maxWidth:220,padding:'6px 8px'}}><option value="">جميع الحالات</option><option value="على الكفالة">على الكفالة</option><option value="خارج الكفالة">خارج الكفالة</option><option value="غير محددة">غير محددة</option></select></label>
