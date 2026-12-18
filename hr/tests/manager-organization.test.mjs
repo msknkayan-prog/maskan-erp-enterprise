@@ -17,3 +17,5 @@ test('no WhatsApp sharing before approval or payroll personal data in notice',()
  batch.status='finance_review'; const msg=approvedPayrollNotice(batch,'https://example.com');
  assert.match(msg,/2026-12/);assert.match(msg,/https:\/\/example.com\//);assert.doesNotMatch(msg,/9000|private/);
 });
+
+test('approved notice points to exact batch without including salary data',()=>{const batch={id:'batch-123',company,status:'finance_review',data:{month:'2026-12',salary:5500}};const msg=approvedPayrollNotice(batch,'https://example.com');assert.match(msg,/payroll_batch=batch-123/);assert.doesNotMatch(msg,/5500/);assert.equal(approvedPayrollNotice({...batch,status:'draft'},'https://example.com'),null);});
