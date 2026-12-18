@@ -4422,3 +4422,18 @@ test('request register preserves the verified historical employee name when curr
  assert.equal(resolve([])({data:{employee_id:'emp-2',employee_snapshot:{employee_id:'emp-1',name:'Wrong employee'}}}),'غير متاح');
  assert.ok(ui.includes("if(f.type==='employee'&&f.key==='employee_id')return requestEmployeeName(row);"));
 });
+
+
+test('authorized requests retain employee display name after restricted role redaction without exposing private snapshot',()=>{
+ const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ const start=backend.indexOf("  if(['leave','advances','resignations','warnings','returns','terminations','leave_dues','settlements','work_suspensions','scheduled_deductions'].includes(r.module)");
+ const end=backend.indexOf('  const project:any=rawById.get(employee?.data?.project_id',start);
+ assert.ok(start>backend.indexOf('const currentRows=rows.map(withProjectNames)'));assert.ok(end>start);
+ const enrich=new Function('r','d','employee',backend.slice(start,end)+'return r;');
+ const d={employee_id:'emp-1',employee_snapshot:{employee_id:'emp-1',name:'Historical',salary:9000,iban:'private'}};
+ const row={module:'leave',data:{employee_id:'emp-1',days:85}};
+ assert.deepEqual(enrich(row,d,null).data,{employee_id:'emp-1',days:85,employee_name:'Historical'});
+ assert.equal(enrich(row,d,{module:'employees',id:'emp-1',data:{name:'Current',salary:10000}}).data.employee_name,'Current');
+ assert.equal(enrich(row,{...d,employee_snapshot:{employee_id:'other',name:'Wrong'}},null).data.employee_name,undefined);
+ assert.equal(enrich({...row,data:{}},d,null).data.employee_name,undefined);
+});
