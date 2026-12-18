@@ -3486,6 +3486,8 @@ test('company overview counts explicitly non-sponsored employees by working comp
  const stats=calculate(rows);
  const a=stats.find(x=>x.name==='Company A'),b=stats.find(x=>x.name==='Company B');
  assert.equal(a.total,3);assert.equal(a.outside,1);assert.equal(a.sponsored,1);
+ assert.equal(a.registered,2);assert.equal(b.registered,4);assert.equal(a.inactive,0);assert.equal(b.inactive,1);
+ assert.equal(stats.reduce((n,x)=>n+x.registered,0),6);assert.equal(stats.reduce((n,x)=>n+x.total,0),6);
  assert.equal(b.total,3);assert.equal(b.outside,2);assert.equal(b.sponsored,0);assert.equal(b.active,2);
  assert.equal(a.groupOutside,0);assert.equal(a.externalOutside,1);assert.equal(a.unknown,2);assert.equal(a.activeOutside,1);assert.equal(a.outsideSalaryCents,250000);
  assert.equal(b.groupOutside,1);assert.equal(b.externalOutside,1);assert.equal(b.unknown,0);assert.equal(b.activeOutside,1);assert.equal(b.outsideSalaryCents,125055);
@@ -3495,11 +3497,13 @@ test('company overview counts explicitly non-sponsored employees by working comp
  assert.equal(calculate(rows,'Company B')[0].outside,2);
  const moved=rows.map(r=>r.id==='1'?{...r,data:{...r.data,working_company:'Company A'}}:r);
  assert.equal(calculate(moved,'Company A')[0].outside,2);
+ assert.equal(calculate(moved,'Company A')[0].registered,2);assert.equal(calculate(moved,'Company B')[0].registered,4);
  assert.equal(calculate(moved,'Company B')[0].outside,1);
  const summary=ui.slice(ui.indexOf('ملخص الشركات'),ui.indexOf('ملخص رواتب كل شركة'));
  for(const label of ['على الكفالة','خارج الكفالة','النشطون خارج الكفالة','أجور النشطين خارج الكفالة شهريًا','كفالة أخرى داخل المجموعة','حالة كفالة غير محددة'])assert.ok(summary.includes(label),label);
  assert.ok(summary.includes('عرض كشف الموظفين خارج الكفالة'));
- assert.ok(summary.includes('colSpan={summaryWagesAllowed?12:11}'));
+ assert.ok(summary.includes('colSpan={summaryWagesAllowed?14:13}'));
+ for(const label of ['إجمالي المسجلين','العاملون بالشركة','غير النشطين'])assert.ok(summary.includes(label),label);
  assert.ok(summary.includes('companyTotal(key)'));
  assert.ok(!ui.includes('<h2>ملخص الموظفين خارج الكفالة</h2>'));
  assert.match(ui,/summaryWagesAllowed=allowed.includes\('employees'\)&&permission\(user\|\|\{\},'salary_data','view'\)/);
