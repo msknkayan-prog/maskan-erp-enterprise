@@ -65,10 +65,10 @@ const executiveJobCategories=['مهندسون','مشرفون','رسامون','ف
 function defaultExecutiveJobCategory(title){
  const t=normalizedJobTitle(title);
  if(/مدير مشروع|إدارة المشاريع|ادارة المشاريع/.test(t))return 'إدارة المشاريع';
- if(/مهندس/.test(t))return 'مهندسون';
+ if(/مهندس|مساح/.test(t))return 'مهندسون';
  if(/مشرف|مراقب/.test(t))return 'مشرفون';
  if(/رسام/.test(t))return 'رسامون';
- if(/فني|كهربائي|سباك|نجار|حداد|مساح/.test(t))return 'فنيون';
+ if(/فني|كهربائي|سباك|نجار|حداد/.test(t))return 'فنيون';
  if(/عامل/.test(t))return 'عمال';
  if(/حارس/.test(t))return 'حراس';
  if(/محاسب|مالية|مالي/.test(t))return 'المالية والحسابات';
