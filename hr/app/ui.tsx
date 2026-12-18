@@ -599,6 +599,7 @@ const employeeManagerOptions=useMemo(()=>Object.fromEntries(companies.map(c=>[c,
 const notify=t=>{setToast(t);setTimeout(()=>setToast(''),4500)};
 const refreshGeneration=useRef(0),lastBackgroundRefresh=useRef(0);
 const syncBusy=useRef(false),syncPaused=useRef(false),foregroundBusy=useRef(false),assignmentModalOpen=useRef(false);
+const lastCalendarSync=useRef(0),lastMemberSync=useRef(0);
 assignmentModalOpen.current=Boolean(memberEdit);
 const assignmentModule=useRef(module);assignmentModule.current=module;
 const [lastSync,setLastSync]=useState(null),[syncWarning,setSyncWarning]=useState(false);
@@ -628,7 +629,8 @@ async function refresh(background=false){
   let payrollSyncFailed=false;
   if(['admin','administrative_assistant','projects_director'].includes(d.user.role)
     &&['salary_data:view','payroll:view','payroll_batches:view','payroll:edit','cost_changes:edit'].every(key=>{const [m,p]=key.split(':');return permission(d.user,m,p);})
-    &&!syncPaused.current&&!assignmentModalOpen.current){
+    &&!syncPaused.current&&!assignmentModalOpen.current&&(!background||Date.now()-lastCalendarSync.current>=60000)){
+    lastCalendarSync.current=Date.now();
     let reload=false;
     for(const batch of calendarBatches(d.rows)){
       if(generation!==refreshGeneration.current||syncPaused.current)break;
@@ -648,7 +650,8 @@ async function refresh(background=false){
   if(background&&(syncPaused.current||document.visibilityState!=='visible'))return;
   if(generation!==refreshGeneration.current)return;
   // Refresh login choices alongside the canonical employee record; never overwrite unsaved account fields.
-  if(['employees','members'].includes(assignmentModule.current)&&['admin','hr','projects_director'].includes(d.user.role)){
+  if(['employees','members'].includes(assignmentModule.current)&&['admin','hr','projects_director'].includes(d.user.role)&&(!background||Date.now()-lastMemberSync.current>=60000)){
+   lastMemberSync.current=Date.now();
    try{const response=await fetch('/api/erp?module='+(d.user.role==='admin'?'members':'project_manager_choices'),{cache:'no-store'});const latest=await response.json();if(response.ok&&Array.isArray(latest.rows)&&generation===refreshGeneration.current)setMembers(latest.rows);else payrollSyncFailed=true;}catch{payrollSyncFailed=true;}
   }
   if(generation!==refreshGeneration.current||(background&&syncPaused.current))return;
@@ -659,9 +662,9 @@ async function refresh(background=false){
 }
 useEffect(()=>{
  refresh();
- const recheck=()=>{if(document.visibilityState!=='visible'||syncPaused.current||syncBusy.current||foregroundBusy.current)return;const now=Date.now();if(now-lastBackgroundRefresh.current<2500)return;lastBackgroundRefresh.current=now;refresh(true)};
- const syncTimer=setInterval(recheck,5000);
- const onManagerSync=e=>{if(e.key==='maskan:employee-manager-changed'||e.key==='maskan:payroll-changed'){lastBackgroundRefresh.current=0;recheck()}};
+ const recheck=()=>{if(document.visibilityState!=='visible'||syncPaused.current||syncBusy.current||foregroundBusy.current)return;const now=Date.now();if(now-lastBackgroundRefresh.current<5000)return;lastBackgroundRefresh.current=now;refresh(true)};
+ const syncTimer=setInterval(recheck,20000);
+ const onManagerSync=e=>{if(e.key==='maskan:employee-manager-changed'||e.key==='maskan:payroll-changed'){lastBackgroundRefresh.current=0;lastCalendarSync.current=0;lastMemberSync.current=0;recheck()}};
  window.addEventListener('storage',onManagerSync);
  window.addEventListener('focus',recheck);
  document.addEventListener('visibilitychange',recheck);
