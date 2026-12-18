@@ -61,10 +61,12 @@ function SavedAllocationMark({label}){
 function managerProjectStaff(rows,project){
  return rows.filter(e=>isEmployeeAllocationEligible(e,rows)&&String(e.data?.project_id||'')===project.id&&employeeProjectCompanyMatches(project.company,project.data?._shared_companies,e.company,e.data?.working_company)).sort((a,b)=>String(a.data?.name||'').localeCompare(String(b.data?.name||''),'ar'));
 }
-const executiveJobCategories=['مهندسون','مشرفون','رسامون','فنيون','عمال','حراس','إدارة المشاريع','إداريون','المالية والحسابات','المشتريات والمستودعات','أخرى'];
+const executiveJobCategories=['مهندسون','مشرفون','رسامون','فنيون','الصيانة','عمال','حراس','إدارة المشاريع','إداريون','المالية والحسابات','المشتريات والمستودعات','أخرى'];
 function defaultExecutiveJobCategory(title){
  const t=normalizedJobTitle(title);
  if(/مدير مشروع|إدارة المشاريع|ادارة المشاريع/.test(t))return 'إدارة المشاريع';
+ if(/صيانة|صيانه/.test(t))return 'الصيانة';
+ if(/مساعد\s+مساح|مساعد\s+المساح/.test(t))return 'فنيون';
  if(/مهندس|مساح/.test(t))return 'مهندسون';
  if(/مشرف|مراقب/.test(t))return 'مشرفون';
  if(/رسام/.test(t))return 'رسامون';
