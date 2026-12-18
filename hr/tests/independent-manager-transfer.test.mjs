@@ -22,7 +22,11 @@ test('individual employee transfer cancels only the pending whole-project transf
  const wizard=ui.slice(ui.indexOf('!!employees.length&&<details open={selectedProject||undefined}'),ui.indexOf('ملخص الربط:'));
  assert.match(wizard,/disabled=\{managerSetupBusy\|\|saving\} wholeProjectPending=/);
  assert.doesNotMatch(wizard,/disabled=\{managerSetupBusy\|\|saving\|\|Boolean\(managerSetup.transferProjects/);
- assert.match(ui,/reconcileIndependentTransfer\(p,projectId,employee.id,target.email,rows\)/);
+ assert.match(ui,/reconcileIndependentTransfer\(p,projectId,employee.id,target\?\.email\|\|'',rows\)/);
+ assert.match(ui,/saveManagerSetupTransfer\(e,'__unassigned__'\)/);
+ const unassigned=reconcileIndependentTransfer(emptyBulk,'p','b','');
+ assert.deepEqual(unassigned.ids,['q']);
+ assert.deepEqual(unassigned.transferProjects,['q']);
  const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  const direct=backend.slice(backend.indexOf("if(body.action==='set_employee_direct_manager')"),backend.indexOf("if(body.action==='set_employee_direct_manager')")+4500);
  assert.match(direct,/pendingManagerUpdates\(db,\[\{record:old,data:updated\}\]/);
