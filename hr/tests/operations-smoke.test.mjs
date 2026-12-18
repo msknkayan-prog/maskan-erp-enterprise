@@ -4289,7 +4289,7 @@ test('general project allocation wizard permits confirmed exclusive reassignment
  assert.match(backend,/row\.revision!==e\.revision\|\|chosenEmployeeIds\.has\(e\.id\)/);
  assert.match(backend,/if\(!transferProjectIds\.has\(project\.id\)\)\{updated\._direct_manager_manual=true;updated\._selected_project_manager=true;/);
  assert.match(wizard,/<PermissionManagerTransfer[\s\S]*preferredEmail=\{managerSetup.email\}[\s\S]*onTransfer=\{canTransferFromPermissions\?saveManagerSetupTransfer:undefined\}/);
- assert.match(ui,/async function saveManagerSetupTransfer\(employee,choice\)[\s\S]*await saveEmployeeDirectManager\(employee,choice\)/);
+ assert.match(ui,/async function saveManagerSetupTransfer\(employee,choice\)[\s\S]*await saveEmployeeDirectManager\(employee,choice,result=>\{/);
  assert.match(ui,/const selections=\(p.employeeSelections\?\.\[projectId\]\|\|\[\]\)\.filter\(id=>id!==employee.id\)/);
 });
 
