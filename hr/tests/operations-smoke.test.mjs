@@ -2009,7 +2009,7 @@ test('direct manager is a prominent employee register column and remains in empl
 test('manager assignment supports one director for multiple projects with employee-name previews',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
- for(const phrase of ['تحديد كل المشاريع المعروضة','عرض أسماء موظفي المشروع','أسماء الموظفين الذين سيُربطون بهذا المدير','المشاريع والموظفون المرتبطون','المشاريع المختارة'])assert.ok(ui.includes(phrase),phrase);
+ for(const phrase of ['تحديد كل المشاريع المعروضة','تعديل تخصيص الموظفين / عرض الأسماء','أسماء الموظفين الذين سيُربطون بهذا المدير','المشاريع والموظفون المرتبطون','المشاريع المختارة'])assert.ok(ui.includes(phrase),phrase);
  assert.match(ui,/ids:\[\.\.\.new Set\(\[\.\.\.p\.ids,\.\.\.shownEligible\.map\(r=>r\.id\)\]\)\]/);
  assert.match(ui,/const linkedEmployees=rows\.filter/);
  assert.match(backend,/const syncEmployees:any\[\]=\[\]/);
@@ -4384,3 +4384,5 @@ test('job title bulk management is admin-only, revision guarded and refreshes th
 });
 
  test('executive classification center and company summary share active employee eligibility',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('const activeIds=dashboardActiveEmployeeIds(rows,today)'));assert.ok(ui.includes("r.module==='employees'&&r.in_manager_register!==false&&activeIds.has(r.id)"));assert.ok(ui.includes("r.module==='employees'&&dashboardActiveIds.has(r.id)"));assert.ok(ui.includes('الموظفون النشطون فقط'));});
+
+test('saved staff allocations expose individual unassignment without transferring project ownership',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('إلغاء تخصيص الموظف'));assert.ok(ui.includes("saveManagerSetupTransfer(e,'__unassigned__')"));});
