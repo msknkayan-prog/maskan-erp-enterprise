@@ -2862,7 +2862,7 @@ test('payroll hides excluded and inactive rows while preserving paid history',()
 
 test('payroll deductions preserve bank amount and block insufficient cash',()=>{const server=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');const start=server.indexOf('function payrollPaymentDefaults('),end=server.indexOf('const monthKsa=',start);assert.ok(start>=0&&end>start);const fn=new Function('cents',server.slice(start,end)+'return payrollPaymentDefaults;')(x=>Math.round(Number(x||0)*100));const enough=fn({bank_amount:8200},9000);assert.equal(enough.bank_amount,8200);assert.equal(enough.cash_amount,800);const short=fn({bank_amount:8200},7000);assert.equal(short.bank_amount,8200);assert.equal(short.cash_amount,0);assert.notEqual(short.bank_amount+short.cash_amount,7000);assert.match(ui,/bank=round\(Math.max\(0,requestedBank\)\)/);assert.match(ui,/الكاش غير كافٍ/);});
 
-test('management roster displays recorded overtime amount',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('<th>خصم السلف المجدولة</th><th>خصم إدارة المشاريع</th><th>خصومات أخرى</th><th>قيمة الساعات الإضافية</th><th>الصافي المستحق</th>'));assert.match(ui, /<td>\{payrollWholeMoney\(row\.data\.advance_deduction\|\|0\)\}<\/td><td style=\{\{[^\n]*?\}\}>\{payrollWholeMoney\(row\.data\.scheduled_deduction\|\|0\)\}<\/td><td>\{payrollWholeMoney\(row\.data\.deductions\|\|0\)\}<\/td><td>\{payrollWholeMoney\(row\.data\.overtime\|\|0\)\}<\/td><td>\{payrollWholeMoney\(row\.data\.net\)\}<\/td>/);});
+test('management roster displays recorded overtime amount',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('<th>خصم السلف المجدولة</th><th>خصم إدارة المشاريع</th><th>خصومات أخرى</th><th>قيمة الساعات الإضافية</th><th>الصافي المستحق بعد الخصومات المجدولة</th>'));assert.match(ui, /<td>\{payrollWholeMoney\(row\.data\.advance_deduction\|\|0\)\}<\/td><td style=\{\{[^\n]*?\}\}>\{payrollWholeMoney\(row\.data\.scheduled_deduction\|\|0\)\}<\/td><td>\{payrollWholeMoney\(row\.data\.deductions\|\|0\)\}<\/td><td>\{payrollWholeMoney\(row\.data\.overtime\|\|0\)\}<\/td><td>\{payrollWholeMoney\(registerAmounts\(row\)\.net\)\}<\/td>/);});
 
  test('salary receipt uses compact A4 and keeps signature grid together',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
@@ -4333,4 +4333,29 @@ test('executive dashboard only aggregates current active employees, not payroll 
  assert.match(ui,/const periodPayroll=dashboardActivePayrollRows/);
  assert.match(ui,/const summaryPayroll=dashboardActivePayrollRows/);
  assert.match(ui,/صافي مسير الشهر – النشطون فقط/);
+});
+
+test('payroll register keeps paid individual lines visible without including them in outstanding pay',async()=>{
+ const {payrollRegisterAmounts,payrollRegisterTotals,payrollRegisterIdentity,individualPaymentsFromSource}=await import('../lib/payroll-register.mjs');
+ const open={id:'B',status:'draft'},paid={id:'P',status:'paid'};
+ const line=(id,patch={})=>({id,data:{batch_id:'B',employee_id:id,employee_name:'Old',employee_number:'1',job:'Old job',net:900.25,scheduled_deduction:99.75,...patch}});
+ const pending=line('1'),settled=line('2',{batch_id:'P',individual_payment:true,individual_source_batch_id:'B',paid_at:'2026-12-18'}),excluded=line('3',{excluded:true});
+ const batchFor=row=>row.data.batch_id==='P'?paid:open;
+ assert.deepEqual(payrollRegisterAmounts(pending,open),{excluded:false,paid:false,net:900.25,scheduled:99.75,beforeScheduled:1000,paidAmount:0,remaining:900.25});
+ assert.equal(payrollRegisterAmounts(settled,paid).remaining,0);
+ assert.equal(payrollRegisterAmounts(excluded,open).remaining,0);
+ assert.deepEqual(payrollRegisterTotals([pending,settled,excluded],batchFor),{paidCount:1,paidAmount:900.25,remaining:900.25,scheduled:199.5});
+ assert.deepEqual(individualPaymentsFromSource([pending,settled,excluded],batchFor,'B'),[settled]);
+ const employee={data:{name:'New',code:'2',job:'New job',employment_status:'active'}};
+ assert.equal(payrollRegisterIdentity(pending,open,employee).name,'New');
+ assert.equal(payrollRegisterIdentity(pending,open,employee).job,'New job');
+ assert.equal(payrollRegisterIdentity(settled,paid,employee).name,'Old');
+ assert.equal(payrollRegisterIdentity(settled,paid,employee).job,'Old job');
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.ok(ui.includes('الصافي المستحق بعد الخصومات المجدولة'));
+ assert.ok(ui.includes('المتبقي للصرف'));
+ assert.ok(ui.includes('موظفون صُرفت رواتبهم فرديًا من هذا المسير'));
+ const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ assert.ok(erp.includes('calculateScheduled!(old.id,d.month,beforeScheduled,bank)'));
+ assert.ok(erp.includes("d.paid_at||r.status==='paid'"));
 });

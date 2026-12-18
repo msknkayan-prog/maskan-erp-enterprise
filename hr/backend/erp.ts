@@ -1973,16 +1973,22 @@ const salaryFieldsChanged=mod==='employees'&&Boolean(old)&&(['basic','housing','
 const linkedPayrollUpdates:any[]=[];
 const synchronizedMonths:string[]=[];
 if(mod==='employees'&&old){
+ const calculateScheduled=salaryFieldsChanged?await scheduledDeductionContext(db):null;
+ const salaryLoans=salaryFieldsChanged?(await db.prepare("SELECT * FROM records WHERE module='advances' AND status='paid'").all()).results.map(parse).filter((r:any)=>!r.data._deleted):[];
+ const salaryRepayments=salaryFieldsChanged?(await db.prepare("SELECT * FROM records WHERE module='repayments'").all()).results.map(parse).filter((r:any)=>!r.data._deleted):[];
+ const salaryLoanSums=new Map();for(const p of salaryRepayments)salaryLoanSums.set(p.data.advance_id,(salaryLoanSums.get(p.data.advance_id)||0)+advanceCents(p.data.amount));
  const active=(await db.prepare("SELECT * FROM records WHERE module='payroll_batches'").all()).results;
  const batches=new Map(active.map((r:any)=>[r.id,r]));
  const rows=(await db.prepare("SELECT * FROM records WHERE module='payroll'").all()).results;
  for(const r of rows){
   const d=JSON.parse(r.data||'{}');
-  if(d.employee_id!==old.id||d.excluded)continue;
+  if(d.employee_id!==old.id||d.excluded||d._deleted||d._archived||d.paid_at||r.status==='paid')continue;
   const batch:any=batches.get(d.batch_id);
   if(!batch){if(!salaryFieldsChanged)continue;throw Error('تعذر تحديد مسير الرواتب المرتبط بالموظف، يرجى مراجعة المالية');}
   if(batch.status==='paid'||(!salaryFieldsChanged&&!['draft','manager_review'].includes(batch.status)))continue;
   if(!['draft','manager_review'].includes(batch.status))throw Error('تغيير الراتب يتطلب إعادة مسير '+(JSON.parse(batch.data||'{}').month||'')+' إلى مرحلة التجهيز أو مراجعة مدراء المشاريع قبل حفظه');
+  const identityPatch={employee_name:data.name||d.employee_name,employee_number:data.code||d.employee_number,job:data.job||data.job_title||'',job_title:data.job||data.job_title||'',employment_status:data.employment_status||data.employee_status||d.employment_status};
+  const identityChanged=Object.entries(identityPatch).some(([key,value])=>String(d[key]??'')!==String(value??''));
   const masterProject=String(data.project_id||'');
   const oldProject=String(d.project_id||'');
   const projectChanged=String(previous?.project_id||'')!==masterProject&&oldProject!==masterProject;
@@ -1991,7 +1997,7 @@ if(mod==='employees'&&old){
   const distributionChanged=!manualCost&&JSON.stringify(previous?.cost_allocations||[])!==JSON.stringify(data.cost_allocations||[]);
   const projectPatch=(projectChanged||distributionChanged)?{project_id:masterProject,...(manualCost?{}:{cost_project_id:masterProject,employee_allocation_inherited:Boolean(data.cost_allocations?.length),cost_allocations:data.cost_allocations?.length?data.cost_allocations:masterProject?[{project_id:masterProject,percent:100}]:[]}),employee_project_synced_at:now}: {};
   if((projectChanged||distributionChanged)&&!salaryFieldsChanged){
-   const revised={...d,...projectPatch,employee_name:data.name||d.employee_name,employee_number:data.code||d.employee_number,split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_by:null,reviewed_at:null,needs_review:true,review_reason:[d.review_reason,'تغير مشروع الموظف؛ يلزم إعادة المراجعة'].filter(Boolean).join('؛ ')};
+   const revised={...d,...projectPatch,...identityPatch,split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_by:null,reviewed_at:null,needs_review:true,review_reason:[d.review_reason,'تغير مشروع الموظف؛ يلزم إعادة المراجعة'].filter(Boolean).join('؛ ')};
    linkedPayrollUpdates.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll' AND revision=? AND EXISTS(SELECT 1 FROM records b WHERE b.id=? AND b.status IN ('draft','manager_review'))").bind(JSON.stringify(revised),now,mutation,r.id,r.revision,batch.id));
    linkedPayrollUpdates.push(db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,r.id,'payroll_employee_project_sync',now,JSON.stringify({employee_id:old.id,month:d.month,from_project:oldProject,to_project:masterProject,manual_cost_preserved:manualCost,requires_review:true}),r.id,mutation));
    synchronizedMonths.push(d.month||JSON.parse(batch.data||'{}').month||'');
@@ -2000,18 +2006,24 @@ if(mod==='employees'&&old){
   if(!salaryFieldsChanged){
    const net=Number(d.net),bank=Math.max(0,Number(data.bank_amount??d.bank_amount??0));
    if(!Number.isFinite(net)||!Number.isFinite(bank))throw Error('مبالغ المسير غير صالحة');
-   if(centsOf(bank)===centsOf(d.bank_amount)&&Math.max(0,centsOf(net)-centsOf(bank))===centsOf(d.cash_amount)&&String(data.name||'')===String(d.employee_name||'')&&String(data.code||'')===String(d.employee_number||''))continue;
+   if(centsOf(bank)===centsOf(d.bank_amount)&&Math.max(0,centsOf(net)-centsOf(bank))===centsOf(d.cash_amount)&&!identityChanged)continue;
   }
   const base=salaryFieldsChanged?Number(data.basic):Number(d.basic),housing=salaryFieldsChanged?Number(data.housing):Number(d.housing),transport=salaryFieldsChanged?Number(data.transport):Number(d.transport),salary=salaryFieldsChanged?Number(data.salary):Number(d.salary);
   const hours=Number(d.overtime_hours||0),bonus=Number(d.bonus||0),additional=Number(d.extra_allowance||0);
   const overtime=salaryFieldsChanged?Math.round(hours*(salary*0.65/30/8*1.5)*100)/100:Number(d.overtime||0);
   const absence=salaryFieldsChanged?salaryAbsenceDeduction(salary,Number(d.absence_days||0),d.month):Number(d.absence_deduction||0);
-  const net=salaryFieldsChanged?Math.round((salary+bonus+additional+overtime-absence-Number(d.advance_deduction||0)-Number(d.deductions||0)-Number(d.scheduled_deduction||0))*100)/100:Number(d.net);
   const bank=Math.max(0,Number(data.bank_amount??d.bank_amount??0));
+  // Recalculate both approved installment families from their remaining balances and current cash cap, never subtract the previous amounts twice.
+  const beforeLoans=salary+bonus+additional+overtime-absence-Number(d.deductions||0);
+  const advances=salaryFieldsChanged?calculateScheduledAdvances({loans:salaryLoans,payments:salaryRepayments,sums:salaryLoanSums},old.id,d.month,Math.max(0,centsOf(beforeLoans)-centsOf(bank))):d.advance_allocations||[];
+  const advanceDeduction=salaryFieldsChanged?advances.reduce((total:number,part:any)=>total+centsOf(part.amount),0)/100:Number(d.advance_deduction||0);
+  const beforeScheduled=(centsOf(beforeLoans)-centsOf(advanceDeduction))/100;
+  const scheduled=salaryFieldsChanged?calculateScheduled!(old.id,d.month,beforeScheduled,bank):{scheduled_deduction:d.scheduled_deduction||0,scheduled_deduction_allocations:d.scheduled_deduction_allocations||[]};
+  const net=salaryFieldsChanged?(centsOf(beforeScheduled)-centsOf(scheduled.scheduled_deduction))/100:Number(d.net);
   if(!Number.isFinite(net)||!Number.isFinite(bank))throw Error('مبالغ المسير غير صالحة');
   const paymentConflict=net<0||centsOf(bank)>centsOf(net);
   const cash=Math.max(0,centsOf(net)-centsOf(bank))/100;
-  const revised={...d,...projectPatch,employee_name:data.name||d.employee_name,employee_number:data.code||d.employee_number,basic:base,housing,transport,salary,overtime,absence_deduction:absence,net,bank_amount:bank,cash_amount:cash,method:bank===0&&cash>0?'cash':cash>0?'mixed':'bank',
+  const revised={...d,...projectPatch,...identityPatch,basic:base,housing,transport,salary,overtime,absence_deduction:absence,advance_allocations:advances,advance_deduction:advanceDeduction,...scheduled,net,bank_amount:bank,cash_amount:cash,method:bank===0&&cash>0?'cash':cash>0?'mixed':'bank',
     split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,
     reviewed_by:null,reviewed_at:null,needs_review:true,
     review_reason:[d.review_reason,'تغير الراتب أو توزيع الصرف من سجل الموظفين؛ يلزم إعادة المراجعة',paymentConflict?'الكاش غير كافٍ أو الصافي سالب؛ يجب تصحيح توزيع الصرف قبل الاعتماد':''].filter(Boolean).join('؛ '),
