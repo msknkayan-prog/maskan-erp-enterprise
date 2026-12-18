@@ -3470,7 +3470,7 @@ test('company overview counts explicitly non-sponsored employees by working comp
  const {dashboardActiveEmployeeIds}=await import('../lib/dashboard-payroll.mjs');
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const source=name=>{const line=ui.split('\n').find(l=>l.trimStart().startsWith('const '+name+'='));assert.ok(line,name);return line;};
- const calculate=(rows,company='')=>runInNewContext(['allDashboardEmployees','dashboardWorkCompany','dashboardActiveIds','isActive','companyStats'].map(source).join('\n')+'\ncompanyStats', {rows,company,scoped:rows,companies:['Company A','Company B'],dashboardActiveEmployeeIds,iqamaDay:'2026-12-18',canonicalCompany:s=>String(s||'').trim()});
+ const calculate=(rows,company='')=>runInNewContext(['dashboardActiveIds','allDashboardEmployees','dashboardWorkCompany','isActive','companyStats'].map(source).join('\n')+'\ncompanyStats', {rows,company,scoped:rows,companies:['Company A','Company B'],dashboardActiveEmployeeIds,iqamaDay:'2026-12-18',canonicalCompany:s=>String(s||'').trim()});
  const employee=(id,company,working_company,sponsorship,extra={},visible=true)=>({id,module:'employees',company,in_manager_register:visible,data:{working_company,sponsorship,employment_status:'active',...extra}});
  const rows=[
   employee('1','Company A','Company B','no',{sponsor_company:'Company A',salary:1250.55}),
@@ -3486,16 +3486,16 @@ test('company overview counts explicitly non-sponsored employees by working comp
  const stats=calculate(rows);
  const a=stats.find(x=>x.name==='Company A'),b=stats.find(x=>x.name==='Company B');
  assert.equal(a.total,3);assert.equal(a.outside,1);assert.equal(a.sponsored,1);
- assert.equal(b.total,3);assert.equal(b.outside,2);assert.equal(b.sponsored,0);assert.equal(b.active,2);
+ assert.equal(b.total,2);assert.equal(b.outside,1);assert.equal(b.sponsored,0);assert.equal(b.active,2);
  assert.equal(a.groupOutside,0);assert.equal(a.externalOutside,1);assert.equal(a.unknown,2);assert.equal(a.activeOutside,1);assert.equal(a.outsideSalaryCents,250000);
- assert.equal(b.groupOutside,1);assert.equal(b.externalOutside,1);assert.equal(b.unknown,0);assert.equal(b.activeOutside,1);assert.equal(b.outsideSalaryCents,125055);
+ assert.equal(b.groupOutside,1);assert.equal(b.externalOutside,0);assert.equal(b.unknown,0);assert.equal(b.activeOutside,1);assert.equal(b.outsideSalaryCents,125055);
  const missing=rows.map(r=>r.id==='1'?{...r,data:{...r.data,salary:undefined}}:r);
  assert.equal(calculate(missing,'Company B')[0].outsideSalaryCents,null);
  assert.equal(calculate(rows,'Company B').length,1);
- assert.equal(calculate(rows,'Company B')[0].outside,2);
+ assert.equal(calculate(rows,'Company B')[0].outside,1);
  const moved=rows.map(r=>r.id==='1'?{...r,data:{...r.data,working_company:'Company A'}}:r);
  assert.equal(calculate(moved,'Company A')[0].outside,2);
- assert.equal(calculate(moved,'Company B')[0].outside,1);
+ assert.equal(calculate(moved,'Company B')[0].outside,0);
  const summary=ui.slice(ui.indexOf('ملخص الشركات'),ui.indexOf('ملخص رواتب كل شركة'));
  for(const label of ['على الكفالة','خارج الكفالة','النشطون خارج الكفالة','أجور النشطين خارج الكفالة شهريًا','كفالة أخرى داخل المجموعة'])assert.ok(summary.includes(label),label);
  assert.ok(!summary.includes('<th>حالة كفالة غير محددة</th>'));
@@ -4382,3 +4382,5 @@ test('job title bulk management is admin-only, revision guarded and refreshes th
  assert.ok(ui.includes('إدارة ودمج المسميات الوظيفية'));
  assert.ok(ui.includes("setEmployeeFieldFilters(old=>({...old,job:''}));await refresh()"));
 });
+
+ test('executive classification center and company summary share active employee eligibility',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('const activeIds=dashboardActiveEmployeeIds(rows,today)'));assert.ok(ui.includes("r.module==='employees'&&r.in_manager_register!==false&&activeIds.has(r.id)"));assert.ok(ui.includes("r.module==='employees'&&dashboardActiveIds.has(r.id)"));assert.ok(ui.includes('الموظفون النشطون فقط'));});
