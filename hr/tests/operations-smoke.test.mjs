@@ -3473,29 +3473,36 @@ test('company overview counts explicitly non-sponsored employees by working comp
  const calculate=(rows,company='')=>runInNewContext(['allDashboardEmployees','dashboardWorkCompany','dashboardActiveIds','isActive','companyStats'].map(source).join('\n')+'\ncompanyStats', {rows,company,scoped:rows,companies:['Company A','Company B'],dashboardActiveEmployeeIds,iqamaDay:'2026-12-18',canonicalCompany:s=>String(s||'').trim()});
  const employee=(id,company,working_company,sponsorship,extra={},visible=true)=>({id,module:'employees',company,in_manager_register:visible,data:{working_company,sponsorship,employment_status:'active',...extra}});
  const rows=[
-  employee('1','Company A','Company B','no'),
+  employee('1','Company A','Company B','no',{sponsor_company:'Company A',salary:1250.55}),
   employee('2','Company A','Company B','yes'),
   employee('3','Company B','Company A','unknown'),
-  employee('4','Company B','Company A','no'),
+  employee('4','Company B','Company A','no',{sponsor_company:'External',salary:2500}),
   employee('5','Company B','Company A','no',{_archived:true}),
   employee('6','Company A','Company B','no',{_deleted:true}),
   employee('7','Company A','Company B','no',{},false),
-  employee('8','Company B','','no',{employment_status:'inactive'}),
+  employee('8','Company B','','no',{employment_status:'inactive',salary:9999}),
   employee('9','Company B','Company A',''),
  ];
  const stats=calculate(rows);
  const a=stats.find(x=>x.name==='Company A'),b=stats.find(x=>x.name==='Company B');
  assert.equal(a.total,3);assert.equal(a.outside,1);assert.equal(a.sponsored,1);
  assert.equal(b.total,3);assert.equal(b.outside,2);assert.equal(b.sponsored,0);assert.equal(b.active,2);
+ assert.equal(a.groupOutside,0);assert.equal(a.externalOutside,1);assert.equal(a.unknown,2);assert.equal(a.activeOutside,1);assert.equal(a.outsideSalaryCents,250000);
+ assert.equal(b.groupOutside,1);assert.equal(b.externalOutside,1);assert.equal(b.unknown,0);assert.equal(b.activeOutside,1);assert.equal(b.outsideSalaryCents,125055);
+ const missing=rows.map(r=>r.id==='1'?{...r,data:{...r.data,salary:undefined}}:r);
+ assert.equal(calculate(missing,'Company B')[0].outsideSalaryCents,null);
  assert.equal(calculate(rows,'Company B').length,1);
  assert.equal(calculate(rows,'Company B')[0].outside,2);
  const moved=rows.map(r=>r.id==='1'?{...r,data:{...r.data,working_company:'Company A'}}:r);
  assert.equal(calculate(moved,'Company A')[0].outside,2);
  assert.equal(calculate(moved,'Company B')[0].outside,1);
  const summary=ui.slice(ui.indexOf('ملخص الشركات'),ui.indexOf('ملخص رواتب كل شركة'));
- assert.ok(summary.includes('<th>الموظفون على الكفالة</th><th>الموظفون خارج الكفالة</th><th>النشطون</th>'));
- assert.ok(summary.includes('<td>{c.sponsored}</td><td>{c.outside}</td><td>{c.active}</td>'));
- assert.ok(summary.includes('colSpan={7}'));
+ for(const label of ['على الكفالة','خارج الكفالة','النشطون خارج الكفالة','أجور النشطين خارج الكفالة شهريًا','كفالة أخرى داخل المجموعة','حالة كفالة غير محددة'])assert.ok(summary.includes(label),label);
+ assert.ok(summary.includes('عرض كشف الموظفين خارج الكفالة'));
+ assert.ok(summary.includes('colSpan={summaryWagesAllowed?12:11}'));
+ assert.ok(summary.includes('companyTotal(key)'));
+ assert.ok(!ui.includes('<h2>ملخص الموظفين خارج الكفالة</h2>'));
+ assert.match(ui,/summaryWagesAllowed=allowed.includes\('employees'\)&&permission\(user\|\|\{\},'salary_data','view'\)/);
 });
 
 test('sync refreshes corrected return dates and stale net without replaying unchanged payroll',()=>{
