@@ -1,3 +1,5 @@
+import {normalizedJobTitle} from '../lib/job-titles.mjs';
+import {scopeIncludes} from '../lib/employee-manager-scope.mjs';
 import {isEmployeeAllocationEligible,employeeManagerAssignment,employeeAssignmentLocked,employeeRequestManager} from '../lib/employee-manager-scope.mjs';
 import {missingPaidLeavePayrollRows,syncSuspensionPayroll} from './payroll-cycle.ts';
 import {payrollAttendanceFromRecords} from '../lib/payroll-month-bridges.mjs';
@@ -232,6 +234,15 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
    const current=employee?.module==='employees'&&employee.id===d.employee_id?employee.data?.name:'';
    const employeeName=[current,historical].find(v=>typeof v==='string'&&v.trim());
    if(employeeName)r={...r,data:{...r.data,employee_name:employeeName}};
+  }
+  // Read-only salary summary for supervisors actually assigned to this manager; no global salary grant.
+  if(r.module==='employees'&&['project_manager','projects_director'].includes(u.role)&&r.in_manager_register!==false&&raw?.module==='employees'&&!d._deleted&&!d._archived&&raw.id!==u.employee_id){
+   const assignment=employeeManagerAssignment(raw,all);
+   const job=normalizedJobTitle(d.job||d.job_title);
+   if(assignment.email&&assignment.email===String(u.email||'').trim().toLowerCase()&&assignment.source!=='project'&&scopeIncludes(u.companies,assignment.company,canonicalCompany)&&/(?:^|\s)(?:مشرف|مراقب)(?:\s|$)/u.test(job)){
+    const summary=Object.fromEntries(['salary','basic','housing','transport','bank_amount','cash_amount'].filter(k=>d[k]!==null&&d[k]!==undefined&&d[k]!==''&&Number.isFinite(Number(d[k]))).map(k=>[k,Number(d[k])]));
+    r={...r,supervisor_finance_summary:summary};
+   }
   }
   const project:any=rawById.get(employee?.data?.project_id||d.project_id||parent?.data?.project_id);
   if(!project||project.module!=='projects'||project.data?._deleted||project.data?._archived||!project.data?.manager_email)return r;
