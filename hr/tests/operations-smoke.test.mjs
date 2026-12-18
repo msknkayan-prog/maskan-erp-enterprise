@@ -1046,7 +1046,7 @@ test('inactive employees do not appear in current payroll preview or draft roste
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.match(ui,/const payrollEmployees=rows\.filter\(r=>r\.module==='employees'.*eligibleForPayroll\(r,paidEmployeeIds\)/);
  assert.match(ui,/const payrollEmployeeIsActive=id=>/);
- assert.match(ui,/const visibleCyclePayroll=cyclePayroll\.filter\(r=>visibleCycleIds\.has\(r\.data\?\.batch_id\)&&cycleRowShouldShow\(r\)\)/);
+ assert.match(ui,/const visibleCyclePayroll=cyclePayroll\.filter\(r=>visibleCycleIds\.has\(r\.data\?\.batch_id\)&&cycleRowIncluded\(r\)\)/);
  assert.match(ui,/const cycleRowShouldShow=row=>\{[^\n]*\(batch\?\.status==='paid'\|\|payrollEmployeeIsActive\(row\.data\?\.employee_id\)\)/);
  assert.match(ui,/const payrollManagedRows=payrollManagedBatch\?cyclePayroll\.filter\(row=>row\.data\.batch_id===payrollManagedBatch\.id&&cycleRowShouldShow\(row\)&&\(user\?\.role!=='project_manager'\|\|row\.assigned_for_review===true\)\):\[\];/);
  assert.match(ui,/inCount\.every\(r=>\(b\.status==='paid'\|\|payrollEmployeeIsActive\(r\.data\.employee_id\)\)&&/);
@@ -4388,3 +4388,5 @@ test('job title bulk management is admin-only, revision guarded and refreshes th
 test('saved staff allocations expose individual unassignment without transferring project ownership',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('إلغاء تخصيص الموظف'));assert.ok(ui.includes("saveManagerSetupTransfer(e,'__unassigned__')"));});
 
 test('background refresh is throttled and authorized signature can be renewed from print preview',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');const ops=readFileSync(new URL('../app/operations.tsx',import.meta.url),'utf8');assert.ok(ui.includes('Date.now()-lastCalendarSync.current>=60000'));assert.ok(ui.includes('Date.now()-lastMemberSync.current>=60000'));assert.ok(ui.includes('signatureControl={module===\'work_suspensions\''));assert.ok(ops.includes('onSaved?.()'));});
+
+test('excluded payroll rows are hidden from main register but retained for restoration',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('const visibleCyclePayroll=cyclePayroll.filter(r=>visibleCycleIds.has(r.data?.batch_id)&&cycleRowIncluded(r));'));assert.ok(ui.includes('const payrollManagedRows=payrollManagedBatch?cyclePayroll.filter'));assert.ok(ui.includes('!row.data?.excluded'));});
