@@ -232,7 +232,8 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
   return {...r,current_project_manager_name:managerLabel(project.data.manager_email)||directory?.data?.name||project.data.manager_name||''};
  });
  const hasDelegation=u.role!=='admin'&&u.userId&&Boolean(await db.prepare("SELECT 1 FROM gm_delegations WHERE deputy_id=?::uuid AND revoked_at IS NULL AND ends_on>=?::date LIMIT 1").bind(u.userId,saudiDate()).first());
-return json({user:{has_gm_delegation:!!hasDelegation,name:u.username||u.displayName,email:u.email,role:u.role,employee_id:u.employee_id,companies:u.companies,projects:u.projects,permissions:u.permissions},rows:currentRows,companies});}catch(e:any){return json({error:e.message==='401'?'يرجى تسجيل الدخول':e.message==='403'?'الحساب غير مخوّل':'تعذر قراءة البيانات'},['401','403'].includes(e.message)?Number(e.message):500);}}
+const jobClassification=permittedRead(u,'employees')?await db.prepare("SELECT data,revision FROM records WHERE id='global-job-classification-v1' AND module='job_classification_settings'").first():null;
+return json({jobClassification:jobClassification?{...JSON.parse(jobClassification.data),revision:jobClassification.revision}:{rules:[],revision:0},user:{has_gm_delegation:!!hasDelegation,name:u.username||u.displayName,email:u.email,role:u.role,employee_id:u.employee_id,companies:u.companies,projects:u.projects,permissions:u.permissions},rows:currentRows,companies});}catch(e:any){return json({error:e.message==='401'?'يرجى تسجيل الدخول':e.message==='403'?'الحساب غير مخوّل':'تعذر قراءة البيانات'},['401','403'].includes(e.message)?Number(e.message):500);}}
 
 async function pendingManagerUpdates(db:any,employees:any[],now:string,mutation:string){
  const byId=new Map(employees.map(e=>[e.record.id,e.data]));
@@ -296,6 +297,23 @@ export async function POST(req:Request){try{// Same-origin CSRF checks occur at 
 // Supabase edge routing rewrites req.url, so its origin is not the browser origin.
 // JWT, active session, and module/role permission checks remain mandatory.
 const u=operationalActor(await identity());const db=env.DB!;const raw=await req.text();if(raw.length>1000000)throw Error('الطلب كبير');const body=JSON.parse(raw);const now=new Date().toISOString();const mutation=crypto.randomUUID();
+if(body.action==='save_job_classification'){
+ if(u.role!=='admin'||!permittedWrite(u,'employees'))throw Error('403');
+ const rules=body.rules;
+ if(!Array.isArray(rules)||rules.length>1000||rules.some(r=>!r||typeof r.title!=='string'||typeof r.category!=='string'||!r.title.trim()||!r.category.trim()||r.title.length>160||r.category.length>80))throw Error('راجع التصنيفات الوظيفية');
+ const clean=rules.map(r=>({title:r.title.trim(),category:r.category.trim()}));
+ if(new Set(clean.map(r=>r.title)).size!==clean.length||new Set(clean.map(r=>r.category)).size>40)throw Error('لا يجوز تكرار المسمى في أكثر من تصنيف');
+ return await db.transaction(async()=>{
+  const id='global-job-classification-v1';
+  const old=await db.prepare("SELECT revision,data FROM records WHERE id=? AND module='job_classification_settings'").bind(id).first();
+  if(Number(body.revision)!==Number(old?.revision||0))throw Error('تغيرت التصنيفات؛ حدّث الصفحة وأعد المحاولة');
+  const data=JSON.stringify({rules:clean});
+  const command=old?db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='job_classification_settings' AND revision=?").bind(data,now,mutation,id,old.revision):db.prepare("INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation) VALUES(?,'job_classification_settings',?,?,?,'draft',1,?,?,?,?)").bind(id,companies[0],null,data,u.email,now,now,mutation);
+  const result=await db.batch([command,db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),u.email,id,'job_classification_saved',now,JSON.stringify({count:clean.length}))]);
+  if(result.some(r=>r?.meta?.changes!==1))throw Error('تعذر حفظ التصنيفات؛ حدّث الصفحة');
+  return json({ok:true,revision:Number(old?.revision||0)+1});
+ });
+}
 if(body.action==='merge_job_titles'){
  if(u.role!=='admin'||!permittedWrite(u,'employees'))throw Error('403');
  const source=Array.isArray(body.sources)?body.sources:[];
