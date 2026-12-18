@@ -1245,7 +1245,10 @@ const registerProjects=rows.filter(r=>r.module==='projects'&&!r.data?._deleted&&
 const managerProjectDirectory=organizationDirectory(rows,scoped.filter(r=>r.module==='employees'),registerProjects);
 const projectFilterChoices=registerProjects.filter(r=>(!employeeFieldFilters.project_manager_filter||managerProjectDirectory.some(m=>m.key===employeeFieldFilters.project_manager_filter&&m.projects.some(p=>p.id===r.id)))).sort((a,b)=>String(a.data?.name||'').localeCompare(String(b.data?.name||''),'ar'));
 const activeEmployeeFilters=Object.entries(employeeFieldFilters).filter(([key,value])=>value&&(['project_manager_filter','project_filter'].includes(key)||availableEmployeeFields.some(f=>f.key===key)));
+const employeeStatusLabel=r=>{const raw=String(employeeRegisterValue(r,'employment_status',rows)||'').trim();return enumOptions.employment.find(([value])=>value===raw)?.[1]||raw||'غير محددة';};
+const employeeStatusChoices=[...new Set([...enumOptions.employment.map(([,label])=>label),...scoped.filter(r=>r.module==='employees'&&Boolean(r.data?._archived)===showArchivedEmployees).map(employeeStatusLabel)])];
 const employeeFilterMatch=(r)=>activeEmployeeFilters.every(([key,expected])=>{
+ if(key==='employment_status')return employeeStatusLabel(r)===expected;
  if(key==='project_manager_filter')return matchingManager(r,rows,expected);
  if(key==='project_filter')return employeeHasProject(r.data,expected);
  if(key==='job')return normalizedJobTitle(r.data?.job||r.data?.job_title)===expected;
@@ -2257,6 +2260,7 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
  {user?.role==='admin'&&permittedWrite(user||{},'employees')&&<button type="button" onClick={()=>setClassificationOpen(true)}>مركز التصنيفات الوظيفية</button>}
  {jobManagementOpen&&user?.role==='admin'&&<JobTitleManagement rows={rows} company={company} onClose={()=>setJobManagementOpen(false)} onSave={async payload=>{const result=await post(payload);setEmployeeFieldFilters(old=>({...old,job:''}));await refresh();notify('تم تحديث المسمى الوظيفي لعدد '+result.changed+' موظف')}}/>}
  <label style={{display:'flex',alignItems:'center',gap:5,fontSize:12}}>المسمى الوظيفي<select aria-label="فلتر المسمى الوظيفي" value={employeeFieldFilters.job||''} onChange={e=>setEmployeeFieldFilters(old=>({...old,job:e.target.value}))}><option value="">جميع المسميات</option>{jobTitleChoices(rows).map(v=><option key={v} value={v}>{v}</option>)}</select></label>
+ <label style={{display:'flex',alignItems:'center',gap:5,fontSize:12}}>حالة الموظف<select aria-label="فلتر حالة الموظف" value={employeeFieldFilters.employment_status||''} onChange={e=>setEmployeeFieldFilters(old=>({...old,employment_status:e.target.value}))} style={{minWidth:145,maxWidth:220,padding:'6px 8px'}}><option value="">جميع الحالات</option>{employeeStatusChoices.map(v=><option key={v} value={v}>{v}</option>)}</select></label>
  <label style={{display:'flex',alignItems:'center',gap:5,fontSize:12}}>حالة الكفالة<select aria-label="فلتر حالة الكفالة" value={employeeFieldFilters.sponsorship||''} onChange={e=>setEmployeeFieldFilters(old=>({...old,sponsorship:e.target.value}))} style={{minWidth:145,maxWidth:220,padding:'6px 8px'}}><option value="">جميع الحالات</option><option value="على الكفالة">على الكفالة</option><option value="خارج الكفالة">خارج الكفالة</option><option value="غير محددة">غير محددة</option></select></label>
  <button type="button" onClick={()=>setEmployeeFilterOpen(true)}><Search size={16}/> فلاتر تفصيلية لكل حقل {activeEmployeeFilters.length?'('+activeEmployeeFilters.length+')':''}</button>
  {activeEmployeeFilters.length>0&&<button type="button" onClick={()=>setEmployeeFieldFilters({})}>مسح جميع الفلاتر</button>}
