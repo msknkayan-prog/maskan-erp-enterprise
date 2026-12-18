@@ -18,8 +18,10 @@ import {returnPeriodAttendance,salaryAbsenceDeduction,payrollMonthDays} from '..
 import {Bell,LayoutDashboard,Users,Building2,FileText,Wallet,ShoppingCart,CalendarDays,TriangleAlert,ChartNoAxesCombined,Search,Plus,ArrowUpLeft,Cloud,ChevronLeft,Download,Upload,X,Check,ShieldCheck,LogOut,RefreshCw,ArrowRight,MapPin} from 'lucide-react';
 import {companies,canonicalCompany,companyDisplayName,modules,states,annualLeave,leaveAccrualAsOf,leaveEntitlement,leaveBalanceCharge,nextContractExpiry,canRead,canWrite,workflow,enumOptions,relationModules,operationalModules,saudiDate,fixedLeaveDays,leaveEndDate,leaveNextDate,leaveCalendarDays,leaveChargedDays,permission,permissionChoice,permittedRead,permittedWrite,isRequestStageActor,isRequestFinanceActor,requestApprovalOwners} from '../lib/modules.mjs';
 import {Migration,Attachments,CompanyStampUpload,ApprovalSignatureUpload,RecordPrintControls,RecordPaper,RecordHistory} from './operations';
-import ClientFinance from './client-finance';
-import GeneralDelegation from './general-delegation';
+import dynamic from 'next/dynamic';
+const sectionLoading=()=> <p role="status" aria-live="polite">جارٍ تحميل النافذة…</p>;
+const ClientFinance=dynamic(()=>import('./client-finance'),{loading:sectionLoading});
+const GeneralDelegation=dynamic(()=>import('./general-delegation'),{loading:sectionLoading});
 import PerformanceReviews,{ReviewPermissions} from './performance-reviews';
 import {reviewRoles} from '../lib/performance-review.mjs';
 import DashboardFollowUp from './dashboard-follow-up';
@@ -40,6 +42,7 @@ const payrollWholeMoney=n=>(Math.round(Number(n||0)*100)/100).toLocaleString('ar
 // Build metadata reflects the actually deployed commit; no manually maintained V counter.
 import {groupedProjectOptions as groupApprovedProjects,employeeProjectChoices,unifiedProjectCode,summarizeUnifiedCosts} from '../lib/project-groups.mjs';
 import {releaseVersion} from '../lib/release-version.mjs';
+import {retainUnchangedProjection,firstById} from '../lib/workspace-performance.mjs';
 const buildVersion=releaseVersion;
 const buildCommit=(process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA||'').slice(0,8);
 const payrollSearchNormalize=value=>String(value??'').normalize('NFKC').toLocaleLowerCase('ar').replace(/[\u064b-\u065f\u0670]/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632)).replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)).replace(/[^\p{L}\p{N}]+/gu,' ').trim();
@@ -577,6 +580,7 @@ function ManagerRegistration({rows,members,initialCompany,busy,onClose,onRegiste
 function ERPContent(){
 const [askComment,commentDialog]=useCommentPrompt();
 const [jobManagementOpen,setJobManagementOpen]=useState(false);
+ const [employeeReportsOpened,setEmployeeReportsOpened]=useState(false);
 const [classificationOpen,setClassificationOpen]=useState(false),[jobClassification,setJobClassification]=useState({rules:[],revision:0});
 const [payrollShare,setPayrollShare]=useState(null),[payrollSharePhone,setPayrollSharePhone]=useState('');
 const payrollDeepLinkHandled=useRef(false);
@@ -594,7 +598,8 @@ const [repairRequest,setRepairRequest]=useState(null);
 const advanceTableScrollRef=useRef(null);
 const [advanceManager,setAdvanceManager]=useState(null),[openingForm,setOpeningForm]=useState(null);
 const [schedulePanel,setSchedulePanel]=useState(null);
-const scopeEmployees=useMemo(()=>projectEmployeeIndex(module==='members'?rows:[],members),[module,rows,members]);
+const employeeById=useMemo(()=>firstById(rows,'employees'),[rows]);
+ const scopeEmployees=useMemo(()=>projectEmployeeIndex(module==='members'?rows:[],members),[module,rows,members]);
 const employeeManagerOptions=useMemo(()=>Object.fromEntries(companies.map(c=>[c,employeeDirectManagerOptions(rows,members,c)])),[rows,members]);
 const notify=t=>{setToast(t);setTimeout(()=>setToast(''),4500)};
 const refreshGeneration=useRef(0),lastBackgroundRefresh=useRef(0);
@@ -656,7 +661,7 @@ async function refresh(background=false){
   }
   if(generation!==refreshGeneration.current||(background&&syncPaused.current))return;
   if(!payrollDeepLinkHandled.current){payrollDeepLinkHandled.current=true;const batchId=new URLSearchParams(window.location.search).get('payroll_batch');if(batchId){const batch=d.rows.find(r=>r.module==='payroll_batches'&&r.id===batchId&&['finance_review','finance_approved','paid'].includes(r.status)&&!r.data?._deleted&&!r.data?._archived);if(batch&&permittedRead(d.user,'payroll')&&permittedRead(d.user,'payroll_batches')&&permission(d.user,'salary_data','view')){setPayrollMonth(batch.data.month);setPayrollCompany(batch.company);setCompany(batch.company);setPayrollStage('__all__');setPayrollManageBatchId(batch.id);setModule('payroll');}else notify('المسير غير متاح ضمن صلاحيات حسابك أو لم يعد معتمدًا');}}
-  setRows(d.rows);setUser(d.user);setJobClassification(d.jobClassification||{rules:[],revision:0});setLastSync(new Date().toISOString());setSyncWarning(payrollSyncFailed);return d.rows;
+  setRows(previous=>retainUnchangedProjection(previous,d.rows));setUser(previous=>retainUnchangedProjection(previous,d.user));setJobClassification(previous=>retainUnchangedProjection(previous,d.jobClassification||{rules:[],revision:0}));setLastSync(new Date().toISOString());setSyncWarning(payrollSyncFailed);return d.rows;
  }catch(e){if(generation===refreshGeneration.current){if(background)setSyncWarning(true);else setError(e.message)}}
  finally{if(background)syncBusy.current=false;else{foregroundBusy.current=false;if(generation===refreshGeneration.current)setLoading(false)}}
 }
@@ -1236,13 +1241,13 @@ function employeeProbationDays(start,end){
 }
 const managerEmployeeCompany=r=>user?.role==='project_manager'&&['leave','advances','resignations','returns','warnings'].includes(r.module)&&permissionMap(user.permissions).department_request_submission?
  canonicalCompany(rows.find(e=>e.module==='employees'&&e.id===r.data?.employee_id)?.data?.working_company||r.company):r.module==='employees'&&['project_manager','projects_director'].includes(user?.role)?canonicalCompany(r.data?.working_company||r.company):canonicalCompany(r.company);
-let scoped=rows.filter(r=>r.in_manager_register!==false&&(!company||managerEmployeeCompany(r)===canonicalCompany(company))),spec=modules[module];
+let scoped=useMemo(()=>rows.filter(r=>r.in_manager_register!==false&&(!company||managerEmployeeCompany(r)===canonicalCompany(company))),[rows,company,user]),spec=modules[module];
 const searchWords=normalizeSearch(search).split(' ').filter(Boolean);
 const employeeFilterFields=[{key:'company',label:'الشركة'},...employeeRegisterFields.filter(f=>f.key!=='project_manager_name'),...(modules.employees.fields||[]).filter(f=>['iqama_expiry','health_insurance_expiry','contract_expiry','notes'].includes(f.key))];
 const availableEmployeeFields=employeeFilterFields.filter(f=>f.key==='company'||!['project_manager','projects_director'].includes(user?.role)||['name','code','sponsorship','job','department','project_id','employment_status','iqama_expiry','health_insurance_expiry'].includes(f.key));
-const employeeProjectIds=new Set(scoped.filter(r=>r.module==='employees').flatMap(r=>[r.data.project_id,...(Array.isArray(r.data.cost_allocations)?r.data.cost_allocations.map(p=>p?.project_id):[])]));
-const registerProjects=rows.filter(r=>r.module==='projects'&&!r.data?._deleted&&(!company||r.company===company||employeeProjectIds.has(r.id)));
-const managerProjectDirectory=organizationDirectory(rows,scoped.filter(r=>r.module==='employees'),registerProjects);
+const employeeProjectIds=useMemo(()=>new Set(scoped.filter(r=>r.module==='employees').flatMap(r=>[r.data.project_id,...(Array.isArray(r.data.cost_allocations)?r.data.cost_allocations.map(p=>p?.project_id):[])])),[scoped]);
+const registerProjects=useMemo(()=>rows.filter(r=>r.module==='projects'&&!r.data?._deleted&&(!company||r.company===company||employeeProjectIds.has(r.id))),[rows,company,employeeProjectIds]);
+const managerProjectDirectory=useMemo(()=>organizationDirectory(rows,scoped.filter(r=>r.module==='employees'),registerProjects),[rows,scoped,registerProjects]);
 const projectFilterChoices=registerProjects.filter(r=>(!employeeFieldFilters.project_manager_filter||managerProjectDirectory.some(m=>m.key===employeeFieldFilters.project_manager_filter&&m.projects.some(p=>p.id===r.id)))).sort((a,b)=>String(a.data?.name||'').localeCompare(String(b.data?.name||''),'ar'));
 const activeEmployeeFilters=Object.entries(employeeFieldFilters).filter(([key,value])=>value&&(['project_manager_filter','project_filter'].includes(key)||availableEmployeeFields.some(f=>f.key===key)));
 const employeeStatusLabel=r=>{const raw=String(employeeRegisterValue(r,'employment_status',rows)||'').trim();return enumOptions.employment.find(([value])=>value===raw)?.[1]||raw||'غير محددة';};
@@ -1404,7 +1409,7 @@ const projectRegisterFields=module==='projects'?projectRegisterBaseFields.filter
 const tableFields=module==='employees'?[...employeeRegisterFields.filter(f=>f.key!=='project_manager_name'),...spec.fields.filter(f=>['iqama_expiry','health_insurance_expiry','contract_expiry','notes'].includes(f.key))].filter(f=>!['project_manager','projects_director'].includes(user?.role)||['name','code','job','department','project_id','employment_status','iqama_expiry','health_insurance_expiry'].includes(f.key)):module==='office_rents'?projectRegisterFields.filter(f=>['name','contract_no','lessor','start','end','due_date','annual_amount','paid_amount','remaining_amount','payment_date'].includes(f.key)):projectRegisterFields.slice(0,module==='projects'?11:7);
 // Payroll previews use the imported employee source of truth. A preview is not a paid or approved payroll.
 const payrollCompanies=[...new Set(rows.filter(r=>r.module==='payroll_batches'||r.module==='employees'&&r.in_manager_register!==false).map(r=>canonicalCompany(r.module==='employees'?r.data.working_company:'')||canonicalCompany(r.company)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ar'));
-const paidEmployeeIds=new Set(approvedPaidLeaves(rows,payrollMonth).map(r=>r.data.employee_id));
+const paidEmployeeIds=useMemo(()=>new Set(approvedPaidLeaves(rows,payrollMonth).map(r=>r.data.employee_id)),[rows,payrollMonth]);
 const payrollEmployees=rows.filter(r=>r.module==='employees'&&r.in_manager_register!==false&&(payrollCompany==='__all__'||canonicalCompany(r.data?.working_company||r.company)===payrollCompany)&&eligibleForPayroll(r,paidEmployeeIds));
 const payrollNumber=(...values)=>{const item=values.find(v=>v!==undefined&&v!==null&&String(v).trim()!=='');const n=Number(item??0);return Number.isFinite(n)?n:0};
 const payrollEntries=payrollEmployees.map(emp=>{
@@ -1460,18 +1465,18 @@ function exportPayrollPreview(){
 }
 const payrollSyncVersion=useMemo(()=>rows.filter(r=>['employees','payroll','payroll_batches'].includes(r.module)).map(r=>r.id+'@'+(r.revision??r.updated_at)).join('|'),[rows]);
 const ksaMonth=new Date(Date.now()+3*3600000).toISOString().slice(0,7);
-const cycleBatches=rows.filter(r=>r.module==='payroll_batches'&&r.data?.month===payrollMonth&&(payrollCompany==='__all__'||r.company===payrollCompany)).sort((a,b)=>a.company.localeCompare(b.company,'ar'));
+const cycleBatches=useMemo(()=>rows.filter(r=>r.module==='payroll_batches'&&r.data?.month===payrollMonth&&(payrollCompany==='__all__'||r.company===payrollCompany)).sort((a,b)=>a.company.localeCompare(b.company,'ar')),[rows,payrollMonth,payrollCompany]);
 const visibleCycleBatches=cycleBatches.filter(b=>payrollStage==='__all__'||b.status===payrollStage);
 const visibleCycleIds=new Set(visibleCycleBatches.map(b=>b.id));
-const cycleBatchIds=new Set(cycleBatches.map(r=>r.id));
-const cyclePayroll=rows.filter(r=>r.module==='payroll'&&(user?.role!=='project_manager'||r.assigned_for_review===true)&&cycleBatchIds.has(r.data?.batch_id)).sort((a,b)=>a.company.localeCompare(b.company,'ar')||String(a.data?.employee_name||'').localeCompare(String(b.data?.employee_name||''),'ar'));
-const payrollEmployeeIsActive=id=>eligibleForPayroll(rows.find(e=>e.module==='employees'&&e.id===id),paidEmployeeIds);
+const cycleBatchIds=useMemo(()=>new Set(cycleBatches.map(r=>r.id)),[cycleBatches]);
+const cyclePayroll=useMemo(()=>rows.filter(r=>r.module==='payroll'&&(user?.role!=='project_manager'||r.assigned_for_review===true)&&cycleBatchIds.has(r.data?.batch_id)).sort((a,b)=>a.company.localeCompare(b.company,'ar')||String(a.data?.employee_name||'').localeCompare(String(b.data?.employee_name||''),'ar')),[rows,user?.role,cycleBatchIds]);
+const payrollEmployeeIsActive=id=>eligibleForPayroll(employeeById.get(id),paidEmployeeIds);
 const cycleRowShouldShow=row=>{const batch=cycleBatches.find(b=>b.id===row.data?.batch_id);return !row.data?._deleted&&(batch?.status==='draft'||!row.data?.excluded)&&(batch?.status==='paid'||payrollEmployeeIsActive(row.data?.employee_id))};
 const cycleRowIncluded=row=>!row.data?.excluded&&!row.data?._deleted&&cycleRowShouldShow(row);
 const visibleCyclePayroll=cyclePayroll.filter(r=>visibleCycleIds.has(r.data?.batch_id)&&cycleRowIncluded(r));
 const cycleBatchFor=row=>cycleBatches.find(b=>b.id===row.data?.batch_id);
 const registerAmounts=row=>payrollRegisterAmounts(row,cycleBatchFor(row));
-const registerIdentity=row=>payrollRegisterIdentity(row,cycleBatchFor(row),rows.find(e=>e.module==='employees'&&e.id===row.data?.employee_id));
+const registerIdentity=row=>payrollRegisterIdentity(row,cycleBatchFor(row),employeeById.get(row.data?.employee_id));
 const registerPaymentState=row=>{const a=registerAmounts(row);return a.excluded?'مستبعد':a.paid?(row.data.individual_payment?'تم الصرف فرديًا':'تم الصرف'):'لم يصرف';};
 const cycleIndividualSent=row=>Boolean(row.data?.individual_finance_sent_at)&&Number(row.data.individual_finance_revision)===Number(row.revision);
 const cycleIndividualOpen=row=>['draft','manager_review','projects_review'].includes(cycleBatchFor(row)?.status);
@@ -2240,7 +2245,7 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
  {allowed.includes('payroll')&&<section className="panel" style={{padding:18,border:'1px solid #e3d7bc',borderRadius:13}}>
  <div className="panel-head"><div><h2>ملخص رواتب كل شركة</h2><small>حسب شركة المسير، للموظفين النشطين فقط · السجلات التاريخية المصروفة محفوظة في المسير</small></div><label>شهر الرواتب <select value={summaryMonth} onChange={e=>setPayrollMonth(e.target.value)}>{(dashboardPayrollMonths.length?dashboardPayrollMonths:[currentPeriod]).map(m=><option key={m} value={m}>{m}</option>)}</select></label></div>
  <div style={{overflowX:'auto'}}><table><thead><tr><th>الشركة</th><th>عدد الموظفين</th><th>إجمالي الرواتب</th><th>الإضافي</th><th>الخصومات</th><th>الصافي</th><th>التحويل البنكي</th><th>الكاش</th><th>المصروف</th><th>غير المصروف</th><th>الحالة</th></tr></thead><tbody>{companyPayrollStats.map(x=><tr key={x.name}><td><button type="button" onClick={()=>{setPayrollMonth(summaryMonth);setPayrollCompany(x.name);setModule('payroll')}}>{companyDisplayName(x.name)}</button></td>{companyPayrollColumns(x.list,x.paid).map((value,index)=><td key={index}>{value}</td>)}<td>{x.status}</td></tr>)}{!companyPayrollStats.length&&<tr><td colSpan={11}>لا توجد مسيرات للشهر المختار</td></tr>}</tbody><tfoot><tr style={{background:'#f8f3e7',color:'#795b21',fontWeight:700,borderTop:'2px solid #c9ae72'}}><th scope="row">الإجمالي</th>{companyPayrollColumns(companyPayrollAllRows,companyPayrollPaidRows).map((value,index)=><td key={index}>{value}</td>)}<td>—</td></tr></tfoot></table></div><p>إجمالي صافي مسيرات النشطين: <b>{payrollWholeMoney(payrollSum(summaryPayroll,'net'))} ر.س</b></p></section>}
- {permittedRead(user||{},'employees')&&<details className="panel" style={{padding:15}}><summary style={{cursor:'pointer',fontWeight:700}}>كشوف الموظفين والفلاتر التفصيلية — فتح عند الحاجة</summary><div style={{marginTop:12}}><EmployeeReportsDashboard rows={rows} user={user} company={company} loading={loading} onRefresh={refresh} onOpenEmployees={()=>setModule('employees')}/></div></details>}
+ {permittedRead(user||{},'employees')&&<details className="panel" style={{padding:15}} onToggle={e=>{if(e.currentTarget.open)setEmployeeReportsOpened(true)}}><summary style={{cursor:'pointer',fontWeight:700}}>كشوف الموظفين والفلاتر التفصيلية — فتح عند الحاجة</summary>{employeeReportsOpened&&<div style={{marginTop:12}}><EmployeeReportsDashboard rows={rows} user={user} company={company} loading={loading} onRefresh={refresh} onOpenEmployees={()=>setModule('employees')}/></div>}</details>}
  {user?.role==='admin'&&<details className="panel" style={{padding:15}}><summary style={{cursor:'pointer',fontWeight:700}}>الفحص التشغيلي وترابط البيانات — أدوات الإدارة</summary><button type="button" disabled={integrityBusy} onClick={scanIntegrity} style={{marginTop:10}}>{integrityBusy?'جارٍ الفحص…':'فحص الترابط الآن'}</button>{integrityReport&&<div><p>نتيجة الفحص: {integrityReport.issue_count} ملاحظة · {integrityReport.counts?.employees||0} موظف · {integrityReport.counts?.requests||0} طلب</p>{integrityReport.issues?.length>0&&<div style={{maxHeight:230,overflowY:'auto'}}><table><thead><tr><th>الشركة</th><th>النافذة</th><th>الملاحظة</th></tr></thead><tbody>{integrityReport.issues.slice(0,60).map((issue,i)=><tr key={issue.record_id+'-'+i}><td>{issue.company}</td><td>{modules[issue.module]?.label||issue.module}</td><td>{issue.message}</td></tr>)}</tbody></table></div>}</div>}</details>}
  <small style={{color:'#76847c'}}>المؤشرات للعرض فقط؛ لا تُعد الموافقات أو أرصدة السلف إثباتًا للتحويل البنكي.</small>
  </div>;
