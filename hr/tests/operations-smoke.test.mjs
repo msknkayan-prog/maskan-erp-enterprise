@@ -4311,3 +4311,25 @@ test('known linked HR manager appears in the allocation tools and preserves HR r
  assert.match(block,/UPDATE members SET projects=\? WHERE lower\(email\)=\? AND role='hr' AND is_active=true/);
  assert.doesNotMatch(block,/SET role=|permissions=|username=|companies=|employee_id=|contact_email=/);
 });
+
+test('executive dashboard only aggregates current active employees, not payroll eligibility or historical payments',async()=>{
+ const {dashboardActiveEmployeeIds,dashboardActivePayrollRows}=await import('../lib/dashboard-payroll.mjs');
+ const day='2026-12-18',month='2026-12';
+ const employee=(id,status,extra={},rowExtra={})=>({id,module:'employees',data:{employment_status:status,...extra},...rowExtra});
+ const batch={id:'b',module:'payroll_batches',status:'paid',data:{month}};
+ const pay=(id,extra={})=>({id:'pay-'+id,module:'payroll',data:{employee_id:id,batch_id:'b',month,salary:1000,net:900,...extra}});
+ const staff=[employee('active','active'),employee('arabic','نشط'),employee('inactive','inactive'),employee('leave','on_leave'),employee('terminated','terminated'),employee('suspended','active'),employee('returned','active'),employee('future','active'),employee('archived','active',{_archived:true}),employee('deleted','active',{_deleted:true}),employee('excluded','active',{excluded:true}),employee('row-excluded','active'),employee('scope','active',{}, {in_manager_register:false}),employee('unknown',''),employee('restricted-suspension','active',{}, {dashboard_active:false}),employee('terminated-decision','active')];
+ const suspension=(employee_id,start_date,status='approved')=>({module:'work_suspensions',status,data:{employee_id,start_date}});
+ const all=[...staff,batch,suspension('suspended',day),suspension('returned','2026-12-01','completed'),suspension('future','2026-12-20'),{module:'terminations',status:'approved',data:{employee_id:'terminated-decision',date:day}},...staff.map(e=>pay(e.id,e.id==='row-excluded'?{excluded:true}:{})),pay('missing'),pay('active',{batch_id:'orphan'}),pay('active',{month:'2026-11'}),pay('active',{_archived:true})];
+ const active=dashboardActiveEmployeeIds(all,day);
+ assert.deepEqual([...active],['active','arabic','returned','future','row-excluded']);
+ const selected=dashboardActivePayrollRows(all,[batch],month,active);
+ assert.deepEqual(selected.map(r=>r.data.employee_id),['active','arabic','returned','future']);
+ assert.equal(selected.reduce((n,r)=>n+r.data.net,0),3600);
+ assert.equal(selected.reduce((n,r)=>n+r.data.salary,0),4000);
+ assert.equal(batch.status,'paid');
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.match(ui,/const periodPayroll=dashboardActivePayrollRows/);
+ assert.match(ui,/const summaryPayroll=dashboardActivePayrollRows/);
+ assert.match(ui,/صافي مسير الشهر – النشطون فقط/);
+});
