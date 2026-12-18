@@ -3027,7 +3027,9 @@ test('employee delegation preserves authorized supervisory and finance visibilit
    assert.equal(visible(assigned,row,records,true),true,path+' assigned manager '+row.module);
    for(const role of ['projects_director','finance','hr']){
     const supervisor={role,email:role+'@example.test',companies:JSON.stringify([co]),projects:'*'};
-    assert.equal(visible(supervisor,row,records),true,path+' scoped '+role+' '+row.module);
+    const individualRequest=['returns','terminations','warnings','leave','advances','resignations'].includes(row.module);
+    assert.equal(visible(supervisor,row,records),!(role==='projects_director'&&individualRequest),path+' scoped '+role+' '+row.module);
+    if(role==='projects_director'&&individualRequest)assert.equal(visible({...supervisor,email:assigned.email},row,records),true,path+' assigned director '+row.module);
     assert.equal(visible({...supervisor,companies:'[]'},row,records),false,path+' company isolation '+role+' '+row.module);
    }
   }
