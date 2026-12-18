@@ -3466,10 +3466,11 @@ test('job-specific reviews distinguish occupations within the same department an
 });
 
 
-test('company overview counts explicitly non-sponsored employees by working company within visible records',()=>{
+test('company overview counts explicitly non-sponsored employees by working company within visible records',async()=>{
+ const {dashboardActiveEmployeeIds}=await import('../lib/dashboard-payroll.mjs');
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const source=name=>{const line=ui.split('\n').find(l=>l.trimStart().startsWith('const '+name+'='));assert.ok(line,name);return line;};
- const calculate=(rows,company='')=>runInNewContext(['allDashboardEmployees','dashboardWorkCompany','isActive','companyStats'].map(source).join('\n')+'\ncompanyStats', {rows,company,scoped:rows,companies:['Company A','Company B'],canonicalCompany:s=>String(s||'').trim()});
+ const calculate=(rows,company='')=>runInNewContext(['allDashboardEmployees','dashboardWorkCompany','dashboardActiveIds','isActive','companyStats'].map(source).join('\n')+'\ncompanyStats', {rows,company,scoped:rows,companies:['Company A','Company B'],dashboardActiveEmployeeIds,iqamaDay:'2026-12-18',canonicalCompany:s=>String(s||'').trim()});
  const employee=(id,company,working_company,sponsorship,extra={},visible=true)=>({id,module:'employees',company,in_manager_register:visible,data:{working_company,sponsorship,employment_status:'active',...extra}});
  const rows=[
   employee('1','Company A','Company B','no'),
