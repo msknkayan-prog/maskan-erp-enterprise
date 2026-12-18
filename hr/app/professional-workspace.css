@@ -58,7 +58,7 @@
   .app .payroll-management-modal { padding:12px!important; }
   .app .payroll-management-modal > .panel-head { position:sticky; inset-block-start:-12px; z-index:20; background:white; padding-inline:8px; }
   .app .payroll-management-list { margin-block:0 12px; max-height:min(62vh,720px)!important; }
-  .app .payroll-management-list table.payroll-readable-grid { width:max(100%,1760px)!important; min-width:1760px!important; table-layout:fixed!important; }
+  .app .payroll-management-list table.payroll-readable-grid { width:max(100%,1990px)!important; min-width:1990px!important; table-layout:fixed!important; }
   .payroll-readable-grid .payroll-col-name { width:195px; }
   .payroll-readable-grid .payroll-col-id { width:64px; }
   .payroll-readable-grid .payroll-col-job { width:96px; }
@@ -75,9 +75,9 @@
   .app .payroll-management-list .payroll-readable-grid :is(th,td):first-child { position:sticky; inset-inline-start:0; z-index:4; background-clip:padding-box; box-shadow:-2px 0 3px #1e382012; }
   .app .payroll-management-list .payroll-readable-grid thead th:first-child { z-index:6; text-align:start; }
   .app .payroll-management-list .payroll-readable-grid :is(th,td):nth-child(2) { text-align:center; }
-  .app .payroll-management-list .payroll-readable-grid td:nth-child(n+7):nth-child(-n+16) { text-align:center; font-variant-numeric:tabular-nums; }
-  .app .payroll-management-list .payroll-readable-grid td:nth-child(n+8):nth-child(-n+16) { white-space:nowrap!important; }
-  .app .payroll-management-list .payroll-readable-grid td:nth-child(14) { font-weight:750; color:#1e6545; background:#eaf5ee!important; }
+  .app .payroll-management-list .payroll-readable-grid td:nth-child(n+7):nth-child(-n+17) { text-align:center; font-variant-numeric:tabular-nums; }
+  .app .payroll-management-list .payroll-readable-grid td:nth-child(n+8):nth-child(-n+17) { white-space:nowrap!important; }
+  .app .payroll-management-list .payroll-readable-grid td:is(:nth-child(14),:nth-child(15)) { font-weight:750; color:#1e6545; background:#eaf5ee!important; }
   .app .payroll-management-list .payroll-readable-grid td:nth-child(6) small { white-space:normal!important; overflow-wrap:break-word; }
   .app .payroll-management-list .payroll-readable-grid td:first-child strong { font-size:13px!important; line-height:1.45; }
   .app .payroll-management-list .payroll-readable-grid td:first-child small { margin-top:3px; color:var(--pro-muted); }
