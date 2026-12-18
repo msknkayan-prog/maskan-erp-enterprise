@@ -35,6 +35,14 @@ export function savedManagerAllocation(records=[],email=''){
  return {ids,employeeSelections,transferProjects};
 }
 
+// A saved allocation is not a draft checkbox. Always include the current
+// persisted project/staff links, even when the operator clears new selections.
+export function includeSavedManagerAllocation(draft,saved){
+ const ids=[...new Set([...(saved.ids||[]),...(draft.ids||[])])];
+ const selections=Object.fromEntries(ids.map(id=>[id,[...new Set([...(saved.employeeSelections?.[id]||[]),...(draft.employeeSelections?.[id]||[])])]]));
+ return {...draft,ids,employeeSelections:selections};
+}
+
 // Submit only additions and explicit whole-project transfers.
 // Deselecting a checked saved item is not an implicit removal.
 export function pendingManagerAllocation(selections,saved){

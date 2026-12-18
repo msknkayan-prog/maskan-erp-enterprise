@@ -17,7 +17,7 @@ test('saved allocation markers cover other managers without changing active mana
  // Ownership of another manager is not an editable checkbox for the opened account.
  assert.equal(savedManagerAllocation([p1,p2],a).ids.includes('other'),false);
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- assert.match(ui,/checked=\{managerSetup.ids.includes\(r.id\)\}/);
+ assert.match(ui,/disabled=\{savedProject\|\|!isEligible\(r\)\|\|managerSetupBusy\} checked=\{selectedProject\}/);
  assert.match(ui,/<SavedAllocationMark label=\{'مدير المشروع: '/);
  assert.match(ui,/savedSummary.staffManagers.map\(m=><SavedAllocationMark/);
  assert.match(ui,/savedOnly:true,projectSearch:'',projectCompanyFilter:''/);
@@ -65,4 +65,21 @@ test('professional screen tables preserve the full payroll column set and indepe
  assert.match(css,/@media screen and \(max-width:760px\)/);
  assert.doesNotMatch(css,/@media print/);
  assert.match(css,/not\(\.record-paper table,\.maskan-standard-paper table,\.cf-certificate table\)/);
+});
+
+test('saved assignments are always included in the draft summary and cannot be lost by clearing selections',async()=>{
+ const {includeSavedManagerAllocation,pendingManagerAllocation}=await import('../lib/manager-assignment.mjs');
+ const saved={ids:['a','b'],employeeSelections:{a:['1','2'],b:['3']},transferProjects:[]};
+ const draft={ids:['a','c'],employeeSelections:{a:['1','4'],c:['5']},transferProjects:['c']};
+ const current=includeSavedManagerAllocation(draft,saved);
+ assert.deepEqual(current.ids,['a','b','c']);
+ assert.deepEqual(current.employeeSelections,{a:['1','2','4'],b:['3'],c:['5']});
+ assert.deepEqual(current.transferProjects,['c']);
+ assert.deepEqual(includeSavedManagerAllocation({ids:[],employeeSelections:{}},saved).employeeSelections,saved.employeeSelections);
+ const changes=pendingManagerAllocation(current.ids.map(project_id=>({project_id,mode:'staff',employees:current.employeeSelections[project_id].map(id=>({id}))})),saved);
+ assert.deepEqual(changes,[{project_id:'a',mode:'staff',employees:[{id:'4'}]},{project_id:'c',mode:'staff',employees:[{id:'5'}]}]);
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.match(ui,/includeSavedManagerAllocation\(managerSetup,savedAllocation\)/);
+ assert.match(ui,/استعادة التخصيص المحفوظ/);
+ assert.match(ui,/savedStaff.has\(e.id\)\|\|!isEligible/);
 });

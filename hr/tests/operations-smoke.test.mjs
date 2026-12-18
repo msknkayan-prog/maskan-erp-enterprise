@@ -4271,7 +4271,7 @@ test('permissions transfer uses the canonical active manager picker and the secu
 test('general project allocation wizard permits confirmed exclusive reassignment while retaining the individual transfer editor',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const wizard=ui.slice(ui.indexOf('!!employees.length&&<details open={selectedProject||undefined}'),ui.indexOf('ملخص الربط:'));
- assert.match(wizard,/disabled=\{!isEligible\(r\)\|\|managerSetupBusy\|\|saving\}/);
+ assert.match(wizard,/disabled=\{savedStaff.has\(e.id\)\|\|!isEligible\(r\)\|\|managerSetupBusy\|\|saving\}/);
  assert.match(ui,/confirmed_employee_reassignments:employeeConflicts\.map/);
  assert.match(ui,/employeeConflicts\.map\(e=>/);
  const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
