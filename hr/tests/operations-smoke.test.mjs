@@ -4410,3 +4410,15 @@ test('background refresh is throttled and authorized signature can be renewed fr
 test('excluded payroll rows are hidden from main register but retained for restoration',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('const visibleCyclePayroll=cyclePayroll.filter(r=>visibleCycleIds.has(r.data?.batch_id)&&cycleRowIncluded(r));'));assert.ok(ui.includes('const payrollManagedRows=payrollManagedBatch?cyclePayroll.filter'));assert.ok(ui.includes('!row.data?.excluded'));});
 
 test('employee status toolbar filters by exact status rather than substring',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('aria-label="فلتر حالة الموظف"'));const line=ui.split('\n').find(l=>l.startsWith('const employeeStatusLabel='));const label=new Function('employeeRegisterValue','rows','enumOptions',line+'return employeeStatusLabel;')((r)=>r.data.employment_status,[],{employment:[['active','نشط'],['inactive','غير نشط']]});assert.equal(label({data:{employment_status:'active'}}),'نشط');assert.equal(label({data:{employment_status:'inactive'}}),'غير نشط');assert.ok(ui.includes("if(key==='employment_status')return employeeStatusLabel(r)===expected;"));});
+
+
+test('request register preserves the verified historical employee name when current company scope excludes employee',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const source=ui.slice(ui.indexOf('const requestEmployeeName='),ui.indexOf('const registerDisplay='));
+ const resolve=rows=>new Function('rows',source+'return requestEmployeeName;')(rows);
+ const request={data:{employee_id:'emp-1',employee_snapshot:{employee_id:'emp-1',name:'Historical employee'}}};
+ assert.equal(resolve([])(request),'Historical employee');
+ assert.equal(resolve([{id:'emp-1',module:'employees',data:{name:'Current employee'}}])(request),'Current employee');
+ assert.equal(resolve([])({data:{employee_id:'emp-2',employee_snapshot:{employee_id:'emp-1',name:'Wrong employee'}}}),'غير متاح');
+ assert.ok(ui.includes("if(f.type==='employee'&&f.key==='employee_id')return requestEmployeeName(row);"));
+});
