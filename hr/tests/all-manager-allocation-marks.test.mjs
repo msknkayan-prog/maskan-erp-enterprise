@@ -83,3 +83,19 @@ test('saved assignments are always included in the draft summary and cannot be l
  assert.match(ui,/استعادة التخصيص المحفوظ/);
  assert.match(ui,/savedStaff.has\(e.id\)\|\|!isEligible/);
 });
+
+test('employee register uses compact screen-only horizontal cells without changing permissions or print layouts',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const css=readFileSync(new URL('../app/professional-workspace.css',import.meta.url),'utf8');
+ const compact=css.slice(css.indexOf('/* Employee register: size columns'));
+ assert.match(ui,/employee-register employee-register-limited employee-register-compact/);
+ assert.match(ui,/employee-register employee-register-compact/);
+ assert.match(ui,/data-employee-field=\{module==='employees'\?f.key:undefined\}/);
+ assert.match(compact,/@media screen/);
+ assert.match(compact,/width:max-content!important; min-width:100%!important/);
+ assert.match(compact,/white-space:nowrap!important; overflow-wrap:normal!important/);
+ assert.match(compact,/\.employee-actions-horizontal \{\s*flex-wrap:nowrap!important/);
+ assert.match(compact,/\.employee-direct-manager-editing \{/);
+ assert.match(compact,/max-width:1049px/);
+ assert.doesNotMatch(compact,/@media print/);
+});
