@@ -91,7 +91,7 @@ export function RecordPrintControls({onClose}){
   <button type="button" className="primary" disabled={status!=='ready'} onClick={()=>window.print()}>طباعة / حفظ PDF</button>
   <button type="button" onClick={onClose}>رجوع</button>
   {status==='loading'&&<span role="status">جارٍ تحميل صور النموذج…</span>}
-  {status==='error'&&<><span role="alert">{error}</span><button type="button" onClick={()=>{setStatus('loading');setAttempt(value=>value+1)}}>إعادة المحاولة</button></>}
+  {status==='error'&&<><div role="alert" style={{flexBasis:'100%',width:'100%',whiteSpace:'normal',background:'#fff8e8',padding:8}}>{error}<button type="button" onClick={()=>{setStatus('loading');setAttempt(value=>value+1)}}>إعادة المحاولة</button></div></>}
  </header>
 }
 export function CompanyLetterhead({company,brand,profile,companyLogo}){
@@ -152,7 +152,7 @@ export function RecordPaper({row,spec,rows,display}){
     <div className="paper-approval-line paper-signature-line">
      <span>التوقيع</span>
      {row.module==='work_suspensions'&&row.status==='approved'&&label==='الاعتماد'&&
-      <img data-print-brand="signature" src={brandUrl('signature')} alt="توقيع الاعتماد"/>}
+      <img data-print-brand="signature" src={brandUrl('signature')} alt="توقيع الاعتماد" onError={e=>{e.currentTarget.style.visibility='hidden'}} onLoad={e=>{e.currentTarget.style.visibility='visible'}}/>}
     </div>
     <div className="paper-approval-line"><span>{label==='الاعتماد'&&row.module==='work_suspensions'?(preparedDate||''):'الختم / التاريخ'}</span></div>
    </div>)}</div>
