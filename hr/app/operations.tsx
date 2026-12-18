@@ -4,7 +4,7 @@ import {installSinglePagePrint,prepareRecordPrintImages} from '../lib/single-pag
 import {companyLogoPath,companyOfficialName} from '../lib/company-brand.mjs';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';import {CloudUpload,MapPin,LogIn,LogOut,Pause,Play,Download,FileCheck,AlertCircle} from 'lucide-react';import {unzipSync,strFromU8} from 'fflate';import {fromTables} from '../lib/migration.mjs';
 async function request(url,body,options={}){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',...options.headers},body:typeof body==='string'||body instanceof Uint8Array?body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error||'تعذر الطلب');return d}
-export function ApprovalSignatureUpload({row,notify}){
+export function ApprovalSignatureUpload({row,notify,onSaved}){
  const [busy,setBusy]=useState(false);
  async function attach(event){
   const input=event.currentTarget,file=input.files?.[0];input.value='';
@@ -16,10 +16,10 @@ export function ApprovalSignatureUpload({row,notify}){
    const data=new FormData();data.set('purpose','suspension_signature');data.set('record',row.id);data.set('revision',String(row.revision));data.set('file',file);
    const response=await fetch('/api/files',{method:'POST',body:data}),result=await response.json();
    if(!response.ok||!result.ok)throw Error(result.error||'تعذر حفظ التوقيع');
-   notify('تم حفظ توقيعك في خانة الاعتماد لهذا القرار');
+   notify('تم حفظ توقيعك في خانة الاعتماد لهذا القرار');onSaved?.();
   }catch(error){notify(error.message)}finally{setBusy(false)}
  }
- return <label className="no-print">توقيعي في خانة الاعتماد (PNG أو JPG)<input type="file" accept="image/png,image/jpeg" disabled={busy} onChange={attach}/></label>;
+ return <label className="no-print">إرفاق أو إعادة توقيع النسخة الحالية (PNG أو JPG)<input type="file" accept="image/png,image/jpeg" disabled={busy} onChange={attach}/></label>;
 }
 export function CompanyStampUpload({record,notify}){
  const [busy,setBusy]=useState(false);
@@ -68,7 +68,7 @@ for(const f of payload.fileLinks){const file=payload.manifest.files.find(x=>x.st
 setReport({records:records.length,skipped,uploaded,missing,source:payload.source});setPayload(null);setZip(null);setProgress('اكتمل النقل');notify('اكتمل النقل؛ راجع نتيجة المطابقة');refresh();onDone()}catch(e){setProgress('توقف النقل: '+e.message);notify(e.message+' — يمكنك إعادة الاستيراد دون تكرار السجلات')}finally{setBusy(false)}}
 return <><section className="panel migration-guide"><div className="panel-head"><h2>نقل بيانات Python V38 ومرفقاتها</h2><CloudUpload size={25}/></div><ol><li>نزّل الملفين أدناه وضعهما بجانب <b>maskan_hr.sqlite3</b> في مجلد المنصة الحالية.</li><li>شغّل <b>PREPARE_V38_TRANSFER.bat</b> لإنشاء حزمة نقل متسقة دون تغيير الأصل.</li><li>ارفع ملف <b>Maskan_V38_Transfer_….zip</b>، وراجع الأعداد ثم أكّد النقل.</li></ol><div className="tools"><a className="button-link" href="/PREPARE_V38_TRANSFER.py" download><Download size={16}/>أداة التجهيز Python</a><a className="button-link" href="/PREPARE_V38_TRANSFER.bat" download><Download size={16}/>مشغل Windows</a><label className="upload"><CloudUpload size={17}/>رفع حزمة نقل V38<input disabled={busy} type="file" accept=".zip" onChange={e=>read(e.target.files?.[0])}/></label></div><p>لا تُنقل كلمات المرور أو مفاتيح الجلسات. يبقى ربط مستخدمي ChatGPT وصلاحياتهم قرارًا لمدير المنصة. حزمة V38 للتحديث ليست بديلاً عن حزمة نقل قاعدة البيانات.</p></section>
 {payload&&<section className="panel"><h2>معاينة النقل</h2><div className="stats">{[['الموظفون',payload.summary.employeeCount],['السجلات',payload.records.length],['الحضور',payload.sessions.length],['المرفقات المرتبطة',payload.fileLinks.length]].map(([k,v])=><div className="stat" key={k}><span>{k}</span><strong>{v}</strong></div>)}</div><p>تُستكمل صفوف الملف الأصلي التي لم تُعدّل من قاعدة V38 الحالية؛ تبقى التعديلات السحابية محفوظة للمراجعة. تحفظ الجداول الأصلية كأرشيف خاص. تُعرض الملفات الناقصة في النتيجة.</p><button className="primary" disabled={busy} onClick={confirm}>تأكيد نقل البيانات والمرفقات</button></section>}{busy&&<section className="panel" role="status">{progress}</section>}{report&&<section className="panel"><h2>نتيجة النقل</h2><p>{report.records} سجل في المصدر · {report.skipped} سجل موجود تم تجاوزه · {report.uploaded} مرفق تم التحقق من بصمته · {report.missing} مرفق غير موجود بالحزمة.</p></section>}<section className="panel"><h2>سجل عمليات النقل ومصدر البيانات</h2><div className="table-wrap"><table><thead><tr><th>المصدر</th><th>التاريخ</th><th>تفاصيل المطابقة</th><th>الأرشيف</th></tr></thead><tbody>{imports.map(r=><tr key={r.id}><td>{r.source}</td><td>{new Date(r.at).toLocaleString('ar-SA')}</td><td>{Object.entries(JSON.parse(r.summary)).filter(([k,v])=>typeof v==='number').map(([k,v])=>({employeeCount:'الموظفون',recordTotal:'السجلات المنقولة',archiveTotal:'صفوف الأرشيف',skipped:'المتجاوز',missingCompany:'شركة تحتاج مراجعة',missingDate:'تاريخ تعيين ناقص',missingCode:'رقم وظيفي ناقص',duplicateCodes:'أرقام وظيفية مكررة'}[k]||k)+': '+v).join(' · ')}{(JSON.parse(r.summary).sourceFiles||[]).map(f=><a key={f.id} href={'/api/files?id='+encodeURIComponent(f.id)} style={{display:'block'}}>{f.name}</a>)}{JSON.parse(r.summary).notCurrentV38&&<b> — ملفات أصلية سابقة؛ ليست قاعدة V38 الحالية</b>}</td><td><a href={'/api/migration?archive='+encodeURIComponent(r.source)}>تنزيل الأرشيف</a></td></tr>)}</tbody></table></div></section></>}
-export function RecordPrintControls({onClose}){
+export function RecordPrintControls({onClose,signatureControl}){
  const toolbar=useRef(null);
  const [attempt,setAttempt]=useState(0);
  const [status,setStatus]=useState('loading');
@@ -90,6 +90,7 @@ export function RecordPrintControls({onClose}){
   <strong>معاينة الطباعة</strong>
   <button type="button" className="primary" disabled={status!=='ready'} onClick={()=>window.print()}>طباعة / حفظ PDF</button>
   <button type="button" onClick={onClose}>رجوع</button>
+  {signatureControl&&<div style={{flexBasis:'100%',width:'100%'}}>{signatureControl}</div>}
   {status==='loading'&&<span role="status">جارٍ تحميل صور النموذج…</span>}
   {status==='error'&&<><div role="alert" style={{flexBasis:'100%',width:'100%',whiteSpace:'normal',background:'#fff8e8',padding:8}}>{error}<button type="button" onClick={()=>{setStatus('loading');setAttempt(value=>value+1)}}>إعادة المحاولة</button></div></>}
  </header>
