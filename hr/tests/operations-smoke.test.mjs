@@ -1138,7 +1138,7 @@ test('request search uses indexed records and appointment fields offer searchabl
  assert.match(ui,/pendingRecordIndex\.get\(r\.data\?\.leave_id\)/);
  assert.match(ui,/module==='appointments'&&\['direct_manager','work_location','work_hours','form_status','contract_type','probation'\]/);
  assert.match(ui,/list=\{'appointment-options-'\+f\.key\}/);
- assert.match(ui,/changes\.direct_manager=project\?\.data\.manager_name\|\|d\.manager/);
+ assert.match(ui,/changes\.direct_manager=employeeRegisterValue\(employee,'manager',rows,members\)/);
 });
 
 test('each HR company document uses that company logo and never incorrectly uses the Maskan logo',async()=>{
@@ -2082,7 +2082,7 @@ test('admin integrity report is read-only and scans linked HR modules',()=>{
 test('projects register separates name, numeric code, manager, and employee cost values',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.match(ui,/projectRegisterFields as projectRegisterBaseFields,projectRegisterValue/);
- assert.match(ui,/module==='projects'\?projectRegisterValue\(r,f\.key,rows\)/);
+ assert.match(ui,/module==='projects'\?projectRegisterValue\(r,f\.key,rows,members\)/);
  assert.match(ui,/module==='employees'\?tableFields:projectRegisterFields/);
  assert.equal(projectRegisterFields.find(f=>f.key==='code').label,'رمز المشروع');
  assert.equal(projectRegisterFields.find(f=>f.key==='manager_name').label,'اسم مدير المشروع');
@@ -2793,7 +2793,7 @@ test('appointment direct manager search is populated and supports registered pen
 
 test('working company register displays the resolved label without a second enum lookup',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- assert.match(ui,/const value=employeeRegisterValue\(row,f.key,rows\);if\(f.key==='working_company'\)return value\|\|'—';/);
+ assert.match(ui,/const value=employeeRegisterValue\(row,f.key,rows,members\);if\(f.key==='working_company'\)return value\|\|'—';/);
  assert.equal(employeeRegisterValue({company:'مسكن الكيان',data:{working_company:'المعايير العصرية'}},'working_company',[]),'مؤسسة المعايير العصرية لأعمال التكييف');
 });
 
@@ -4193,7 +4193,7 @@ test('linked manager names use the employee record, both manager columns use the
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.ok(erp.includes('const canonicalManagerNames=new Map'));
  assert.ok(erp.includes('const managerName=name;'));
- assert.ok(register.includes("if(key==='project_manager_name')return employeeRegisterValue(row,'manager',rows)"));
+ assert.ok(register.includes("if(key==='project_manager_name')return employeeRegisterValue(row,'manager',rows,members)"));
  assert.ok(ui.includes('غير مرتبط بسجل موظف'));
 });
 
