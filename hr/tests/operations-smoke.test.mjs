@@ -4486,3 +4486,15 @@ test('projects director sees only assigned staff requests even when project owne
   assert.equal(check({...director,role:'admin'},leave,[emp,p,leave,dues]),true);
  }
 });
+
+
+test('employee names export includes every filtered row in display order without exporting private fields',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const source=ui.slice(ui.indexOf('function exportVisibleEmployeeNames(){'),ui.indexOf('function exportRows(){'));
+ const records=Array.from({length:16},(_,i)=>({company:'Company',data:{name:'Employee '+i,code:'00'+i,department:'Technical',job:'Engineer',salary:9000,identity:'PRIVATE'}}));
+ let captured,clicked=0;
+ const run=(list,authorized)=>new Function('module','permission','user','list','companyDisplayName','normalizedJobTitle','employeeStatusLabel','workbookBytes','document','URL','Blob','setTimeout','today','notify',source+';exportVisibleEmployeeNames();')('employees',()=>authorized,{},list,v=>v,v=>v,()=> 'Active',data=>{captured=data;return new Uint8Array()}, {createElement:()=>({click:()=>clicked++})},{createObjectURL:()=> 'blob:test',revokeObjectURL:()=>{}},class {},()=>{},'2026-12-19',()=>{});
+ run(records,true);assert.equal(captured.length,17);assert.equal(captured[1][1],'Employee 0');assert.equal(captured[16][1],'Employee 15');assert.equal(captured[1][2],'000');assert.ok(!JSON.stringify(captured).includes('PRIVATE'));assert.ok(!JSON.stringify(captured).includes('9000'));
+ run(records,false);run([],true);assert.equal(clicked,1);
+ assert.ok(ui.includes('تصدير الأسماء الظاهرة ({list.length})'));
+});
