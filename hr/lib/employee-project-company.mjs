@@ -15,3 +15,12 @@ export function allocationRequiredCompanies(projects,transferredProjectIds,emplo
  const required=[...projects.filter(p=>transferred.has(p.id)).map(p=>p.company),...employees.map(e=>e.data?.working_company||e.company)];
  return [...new Set(required.map(canonicalCompany).filter(Boolean))];
 }
+
+/** Existing inconsistent assignments may be preserved on unrelated employee edits,
+ * never created, moved to another company or redistributed by this exception. */
+export function sameEmployeeProjectAllocation(previous,registrationCompany,next,nextRegistrationCompany,allocations){
+ if(!previous||!next||!String(previous.project_id||'').trim())return false;
+ if(registrationCompany!==nextRegistrationCompany)return false;
+ const work=(data,company)=>canonicalCompany(data.working_company)||canonicalCompany(company);
+ return work(previous,registrationCompany)===work(next,nextRegistrationCompany)&&String(previous.project_id)===String(next.project_id||'')&&JSON.stringify(previous.cost_allocations??[])===JSON.stringify(allocations??[]);
+}
