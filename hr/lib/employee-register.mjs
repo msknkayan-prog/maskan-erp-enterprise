@@ -2,6 +2,7 @@ import {normalizedJobTitle} from './job-titles.mjs';
 import {unifiedProjectCode} from './project-groups.mjs';
 import {employeeProjectCompanyMatches} from './employee-project-company.mjs';
 import {employeeManagerAssignment} from './employee-manager-scope.mjs';
+import {linkedManagerEmployeeName} from './project-manager-roster.mjs';
 import {annualLeave,leaveAccrualAsOf,leaveEntitlement,leaveBalanceCharge,nextContractExpiry,serviceDuration,companyDisplayName} from './modules.mjs';
 export const employeeRegisterFields = [
  ['working_company','الشركة التي يعمل بها'],['code','الرقم الوظيفي'],['name','اسم الموظف'],['sponsorship','حالة الكفالة'],['manager','مدير المشروع (المدير المباشر)'],['project_code','رمز المشروع'],['project_manager_name','مدير المشروع (المدير المباشر)'],
@@ -36,9 +37,9 @@ export function managerDisplayLabel(account,records=[],fallback='',company='',me
  const directory=records.filter(r=>r.module==='project_managers'&&live(r)&&email&&String(r.data?.email||'').trim().toLowerCase()===email);
  const project=records.filter(r=>r.module==='projects'&&live(r)&&email&&String(r.data?.manager_email||'').trim().toLowerCase()===email);
  const unique=values=>{const names=[...new Set(values.map(label).filter(Boolean))];return names.length===1?names[0]:'';};
- return label(member?.employee_name)||label(records.find(r=>r.module==='employees'&&r.id===member?.employee_id&&live(r))?.data?.name)||unique(directory.filter(r=>r.company===company).map(r=>r.data.name))||unique(directory.map(r=>r.data.name))||label(fallback)||unique(project.map(r=>r.data.manager_name))||label(member?.username)||(email?'اسم المدير يحتاج مراجعة':'');
+ return label(records.find(r=>r.module==='employees'&&r.id===member?.employee_id&&live(r))?.data?.name)||label(member?.employee_name)||unique(directory.filter(r=>r.company===company).map(r=>r.data.name))||unique(directory.map(r=>r.data.name))||label(fallback)||unique(project.map(r=>r.data.manager_name))||label(member?.username)||(email?'اسم المدير يحتاج مراجعة':'');
 }
-export function employeeRegisterValue(row,key,rows){
+export function employeeRegisterValue(row,key,rows,members=[]){
  const data=row.data||{};
  const project=['manager','supervisor_account','project_manager_name','project_code','project_id'].includes(key)?rows.find(item=>item.id===data.project_id&&item.module==='projects'&&!item.data?._deleted&&!item.data?._archived):null;
  const service=key==='accrued_leave'?annualLeave(data.hire_date,leaveAccrualAsOf(data)):null;
@@ -50,7 +51,10 @@ export function employeeRegisterValue(row,key,rows){
   if(data._manager_assignment_excluded&&!a.email)return '';
   if(key==='supervisor_account'&&!isInternalManagerAccount(a.email))return a.email||'';
   if(a.email){
-   if(isInternalManagerAccount(a.email))return managerDisplayLabel(a.email,rows,a.source==='delegated'?'':a.source==='project'?a.project?.data?.manager_name:a.directName,a.company);
+   const member=members.find(m=>String(m.email||'').trim().toLowerCase()===a.email);
+   const linked=member&&linkedManagerEmployeeName(member,rows);
+   if(linked)return linked;
+   if(isInternalManagerAccount(a.email))return managerDisplayLabel(a.email,rows,a.source==='delegated'?'':a.source==='project'?a.project?.data?.manager_name:a.directName,a.company,members);
    const directory=rows.find(item=>item.module==='project_managers'&&!item.data?._deleted&&!item.data?._archived&&String(item.data?.email||'').trim().toLowerCase()===a.email&&item.company===a.company);
    const managed=rows.find(item=>item.module==='projects'&&!item.data?._deleted&&!item.data?._archived&&String(item.data?.manager_email||'').trim().toLowerCase()===a.email&&item.company===a.company);
    if(a.source==='delegated')return directory?.data?.name||managed?.data?.manager_name||a.email;
@@ -63,7 +67,7 @@ export function employeeRegisterValue(row,key,rows){
   const code=String(unifiedProjectCode(project)||data.project_number||data.project_code||data.extra_fields?.['رقم المشروع']||'').trim();
   return /^\d+$/.test(code)?code:'';
  }
- if(key==='project_manager_name')return employeeRegisterValue(row,'manager',rows)||'';
+ if(key==='project_manager_name')return employeeRegisterValue(row,'manager',rows,members)||'';
  if(key==='project_id'){
   const legacy=String(data.project_name||data['اسم المشروع']||'').trim();
   const primary=project?.data.name||(legacy?'غير مرتبط — '+legacy:data.project_id?'مرجع مشروع يحتاج مراجعة':'');
