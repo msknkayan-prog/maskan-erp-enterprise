@@ -4538,3 +4538,38 @@ test('internal manager account labels never leak synthetic login addresses in op
  assert.equal(managerDisplayLabel(account,[],account,'',[{email:account,username:'محمد أحمد',employee_name:'محمد أحمد محمد'}]),'محمد أحمد محمد');
  assert.equal(employee.data.supervisor_account,account);
 });
+
+test('leave administrative actions protect pending versus linked and closed requests',async()=>{
+ const {leaveAdministrativeActions,pendingLeaveStatuses}=await import('../lib/request-approval.mjs');
+ const admin={role:'admin',email:'admin@example.invalid',is_active:true};
+ const hr={role:'hr',email:'hr@example.invalid',is_active:true};
+ for(const status of pendingLeaveStatuses){
+  const row={module:'leave',status,data:{}};
+  assert.equal(leaveAdministrativeActions(admin,row).approveAll,status!=='returned');
+  assert.equal(leaveAdministrativeActions(hr,row).approveAll,false);
+  for(const user of [admin,hr]){
+   assert.equal(leaveAdministrativeActions(user,row).reject,true);
+   assert.equal(leaveAdministrativeActions(user,row).remove,true);
+   assert.equal(leaveAdministrativeActions({...user,is_active:false},row).reject,false);
+   assert.equal(leaveAdministrativeActions(user,{...row,data:{payment_reference:'PAID'}}).reject,false);
+   assert.equal(leaveAdministrativeActions(user,{...row,data:{return_record_id:'RETURN'}}).remove,false);
+  }
+  assert.equal(leaveAdministrativeActions({...hr,permissions:{'leave:approve':false}},row).reject,false);
+  assert.equal(leaveAdministrativeActions({...hr,permissions:{'leave:delete':false}},row).remove,false);
+  assert.equal(leaveAdministrativeActions({...hr,permissions:{'leave:view':false}},row).remove,false);
+  assert.equal(leaveAdministrativeActions({role:'finance'},row).reject,false);
+  assert.equal(leaveAdministrativeActions({role:'project_manager'},row).remove,false);
+ }
+ for(const status of ['approved','paid','rejected','cancelled','completed'])assert.equal(leaveAdministrativeActions(hr,{module:'leave',status,data:{}}).reject,false);
+});
+test('leave administrative controls appear on notification, inbox, register and saved modal; rejection is scoped and audited',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ assert.equal((ui.match(/\{leaveRequestActions\(r\)\}/g)||[]).length,2);
+ assert.match(ui,/leaveRequestActions\(row\)/);
+ assert.match(ui,/leaveRequestActions\(\{\.\.\.edit,module\}\)[\s\S]*?<form onSubmit=\{save\}><fieldset/);
+ assert.match(ui,/action:'reject_leave_request',module:'leave'/);
+ assert.match(backend,/if\(body.action==='reject_leave_request'\)[\s\S]*?!leaveAdministrativeActions\(u,\{\.\.\.old,data:details\}\)\.reject/);
+ assert.match(backend,/administrative_rejection:true/);
+ assert.match(backend,/reject_leave_request[\s\S]*?NOT EXISTS\(SELECT 1 FROM records child/);
+});

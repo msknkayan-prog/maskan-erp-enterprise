@@ -1,4 +1,5 @@
 import {normalizedJobTitle} from '../lib/job-titles.mjs';
+import {leaveAdministrativeActions} from '../lib/request-approval.mjs';
 import {departmentChoices} from '../lib/department-review.mjs';
 import {scopeIncludes} from '../lib/employee-manager-scope.mjs';
 import {isEmployeeAllocationEligible,employeeManagerAssignment,employeeAssignmentLocked,employeeRequestManager} from '../lib/employee-manager-scope.mjs';
@@ -1383,10 +1384,26 @@ if(body.action==='leave_dues_workflow'){
  if(!result[0]?.meta?.changes||(employeeLedgerStatement&&!result[1]?.meta?.changes))throw Error('لم يكتمل حفظ مستحقات الإجازة ورصيد الموظف؛ أعد تحديث السجلات وتحقق من مرجع الصرف');
  return json({ok:true,status:next,employee_id:decision==='pay'?employeeId:undefined,employee_ledger_updated:decision==='pay'});
 }
+if(body.action==='reject_leave_request'){
+ if(mod!=='leave'||!old)throw Error('403');
+ const details=JSON.parse(old.data||'{}');
+ if(!leaveAdministrativeActions(u,{...old,data:details}).reject)throw Error('لا يمكن رفض هذا الطلب في حالته الحالية أو خارج صلاحياتك');
+ const reason=String(body.note||'').trim();
+ if(!reason||reason.length>2000)throw Error('أدخل سبب الرفض (حتى 2000 حرف)');
+ const updated={...details,rejected_by:u.email,rejected_at:now,rejection_reason:reason};
+ const result=await db.batch([
+  db.prepare(`UPDATE records SET status='rejected',data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='leave' AND status=? AND revision=?
+   AND NOT EXISTS(SELECT 1 FROM records child WHERE child.module IN ('leave_dues','returns') AND child.data::jsonb->>'leave_id'=? AND COALESCE(child.data::jsonb->>'_deleted','false')<>'true')`).bind(JSON.stringify(updated),now,mutation,old.id,old.status,old.revision,old.id),
+  db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,old.id,'transition',now,JSON.stringify({from:old.status,to:'rejected',note:reason,administrative_rejection:true}),old.id,mutation)
+ ]);
+ if(!result[0]?.meta?.changes)throw Error('تعذر الرفض لوجود مستحقات أو مباشرة مرتبطة أو لتغير الطلب؛ حدّث السجل وراجع الارتباطات');
+ return json({ok:true});
+}
 if(body.action==='delete_leave_request'){
  if(mod!=='leave'||!old||!['admin','hr'].includes(u.role)||!permittedWrite(u,mod)||!permission(u,mod,'delete'))throw Error('403');
  const details=JSON.parse(old.data||'{}');
  if(old.status==='paid'||details.paid_at||details.payment_reference||details.actual_return||details.return_record_id)throw Error('الإجازة مرتبطة بصرف أو مباشرة مسجلة');
+ if(!leaveAdministrativeActions(u,{...old,data:details}).remove)throw Error('الحذف غير متاح في حالة هذا الطلب أو خارج صلاحياتك');
  const updated={...details,_deleted:true,_deleted_at:now,_deleted_by:u.email,_previous_status:old.status};
  const sql=`UPDATE records SET status='cancelled',data=?,revision=revision+1,updated_at=?,mutation=?
  WHERE id=? AND module='leave' AND revision=? AND status=?

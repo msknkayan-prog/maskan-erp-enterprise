@@ -1,3 +1,4 @@
+import {permittedRead,permittedWrite,permission} from './modules.mjs';
 // One status vocabulary shared by the leave and advance approval grids.
 // Drafts are not an extra approver; the project manager prepares the request.
 export const requestApprovalStages=[
@@ -45,4 +46,20 @@ export function requestStageTimestamp(row,stage){
  const tracking=row?.data?.approval_tracking;
  const event=tracking&&typeof tracking==='object'&&!Array.isArray(tracking)?tracking[stage]:null;
  return String(event?.at||(stage==='project_manager'?row?.data?.manager_submitted_at:'')||'');
+}
+
+// Administrative actions are independent of the department's ordered approval stage.
+// Rejection stops only an unfinished request; deletion remains subject to linked-record safeguards.
+export const pendingLeaveStatuses=['draft','returned','project_manager','projects_director','hr','finance'];
+export function leaveAdministrativeActions(user,row){
+ const unavailable={approveAll:false,reject:false,remove:false};
+ if(!user||user.is_active===false||!['admin','hr'].includes(user.role)||row?.module!=='leave'||row.data?._archived||row.data?._deleted||!permittedRead(user,'leave'))return unavailable;
+ const linked=!!(row.data?.paid_at||row.data?.payment_reference||row.data?.actual_return||row.data?.return_record_id);
+ const pending=pendingLeaveStatuses.includes(row.status);
+ const approve=permission(user,'leave','approve');
+ return {
+  approveAll:!linked&&user.role==='admin'&&approve&&pending&&row.status!=='returned',
+  reject:!linked&&approve&&pending,
+  remove:!linked&&!['paid','cancelled','completed'].includes(row.status)&&permittedWrite(user,'leave')&&permission(user,'leave','delete')
+ };
 }
