@@ -1,7 +1,7 @@
 import {normalizedJobTitle} from './job-titles.mjs';
 import {isFullyPaidLeave} from './paid-leave.mjs';
 import {managerPayrollScope} from './manager-payroll-scope.mjs';
-export const companies=['رياح الاعمار','مسكن الكيان','شركة البلد المتحدة','شركة احواض الطاقة','سمارت برووف','مشاريع حصن الحضارة','المعايير العصرية'];
+export const companies=['رياح الاعمار','مسكن الكيان','شركة البلد المتحدة','شركة احواض الطاقة','سمارت برووف','مشاريع حصن الحضارة','المعايير العصرية','بيت الكيان'];
 export const companyDisplayName=(value)=>value==='المعايير العصرية'?'مؤسسة المعايير العصرية لأعمال التكييف':value;
 import {canonicalCompany} from './employee-project-company.mjs';
 export {canonicalCompany};

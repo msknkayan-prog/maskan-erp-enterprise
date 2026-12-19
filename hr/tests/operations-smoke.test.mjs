@@ -211,9 +211,9 @@ test('a project with disagreeing employee supervisors is flagged rather than ass
  assert.equal(projectRegisterValue({...project,data:{...project.data,manager_name:'م مجدي محجوب'}},'manager_name',records),'م مجدي محجوب');
 });
 
-test('all seven HR companies including Modern Standards are supported',()=>{
- assert.equal(companies.length,7);
- for(const company of ['مسكن الكيان','رياح الاعمار','شركة البلد المتحدة','شركة احواض الطاقة','سمارت برووف','مشاريع حصن الحضارة','المعايير العصرية']) assert.ok(companies.includes(company));
+test('all eight HR companies including Bait Al Kayan are supported',()=>{
+ assert.equal(companies.length,8);
+ for(const company of ['مسكن الكيان','رياح الاعمار','شركة البلد المتحدة','شركة احواض الطاقة','سمارت برووف','مشاريع حصن الحضارة','المعايير العصرية','بيت الكيان']) assert.ok(companies.includes(company));
 });
 test('employee records can be corrected without fabricating a hire date',()=>{
  const out=normalize('employees',{company:'مسكن الكيان',data:{name:'موظف اختباري',code:'TEST-1',salary:5000,sponsorship:'yes'}});
