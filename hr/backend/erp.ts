@@ -7,7 +7,7 @@ import {isFullyPaidLeave} from '../lib/paid-leave.mjs';
 import {managerPayrollScope} from '../lib/manager-payroll-scope.mjs';
 // @ts-nocheck
 import {saveEmployeeDelegations} from './employee-delegations.mjs';
-import {employeeProjectCompanyMatches,allocationRequiredCompanies} from '../lib/employee-project-company.mjs';
+import {employeeProjectCompanyMatches,allocationRequiredCompanies,sameEmployeeProjectAllocation} from '../lib/employee-project-company.mjs';
 import {mayAssignEmployee,saveManagerAssignment} from './manager-project-assignment.mjs';
 import {scheduledDeductionContext} from './scheduled-deductions.mjs';
 import {leaveEntitlement,leaveBalanceCharge} from '../lib/modules.mjs';
@@ -1822,8 +1822,9 @@ if(mod==='projects'&&String(data.manager_email||'').trim()&&(!old||old.company!=
  data.manager_email=managerEmail;
 }
 const transferringEmployee=mod==='employees'&&Boolean(old)&&old.company!==body.company;
+let retainingLegacyEmployeeProject=false;
 if(mod==='employees'){
- const parts=body.data?.cost_allocations??previous?.cost_allocations;
+ const parts=body.data?.cost_allocations??previous?.cost_allocations??undefined;
  if(parts!==undefined){
   if(!Array.isArray(parts))throw Error('توزيع تكلفة الموظف غير صالح');
   if(JSON.stringify(parts)!==JSON.stringify(previous?.cost_allocations||[])&&!permission(u,'project_changes','edit'))throw Error('403');
@@ -1834,12 +1835,12 @@ if(mod==='employees'){
  // The approval delegate is tied to this exact employment/project assignment.
  if(old&&(transferringEmployee||changingProject))delete data.delegated_manager_email;
  if(transferringEmployee)data._direct_manager_manual=false;
- let projectOwnerEmail='',projectOwnerName='';
+ let projectOwnerEmail='',projectOwnerName='',projectCompanyMismatch=false;
  if(data.project_id){
   const project=await db.prepare("SELECT data,company FROM records WHERE module='projects' AND id=?").bind(data.project_id).first<any>();
   if(!project)throw Error('مشروع الموظف غير موجود');
   const details=JSON.parse(project.data||'{}');
-  if(!employeeProjectCompanyMatches(project.company,details._shared_companies,body.company,data.working_company))throw Error('المشروع لا يتبع شركة الموظف');
+  projectCompanyMismatch=!employeeProjectCompanyMatches(project.company,details._shared_companies,body.company,data.working_company);
   projectOwnerEmail=String(details.manager_email||'').trim().toLowerCase();
   projectOwnerName=String(details.manager_name||'').trim();
  }
@@ -1854,6 +1855,11 @@ if(mod==='employees'){
   &&Boolean(previous?._direct_manager_manual)===Boolean(data._direct_manager_manual)
   &&Boolean(previous?._manager_assignment_excluded)===Boolean(data._manager_assignment_excluded)
   &&(!Object.hasOwn(body.data||{},'delegated_manager_email')||String(previous?.delegated_manager_email||'')===String(body.data.delegated_manager_email||'')));
+ if(projectCompanyMismatch){
+  retainingLegacyEmployeeProject=managerAssignmentUnchanged&&sameEmployeeProjectAllocation(previous,old?.company,data,body.company,parts);
+  if(!retainingLegacyEmployeeProject)throw Error('المشروع المحدد لا يتبع شركة العمل الحالية؛ اختر مشروعًا من شركة العمل أو مشروعًا مشتركًا معتمدًا');
+  data._review_flags=[...(data._review_flags||[]),'المشروع السابق لا يتبع شركة العمل؛ يلزم مراجعة التخصيص قبل اعتماد التكلفة'];
+ }
  if(managerAssignmentUnchanged){
   for(const key of ['manager','manager_email','manager_phone','supervisor_account','direct_manager_id','_direct_manager_manual','_manager_assignment_excluded','_selected_project_manager','delegated_manager_email']){
    if(Object.prototype.hasOwnProperty.call(previous,key))data[key]=previous[key];
@@ -1876,7 +1882,10 @@ if(mod==='employees'){
  // Delegation is written only by the manager-assignment action.
  if(old&&managerAssignmentUnchanged&&!transferringEmployee&&!changingProject&&previous?.delegated_manager_email)data.delegated_manager_email=previous.delegated_manager_email;
  else delete data.delegated_manager_email;
- if(parts!==undefined)data.cost_allocations=parts.length?await validatedProjectAllocation(db,parts,data.project_id,canonicalCompany(data.working_company||body.company),null,data):[];
+ if(retainingLegacyEmployeeProject){
+  if(Object.hasOwn(previous,'cost_allocations'))data.cost_allocations=previous.cost_allocations;
+  else delete data.cost_allocations;
+ }else if(parts!==undefined)data.cost_allocations=parts.length?await validatedProjectAllocation(db,parts,data.project_id,canonicalCompany(data.working_company||body.company),null,data):[];
  if(resolved){
   setEmployeeDirectManager(data,resolved,Boolean(data._direct_manager_manual));
   if(old&&(String(previous?.manager_email||'').trim().toLowerCase()!==resolved.email||normalizeManagerName(previous?.manager)!==normalizeManagerName(resolved.name)))delete data.delegated_manager_email;
@@ -1905,7 +1914,7 @@ if(old&&old.company!==body.company){
  data._linked_account_review_required=linkedAccount;
 }
 let returnLeaveRecord:any=null;
-for(const field of (modules as any)[mod].fields){if((relationModules as any)[field.type]&&data[field.key]){const target=(relationModules as any)[field.type];const linked=await db.prepare('SELECT * FROM records WHERE id=? AND module=?').bind(data[field.key],target).first<any>();if(!linked||(linked.company!==body.company&&!(target==='projects'&&employeeProjectCompanyMatches(linked.company,JSON.parse(linked.data)._shared_companies,body.company,mod==='employees'?data.working_company:null)))||!visible(u,parse(linked),(await db.prepare('SELECT * FROM records').all()).results.map(parse)))throw Error('المرجع لا يتبع الشركة أو النطاق المختار');if(field.type==='employee')data.project_id=JSON.parse(linked.data).project_id||'';if(field.type==='employee'&&mod==='terminations'){const employeeData=JSON.parse(linked.data);if(employeeData.hire_date&&data.date<employeeData.hire_date)throw Error('إنهاء الخدمة لا يسبق تاريخ التعيين');if(data.case_status==='completed'&&data.date>saudiDate())throw Error('لا يكتمل التسجيل بتاريخ مستقبلي');if(data.resignation_id){const resignation=await db.prepare("SELECT data FROM records WHERE module='resignations' AND (id=? OR code=?) AND status='approved'").bind(data.resignation_id,data.resignation_id).first<any>();if(!resignation||JSON.parse(resignation.data).employee_id!==data.employee_id)throw Error('مرجع الاستقالة غير معتمد لهذا الموظف');}}if(field.type==='leave'){const leave=JSON.parse(linked.data);data.employee_id=leave.employee_id;data.project_id=leave.project_id||'';if(mod==='returns'){
+for(const field of (modules as any)[mod].fields){if((relationModules as any)[field.type]&&data[field.key]){const target=(relationModules as any)[field.type];const linked=await db.prepare('SELECT * FROM records WHERE id=? AND module=?').bind(data[field.key],target).first<any>();if(!linked||(linked.company!==body.company&&!(target==='projects'&&employeeProjectCompanyMatches(linked.company,JSON.parse(linked.data)._shared_companies,body.company,mod==='employees'?data.working_company:null))&&!(retainingLegacyEmployeeProject&&mod==='employees'&&target==='projects'&&field.key==='project_id'&&linked.id===previous?.project_id))||!visible(u,parse(linked),(await db.prepare('SELECT * FROM records').all()).results.map(parse)))throw Error('المرجع لا يتبع الشركة أو النطاق المختار');if(field.type==='employee')data.project_id=JSON.parse(linked.data).project_id||'';if(field.type==='employee'&&mod==='terminations'){const employeeData=JSON.parse(linked.data);if(employeeData.hire_date&&data.date<employeeData.hire_date)throw Error('إنهاء الخدمة لا يسبق تاريخ التعيين');if(data.case_status==='completed'&&data.date>saudiDate())throw Error('لا يكتمل التسجيل بتاريخ مستقبلي');if(data.resignation_id){const resignation=await db.prepare("SELECT data FROM records WHERE module='resignations' AND (id=? OR code=?) AND status='approved'").bind(data.resignation_id,data.resignation_id).first<any>();if(!resignation||JSON.parse(resignation.data).employee_id!==data.employee_id)throw Error('مرجع الاستقالة غير معتمد لهذا الموظف');}}if(field.type==='leave'){const leave=JSON.parse(linked.data);data.employee_id=leave.employee_id;data.project_id=leave.project_id||'';if(mod==='returns'){
  returnLeaveRecord=linked;
  if(!isReturnEligibleLeave({...linked,data:leave})||leave.start>saudiDate()||data.actual_return<leave.start||data.actual_return>saudiDate())throw Error('المباشرة تتطلب إجازة معتمدة بدأت بالفعل، وتاريخ حضور فعلي بين بدايتها واليوم');
  if(old&&!String(data.notes||'').trim())throw Error('سبب تصحيح تاريخ المباشرة مطلوب عند تعديل محضر قائم');
