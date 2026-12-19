@@ -24,6 +24,7 @@ const ClientFinance=dynamic(()=>import('./client-finance'),{loading:sectionLoadi
 const GeneralDelegation=dynamic(()=>import('./general-delegation'),{loading:sectionLoading});
 import PerformanceReviews,{ReviewPermissions} from './performance-reviews';
 import {reviewRoles} from '../lib/performance-review.mjs';
+import {departmentChoices} from '../lib/department-review.mjs';
 import DashboardFollowUp from './dashboard-follow-up';
 import {fieldTerms,workspaceTerms} from '../lib/dashboard-follow-up.mjs';
 import {dashboardActiveEmployeeIds,dashboardActivePayrollRows} from '../lib/dashboard-payroll.mjs';
@@ -2949,7 +2950,7 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
  {(['job','department','nationality'].map(key=>{
   const title={job:'المسمى الوظيفي',department:'القسم',nationality:'الجنسية'}[key];
   const dataRows=rows.filter(r=>r.module==='employees'&&!r.data?._deleted&&!r.data?._archived&&(r.company===edit.company||!edit.company));
-  const suggestions=[...new Set(dataRows.map(r=>String(r.data?.[key]||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ar'));
+  const suggestions=key==='department'?departmentChoices(dataRows.map(r=>r.data?.department),newHire.department):[...new Set(dataRows.map(r=>String(r.data?.[key]||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ar'));
   return <label key={key}>{title}{key==='job'?' *':''}
    <input list={'hire-filter-'+key} type="text" required={key==='job'} autoComplete="off" value={newHire[key]||''} placeholder={'ابحث أو اختر '+title} onChange={e=>setNewHire(prev=>({...prev,[key]:e.target.value}))}/>
    <datalist id={'hire-filter-'+key}>{suggestions.map(value=><option key={value} value={value}/>)}</datalist>
@@ -3052,7 +3053,7 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
  const employees=rows.filter(r=>r.module==='employees'&&r.company===edit.company&&!r.data?._archived);
  const account=String(edit.data.email||'').trim().toLowerCase();
  const associated=employees.filter(r=>String(r.data?.email||'').trim().toLowerCase()===account||String(r.data?.manager_email||'').trim().toLowerCase()===account);
- const departments=[...new Set([...associated.map(r=>r.data?.department),...directory.map(r=>r.data?.department),...employees.map(r=>r.data?.department),'إدارة المشاريع','قسم التكييف'].map(x=>String(x||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ar'));
+ const departments=departmentChoices([...associated,...directory,...employees].filter(r=>!r.data?._archived&&!r.data?._deleted).map(r=>r.data?.department),edit.data.department);
  return <select required aria-label="اختيار الإدارة والقسم من القائمة" value={edit.data.department||''} onChange={e=>setEdit({...edit,data:{...edit.data,department:e.target.value}})}><option value="">اختر الإدارة / القسم…</option>{departments.map(value=><option key={value} value={value}>{value}</option>)}</select>;
 })():module==='projects'&&f.key==='name'?<div style={{display:'grid',gap:8}}>
  <input type="text" id="project-name-entry" aria-label="اسم المشروع الجديد" placeholder="اكتب اسم المشروع الجديد مباشرة" required value={edit.data.name||''} onChange={e=>setEdit({...edit,data:{...edit.data,name:e.target.value}})}/>
@@ -3076,7 +3077,7 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
  </div>:module==='employees'&&!edit.id&&f.key==='code'?<input type="text" value="يُولّد تلقائيًا عند الحفظ" disabled aria-label="الرقم الوظيفي يُولّد تلقائيًا عند الحفظ"/>:
 module==='leave'&&edit.data.leave_type==='annual'&&f.key==='leave_payment'?<div><select required value={['paid','unpaid'].includes(edit.data.leave_payment)?edit.data.leave_payment:''} onChange={e=>applyLeaveField('leave_payment',e.target.value)}><option value="" disabled>اختر التصنيف</option><option value="paid">مدفوعة الأجر من الرصيد السنوي</option><option value="unpaid">مخصومة من الراتب (غير مدفوعة)</option></select><small>الإجازة المدفوعة تخصم من الرصيد فقط؛ غير المدفوعة تخصم من الراتب فقط. لا يتم التحويل تلقائيًا عند نقص الرصيد.</small></div>:
  module==='leave'&&edit.data.leave_type==='annual'&&f.key==='unpaid_days'?<div><input type="number" readOnly value={automaticLeaveSplit(edit.data,edit.data.employee_id,edit.company)?.unpaid_days??''}/><small>أيام غير مدفوعة لا تخصم من رصيد الإجازة السنوية ولا تدخل في مستحقاتها.</small></div>:
- module==='employees'&&f.key==='department'?<><input type="search" list="employee-department-choices" placeholder="ابحث أو اختر القسم" autoComplete="off" value={edit.data.department||''} onChange={e=>setEdit({...edit,data:{...edit.data,department:e.target.value}})}/><datalist id="employee-department-choices">{[...new Set([...rows.filter(r=>r.module==='employees'&&r.company===edit.company).map(r=>String(r.data.department||'').trim()),'قسم التكييف'].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ar')).map(value=><option key={value} value={value}/>)}</datalist></>:
+ module==='employees'&&f.key==='department'?<><input type="search" list="employee-department-choices" placeholder="ابحث أو اختر القسم" autoComplete="off" value={edit.data.department||''} onChange={e=>setEdit({...edit,data:{...edit.data,department:e.target.value}})}/><datalist id="employee-department-choices">{departmentChoices(rows.filter(r=>r.module==='employees'&&r.company===edit.company&&!r.data?._deleted&&!r.data?._archived).map(r=>r.data?.department),edit.data.department).map(value=><option key={value} value={value}/>)}</datalist></>:
 module==='employees'&&f.key==='probation'?<div><input aria-label="مدة فترة التجربة المحسوبة" readOnly value={employeeProbationDays(edit.data.probation_start,edit.data.probation_end)!==null?employeeProbationDays(edit.data.probation_start,edit.data.probation_end)+' يومًا':edit.data.probation_start&&edit.data.probation_end?'راجع ترتيب التاريخين':edit.data.probation||''}/><small>تحسب تلقائيًا من تاريخ البداية والنهاية شاملًا اليومين.</small></div>:
  module==='employees'&&f.key==='leave_balance_mode'?<div style={{display:'grid',gap:5}}>
  <select aria-label="طريقة احتساب الإجازة" value={edit.data.contract_expiry_mode==='manual'?'auto':edit.data.leave_balance_mode||'auto'} disabled={edit.data.contract_expiry_mode==='manual'} onChange={e=>{const mode=e.target.value;setEdit({...edit,data:{...edit.data,leave_balance_mode:edit.data.contract_expiry_mode==='manual'?'auto':mode,manual_leave_entitlement:mode==='manual'&&edit.data.leave_balance_mode!=='manual'?String(Math.round(((annualLeave(edit.data.hire_date,leaveAccrualAsOf(edit.data,today))?.accrued||0)+(edit.data.opening_leave_confirmed==='yes'?Number(edit.data.opening_leave||0):0))*100)/100):edit.data.manual_leave_entitlement}})}}><option value="auto">تلقائي يوميًا حسب تاريخ التعيين</option><option value="manual">تحديد إجمالي الاستحقاق يدويًا</option></select>

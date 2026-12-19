@@ -663,9 +663,11 @@ test('payroll allocation cannot be changed by project managers and is validated 
 test('air conditioning department is selectable for employees and project managers',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
- assert.match(ui,/employee-department-choices[\s\S]*?'قسم التكييف'/);
- assert.match(ui,/const departments=\[\.\.\.new Set\([\s\S]*?'قسم التكييف'/);
- assert.match(backend,/registeredDepartments=new Set\([\s\S]*?'قسم التكييف'/);
+ const catalog=readFileSync(new URL('../lib/department-review.mjs',import.meta.url),'utf8');
+ assert.match(catalog,/hvac:'قسم التكييف'/);
+ assert.match(ui,/employee-department-choices[\s\S]*?departmentChoices\(/);
+ assert.match(ui,/const departments=departmentChoices\(/);
+ assert.match(backend,/registeredDepartments=new Set\(\[\.\.\.departmentChoices\(\)/);
 });
 
 test('payroll generation and manual enrollment use actual work company while preserving legal company',()=>{

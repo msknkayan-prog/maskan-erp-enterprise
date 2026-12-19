@@ -1,4 +1,5 @@
 import {normalizedJobTitle} from '../lib/job-titles.mjs';
+import {departmentChoices} from '../lib/department-review.mjs';
 import {scopeIncludes} from '../lib/employee-manager-scope.mjs';
 import {isEmployeeAllocationEligible,employeeManagerAssignment,employeeAssignmentLocked,employeeRequestManager} from '../lib/employee-manager-scope.mjs';
 import {missingPaidLeavePayrollRows,syncSuspensionPayroll} from './payroll-cycle.ts';
@@ -1799,7 +1800,7 @@ if(mod==='employees'&&previous&&body.salary_edit_source!=='basic'&&Number(previo
  const canonicalName=isMagdiGeneralManagerAccount(member,data.name)?magdiProjectManagerName:String(recordData?.name||matchingEmployee?.name||managedEmployee?.manager||member.username||data.email).trim();
  if(!canonicalName||String(data.name||'').trim()!==canonicalName)throw Error('يجب اختيار اسم المدير من القائمة المعتمدة، ولا يمكن إدخال اسم مختلف');
  const department=String(data.department||'').trim();
- const registeredDepartments=new Set([...employees.map((e:any)=>String(e.department||'').trim()),...records.map((r:any)=>String(JSON.parse(r.data||'{}').department||'').trim()),'إدارة المشاريع','قسم التكييف'].filter(Boolean));
+ const registeredDepartments=new Set([...departmentChoices(),...departmentChoices([...employees.map((e:any)=>e.department),...records.map((r:any)=>JSON.parse(r.data||'{}').department)])]);
  if(!department||!registeredDepartments.has(department))throw Error('اختر الإدارة أو القسم من القائمة المسجلة');
  data.name=canonicalName;data.department=department;
  data.job=String(recordData?.job||matchingEmployee?.job||data.job||'مدير مشاريع');

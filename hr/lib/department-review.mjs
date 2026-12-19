@@ -22,6 +22,17 @@ for(const [key,list] of Object.entries(aliases))
  for(const name of [departmentNames[key],...list])lookup.set(deptKey(name),key);
 export const reviewDepartment=name=>lookup.get(deptKey(name))||'other';
 
+/** Offer every defined department even if the selected company has no employee in it.
+ * Preserve existing labels (including legacy aliases) because permissions may use exact names.
+ */
+export function departmentChoices(values=[],current=''){
+ const existing=[...new Set([...values,current].map(v=>String(v||'').trim()).filter(Boolean))];
+ const represented=new Set(existing.map(reviewDepartment));
+ const defaults=Object.entries(departmentNames).filter(([key])=>key!=='other'&&!represented.has(key)).map(([,label])=>label);
+ return [...new Set([...existing,...defaults])].sort((a,b)=>a.localeCompare(b,'ar'));
+}
+
+
 // Each row describes quality, delivery, compliance, records/resources and problem resolution.
 const topics={
  design:['المخططات وحصر الكميات','المخططات والمستخلصات','المواصفات والإصدارات المعتمدة','سجل التغييرات والكميات','تعارضات المخططات والاستفسارات الفنية'],
