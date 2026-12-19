@@ -26,6 +26,18 @@ export function employeeLinkedProjects(employee,records){
  const ids=new Set([data.project_id,data.cost_project_id,...(Array.isArray(data.cost_allocations)?data.cost_allocations.map(p=>p?.project_id):[])].filter(Boolean));
  return records.filter(p=>p.module==='projects'&&ids.has(p.id)&&!p.data?._deleted&&!p.data?._archived&&employeeProjectCompanyMatches(p.company,p.data?._shared_companies,employee.company,data.working_company));
 }
+// Authentication identifiers are never human-readable manager labels.
+export const isInternalManagerAccount=value=>/@accounts\.maskan\.invalid$/i.test(String(value||'').trim());
+export function managerDisplayLabel(account,records=[],fallback='',company='',members=[]){
+ const email=String(account||'').trim().toLowerCase();
+ const label=v=>typeof v==='string'&&v.trim()&&!v.includes('@')?v.trim():'';
+ const live=r=>!r.data?._deleted&&!r.data?._archived;
+ const member=members.find(m=>String(m.email||'').trim().toLowerCase()===email&&m.is_active!==false);
+ const directory=records.filter(r=>r.module==='project_managers'&&live(r)&&email&&String(r.data?.email||'').trim().toLowerCase()===email);
+ const project=records.filter(r=>r.module==='projects'&&live(r)&&email&&String(r.data?.manager_email||'').trim().toLowerCase()===email);
+ const unique=values=>{const names=[...new Set(values.map(label).filter(Boolean))];return names.length===1?names[0]:'';};
+ return label(member?.employee_name)||label(records.find(r=>r.module==='employees'&&r.id===member?.employee_id&&live(r))?.data?.name)||unique(directory.filter(r=>r.company===company).map(r=>r.data.name))||unique(directory.map(r=>r.data.name))||label(fallback)||unique(project.map(r=>r.data.manager_name))||label(member?.username)||(email?'اسم المدير يحتاج مراجعة':'');
+}
 export function employeeRegisterValue(row,key,rows){
  const data=row.data||{};
  const project=['manager','supervisor_account','project_manager_name','project_code','project_id'].includes(key)?rows.find(item=>item.id===data.project_id&&item.module==='projects'&&!item.data?._deleted&&!item.data?._archived):null;
@@ -36,8 +48,9 @@ export function employeeRegisterValue(row,key,rows){
  if(key==='manager'||key==='supervisor_account'){
   const a=employeeManagerAssignment(row,rows);
   if(data._manager_assignment_excluded&&!a.email)return '';
-  if(key==='supervisor_account')return a.email||'';
+  if(key==='supervisor_account'&&!isInternalManagerAccount(a.email))return a.email||'';
   if(a.email){
+   if(isInternalManagerAccount(a.email))return managerDisplayLabel(a.email,rows,a.source==='delegated'?'':a.source==='project'?a.project?.data?.manager_name:a.directName,a.company);
    const directory=rows.find(item=>item.module==='project_managers'&&!item.data?._deleted&&!item.data?._archived&&String(item.data?.email||'').trim().toLowerCase()===a.email&&item.company===a.company);
    const managed=rows.find(item=>item.module==='projects'&&!item.data?._deleted&&!item.data?._archived&&String(item.data?.manager_email||'').trim().toLowerCase()===a.email&&item.company===a.company);
    if(a.source==='delegated')return directory?.data?.name||managed?.data?.manager_name||a.email;
