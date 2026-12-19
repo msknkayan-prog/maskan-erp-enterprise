@@ -8,7 +8,7 @@ export const preferredProjectManagers=[
  {id:'othman',name:'أ. عثمان محمد أحمد',aliases:['عثمان محمداحمد','عثمان محمد احمد','أ عثمان محمداحمد']},
  {id:'mohamed_ismail',name:'م محمد إسماعيل',aliases:['محمد إسماعيل','محمد اسماعيل','محمداسماعيل','محمد إسماعيل سليمان إسحاق']},
  {id:'mohamed_abdullah',name:'محمد عبدالله يوسف رحمة الله',aliases:['محمد عبد الله','محمد عبدالله','محمد عبد الله يوسف رحمة الله','محمد عبدالله يوسف رحمة الله']},
- {id:'amjad_fouad',name:'م. أمجد الدعاس',aliases:['أمجد الدعاس','امجد الدعاس','أمجد فؤاد','امجد فؤاد','امجد فواد','أمجد فواد','امجد فؤاد محمد راجح']}
+ {id:'amjad_fouad',name:'امجد فؤاد محمد راجح',aliases:['م. أمجد الدعاس','أمجد الدعاس','امجد الدعاس','أمجد فؤاد','امجد فؤاد','امجد فواد','أمجد فواد']}
 ];
 
 export function normalizeManagerName(value){
@@ -39,6 +39,21 @@ export function isAuthorizedProjectManagerAccount(member,managerName=''){
   (member.role==='project_manager'||(member.role==='projects_director'&&(Boolean(member.employee_id)||String(member.email||'').trim().toLowerCase()==='hr-6bb5416a-aa25-43e8-8249-ce9cd5ade042@accounts.maskan.invalid'))||isMagdiGeneralManagerAccount(member,managerName)||(member.role==='hr'&&String(member.email||'').trim().toLowerCase()==='magdiosman0@gmail.com')||(member.role==='finance'&&Boolean(member.employee_id)&&String(member.email||'').trim().toLowerCase()==='altoom1900@gmail.com'));
 }
 
+// Names describe personnel; choosing a label must not change account eligibility
+// or infer a login from an alias. The member metadata is supplied by the same
+// authorized account list when its linked employee is not in the visible rows.
+export function linkedManagerEmployeeName(member,records=[]){
+ if(!member)return '';
+ const employee=member.employee_id&&records.find(r=>r.module==='employees'&&r.id===member.employee_id);
+ if(employee&&(employee.data?._deleted||employee.data?._archived))return '';
+ return String(employee?.data?.name||'').trim()||String(member.employee_name||'').trim();
+}
+export function managerAccountDisplayName(member,records=[],directoryName=''){
+ return linkedManagerEmployeeName(member,records)||String(directoryName||'').trim()||
+  (isMagdiGeneralManagerAccount(member)?magdiProjectManagerName:'')||
+  String(member?.username||'').trim()||String(member?.display_name||'').trim();
+}
+
 // Direct-supervisor names are operational personnel data, not login identities.
 // Keep the approved names selectable even before an Auth account exists.
 export function managerOptionMatchesName(option,name){
@@ -67,20 +82,30 @@ export function resolveDirectManagerChoice(options=[],key='',email=''){
 export function employeeDirectManagerOptions(records=[],members=[],company=''){
  const emailOf=v=>String(v||'').trim().toLowerCase();
  const live=r=>!r.data?._deleted&&!r.data?._archived;
- const linked=m=>records.find(r=>r.module==='employees'&&r.id===m.employee_id&&live(r))?.data?.name||m.employee_name||'';
+ const profileOf=m=>isMagdiGeneralManagerAccount(m)?preferredManagerForName(magdiProjectManagerName):preferredManagerForName(linkedManagerEmployeeName(m,records))||preferredManagerForName(m.username||m.display_name);
  const relevant=records.filter(r=>{
   if(!live(r))return false;
   const work=canonicalCompany(r.module==='employees'?(r.data?.working_company||r.company):r.company);
   return work===canonicalCompany(company)||(r.module==='projects'&&Array.isArray(r.data?._shared_companies)&&r.data._shared_companies.some(c=>canonicalCompany(c)===canonicalCompany(company)));
  });
- const active=[...new Map(members.filter(m=>{
-  if(!isAuthorizedProjectManagerAccount(m,magdiProjectManagerName)||!emailOf(m.email))return false;
+ const authorized=members.filter(m=>isAuthorizedProjectManagerAccount(m,magdiProjectManagerName)&&emailOf(m.email));
+ const active=[...new Map(authorized.filter(m=>{
   if(!m.companies||m.companies==='*')return true;
   try{let scope=typeof m.companies==='string'?JSON.parse(m.companies):m.companies;if(typeof scope==='string')scope=JSON.parse(scope);return Array.isArray(scope)&&scope.some(c=>canonicalCompany(c)===canonicalCompany(company))}catch{return false}
  }).map(m=>[emailOf(m.email),m])).values()];
+ // A name-only roster choice may use an already-authorized employee name from
+ // another company, but never that account's email, directory link or access.
+ // Multiple accounts matching one roster profile cannot choose its fallback.
+ const verifiedProfileNames=new Map();
+ for(const member of new Map(authorized.map(m=>[emailOf(m.email),m])).values()){
+  const profile=profileOf(member);if(!profile)continue;
+  const names=verifiedProfileNames.get(profile.id)||[];
+  names.push(linkedManagerEmployeeName(member,records));
+  verifiedProfileNames.set(profile.id,names);
+ }
  const descriptors=active.map(m=>{
-  const email=emailOf(m.email),employeeName=linked(m);
-  const profile=isMagdiGeneralManagerAccount(m)?preferredManagerForName(magdiProjectManagerName):preferredManagerForName(employeeName)||preferredManagerForName(m.username||m.display_name);
+  const email=emailOf(m.email),employeeName=linkedManagerEmployeeName(m,records);
+  const profile=profileOf(m);
   const directory=relevant.find(r=>r.module==='project_managers'&&emailOf(r.data?.email)===email);
   const aliasNames=[employeeName,m.username,m.display_name,profile?.name,...(profile?.aliases||[])];
   for(const row of relevant){
@@ -89,7 +114,7 @@ export function employeeDirectManagerOptions(records=[],members=[],company=''){
    const name=row.module==='project_managers'?data.name:row.module==='projects'?data.manager_name:data.manager;
    if(rowEmail===email&&name){const known=preferredManagerForName(name);if(!known||!profile||known.id===profile.id)aliasNames.push(name);}
   }
-  const name=employeeName||profile?.name||directory?.data?.name||m.username||m.display_name||email;
+  const name=managerAccountDisplayName(m,records,directory?.data?.name)||profile?.name||email;
   return {profile,email,name,aliases:[...new Set([name,...aliasNames].filter(Boolean))],phone:String(directory?.data?.phone||''),directory_id:directory?.id||'',hasLogin:true};
  });
  const choices=new Map();
@@ -101,8 +126,11 @@ export function employeeDirectManagerOptions(records=[],members=[],company=''){
   const normalized=normalizeManagerName(name);if(!normalized)return;
   const profile=preferredManagerForName(name);
   if(descriptors.some(m=>managerOptionMatchesName(m,name)||profile&&m.profile?.id===profile.id))return;
+  if([...choices.values()].some(m=>!m.hasLogin&&normalizeManagerName(m.name)===normalized))return;
   const key=profile?'roster:'+profile.id:'name:'+normalized;
-  if(!choices.has(key))choices.set(key,{key,name:profile?.name||String(name).trim(),aliases:profile?[profile.name,...profile.aliases]:[name],email:'',phone:'',directory_id:'',hasLogin:false});
+  const verified=profile?verifiedProfileNames.get(profile.id)||[]:[];
+  const displayName=(verified.length===1?verified[0]:'')||profile?.name||String(name).trim();
+  if(!choices.has(key))choices.set(key,{key,name:displayName,aliases:[...new Set([displayName,...(profile?[profile.name,...profile.aliases]:[name])])],email:'',phone:'',directory_id:'',hasLogin:false});
  };
  for(const profile of preferredProjectManagers)add(profile.name);
  for(const row of relevant){

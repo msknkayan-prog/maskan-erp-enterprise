@@ -117,7 +117,7 @@ test('Magdi onboarding and project approval preserve the general manager role in
 test('all approved direct managers are selectable before login identities are created',()=>{
  const options=employeeDirectManagerOptions([],[],'مسكن الكيان');
  assert.equal(options.filter(option=>option.key.startsWith('roster:')).length,9);
- for(const name of ['م مجدي محجوب','أ. عثمان محمد أحمد','م محمد يوسف','م. أمجد الدعاس']){
+ for(const name of ['م مجدي محجوب','أ. عثمان محمد أحمد','م محمد يوسف','امجد فؤاد محمد راجح']){
   assert.ok(options.some(option=>normalizeManagerName(option.name)===normalizeManagerName(name)),name);
  }
  assert.ok(options.every(option=>!option.hasLogin));
@@ -937,7 +937,7 @@ test('named employee delegation overrides project owner for both visibility rule
 
 test('manager account company permissions are checked at project linking and request dispatch',()=>{
  const source=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
- assert.match(source,/SELECT role,is_active,companies FROM members WHERE email=\?/);
+ assert.match(source,/SELECT email,role,is_active,companies,employee_id FROM members WHERE email=\?/);
  assert.match(source,/manager\.companies/);
  assert.match(source,/المدير المباشر لا يملك صلاحية شركة الموظف/);
  assert.match(source,/المدير المباشر لا يملك صلاحية شركة الموظف/);
@@ -1983,7 +1983,7 @@ test('existing employee can be chosen as project manager and linked to scoped ap
  assert.match(backend,/الموظف مرتبط بحساب دخول آخر/);
  assert.match(backend,/employee_id=\?,companies=\?,projects=\?,username=\?/);
  assert.match(backend,/project_manager_account:email,is_project_manager:true/);
- assert.match(backend,/manager_email:email,manager_name:adminMagdi\?magdiProjectManagerName:name/);
+ assert.match(backend,/manager_email:email,manager_name:name/);
  assert.match(backend,/project_manager_onboarding/);
 });
 test('manager payroll header visibility depends on assigned employee project',async()=>{
@@ -2048,7 +2048,7 @@ test('project manager form uses searched authorized name and department with ser
  assert.match(ui,/aria-label="اختيار اسم مدير المشروع من القائمة"/);
  assert.match(ui,/aria-label="اختيار الإدارة والقسم من القائمة"/);
  assert.match(ui,/aria-label="بريد حساب المدير المحدد"/);
- assert.match(erp,/const canonicalName=isMagdiGeneralManagerAccount\(member,data\.name\)/);
+ assert.match(erp,/const canonicalName=await linkedManagerName\(db,member,isMagdiGeneralManagerAccount\(member,data\.name\)/);
  assert.match(erp,/يجب اختيار اسم المدير من القائمة المعتمدة/);
  assert.match(erp,/registeredDepartments\.has\(department\)/);
 });
@@ -2186,12 +2186,12 @@ test('project manager editor shows selected name and preserves registered accoun
 });
 test('nine approved project managers are selectable without duplicating Othman',async()=>{
  const {preferredProjectManagers,preferredManagerForName,suggestedProjectsForManager}=await import('../lib/project-manager-roster.mjs');
- assert.deepEqual(preferredProjectManagers.map(p=>p.name),['م محمداحمد','م الهادي الرحيمة','م محمد يوسف','أ مصعب عبد القيوم','م مجدي محجوب','أ. عثمان محمد أحمد','م محمد إسماعيل','محمد عبدالله يوسف رحمة الله','م. أمجد الدعاس']);
+ assert.deepEqual(preferredProjectManagers.map(p=>p.name),['م محمداحمد','م الهادي الرحيمة','م محمد يوسف','أ مصعب عبد القيوم','م مجدي محجوب','أ. عثمان محمد أحمد','م محمد إسماعيل','محمد عبدالله يوسف رحمة الله','امجد فؤاد محمد راجح']);
  assert.equal(preferredManagerForName('م محمد اسماعيل')?.id,'mohamed_ismail');
  assert.equal(preferredManagerForName('أ.عثمان محمداحمد')?.id,'othman');
  assert.equal(preferredManagerForName('م امجد فؤاد')?.id,'amjad_fouad');
  assert.equal(preferredManagerForName('م. أمجد الدعاس')?.id,'amjad_fouad');
- assert.equal(preferredManagerForName('م امجد فؤاد')?.name,'م. أمجد الدعاس');
+ assert.equal(preferredManagerForName('م امجد فؤاد')?.name,'امجد فؤاد محمد راجح');
  for(const name of ['م محمد أحمد','م الهادي الرحمة','م الهادي الرحيمة','أ.مصعب عبد القيوم','أ عثمان محمد أحمد'])assert.ok(preferredManagerForName(name),name);
  assert.equal(preferredManagerForName('م الهادي الرحمة')?.id,preferredManagerForName('م الهادي الرحيمة')?.id);
  assert.equal(preferredManagerForName('اسم غير معتمد'),null);
@@ -2212,7 +2212,7 @@ test('nine approved project managers are selectable without duplicating Othman',
  assert.match(ui,/شركة تخصيص المدير/);
  assert.match(ui,/m\.role!=='project_manager'\|\|m\.is_active===false/);
  assert.ok(ui.includes("profileId:'registered:'"));
- assert.match(erp,/updatedEmployee=\{\.\.\.d,manager:String\(directory\.name/);
+ assert.match(erp,/updatedEmployee=\{\.\.\.d,manager:managerName/);
  assert.match(erp,/employees_linked:syncEmployees\.length/);
 });
 

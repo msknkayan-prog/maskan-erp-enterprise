@@ -21,7 +21,7 @@ import {modules,companies,canonicalCompany,normalize,workflow,canWrite,canRead,o
 import {isReturnEligibleLeave,employeeOnLeave} from '../lib/return-to-work.mjs';
 import {calculateScheduledAdvances,advanceCents} from '../lib/payroll-advance-schedule.mjs';
 import {returnPeriodAttendance,salaryAbsenceDeduction,payrollMonthDays} from '../lib/payroll-attendance.mjs';
-import {employeeDirectManagerOptions,managerOptionMatchesName,resolveDirectManagerChoice,normalizeManagerName,magdiGeneralManagerEmail,magdiProjectManagerName,isMagdiGeneralManagerAccount,isAuthorizedProjectManagerAccount,preferredManagerForName} from './project-manager-roster.mjs';
+import {employeeDirectManagerOptions,managerOptionMatchesName,resolveDirectManagerChoice,normalizeManagerName,magdiGeneralManagerEmail,magdiProjectManagerName,isMagdiGeneralManagerAccount,isAuthorizedProjectManagerAccount,preferredManagerForName,managerAccountDisplayName} from './project-manager-roster.mjs';
 export const dynamic='force-dynamic';
 async function usedAnnualLeave(db:any,employeeId:string,company:string,restart:string){
  const approved=(await db.prepare("SELECT data FROM records WHERE module='leave' AND status='approved' AND company=? AND json_extract(data,'$.employee_id')=?").bind(company,employeeId).all()).results;
@@ -67,6 +67,11 @@ async function validateAdvanceRetroMonth(db,employeeId,month,referenceMonth){
 }
 const json=(v:any,status=200)=>Response.json(v,{status,headers:{'Cache-Control':'no-store'}});
 const projectManagerContactEmail='mskn.kayan@gmail.com';
+async function linkedManagerName(db:any,account:any,directoryName=''){
+ const linked=account?.employee_id?await db.prepare("SELECT id,data FROM records WHERE id=? AND module='employees'").bind(account.employee_id).first<any>():null;
+ const records=linked?[{...linked,module:'employees',data:JSON.parse(linked.data||'{}')}]:[];
+ return managerAccountDisplayName(account,records,directoryName);
+}
 async function resolveEmployeeDirectManager(db:any,company:string,emailValue:string,fallbackName='',requireActive=true){
  const email=String(emailValue||'').trim().toLowerCase();
  if(!email)return {email:'',name:fallbackName,phone:'',directory_id:''};
@@ -83,13 +88,11 @@ async function resolveEmployeeDirectManager(db:any,company:string,emailValue:str
   }
  }
  const directory=(await db.prepare("SELECT id,data FROM records WHERE module='project_managers' AND company=?").bind(company).all()).results.find((r:any)=>{
-  const data=JSON.parse(r.data||'{}');return !data._deleted&&String(data.email||'').trim().toLowerCase()===email;
+  const data=JSON.parse(r.data||'{}');return !data._deleted&&!data._archived&&String(data.email||'').trim().toLowerCase()===email;
  });
  const details=directory?JSON.parse(directory.data||'{}'):{};
- const linked=account.employee_id?await db.prepare("SELECT data FROM records WHERE id=? AND module='employees'").bind(account.employee_id).first<any>():null;
- const linkedData=linked?JSON.parse(linked.data||'{}'):null;
- const canonicalName=linkedData&&!linkedData._deleted&&!linkedData._archived?String(linkedData.name||''):'';
- return {email,name:canonicalName||(isMagdiGeneralManagerAccount(account,fallbackName)?magdiProjectManagerName:String(details.name||fallbackName||account.username||email)),phone:String(details.phone||''),directory_id:directory?.id||''};
+ const name=await linkedManagerName(db,account,isMagdiGeneralManagerAccount(account,fallbackName)?magdiProjectManagerName:String(details.name||fallbackName||account.username||email));
+ return {email,name,phone:String(details.phone||''),directory_id:directory?.id||''};
 }
 async function validateLinkedEmployee(db:any,employeeId:any,email:string){
  const id=String(employeeId||'').trim();
@@ -589,7 +592,7 @@ if(body.action==='assign_project_manager'){
  return await db.transaction(async()=>{
  const projectId=String(body.project_id||'').trim();
  const email=String(body.manager_email||'').trim().toLowerCase();
- if(!projectId||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))throw Error('حدد المشروع ومديرًا مسجلًا بصلاحيات صحيحة');
+ if(!projectId||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw Error('حدد المشروع ومديرًا مسجلًا بصلاحيات صحيحة');
  const project=await db.prepare("SELECT id,company,data,revision FROM records WHERE id=? AND module='projects'").bind(projectId).first<any>();
  if(!project)throw Error('المشروع غير موجود');
  if(project.revision!==Number(body.revision))throw Error('تغير المشروع بواسطة مستخدم آخر؛ حدّث السجل قبل إعادة التعيين');
@@ -599,15 +602,16 @@ if(body.action==='assign_project_manager'){
   let companyScope:any=[];try{companyScope=JSON.parse(manager.companies||'[]')}catch{}
   if(!Array.isArray(companyScope)||!companyScope.includes(project.company))throw Error('المدير غير مخوّل لشركة المشروع');
  }
- const directoryRow=(await db.prepare("SELECT id,data FROM records WHERE module='project_managers' AND company=?").bind(project.company).all()).results.find((r:any)=>String(JSON.parse(r.data||'{}').email||'').trim().toLowerCase()===email);
+ const directoryRow=(await db.prepare("SELECT id,data FROM records WHERE module='project_managers' AND company=?").bind(project.company).all()).results.find((r:any)=>{const d=JSON.parse(r.data||'{}');return !d._deleted&&!d._archived&&String(d.email||'').trim().toLowerCase()===email;});
  const adminMagdi=isMagdiGeneralManagerAccount(manager);
  if(!directoryRow&&!adminMagdi)throw Error('أضف المدير إلى دليل مدراء المشاريع لهذه الشركة أولًا');
  const directory=directoryRow?JSON.parse(directoryRow.data):{name:magdiProjectManagerName,phone:''};
  if(adminMagdi&&preferredManagerForName(directory.name)?.id!=='magdi')throw Error('حساب المدير العام مرتبط حصريًا بم. مجدي محجوب');
+ const managerName=await linkedManagerName(db,manager,adminMagdi?magdiProjectManagerName:String(directory.name||''));
  const prior=JSON.parse(project.data||'{}');
  const previousManager=String(prior.manager_email||'').trim().toLowerCase();
  if(previousManager===email&&(!adminMagdi||(preferredManagerForName(prior.manager_name)?.id==='magdi'&&directoryRow)))return json({ok:true,unchanged:true});
- const updated={...prior,manager_email:email,manager_name:String(directory.name||''),manager_phone:String(directory.phone||'')};
+ const updated={...prior,manager_email:email,manager_name:managerName,manager_phone:String(directory.phone||'')};
  let scope:any=[];
  if(manager.projects!=='*'){try{scope=JSON.parse(manager.projects||'[]')}catch{};if(!Array.isArray(scope))scope=[];}
  const statements:any[]=[
@@ -616,7 +620,7 @@ if(body.action==='assign_project_manager'){
  ];
  const newDirectoryId=directoryRow?.id||crypto.randomUUID();
  if(adminMagdi&&!directoryRow)statements.push(db.prepare("INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation) VALUES(?,'project_managers',?,?,?,'draft',1,?,?,?,?)")
-  .bind(newDirectoryId,project.company,null,JSON.stringify({name:magdiProjectManagerName,email,phone:'',job:'مدير مشاريع',department:'إدارة المشاريع'}),u.email,now,now,mutation));
+  .bind(newDirectoryId,project.company,null,JSON.stringify({name:managerName,email,phone:'',job:'مدير مشاريع',department:'إدارة المشاريع'}),u.email,now,now,mutation));
  if(!adminMagdi&&manager.projects!=='*'&&!scope.includes(projectId)){
   statements.push(db.prepare("UPDATE members SET projects=? WHERE lower(email)=? AND role='project_manager' AND is_active=true").bind(JSON.stringify([...new Set([...scope,projectId])]),email));
  }
@@ -636,7 +640,7 @@ if(body.action==='assign_project_manager'){
  const syncedStaff:any[]=[];
  for(const employee of affected){
   const d=JSON.parse(employee.data||'{}');
-  const updatedEmployee={...d,manager:String(directory.name||''),manager_email:email,manager_phone:String(directory.phone||''),supervisor_account:email,direct_manager_id:newDirectoryId,_direct_manager_manual:false};
+  const updatedEmployee={...d,manager:managerName,manager_email:email,manager_phone:String(directory.phone||''),supervisor_account:email,direct_manager_id:newDirectoryId,_direct_manager_manual:false};
   delete updatedEmployee.delegated_manager_email;
   syncedStaff.push({record:employee,data:updatedEmployee});
   statements.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='employees' AND revision=?")
@@ -675,7 +679,7 @@ if(body.action==='assign_manager_employees'&&body.assignment_mode==='direct_sele
    delete data._manager_assignment_excluded;
    if(edit.assigned){
     const directory=records.find((r:any)=>r.module==='project_managers'&&!r.data?._deleted&&!r.data?._archived&&canonicalCompany(r.company)===a.company&&String(r.data?.email||'').toLowerCase()===email);
-    Object.assign(data,{manager:directory?.data?.name||manager.username||email,manager_email:email,supervisor_account:email,manager_phone:directory?.data?.phone||'',direct_manager_id:directory?.id||'',_direct_manager_manual:true,_selected_project_manager:true});
+    Object.assign(data,{manager:managerAccountDisplayName(manager,records,directory?.data?.name||email),manager_email:email,supervisor_account:email,manager_phone:directory?.data?.phone||'',direct_manager_id:directory?.id||'',_direct_manager_manual:true,_selected_project_manager:true});
    }else{
     // Release the employee, not the project: do not silently allocate to a third manager.
     Object.assign(data,{manager:'',manager_email:'',supervisor_account:'',manager_phone:'',direct_manager_id:'',_direct_manager_manual:true,_manager_assignment_excluded:true});
@@ -697,7 +701,7 @@ if(body.action==='onboard_project_manager'){
  if(u.role!=='admin')throw Error('403');
  return await db.transaction(async()=>{
  const email=String(body.email||'').trim().toLowerCase();
- const name=String(body.name||'').trim();
+ let name=String(body.name||'').trim();
  const phone=String(body.phone||'').trim();
  const username=String(body.username||'').trim().replace(/\s+/g,' ').toLowerCase();
  const ids=body.project_ids;
@@ -734,6 +738,7 @@ if(body.action==='onboard_project_manager'){
   const other=await db.prepare('SELECT email FROM members WHERE employee_id=? AND lower(email)<>?').bind(employeeId,email).first();
   if(other)throw Error('الموظف مرتبط بحساب دخول آخر؛ استخدم حسابه الحالي بدل إنشاء حساب مكرر');
  }
+ if(existing)name=await linkedManagerName(db,{...existing,employee_id:employeeId||existing.employee_id},adminMagdi?magdiProjectManagerName:name);
  const allocationDecisions=(await db.prepare("SELECT id,module,status,data FROM records WHERE module IN ('work_suspensions','terminations')").all()).results.map(parse);
  const linkedEmployees=(await db.prepare("SELECT id,company,data,revision,status FROM records WHERE module='employees'").all()).results;
  const transferProjectIds=new Set<string>(ids);
@@ -855,10 +860,10 @@ if(body.action==='onboard_project_manager'){
    const d=JSON.parse(recorded.data);
    if(adminMagdi&&preferredManagerForName(d.name)?.id!=='magdi')throw Error('ملف المدير العام يحتوي على اسم غير مطابق؛ يلزم مراجعته أولًا');
    commands.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='project_managers'")
-   .bind(JSON.stringify({...d,name:adminMagdi?magdiProjectManagerName:name,email,phone:phone||d.phone||'',employee_id:employeeId||d.employee_id||(preserveAdministrativeRole?existing.employee_id:null)||null}),now,mutation,recorded.id));
+   .bind(JSON.stringify({...d,name,email,phone:phone||d.phone||'',employee_id:employeeId||d.employee_id||(preserveAdministrativeRole?existing.employee_id:null)||null}),now,mutation,recorded.id));
   }else{
    commands.push(db.prepare("INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation) VALUES(?,'project_managers',?,?,?,'draft',1,?,?,?,?)")
-    .bind(directoryIds.get(co),co,null,JSON.stringify({name:adminMagdi?magdiProjectManagerName:name,email,phone,job:'مدير مشروع',department:adminMagdi?'إدارة المشاريع':'',employee_id:employeeId||(preserveAdministrativeRole?existing.employee_id:null)||null}),u.email,now,now,mutation));
+    .bind(directoryIds.get(co),co,null,JSON.stringify({name,email,phone,job:'مدير مشروع',department:adminMagdi?'إدارة المشاريع':'',employee_id:employeeId||(preserveAdministrativeRole?existing.employee_id:null)||null}),u.email,now,now,mutation));
   }
  }
  if(employeeId){
@@ -871,7 +876,7 @@ if(body.action==='onboard_project_manager'){
   if(!transferProjectIds.has(project.id))continue;
   const data=JSON.parse(project.data||'{}');
   commands.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='projects' AND revision=?")
-   .bind(JSON.stringify({...data,manager_email:email,manager_name:adminMagdi?magdiProjectManagerName:name,manager_phone:phone}),now,mutation,project.id,project.revision));
+   .bind(JSON.stringify({...data,manager_email:email,manager_name:name,manager_phone:phone}),now,mutation,project.id,project.revision));
  }
  for(const employee of syncEmployees.filter(e=>e.record.id!==employeeId)){
   commands.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='employees' AND revision=?")
@@ -1814,7 +1819,7 @@ if(mod==='employees'&&previous&&body.salary_edit_source!=='basic'&&Number(previo
  const managedEmployee=employees.find((e:any)=>String(e.manager_email||'').trim().toLowerCase()===data.email);
  const recordData=currentEntry?JSON.parse(currentEntry.data||'{}'):null;
  if(recordData&&String(recordData.email||'').trim().toLowerCase()!==data.email)throw Error('لا يمكن تغيير حساب مدير مشروع مسجل إلى حساب آخر؛ افتح سجل المدير الآخر أو أنشئ سجلًا جديدًا');
- const canonicalName=isMagdiGeneralManagerAccount(member,data.name)?magdiProjectManagerName:String(recordData?.name||matchingEmployee?.name||managedEmployee?.manager||member.username||data.email).trim();
+ const canonicalName=await linkedManagerName(db,member,isMagdiGeneralManagerAccount(member,data.name)?magdiProjectManagerName:String(recordData?.name||matchingEmployee?.name||managedEmployee?.manager||member.username||data.email).trim());
  if(!canonicalName||String(data.name||'').trim()!==canonicalName)throw Error('يجب اختيار اسم المدير من القائمة المعتمدة، ولا يمكن إدخال اسم مختلف');
  const department=String(data.department||'').trim();
  const registeredDepartments=new Set([...departmentChoices(),...departmentChoices([...employees.map((e:any)=>e.department),...records.map((r:any)=>JSON.parse(r.data||'{}').department)])]);
@@ -1825,19 +1830,23 @@ if(mod==='employees'&&previous&&body.salary_edit_source!=='basic'&&Number(previo
 }
 if(mod==='projects'&&String(data.manager_email||'').trim()&&(!old||old.company!==body.company||String(previous?.manager_email||'').trim().toLowerCase()!==String(data.manager_email||'').trim().toLowerCase())){
  const managerEmail=String(data.manager_email).trim().toLowerCase();
- const manager=await db.prepare('SELECT role,is_active,companies FROM members WHERE email=?').bind(managerEmail).first<any>();
+ const manager=await db.prepare('SELECT email,role,is_active,companies,employee_id FROM members WHERE email=?').bind(managerEmail).first<any>();
  if(!isAuthorizedProjectManagerAccount(manager,data.manager_name||magdiProjectManagerName))throw Error('اختر مدير مشروع يمتلك حساب دخول نشط بصلاحية مدير مشروع');
  if(manager.companies&&manager.companies!=='*'){
   let authorized=false;
   try{authorized=JSON.parse(manager.companies).includes(body.company)}catch{}
   if(!authorized)throw Error('مدير المشروع لا يمتلك صلاحية الشركة المحددة؛ عدّل نطاق حسابه أولًا');
  }
- const managerRecord=(await db.prepare("SELECT data FROM records WHERE module='project_managers' AND company=?").bind(body.company).all()).results.map((r:any)=>JSON.parse(r.data)).find((r:any)=>String(r.email||'').trim().toLowerCase()===managerEmail);
+ const managerRecord=(await db.prepare("SELECT data FROM records WHERE module='project_managers' AND company=?").bind(body.company).all()).results.map((r:any)=>JSON.parse(r.data)).find((r:any)=>!r._deleted&&!r._archived&&String(r.email||'').trim().toLowerCase()===managerEmail);
  if(!managerRecord&&!isMagdiGeneralManagerAccount(manager,data.manager_name))throw Error('سجّل بيانات مدير المشروع أولًا في دليل مدراء المشاريع للشركة');
  if(isMagdiGeneralManagerAccount(manager,data.manager_name)&&managerRecord&&preferredManagerForName(managerRecord.name)?.id!=='magdi')throw Error('اسم حساب المدير العام غير متطابق مع ملف مجدي محجوب');
- data.manager_name=isMagdiGeneralManagerAccount(manager,data.manager_name)?magdiProjectManagerName:managerRecord.name;
+ data.manager_name=await linkedManagerName(db,manager,isMagdiGeneralManagerAccount(manager,data.manager_name)?magdiProjectManagerName:managerRecord.name);
  data.manager_phone=managerRecord?.phone||'';
  data.manager_email=managerEmail;
+}
+if(mod==='projects'&&old&&old.company===body.company&&String(data.manager_email||'').trim()&&String(previous?.manager_email||'').trim().toLowerCase()===String(data.manager_email||'').trim().toLowerCase()){
+ const manager=await db.prepare('SELECT email,role,is_active,employee_id FROM members WHERE lower(email)=?').bind(String(data.manager_email).trim().toLowerCase()).first<any>();
+ data.manager_name=await linkedManagerName(db,manager,String(previous?.manager_name||data.manager_name||''));
 }
 const transferringEmployee=mod==='employees'&&Boolean(old)&&old.company!==body.company;
 let retainingLegacyEmployeeProject=false;

@@ -2,16 +2,19 @@ import {isInternalManagerAccount,managerDisplayLabel} from './employee-register.
 import {employeeManagerAssignment} from './employee-manager-scope.mjs';
 import {canonicalCompany} from './employee-project-company.mjs';
 import {normalizedJobTitle} from './job-titles.mjs';
+import {managerAccountDisplayName} from './project-manager-roster.mjs';
 const active=r=>!r.data?._deleted&&!r.data?._archived;
 const email=v=>String(v||'').trim().toLowerCase();
 export const managerKey=(company,account)=>canonicalCompany(company)+'|'+email(account);
-export function organizationDirectory(records,employees,projects){
+export function organizationDirectory(records,employees,projects,members=[]){
  const choices=new Map();
  const add=(company,account,name,project)=>{
   if(!account)return;
   const key=managerKey(company,account);
   const directory=records.find(r=>r.module==='project_managers'&&active(r)&&canonicalCompany(r.company)===canonicalCompany(company)&&email(r.data?.email)===email(account));
-  const item=choices.get(key)||{key,company:canonicalCompany(company),email:email(account),name:isInternalManagerAccount(account)?managerDisplayLabel(account,records,name,company):directory?.data?.name||name||account,projects:[]};
+  const member=members.find(m=>email(m.email)===email(account)&&m.is_active!==false);
+  const canonicalName=member?managerAccountDisplayName(member,records,directory?.data?.name||name||''):'';
+  const item=choices.get(key)||{key,company:canonicalCompany(company),email:email(account),name:canonicalName||(isInternalManagerAccount(account)?managerDisplayLabel(account,records,name,company):directory?.data?.name||name||account),projects:[]};
   if(project&&!item.projects.some(p=>p.id===project.id))item.projects.push({id:project.id,name:String(project.data?.name||project.code||'مشروع غير مسمى')});
   choices.set(key,item);
  };

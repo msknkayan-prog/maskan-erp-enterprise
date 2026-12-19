@@ -33,7 +33,7 @@ import {iqamaAlert,matchesIqamaFilter} from '../lib/iqama-expiry.mjs';
 import EmployeeReportsDashboard from './employee-dashboard';
 import {companyLogoPath,companyOfficialName} from '../lib/company-brand.mjs';
 import {readXlsx,workbookBytes} from '../lib/sheets.mjs';
-import {preferredProjectManagers,preferredManagerForName,suggestedProjectsForManager,employeeDirectManagerOptions,managerOptionMatchesName,normalizeManagerName,magdiGeneralManagerEmail,magdiProjectManagerName,isMagdiGeneralManagerAccount,isAuthorizedProjectManagerAccount} from '../lib/project-manager-roster.mjs';
+import {preferredProjectManagers,preferredManagerForName,suggestedProjectsForManager,employeeDirectManagerOptions,managerOptionMatchesName,normalizeManagerName,magdiGeneralManagerEmail,magdiProjectManagerName,isMagdiGeneralManagerAccount,isAuthorizedProjectManagerAccount,managerAccountDisplayName} from '../lib/project-manager-roster.mjs';
 import {canSelectManagerProject,managerReassignmentConflicts,savedManagerAllocation,pendingManagerAllocation,setProjectTransferMode,reconcileIndependentTransfer,prioritizeManagerProjects,projectAssignmentSummary,projectTransferCheckboxState,includeSavedManagerAllocation} from '../lib/manager-assignment.mjs';
 const icons={users:Users,building:Building2,file:FileText,wallet:Wallet,cart:ShoppingCart,calendar:CalendarDays,alert:TriangleAlert,chart:ChartNoAxesCombined};
 import {normalizedJobTitle,jobTitleChoices} from '../lib/job-titles.mjs';
@@ -426,8 +426,7 @@ function EmployeeDirectManagerCell({employee,rows,managers,disabled,onSave}){
   <small>تظهر الأسماء المعتمدة حتى دون حساب دخول؛ علامة ✓ تعني وجود حساب مدير نشط. صلاحية اعتماد الطلبات مستقلة عن هذا الاختيار.</small></>}
  </div>;
 }
-// The employee register is the source of direct-manager assignments. Keep the
-// project-manager directory as the canonical identity for saving assignments.
+// Account links identify managers; the linked employee supplies their full name.
 const isAhmedDirectorAccount=m=>m?.is_active!==false&&m?.role==='projects_director'&&m?.email==='hr-6bb5416a-aa25-43e8-8249-ce9cd5ade042@accounts.maskan.invalid';
 const isRegisteredDirectorAccount=m=>isAhmedDirectorAccount(m)||m?.is_active!==false&&m?.role==='projects_director'&&Boolean(m.employee_id);
 const isAllocationManagerAccount=(m,name=magdiProjectManagerName)=>isAuthorizedProjectManagerAccount(m,name)&&(m.role!=='hr'||Boolean(m.employee_id));
@@ -435,8 +434,8 @@ function resolveExistingManagerAccount(members,profileId,name,email,company=''){
  const key=v=>String(v||'').trim().toLowerCase();
  const eligible=members.filter(m=>isAllocationManagerAccount(m,name));
  const exact=eligible.filter(m=>key(m.email)===key(email)&&key(email));
- const sameProfile=m=>profileId&&!profileId.startsWith('registered:')&&[m.username,m.display_name].some(n=>preferredManagerForName(n)?.id===profileId);
- const byName=eligible.filter(m=>sameProfile(m)||(name&&[m.username,m.display_name].some(n=>normalizeManagerName(n)===normalizeManagerName(name))));
+ const sameProfile=m=>profileId&&!profileId.startsWith('registered:')&&[m.employee_name,m.username,m.display_name].some(n=>preferredManagerForName(n)?.id===profileId);
+ const byName=eligible.filter(m=>sameProfile(m)||(name&&[m.employee_name,m.username,m.display_name].some(n=>normalizeManagerName(n)===normalizeManagerName(name))));
  const special=profileId==='mohamed_ahmed'?eligible.filter(isAhmedDirectorAccount):profileId==='magdi'?eligible.filter(m=>isMagdiGeneralManagerAccount(m,name)):[];
  const matches=special.length?special:exact.length?exact:byName;
  if(matches.length===1)return {account:matches[0],ambiguous:false};
@@ -444,14 +443,14 @@ function resolveExistingManagerAccount(members,profileId,name,email,company=''){
  return {account:null,ambiguous:matches.length>1};
 }
 function directManagerChoices(rows,members,company){
- const directory=rows.filter(r=>r.module==='project_managers'&&r.company===company);
+ const directory=rows.filter(r=>r.module==='project_managers'&&r.company===company&&!r.data?._deleted&&!r.data?._archived);
  const staff=rows.filter(r=>r.module==='employees'&&r.company===company&&!r.data?._archived);
  const roster=preferredProjectManagers.map(profile=>{
   const adminMagdi=profile.id==='magdi'&&members.find(m=>isMagdiGeneralManagerAccount(m,profile.name)&&(!m.companies||m.companies==='*'||(()=>{try{return JSON.parse(m.companies||'[]').includes(company)}catch{return false}})()));
-  if(adminMagdi)return {id:profile.id,name:magdiProjectManagerName,email:magdiGeneralManagerEmail,eligible:true,ambiguous:false};
+  if(adminMagdi)return {id:profile.id,name:managerAccountDisplayName(adminMagdi,rows,magdiProjectManagerName),email:magdiGeneralManagerEmail,eligible:true,ambiguous:false};
   const records=directory.filter(r=>preferredManagerForName(r.data?.name)?.id===profile.id);
   const managed=staff.filter(r=>preferredManagerForName(r.data?.manager)?.id===profile.id||records.some(d=>d.id===r.data?.direct_manager_id));
-  const emails=[...new Set([...records.map(r=>r.data?.email),...managed.map(r=>r.data?.manager_email),...members.filter(m=>preferredManagerForName(m.display_name)?.id===profile.id).map(m=>m.email)].map(v=>String(v||'').trim().toLowerCase()).filter(Boolean))];
+  const emails=[...new Set([...records.map(r=>r.data?.email),...managed.map(r=>r.data?.manager_email),...members.filter(m=>preferredManagerForName(managerAccountDisplayName(m,rows))?.id===profile.id).map(m=>m.email)].map(v=>String(v||'').trim().toLowerCase()).filter(Boolean))];
   const eligibleEmails=emails.filter(email=>{
    const member=members.find(m=>String(m.email||'').trim().toLowerCase()===email);
    if(!isAllocationManagerAccount(member))return false;
@@ -459,10 +458,11 @@ function directManagerChoices(rows,members,company){
    try{return JSON.parse(member.companies||'[]').includes(company)}catch{return false}
   }).filter(email=>records.some(r=>String(r.data?.email||'').trim().toLowerCase()===email));
   const eligible=eligibleEmails.length===1;
-  return {id:profile.id,name:records.find(r=>String(r.data?.email||'').trim().toLowerCase()===eligibleEmails[0])?.data?.name||profile.name,email:eligibleEmails[0]||emails[0]||'',eligible,ambiguous:eligibleEmails.length>1};
+  const member=members.find(m=>String(m.email||'').trim().toLowerCase()===eligibleEmails[0]);
+  return {id:profile.id,name:managerAccountDisplayName(member,rows,records.find(r=>String(r.data?.email||'').trim().toLowerCase()===eligibleEmails[0])?.data?.name||profile.name),email:eligibleEmails[0]||emails[0]||'',eligible,ambiguous:eligibleEmails.length>1};
  });
  const known=new Set(roster.filter(m=>m.eligible).map(m=>m.email));
- for(const d of directory){const email=String(d.data?.email||'').trim().toLowerCase();const member=members.find(m=>String(m.email||'').trim().toLowerCase()===email);if(!email||known.has(email)||d.data?._deleted||d.data?._archived||!isAllocationManagerAccount(member))continue;let authorized=member.companies==='*';try{authorized=authorized||JSON.parse(member.companies||'[]').includes(company)}catch{}if(authorized){roster.push({id:d.id,name:d.data.name,email,eligible:true,ambiguous:false});known.add(email);}}
+ for(const d of directory){const email=String(d.data?.email||'').trim().toLowerCase();const member=members.find(m=>String(m.email||'').trim().toLowerCase()===email);if(!email||known.has(email)||d.data?._deleted||d.data?._archived||!isAllocationManagerAccount(member))continue;let authorized=member.companies==='*';try{authorized=authorized||JSON.parse(member.companies||'[]').includes(company)}catch{}if(authorized){roster.push({id:d.id,name:managerAccountDisplayName(member,rows,d.data.name),email,eligible:true,ambiguous:false});known.add(email);}}
  return roster;
 }
 function costProjectForReviewer(project,employee,primary){
@@ -810,7 +810,7 @@ function openManagerAllocation(m=null){
  if(user?.role!=='admin')return;
  const email=String(m?.email||'').trim().toLowerCase();
  const directory=email?rows.find(r=>r.module==='project_managers'&&!r.data?._deleted&&!r.data?._archived&&String(r.data?.email||'').trim().toLowerCase()===email):null;
- setMemberEdit(null);setManagerSetup({employeeId:'',name:m?(m.employee_name||rows.find(r=>r.module==='employees'&&r.id===m.employee_id)?.data?.name||(isMagdiGeneralManagerAccount(m)?magdiProjectManagerName:directory?.data?.name||m.display_name||m.username||'')):'',email,username:m?.username||'',phone:directory?.data?.phone||'',...savedManagerAllocation(rows,email),allocationEmail:email,savedOnly:false,showDetails:!m,rosterCompany:company||'',projectCompanyFilter:''});
+ setMemberEdit(null);setManagerSetup({employeeId:'',name:m?managerAccountDisplayName(m,rows,isMagdiGeneralManagerAccount(m)?magdiProjectManagerName:directory?.data?.name||''):'',email,username:m?.username||'',phone:directory?.data?.phone||'',...savedManagerAllocation(rows,email),allocationEmail:email,savedOnly:false,showDetails:!m,rosterCompany:company||'',projectCompanyFilter:''});
 }
 function openCredentialManager(m){
  const employee=rows.find(r=>r.id===m.employee_id&&r.module==='employees');
@@ -1087,9 +1087,9 @@ function renderProjectAssignment(){return (<div style={{display:'grid',gap:8}}>
  const chosen=available.find(r=>r.id===edit.data.project_id);
  return <>
  <small>مشاريع شركة العمل: {companyDisplayName(workCompany)}. اختر رمز المشروع الصحيح؛ تعديل الاسم من نافذة المشاريع والتكاليف.</small>
- {chosen?<div style={{fontSize:12,padding:8,background:'#f9f4e8',borderRadius:6}}>تم اختيار المشروع: <b>{chosen.data.name||chosen.data.reference||chosen.id.slice(0,8)} · {chosen.data.code||chosen.code} · {companyDisplayName(chosen.company)}</b><small style={{display:'block'}}>المدير: {chosen.data.manager_name||'غير محدد'}</small></div>:<small role="status">{edit.data.project_name?'الاسم السابق: '+edit.data.project_name+' — اختر سجل المشروع الصحيح من القائمة.':'اختر المشروع من القائمة.'}</small>}
+ {chosen?<div style={{fontSize:12,padding:8,background:'#f9f4e8',borderRadius:6}}>تم اختيار المشروع: <b>{chosen.data.name||chosen.data.reference||chosen.id.slice(0,8)} · {chosen.data.code||chosen.code} · {companyDisplayName(chosen.company)}</b><small style={{display:'block'}}>المدير: {projectManagerName(chosen)}</small></div>:<small role="status">{edit.data.project_name?'الاسم السابق: '+edit.data.project_name+' — اختر سجل المشروع الصحيح من القائمة.':'اختر المشروع من القائمة.'}</small>}
  <div role="listbox" aria-label="نتائج البحث عن المشاريع" style={{maxHeight:310,overflowY:'auto',border:'1px solid #d5b978',borderRadius:8,padding:4}}>
- {groupedProjectOptions(found).map(group=><section key={group.key} style={{padding:'4px 0'}}><strong>{group.name}</strong>{group.projects.map(r=>{return <button type="button" role="option" aria-selected={edit.data.project_id===r.id} key={r.id} onClick={()=>{const email=String(r.data.manager_email||'').trim().toLowerCase();const manager=rows.find(x=>x.module==='project_managers'&&canonicalCompany(x.company)===canonicalCompany(r.company)&&String(x.data.email||'').trim().toLowerCase()===email);setEdit({...edit,data:{...edit.data,delegated_manager_email:edit.assignmentOnly||edit.data.project_id===r.id?edit.data.delegated_manager_email:'',project_id:r.id,project_name:r.data.name||'',_direct_manager_manual:false,direct_manager_id:manager?.id||'',manager:manager?.data.name||r.data.manager_name||'',manager_email:email,manager_phone:manager?.data.phone||r.data.manager_phone||'',supervisor_account:email}});}} style={{display:'block',width:'100%',textAlign:'right',padding:'9px 12px',borderRadius:6,border:edit.data.project_id===r.id?'1px solid #b38e3d':'1px solid transparent',background:edit.data.project_id===r.id?'#f5edda':'transparent',cursor:'pointer'}}><strong>{edit.data.project_id===r.id?'✓ تم الاختيار':'اختيار المشروع'} · الرمز {unifiedProjectCode(r)||'—'}</strong><small style={{display:'block'}}>{companyDisplayName(r.company)} · مركز التكلفة: {r.data.code||r.code||'—'} · مدير المشروع: {r.data.manager_name||'غير محدد'}</small></button>})}</section>)}
+ {groupedProjectOptions(found).map(group=><section key={group.key} style={{padding:'4px 0'}}><strong>{group.name}</strong>{group.projects.map(r=>{return <button type="button" role="option" aria-selected={edit.data.project_id===r.id} key={r.id} onClick={()=>{const email=String(r.data.manager_email||'').trim().toLowerCase();const manager=rows.find(x=>x.module==='project_managers'&&canonicalCompany(x.company)===canonicalCompany(r.company)&&String(x.data.email||'').trim().toLowerCase()===email);setEdit({...edit,data:{...edit.data,delegated_manager_email:edit.assignmentOnly||edit.data.project_id===r.id?edit.data.delegated_manager_email:'',project_id:r.id,project_name:r.data.name||'',_direct_manager_manual:false,direct_manager_id:manager?.id||'',manager:projectManagerName(r,false),manager_email:email,manager_phone:manager?.data.phone||r.data.manager_phone||'',supervisor_account:email}});}} style={{display:'block',width:'100%',textAlign:'right',padding:'9px 12px',borderRadius:6,border:edit.data.project_id===r.id?'1px solid #b38e3d':'1px solid transparent',background:edit.data.project_id===r.id?'#f5edda':'transparent',cursor:'pointer'}}><strong>{edit.data.project_id===r.id?'✓ تم الاختيار':'اختيار المشروع'} · الرمز {unifiedProjectCode(r)||'—'}</strong><small style={{display:'block'}}>{companyDisplayName(r.company)} · مركز التكلفة: {r.data.code||r.code||'—'} · مدير المشروع: {projectManagerName(r)}</small></button>})}</section>)}
  {found.length===0&&<p style={{padding:'10px',margin:0,fontSize:12}}>{projects.length===0?'لا توجد مشاريع متاحة ضمن صلاحياتك؛ راجع سجل المشاريع.':'لا توجد نتائج مطابقة ضمن شركة العمل؛ امسح البحث أو راجع شركة العمل.'}</p>}
  </div>
  <small role="status">{'المشاريع المطابقة: '+found.length+' من '+available.length}</small>
@@ -1286,7 +1286,7 @@ const employeeFilterFields=[{key:'company',label:'الشركة'},...employeeRegi
 const availableEmployeeFields=employeeFilterFields.filter(f=>f.key==='company'||!['project_manager','projects_director'].includes(user?.role)||['name','code','sponsorship','job','department','project_id','employment_status','iqama_expiry','health_insurance_expiry'].includes(f.key));
 const employeeProjectIds=useMemo(()=>new Set(scoped.filter(r=>r.module==='employees').flatMap(r=>[r.data.project_id,...(Array.isArray(r.data.cost_allocations)?r.data.cost_allocations.map(p=>p?.project_id):[])])),[scoped]);
 const registerProjects=useMemo(()=>rows.filter(r=>r.module==='projects'&&!r.data?._deleted&&(!company||r.company===company||employeeProjectIds.has(r.id))),[rows,company,employeeProjectIds]);
-const managerProjectDirectory=useMemo(()=>organizationDirectory(rows,scoped.filter(r=>r.module==='employees'),registerProjects),[rows,scoped,registerProjects]);
+const managerProjectDirectory=useMemo(()=>organizationDirectory(rows,scoped.filter(r=>r.module==='employees'),registerProjects,members),[rows,scoped,registerProjects,members]);
 const projectFilterChoices=registerProjects.filter(r=>(!employeeFieldFilters.project_manager_filter||managerProjectDirectory.some(m=>m.key===employeeFieldFilters.project_manager_filter&&m.projects.some(p=>p.id===r.id)))).sort((a,b)=>String(a.data?.name||'').localeCompare(String(b.data?.name||''),'ar'));
 const activeEmployeeFilters=Object.entries(employeeFieldFilters).filter(([key,value])=>value&&(['project_manager_filter','project_filter'].includes(key)||availableEmployeeFields.some(f=>f.key===key)));
 const employeeStatusLabel=r=>{const raw=String(employeeRegisterValue(r,'employment_status',rows)||'').trim();return enumOptions.employment.find(([value])=>value===raw)?.[1]||raw||'غير محددة';};
@@ -1439,10 +1439,11 @@ const automaticLeaveSplit=(data,employeeId,companyName)=>{
  return {leave_payment:'paid',unpaid_days:'0',paid_days:total,balance_deducted:true};
 };
 // Keep the email stored for approval routing, but display the assigned manager's name.
-const projectManagerName=row=>{
+const projectManagerName=(row,displayFallback=true)=>{
  const email=String(row.data?.manager_email||'').trim().toLowerCase();
- const manager=rows.find(r=>r.module==='project_managers'&&r.company===row.company&&String(r.data?.email||'').trim().toLowerCase()===email);
- return manager?.data?.name||row.data?.manager_name||(email?'بحاجة لمراجعة':'غير معيّن');
+ const member=members.find(m=>String(m.email||'').trim().toLowerCase()===email);
+ const manager=rows.find(r=>r.module==='project_managers'&&r.company===row.company&&!r.data?._deleted&&!r.data?._archived&&String(r.data?.email||'').trim().toLowerCase()===email);
+ return managerAccountDisplayName(member,rows,row.data?.manager_name||manager?.data?.name)||(displayFallback?(email?'بحاجة لمراجعة':'غير معيّن'):'');
 };
 const projectRegisterFields=module==='projects'?projectRegisterBaseFields.filter(f=>!['latitude','longitude','radius'].includes(f.key)&&(f.key!=='monthly_salary_total'||['admin','hr','finance'].includes(user?.role))):module==='office_rents'?[...fieldsFor,{key:'remaining_amount',label:'المبلغ المتبقي (ريال)',type:'number'}]:fieldsFor;
 const tableFields=module==='employees'?[...employeeRegisterFields.filter(f=>f.key!=='project_manager_name'),...spec.fields.filter(f=>['iqama_expiry','health_insurance_expiry','contract_expiry','notes'].includes(f.key))].filter(f=>!['project_manager','projects_director'].includes(user?.role)||['name','code','job','department','project_id','employment_status','iqama_expiry','health_insurance_expiry'].includes(f.key)):module==='office_rents'?projectRegisterFields.filter(f=>['name','contract_no','lessor','start','end','due_date','annual_amount','paid_amount','remaining_amount','payment_date'].includes(f.key)):projectRegisterFields.slice(0,module==='projects'?11:7);
@@ -2107,7 +2108,7 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
   setManagerSetup(p=>({...p,choiceKey:'',employeeId:employee?.id||'',name:d.name||'',email,phone:d.phone||'',username:account?.username||'',...(account?savedManagerAllocation(rows,account.email):{ids:!p.allocationEmail||p.allocationEmail===email?p.ids:[],employeeSelections:{},transferProjects:[]}),allocationEmail:account?.email||email,savedOnly:false,selectedCompany:d.working_company||employee?.company||''}));
  }}><option value="">مدير مستقل غير مرتبط بسجل موظف</option>{rows.filter(r=>isEmployeeAllocationEligible(r,rows)&&(!company||canonicalCompany(r.data?.working_company||r.company)===canonicalCompany(company))).map(r=><option value={r.id} key={r.id}>{r.data?.name} — {r.data?.code||r.code} — {companyDisplayName(r.data?.working_company||r.company)}</option>)}</select></label>
  <label>مدير مشروع لديه حساب سابق
- <select disabled={!!managerSetup.employeeId} value={members.some(m=>m.email===managerSetup.email&&isAllocationManagerAccount(m,managerSetup.name))?managerSetup.email:'new'} onChange={e=>{const email=e.target.value;const account=members.find(x=>x.email===email);const directory=rows.find(r=>r.module==='project_managers'&&r.data?.email===email);setManagerSetup(p=>({...p,choiceKey:'',employeeId:'',email:account?.email||'',name:isMagdiGeneralManagerAccount(account)?magdiProjectManagerName:directory?.data?.name||account?.display_name||account?.username||'',username:account?.username||'',phone:directory?.data?.phone||'',...savedManagerAllocation(rows,account?.email||''),allocationEmail:account?.email||'',savedOnly:false}))}}><option value="new">+ مدير مشروع جديد</option>{members.filter(m=>isAllocationManagerAccount(m)).map(m=><option value={m.email} key={m.email}>{isMagdiGeneralManagerAccount(m)?magdiProjectManagerName+' — حساب المدير العام':rows.find(r=>r.module==='project_managers'&&r.data?.email===m.email)?.data?.name||m.display_name||m.username||m.email}</option>)}</select></label>
+ <select disabled={!!managerSetup.employeeId} value={members.some(m=>m.email===managerSetup.email&&isAllocationManagerAccount(m,managerSetup.name))?managerSetup.email:'new'} onChange={e=>{const email=e.target.value;const account=members.find(x=>x.email===email);const directory=rows.find(r=>r.module==='project_managers'&&r.data?.email===email);setManagerSetup(p=>({...p,choiceKey:'',employeeId:'',email:account?.email||'',name:managerAccountDisplayName(account,rows,isMagdiGeneralManagerAccount(account)?magdiProjectManagerName:directory?.data?.name||''),username:account?.username||'',phone:directory?.data?.phone||'',...savedManagerAllocation(rows,account?.email||''),allocationEmail:account?.email||'',savedOnly:false}))}}><option value="new">+ مدير مشروع جديد</option>{members.filter(m=>isAllocationManagerAccount(m)).map(m=><option value={m.email} key={m.email}>{managerAccountDisplayName(m,rows,rows.find(r=>r.module==='project_managers'&&r.data?.email===m.email&&!r.data?._deleted&&!r.data?._archived)?.data?.name||'')}{isMagdiGeneralManagerAccount(m)?' — حساب المدير العام':''}</option>)}</select></label>
  <div className="form-grid">
  <label>اسم المدير<input required readOnly={!!managerSetup.employeeId} minLength={3} value={managerSetup.name} onChange={e=>setManagerSetup(p=>({...p,name:e.target.value}))}/></label>
  <label>البريد الإلكتروني<input required type="email" dir="ltr" value={managerSetup.email} onChange={e=>setManagerSetup(p=>({...p,email:e.target.value}))} onBlur={e=>{const email=e.target.value.trim().toLowerCase();if(String(managerSetup.allocationEmail||'').trim().toLowerCase()===email)return;const member=members.find(m=>String(m.email||'').trim().toLowerCase()===email);setManagerSetup(p=>({...p,...(member?savedManagerAllocation(rows,email):p.allocationEmail?{ids:[],employeeSelections:{},transferProjects:[]}:{}),allocationEmail:email}));}}/></label>
@@ -2124,7 +2125,7 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
   const matching=allProjects.filter(r=>(!managerSetup.projectCompanyFilter||canonicalCompany(r.company)===canonicalCompany(managerSetup.projectCompanyFilter))&&(!managerSetup.projectSearch||normalizeSearch([r.data?.name,r.data?.code,r.code,r.company].join(' ')).includes(normalizeSearch(managerSetup.projectSearch))));
   const shown=prioritizeManagerProjects(matching,savedAllocation.ids,allocation.ids,Boolean(managerSetup.savedOnly));
   const shownSavedCount=shown.filter(r=>savedAllocation.ids.includes(r.id)).length;
-  const managerName=(email,fallback='')=>{const member=members.find(m=>String(m.email||'').trim().toLowerCase()===email);return isInternalManagerAccount(email)?managerDisplayLabel(email,rows,fallback,'',members):member?.employee_name||member?.display_name||fallback||member?.username||email;};
+  const managerName=(email,fallback='')=>{const member=members.find(m=>String(m.email||'').trim().toLowerCase()===email);return managerAccountDisplayName(member,rows,fallback)||(isInternalManagerAccount(email)?managerDisplayLabel(email,rows,fallback,'',members):email);};
   const linkedEmployees=rows.filter(r=>isEmployeeAllocationEligible(r,rows)&&allocation.ids.includes(String(r.data?.project_id||''))&&allocation.employeeSelections?.[r.data?.project_id]?.includes(r.id)&&allProjects.some(p=>p.id===r.data.project_id&&employeeProjectCompanyMatches(p.company,p.data?._shared_companies,r.company,r.data?.working_company)));
   const shownEligible=shown.filter(isEligible);
   return <>
@@ -3077,7 +3078,7 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
   const listed=directory.find(r=>String(r.data?.email||'').trim().toLowerCase()===email);
   const employee=staff.find(r=>r.id===m.employee_id)||staff.find(r=>String(r.data?.email||'').trim().toLowerCase()===email);
   const managed=staff.find(r=>String(r.data?.manager_email||'').trim().toLowerCase()===email);
-  return {email,name:employee?.data?.name||m.employee_name||(isMagdiGeneralManagerAccount(m)?magdiProjectManagerName:listed?.data?.name||managed?.data?.manager||m.display_name||m.username||email),department:listed?.data?.department||employee?.data?.department||'إدارة المشاريع',phone:listed?.data?.phone||employee?.data?.phone||'',job:listed?.data?.job||employee?.data?.job||'مدير مشاريع'};
+  return {email,name:managerAccountDisplayName(m,rows,isMagdiGeneralManagerAccount(m)?magdiProjectManagerName:listed?.data?.name||employee?.data?.name||managed?.data?.manager||email),department:listed?.data?.department||employee?.data?.department||'إدارة المشاريع',phone:listed?.data?.phone||employee?.data?.phone||'',job:listed?.data?.job||employee?.data?.job||'مدير مشاريع'};
  });
  const choices=candidates.filter(m=>!managerRecordSearch||normalizeSearch([m.name,m.email,m.department].join(' ')).includes(normalizeSearch(managerRecordSearch)));
  const current=candidates.find(m=>m.email===String(edit.data.email||'').toLowerCase());
@@ -3090,15 +3091,15 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
    if(!m){setEdit({...edit,data:{...edit.data,name:'',email:'',department:''}});setManagerRecordSearch('');return}
    const existingRecord=directory.find(r=>String(r.data?.email||'').trim().toLowerCase()===m.email);
    if(existingRecord&&existingRecord.id!==edit.id){
-    setEdit({...existingRecord,data:{...existingRecord.data}});
+    setEdit({...existingRecord,data:{...existingRecord.data,name:m.name}});
     notify('هذا المدير مسجل لدى الشركة؛ تم فتح سجله الحالي للتعديل');
    }else if(edit.id&&String(edit.data.email||'').trim().toLowerCase()!==m.email){
     setEdit({company:edit.company,data:{name:m.name,email:m.email,department:m.department,phone:m.phone,job:m.job}});
     notify('تم إعداد سجل جديد للمدير المختار دون تعديل حساب المدير السابق');
    }else setEdit({...edit,data:{...edit.data,name:m.name,email:m.email,department:edit.data.department||m.department,phone:edit.data.phone||m.phone,job:edit.data.job||m.job}});
    setManagerRecordSearch('');
-  }}><option value="">اختر مدير المشروع…</option>{preferredProjectManagers.map(p=>{const matching=choices.filter(m=>preferredManagerForName(m.name)?.id===p.id),active=matching.length===1?matching[0]:null;return <option key={p.id} value={active?.email||'pending:'+p.id} disabled={!active}>{p.name}{active?' — '+active.email:matching.length>1?' — حسابات متكررة تحتاج مراجعة':' — يحتاج ربط حساب نشط'}</option>})}{current&&!preferredManagerForName(current.name)&&<option value={current.email}>{current.name} — {current.email}</option>}{edit.data.email&&!current&&<option value={edit.data.email}>{edit.data.name||edit.data.email} — حساب غير متاح أو غير نشط</option>}</select>
-  <small>الاسم المحدد: <b>{edit.data.name||'لم يُحدّد بعد'}</b> · حسابات مدراء متاحة: {choices.length}. تظهر الأسماء السبعة كاملة، ولا يمكن اختيار اسم دون حساب نشط ومخوّل للشركة.</small>
+  }}><option value="">اختر مدير المشروع…</option>{preferredProjectManagers.map(p=>{const matching=choices.filter(m=>preferredManagerForName(m.name)?.id===p.id),active=matching.length===1?matching[0]:null;return <option key={p.id} value={active?.email||'pending:'+p.id} disabled={!active}>{active?.name||p.name}{active?' — '+active.email:matching.length>1?' — حسابات متكررة تحتاج مراجعة':' — يحتاج ربط حساب نشط'}</option>})}{current&&!preferredManagerForName(current.name)&&<option value={current.email}>{current.name} — {current.email}</option>}{edit.data.email&&!current&&<option value={edit.data.email}>{edit.data.name||edit.data.email} — حساب غير متاح أو غير نشط</option>}</select>
+  <small>الاسم المحدد: <b>{edit.data.name||'لم يُحدّد بعد'}</b> · حسابات مدراء متاحة: {choices.length}. تظهر أسماء المدراء كاملة، ولا يمكن اختيار اسم دون حساب نشط ومخوّل للشركة.</small>
   {formError&&<div role="alert" style={{color:'#a12724',background:'#fff1ee',border:'1px solid #dfaaa2',borderRadius:8,padding:'9px 12px',fontSize:13}}>{formError}</div>}
  </div>;
 })():module==='project_managers'&&f.key==='email'?<input type="email" dir="ltr" readOnly aria-label="بريد حساب المدير المحدد" value={edit.data.email||''} placeholder="يُملأ عند اختيار الاسم"/>:module==='project_managers'&&f.key==='department'?(()=>{
@@ -3162,7 +3163,7 @@ module==='employees'&&f.key==='manager'?<div className="employee-manager-picker"
   const selected=available.find(x=>x.key===e.target.value);
   const automatic=e.target.value==='__project__',unassigned=e.target.value==='__unassigned__';
   const email=automatic?projectManagerEmail:selected?.email||'';
-  setEdit({...edit,data:{...edit.data,_manager_assignment_excluded:unassigned,delegated_manager_email:'',_direct_manager_manual:!automatic,direct_manager_id:automatic?'':selected?.directory_id||'',manager:automatic?chosenProject?.data.manager_name||'':selected?.name||'',manager_email:email,manager_phone:automatic?chosenProject?.data.manager_phone||'':selected?.phone||'',supervisor_account:email}});
+  setEdit({...edit,data:{...edit.data,_manager_assignment_excluded:unassigned,delegated_manager_email:'',_direct_manager_manual:!automatic,direct_manager_id:automatic?'':selected?.directory_id||'',manager:automatic?(chosenProject?projectManagerName(chosenProject,false):''):selected?.name||'',manager_email:email,manager_phone:automatic?chosenProject?.data.manager_phone||'':selected?.phone||'',supervisor_account:email}});
  }}><option value="__project__">تلقائيًا حسب مدير المشروع</option><option value="__unassigned__">بدون تخصيص مدير</option>{choice==='__unavailable__'&&<option value="__unavailable__" disabled>المدير السابق غير متاح</option>}{choices.map(m=><option value={m.key} key={m.key}>{m.name}{m.hasLogin?' ✓ حساب نشط':''}</option>)}</select>
  <small>المدراء المتاحون: {available.length}؛ تظهر الأسماء المعتمدة سابقًا حتى دون حساب دخول. تعيين الاسم لا يمنح صلاحية اعتماد الطلبات.</small>
  </>})()}
