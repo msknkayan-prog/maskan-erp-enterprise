@@ -4494,3 +4494,21 @@ test('employee register retains standard permission-gated Excel export without d
  assert.ok(!ui.includes('onClick={exportAllEmployeeNames}'));
  assert.ok(ui.includes("permission(user||{},module,'export')&&<button onClick={exportRows}>"));
 });
+
+
+test('existing cross-company employee allocation may be retained only without assignment changes',async()=>{
+ const {sameEmployeeProjectAllocation,employeeProjectCompanyMatches}=await import('../lib/employee-project-company.mjs');
+ const old={project_id:'p1',working_company:'مسكن الكيان',cost_allocations:[{project_id:'p1',percent:100}]};
+ const sponsor='شركة البلد المتحدة';
+ assert.equal(employeeProjectCompanyMatches(sponsor,[],sponsor,old.working_company),false);
+ assert.equal(sameEmployeeProjectAllocation(old,sponsor,{...old,notes:'updated'},sponsor,old.cost_allocations),true);
+ assert.equal(sameEmployeeProjectAllocation(old,sponsor,{...old,project_id:'p2'},sponsor,old.cost_allocations),false);
+ assert.equal(sameEmployeeProjectAllocation(old,sponsor,{...old,working_company:sponsor},sponsor,old.cost_allocations),false);
+ assert.equal(sameEmployeeProjectAllocation(old,sponsor,old,'شركة اخرى',old.cost_allocations),false);
+ assert.equal(sameEmployeeProjectAllocation(old,sponsor,old,sponsor,[{project_id:'p2',percent:100}]),false);
+ assert.equal(sameEmployeeProjectAllocation(null,sponsor,old,sponsor,old.cost_allocations),false);
+ const api=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ assert.ok(api.includes('retainingLegacyEmployeeProject=managerAssignmentUnchanged&&sameEmployeeProjectAllocation(previous,old?.company,data,body.company,parts)'));
+ assert.ok(api.includes("retainingLegacyEmployeeProject&&mod==='employees'&&target==='projects'&&field.key==='project_id'&&linked.id===previous?.project_id"));
+ assert.ok(api.includes("else if(parts!==undefined)data.cost_allocations=parts.length?await validatedProjectAllocation"));
+});
