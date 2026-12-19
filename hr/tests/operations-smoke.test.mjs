@@ -2011,7 +2011,8 @@ test('direct manager remains editable independently from project approval owners
  assert.match(ui,/function EmployeeDirectManagerCell\(/);
  assert.match(ui,/onSave=\{saveEmployeeDirectManager\}/);
  assert.match(ui,/direct_manager_id:manager\?\.id\|\|''/);
- assert.match(ui,/direct_name:directRow\?\.data\.name\|\|employeeData\.manager/);
+ assert.match(ui,/const directName=directEmail\?managerDisplayLabel\(directEmail,rows,directFallback,companyName,members\)/);
+ assert.match(ui,/direct_name:directName,direct_email:directEmail/);
 });
 
 test('direct manager is a prominent employee register column and remains in employee snapshots',()=>{
