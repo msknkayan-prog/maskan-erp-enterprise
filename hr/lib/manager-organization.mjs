@@ -1,3 +1,4 @@
+import {isInternalManagerAccount,managerDisplayLabel} from './employee-register.mjs';
 import {employeeManagerAssignment} from './employee-manager-scope.mjs';
 import {canonicalCompany} from './employee-project-company.mjs';
 import {normalizedJobTitle} from './job-titles.mjs';
@@ -10,7 +11,7 @@ export function organizationDirectory(records,employees,projects){
   if(!account)return;
   const key=managerKey(company,account);
   const directory=records.find(r=>r.module==='project_managers'&&active(r)&&canonicalCompany(r.company)===canonicalCompany(company)&&email(r.data?.email)===email(account));
-  const item=choices.get(key)||{key,company:canonicalCompany(company),email:email(account),name:directory?.data?.name||name||account,projects:[]};
+  const item=choices.get(key)||{key,company:canonicalCompany(company),email:email(account),name:isInternalManagerAccount(account)?managerDisplayLabel(account,records,name,company):directory?.data?.name||name||account,projects:[]};
   if(project&&!item.projects.some(p=>p.id===project.id))item.projects.push({id:project.id,name:String(project.data?.name||project.code||'مشروع غير مسمى')});
   choices.set(key,item);
  };
