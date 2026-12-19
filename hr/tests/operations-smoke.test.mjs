@@ -4512,3 +4512,25 @@ test('existing cross-company employee allocation may be retained only without as
  assert.ok(api.includes("retainingLegacyEmployeeProject&&mod==='employees'&&target==='projects'&&field.key==='project_id'&&linked.id===previous?.project_id"));
  assert.ok(api.includes("else if(parts!==undefined)data.cost_allocations=parts.length?await validatedProjectAllocation"));
 });
+
+
+test('internal manager account labels never leak synthetic login addresses in operational registers',async()=>{
+ const {employeeRegisterValue,managerDisplayLabel}=await import('../lib/employee-register.mjs');
+ const {projectRegisterValue}=await import('../lib/project-register.mjs');
+ const {organizationDirectory}=await import('../lib/manager-organization.mjs');
+ const account='hr-synthetic@accounts.maskan.invalid',other='hr-other@accounts.maskan.invalid',co='مسكن الكيان';
+ const employee={id:'worker',module:'employees',company:co,data:{manager:'محمد أحمد',manager_email:account,supervisor_account:account,project_id:'p'}};
+ const project={id:'p',module:'projects',company:co,data:{manager_email:account,manager_name:'محمد أحمد'}};
+ const directory={id:'dir',module:'project_managers',company:co,data:{email:account,name:'محمد أحمد محمد'}};
+ const records=[employee,project,directory];
+ assert.equal(employeeRegisterValue(employee,'supervisor_account',records),'محمد أحمد محمد');
+ assert.equal(employeeRegisterValue(employee,'manager',records),'محمد أحمد محمد');
+ assert.equal(projectRegisterValue(project,'manager_email',records),'محمد أحمد محمد');
+ assert.equal(projectRegisterValue(project,'manager_name',records),'محمد أحمد محمد');
+ assert.equal(organizationDirectory(records,[employee],[project])[0].name,'محمد أحمد محمد');
+ assert.equal(organizationDirectory(records,[employee],[project])[0].email,account);
+ assert.equal(employeeRegisterValue({...employee,data:{...employee.data,delegated_manager_email:other}},'manager',records),'اسم المدير يحتاج مراجعة');
+ assert.equal(managerDisplayLabel(other,[],other),'اسم المدير يحتاج مراجعة');
+ assert.equal(managerDisplayLabel(account,[],account,'',[{email:account,username:'محمد أحمد',employee_name:'محمد أحمد محمد'}]),'محمد أحمد محمد');
+ assert.equal(employee.data.supervisor_account,account);
+});
