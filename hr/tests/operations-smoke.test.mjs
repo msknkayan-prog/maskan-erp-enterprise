@@ -4488,24 +4488,9 @@ test('projects director sees only assigned staff requests even when project owne
 });
 
 
-test('employee names export includes every filtered row in display order without exporting private fields',()=>{
+test('employee register retains standard permission-gated Excel export without duplicate name buttons',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- const source=ui.slice(ui.indexOf('function exportVisibleEmployeeNames(){'),ui.indexOf('function exportAllEmployeeNames(){'));
- const records=Array.from({length:16},(_,i)=>({company:'Company',data:{name:'Employee '+i,code:'00'+i,department:'Technical',job:'Engineer',salary:9000,identity:'PRIVATE'}}));
- let captured,clicked=0;
- const run=(list,authorized)=>new Function('module','permission','user','list','companyDisplayName','normalizedJobTitle','employeeStatusLabel','workbookBytes','document','URL','Blob','setTimeout','today','notify',source+';exportVisibleEmployeeNames();')('employees',()=>authorized,{},list,v=>v,v=>v,()=> 'Active',data=>{captured=data;return new Uint8Array()}, {createElement:()=>({click:()=>clicked++})},{createObjectURL:()=> 'blob:test',revokeObjectURL:()=>{}},class {},()=>{},'2026-12-19',()=>{});
- run(records,true);assert.equal(captured.length,17);assert.equal(captured[1][1],'Employee 0');assert.equal(captured[16][1],'Employee 15');assert.equal(captured[1][2],'000');assert.ok(!JSON.stringify(captured).includes('PRIVATE'));assert.ok(!JSON.stringify(captured).includes('9000'));
- run(records,false);run([],true);assert.equal(clicked,1);
- assert.ok(ui.includes('تصدير الأسماء الظاهرة ({list.length})'));
-});
-
-
-test('all employees export ignores UI filters but excludes hidden archived and deleted records',()=>{
- const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- const source=ui.slice(ui.indexOf('function exportAllEmployeeNames(){'),ui.indexOf('function exportRows(){'));
- const rows=Array.from({length:40},(_,i)=>({module:'employees',company:i%2?'A':'B',data:{name:'Employee '+i,code:'00'+i,employment_status:i%2?'active':'inactive'}}));
- rows.push({module:'employees',in_manager_register:false,data:{name:'Hidden'}},{module:'employees',data:{name:'Archived',_archived:true}},{module:'employees',data:{name:'Deleted',_deleted:true}},{module:'leave',data:{name:'Request'}});
- let captured,clicked=0;
- const run=authorized=>new Function('module','permission','user','rows','companyDisplayName','normalizedJobTitle','employeeStatusLabel','workbookBytes','document','URL','Blob','setTimeout','today','notify',source+';exportAllEmployeeNames();')('employees',()=>authorized,{},rows,v=>v,v=>v,r=>r.data.employment_status,data=>{captured=data;return new Uint8Array()}, {createElement:()=>({click:()=>clicked++})},{createObjectURL:()=> 'blob:test',revokeObjectURL:()=>{}},class {},()=>{},'2026-12-19',()=>{});
- run(true);assert.equal(captured.length,41);assert.equal(captured[40][1],'Employee 39');assert.ok(captured.some(r=>r.includes('inactive')));assert.ok(!JSON.stringify(captured).includes('Hidden'));assert.ok(!JSON.stringify(captured).includes('Archived'));assert.ok(!JSON.stringify(captured).includes('Deleted'));run(false);assert.equal(clicked,1);
+ assert.ok(!ui.includes('onClick={exportVisibleEmployeeNames}'));
+ assert.ok(!ui.includes('onClick={exportAllEmployeeNames}'));
+ assert.ok(ui.includes("permission(user||{},module,'export')&&<button onClick={exportRows}>"));
 });
