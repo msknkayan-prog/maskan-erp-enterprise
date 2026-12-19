@@ -1,5 +1,5 @@
 import {unifiedProjectCode} from './project-groups.mjs';
-import {employeeRegisterValue} from './employee-register.mjs';
+import {employeeRegisterValue,isInternalManagerAccount,managerDisplayLabel} from './employee-register.mjs';
 
 // Each project column has one distinct key; salary is derived from personnel,
 // not copied into the project record or confused with the numeric project code.
@@ -28,7 +28,10 @@ export function projectRegisterValue(project,key,records=[]){
  if(key==='code'){
   return unifiedProjectCode(project);
  }
+ if(key==='manager_email'&&isInternalManagerAccount(data.manager_email))return managerDisplayLabel(data.manager_email,records,data.manager_name,project.company);
+ if(key==='director_email'&&isInternalManagerAccount(data.director_email))return managerDisplayLabel(data.director_email,records,data.director_name,project.company);
  if(key==='manager_name'){
+  if(isInternalManagerAccount(data.manager_email)||isInternalManagerAccount(data.manager_name))return managerDisplayLabel(data.manager_email||data.manager_name,records,data.manager_name,project.company);
   if(String(data.manager_name||'').trim())return String(data.manager_name).trim();
   const linked=records.filter(r=>r.module==='employees'&&r.data?.project_id===project.id&&!r.data?._deleted&&!r.data?._archived);
   const unique=[...new Set(linked.map(r=>String(r.data?.manager||r.data?.direct_manager||'').trim()).filter(Boolean))];
