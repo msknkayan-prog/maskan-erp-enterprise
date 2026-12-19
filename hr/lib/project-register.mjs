@@ -23,15 +23,17 @@ export function projectActiveEmployees(project,records=[]){
   ['active','نشط','على رأس العمل','علي راس العمل'].includes(String(row.data.employment_status||row.data.employee_status||'').trim()));
 }
 
-export function projectRegisterValue(project,key,records=[]){
+export function projectRegisterValue(project,key,records=[],members=[]){
  const data=project.data||{};
  if(key==='code'){
   return unifiedProjectCode(project);
  }
- if(key==='manager_email'&&isInternalManagerAccount(data.manager_email))return managerDisplayLabel(data.manager_email,records,data.manager_name,project.company);
- if(key==='director_email'&&isInternalManagerAccount(data.director_email))return managerDisplayLabel(data.director_email,records,data.director_name,project.company);
+ if(key==='manager_email'&&isInternalManagerAccount(data.manager_email))return managerDisplayLabel(data.manager_email,records,data.manager_name,project.company,members);
+ if(key==='director_email'&&isInternalManagerAccount(data.director_email))return managerDisplayLabel(data.director_email,records,data.director_name,project.company,members);
  if(key==='manager_name'){
-  if(isInternalManagerAccount(data.manager_email)||isInternalManagerAccount(data.manager_name))return managerDisplayLabel(data.manager_email||data.manager_name,records,data.manager_name,project.company);
+  const account=members.find(m=>String(m.email||'').trim().toLowerCase()===String(data.manager_email||'').trim().toLowerCase());
+  if(account)return managerDisplayLabel(data.manager_email,records,data.manager_name,project.company,members);
+  if(isInternalManagerAccount(data.manager_email)||isInternalManagerAccount(data.manager_name))return managerDisplayLabel(data.manager_email||data.manager_name,records,data.manager_name,project.company,members);
   if(String(data.manager_name||'').trim())return String(data.manager_name).trim();
   const linked=records.filter(r=>r.module==='employees'&&r.data?.project_id===project.id&&!r.data?._deleted&&!r.data?._archived);
   const unique=[...new Set(linked.map(r=>String(r.data?.manager||r.data?.direct_manager||'').trim()).filter(Boolean))];
