@@ -24,7 +24,7 @@ const ClientFinance=dynamic(()=>import('./client-finance'),{loading:sectionLoadi
 const GeneralDelegation=dynamic(()=>import('./general-delegation'),{loading:sectionLoading});
 import PerformanceReviews,{ReviewPermissions} from './performance-reviews';
 import {reviewRoles} from '../lib/performance-review.mjs';
-import {departmentChoices} from '../lib/department-review.mjs';
+import {departmentChoices,normalizeReviewText} from '../lib/department-review.mjs';
 import DashboardFollowUp from './dashboard-follow-up';
 import {fieldTerms,workspaceTerms} from '../lib/dashboard-follow-up.mjs';
 import {dashboardActiveEmployeeIds,dashboardActivePayrollRows} from '../lib/dashboard-payroll.mjs';
@@ -50,6 +50,32 @@ const payrollSearchNormalize=value=>String(value??'').normalize('NFKC').toLocale
 const payrollEmployeeMatches=(row,term)=>{const needle=payrollSearchNormalize(term);if(!needle)return true;const d=row?.data||{};const haystack=payrollSearchNormalize([d.name,d.employee_name,d.code,d.employee_number,row?.code,d.identity,d.project_name].filter(Boolean).join(' '));return needle.split(/\s+/).every(part=>haystack.includes(part));};
 const projectManagerContactEmail='mskn.kayan@gmail.com';
 const referenceCustomerNames=["شركة مسكن الين العقارية","مسكن سيل العقارية","شركة اسس الرمز ( ذات الاعمار)","شركة سنام الربيع العقارية","شركة سنام للتطوير العقاري","شركة عبر المقاولات","شركة رواحة للتطوير والاستثمار العقاري","عبدالله العقيل","سعود ساري مطلق السهلي","خالد السويلم","شركة أبناء سليمان عبدالله القاسم للاستثمار التجاري والعقاري والزراعي","فيلا الدكتور ناصر الرشيد","مؤسسة التوريدات المتكاملة","حنان الخضر","سلطان بن عبد العزيز سعيد القحطاني","انس الرشيد","مؤسسة المتميز الحديثة للمقاولات","شركة شموخ السماء","مؤسسة السعودية الخضراء للمقاولات","هارون الرشيد","1047-نورا عبدالله صالح الطاسان","هيثم الفائز","خالد احمد البريكان","هاجر عبدالعزيز العوجان","شركة ارجان بلوم العقارية","شركة رصافة للتطوير العقاري","شركة منزل المسكن العقارية","شركة عوائد العقارية"];
+
+function DepartmentPicker({id,values=[],value='',onChange}){
+ const [open,setOpen]=useState(false),[search,setSearch]=useState('');
+ const choices=departmentChoices(values,value);
+ const needle=normalizeReviewText(search);
+ const filtered=choices.filter(label=>!needle||normalizeReviewText(label).includes(needle));
+ const custom=search.trim();
+ const choose=label=>{onChange(label);setOpen(false);setSearch('')};
+ return <div className="department-picker" dir="rtl" onKeyDown={e=>{if(e.key==='Escape'&&open){e.preventDefault();e.stopPropagation();setOpen(false);setSearch('')}}} style={{display:'grid',gap:6,minWidth:0}}>
+  <button type="button" aria-label="اختيار القسم من جميع الأقسام" aria-expanded={open} aria-controls={id} onClick={()=>{setSearch('');setOpen(v=>!v)}} style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,width:'100%',textAlign:'right',minHeight:40,border:'1px solid #c9c5bb',borderRadius:8,padding:'8px 12px'}}>
+   <span>{value||'اختر القسم من القائمة الكاملة'}</span><span aria-hidden="true">{open?'▴':'▾'}</span>
+  </button>
+  {open&&<div id={id} style={{border:'1px solid #c9c5bb',borderRadius:8,padding:8,display:'grid',gap:6,background:'var(--surface,#fff)'}}>
+   <input type="search" aria-label="البحث في جميع الأقسام" placeholder="ابحث عن قسم…" autoComplete="off" autoFocus value={search} onChange={e=>setSearch(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')e.preventDefault()}}/>
+   <small role="status">{needle?filtered.length+' من '+choices.length:choices.length} قسم — اختر من القائمة</small>
+   <div aria-label="قائمة الأقسام" style={{display:'grid',gap:4,maxHeight:360,overflowY:'auto',overscrollBehavior:'contain'}}>
+    {filtered.map(label=><button type="button" key={label} aria-pressed={label===value} onClick={()=>choose(label)} style={{textAlign:'right',display:'flex',justifyContent:'space-between',minHeight:34,padding:'6px 9px',border:'1px solid #e4e1d9',borderRadius:5,background:label===value?'#e5eee6':'transparent',color:label===value?'#24583d':'inherit'}}><span>{label}</span>{label===value&&<Check size={15} aria-hidden="true"/>}</button>)}
+   </div>
+   {!filtered.length&&<small>لا توجد أقسام مطابقة للبحث.</small>}
+   {custom&&!choices.some(label=>normalizeReviewText(label)===normalizeReviewText(custom))&&<button type="button" onClick={()=>choose(custom)}>إضافة قسم: {custom}</button>}
+   {value&&<button type="button" onClick={()=>choose('')}>مسح اختيار القسم</button>}
+  </div>}
+  {!open&&<small>{choices.length} قسم متاح</small>}
+ </div>;
+}
+
 function ProjectCustomerPicker({rows,value,onChange,company,financeAllowed}){
  const [search,setSearch]=useState('');
  const [contracts,setContracts]=useState([]);
@@ -2950,7 +2976,8 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
  {(['job','department','nationality'].map(key=>{
   const title={job:'المسمى الوظيفي',department:'القسم',nationality:'الجنسية'}[key];
   const dataRows=rows.filter(r=>r.module==='employees'&&!r.data?._deleted&&!r.data?._archived&&(r.company===edit.company||!edit.company));
-  const suggestions=key==='department'?departmentChoices(dataRows.map(r=>r.data?.department),newHire.department):[...new Set(dataRows.map(r=>String(r.data?.[key]||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ar'));
+  if(key==='department')return <label key={key}>{title}<DepartmentPicker id="hire-department-choices" key={edit.company} values={dataRows.map(r=>r.data?.department)} value={newHire.department||''} onChange={value=>setNewHire(prev=>({...prev,department:value}))}/></label>;
+  const suggestions=[...new Set(dataRows.map(r=>String(r.data?.[key]||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ar'));
   return <label key={key}>{title}{key==='job'?' *':''}
    <input list={'hire-filter-'+key} type="text" required={key==='job'} autoComplete="off" value={newHire[key]||''} placeholder={'ابحث أو اختر '+title} onChange={e=>setNewHire(prev=>({...prev,[key]:e.target.value}))}/>
    <datalist id={'hire-filter-'+key}>{suggestions.map(value=><option key={value} value={value}/>)}</datalist>
@@ -3077,7 +3104,7 @@ return <div className="app"><a className="workspace-skip" href="#workspace-conte
  </div>:module==='employees'&&!edit.id&&f.key==='code'?<input type="text" value="يُولّد تلقائيًا عند الحفظ" disabled aria-label="الرقم الوظيفي يُولّد تلقائيًا عند الحفظ"/>:
 module==='leave'&&edit.data.leave_type==='annual'&&f.key==='leave_payment'?<div><select required value={['paid','unpaid'].includes(edit.data.leave_payment)?edit.data.leave_payment:''} onChange={e=>applyLeaveField('leave_payment',e.target.value)}><option value="" disabled>اختر التصنيف</option><option value="paid">مدفوعة الأجر من الرصيد السنوي</option><option value="unpaid">مخصومة من الراتب (غير مدفوعة)</option></select><small>الإجازة المدفوعة تخصم من الرصيد فقط؛ غير المدفوعة تخصم من الراتب فقط. لا يتم التحويل تلقائيًا عند نقص الرصيد.</small></div>:
  module==='leave'&&edit.data.leave_type==='annual'&&f.key==='unpaid_days'?<div><input type="number" readOnly value={automaticLeaveSplit(edit.data,edit.data.employee_id,edit.company)?.unpaid_days??''}/><small>أيام غير مدفوعة لا تخصم من رصيد الإجازة السنوية ولا تدخل في مستحقاتها.</small></div>:
- module==='employees'&&f.key==='department'?<><input type="search" list="employee-department-choices" placeholder="ابحث أو اختر القسم" autoComplete="off" value={edit.data.department||''} onChange={e=>setEdit({...edit,data:{...edit.data,department:e.target.value}})}/><datalist id="employee-department-choices">{departmentChoices(rows.filter(r=>r.module==='employees'&&r.company===edit.company&&!r.data?._deleted&&!r.data?._archived).map(r=>r.data?.department),edit.data.department).map(value=><option key={value} value={value}/>)}</datalist></>:
+ module==='employees'&&f.key==='department'?<DepartmentPicker id="employee-department-choices" key={edit.id+'|'+edit.company} values={rows.filter(r=>r.module==='employees'&&r.company===edit.company&&!r.data?._deleted&&!r.data?._archived).map(r=>r.data?.department)} value={edit.data.department||''} onChange={value=>setEdit(prev=>({...prev,data:{...prev.data,department:value}}))}/>:
 module==='employees'&&f.key==='probation'?<div><input aria-label="مدة فترة التجربة المحسوبة" readOnly value={employeeProbationDays(edit.data.probation_start,edit.data.probation_end)!==null?employeeProbationDays(edit.data.probation_start,edit.data.probation_end)+' يومًا':edit.data.probation_start&&edit.data.probation_end?'راجع ترتيب التاريخين':edit.data.probation||''}/><small>تحسب تلقائيًا من تاريخ البداية والنهاية شاملًا اليومين.</small></div>:
  module==='employees'&&f.key==='leave_balance_mode'?<div style={{display:'grid',gap:5}}>
  <select aria-label="طريقة احتساب الإجازة" value={edit.data.contract_expiry_mode==='manual'?'auto':edit.data.leave_balance_mode||'auto'} disabled={edit.data.contract_expiry_mode==='manual'} onChange={e=>{const mode=e.target.value;setEdit({...edit,data:{...edit.data,leave_balance_mode:edit.data.contract_expiry_mode==='manual'?'auto':mode,manual_leave_entitlement:mode==='manual'&&edit.data.leave_balance_mode!=='manual'?String(Math.round(((annualLeave(edit.data.hire_date,leaveAccrualAsOf(edit.data,today))?.accrued||0)+(edit.data.opening_leave_confirmed==='yes'?Number(edit.data.opening_leave||0):0))*100)/100):edit.data.manual_leave_entitlement}})}}><option value="auto">تلقائي يوميًا حسب تاريخ التعيين</option><option value="manual">تحديد إجمالي الاستحقاق يدويًا</option></select>

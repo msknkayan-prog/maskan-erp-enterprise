@@ -665,7 +665,9 @@ test('air conditioning department is selectable for employees and project manage
  const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  const catalog=readFileSync(new URL('../lib/department-review.mjs',import.meta.url),'utf8');
  assert.match(catalog,/hvac:'قسم التكييف'/);
- assert.match(ui,/employee-department-choices[\s\S]*?departmentChoices\(/);
+ assert.match(ui,/<DepartmentPicker id="employee-department-choices"/);
+ assert.match(ui,/const choices=departmentChoices\(values,value\)/);
+ assert.doesNotMatch(ui,/<datalist id="employee-department-choices"/);
  assert.match(ui,/const departments=departmentChoices\(/);
  assert.match(backend,/registeredDepartments=new Set\(\[\.\.\.departmentChoices\(\)/);
 });

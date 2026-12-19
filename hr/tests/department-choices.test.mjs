@@ -25,3 +25,12 @@ test('current and custom department labels remain selectable without writing or 
  assert.equal(choices.filter(v=>v==='قسم خاص').length,1);
  assert.deepEqual(values,['قسم خاص','قسم خاص','']);
 });
+
+test('opening the catalog for a selected department retains every department across all sparse company datasets',()=>{
+ const registered=['أعمال العزل','السباكة والكهرباء','قسم التكييف'];
+ for(const current of ['',...registered,'المكتب الفني','قسم خاص']){
+  const choices=departmentChoices(registered,current);
+  for(const key of Object.keys(departmentNames).filter(k=>k!=='other'))assert.ok(choices.some(label=>reviewDepartment(label)===key),key);
+  if(current)assert.ok(choices.includes(current));
+ }
+});
