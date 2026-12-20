@@ -23,8 +23,8 @@ const sectionLoading=()=> <p role="status" aria-live="polite">جارٍ تحمي�
 const ClientFinance=dynamic(()=>import('./client-finance'),{loading:sectionLoading});
 const GeneralDelegation=dynamic(()=>import('./general-delegation'),{loading:sectionLoading});
 const AttendancePilot=dynamic(()=>import('./attendance-pilot'),{loading:sectionLoading});
-import {pilotVisible} from '../lib/attendance-pilot.mjs';
-const attendancePilotEnabled=process.env.NEXT_PUBLIC_MASKAN_ATTENDANCE_PILOT==='1';
+import {pilotVisible,pilotBuildEnabled} from '../lib/attendance-pilot.mjs';
+const attendancePilotEnabled=pilotBuildEnabled(process.env.NEXT_PUBLIC_VERCEL_ENV,process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_REF,process.env.NEXT_PUBLIC_MASKAN_ATTENDANCE_PILOT);
 import PerformanceReviews,{ReviewPermissions} from './performance-reviews';
 import {reviewRoles} from '../lib/performance-review.mjs';
 import {departmentChoices,normalizeReviewText} from '../lib/department-review.mjs';
