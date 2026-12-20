@@ -75,3 +75,14 @@ export function managerPayrollHandoffPatch({row,batch,actor,action,now}){
  const nextRevision=Number(row.revision)+1;
  return action==='manager_review_employee'?{manager_payroll_review_at:now,manager_payroll_review_by:account(actor),manager_payroll_review_revision:nextRevision}:{manager_projects_sent_at:now,manager_projects_sent_by:account(actor),manager_projects_sent_revision:nextRevision};
 }
+
+// Administrative review acknowledges the exact row, company batch and employee
+// record displayed to an authorized reviewer; preparation alone is not approval.
+export function projectsPreviewReviewed(row,batch,master){
+ const d=row?.data||{};
+ return Boolean(d.projects_preview_reviewed_at&&d.projects_preview_reviewed_by&&
+  Number(d.projects_preview_reviewed_revision)===Number(row?.revision)&&
+  Number(d.projects_preview_batch_revision)===Number(batch?.revision)&&
+  Number.isSafeInteger(Number(d.projects_preview_employee_revision))&&Number(d.projects_preview_employee_revision)>0&&
+  (!master||Number(d.projects_preview_employee_revision)===Number(master.revision))&&projectsFinanceReady(row,batch));
+}

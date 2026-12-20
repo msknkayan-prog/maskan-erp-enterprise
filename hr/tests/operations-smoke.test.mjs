@@ -1957,7 +1957,7 @@ test('payroll approval no longer depends on project managers and retains directo
  assert.match(cycle,/const approvalProjects=new Map/);
  assert.match(cycle,/const chargedProject=approvalProjects\.get\(chargedProjectId\)/);
  assert.match(cycle,/await validatedProjectAllocation\(db,e.data.cost_allocations,chargedProjectId,chargedCompany,approvalProjects,master\)/);
- assert.match(ui,/اعتماد إدارة المشاريع وإرسال للصرف/);
+ assert.match(ui,/فتح مراجعة المسير للاعتماد/);assert.ok(cycle.includes('راجع الموظفين واعتمدهم في السلة الموحدة ثم أرسلهم للمالية'));
 });
 
 test('project manager can view payroll employees only from projects assigned to own active account',async()=>{
@@ -3719,7 +3719,7 @@ test('individual salary handoff is revision bound, scoped, and never records pay
  const end=api.indexOf("if(action==='review_matching')",start);
  assert.ok(start>0&&end>start);
  const block=api.slice(start,end);
- for(const x of ['db.transaction','row.revision!==Number(body.revision)','d.batch_id!==freshBatch.id','validateFinanceHandoff','individual_finance_revision:Number(row.revision)+1','isProjectsDirector(u)','isFinance(u)'])assert.ok(block.includes(x),x);
+ for(const x of ['db.transaction','row.revision!==Number(body.revision)','d.batch_id!==freshBatch.id','اعتمد الطلب بعد المعاينة وأرسله من سلة الرواتب المعتمدة','individual_finance_revision:Number(row.revision)+1','isProjectsDirector(u)','isFinance(u)'])assert.ok(block.includes(x),x);
  const shared=api.slice(api.indexOf('async function validateFinanceHandoff('),api.indexOf('export async function POST'));
  for(const x of ['checkSuspensionForApproval','assertScheduledDeduction','validatedProjectAllocation','projectsFinanceReady'])assert.ok(shared.includes(x),x);
  assert.ok(!block.includes("module='repayments'"));
@@ -3869,7 +3869,7 @@ test('individual approval persists only verified attendance with the selected re
  const handoff=server.slice(server.indexOf("if(['send_employee_finance'"),server.indexOf("if(action==='review_matching')"));
  const validation=server.slice(server.indexOf('async function validateFinanceHandoff('),server.indexOf('export async function POST'));
  assert.ok(validation.includes('attendancePatch=checkSuspensionForApproval(d,allAttendance,freshBatch.data.month,true)'));
- assert.ok(handoff.includes('attendancePatch=await validateFinanceHandoff(row,freshBatch,attendanceRecords)'));
+ assert.ok(handoff.includes('اعتمد الطلب بعد المعاينة وأرسله من سلة الرواتب المعتمدة'));assert.ok(server.includes('const attendancePatch=await validateFinanceHandoff(reviewed,batch,attendance)'));
  assert.ok(server.includes('await validateFinanceHandoff(row,freshBatch,allAttendance,shared)'));
  assert.ok(server.includes('const shared=reject||unstage?null:{paidIds:new Set(approvedPaidLeaves(allAttendance,body.month)'));
  assert.ok(handoff.includes('...d,...attendancePatch,individual_finance_approved_at:null,individual_finance_approved_by:null,individual_finance_approved_revision:null,individual_finance_sent_at'));

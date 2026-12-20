@@ -52,34 +52,32 @@ export function UnifiedPayrollBasket({items,stateOf,identity,managerName,saving,
  const managerOptions=[...new Set(items.map(managerName))].sort((a,b)=>a.localeCompare(b,'ar'));
  const searched=query.trim().toLocaleLowerCase('ar');
  const visible=items.filter(row=>(!manager||managerName(row)===manager)&&(!status||stateOf(row)===status)&&(!searched||[identity(row).name,identity(row).number,row.company,managerName(row)].some(value=>String(value||'').toLocaleLowerCase('ar').includes(searched))));
- const isReady=row=>stateOf(row)==='approved'||stateOf(row)==='reviewed';
+ const isReady=row=>stateOf(row)==='approved';
  const ready=visible.filter(isReady);
  const readyKeys=JSON.stringify(selectAllReviewedPayroll(ready));
  useEffect(()=>{const keys=new Set(JSON.parse(readyKeys));setSelection(old=>{const next=old.filter(k=>keys.has(k));return next.length===old.length?old:next;});},[readyKeys]);
  useEffect(()=>{if(manager&&!managerOptions.includes(manager))setManager('');},[manager,JSON.stringify(managerOptions)]);
  const selected=selectedReviewedPayroll(ready,selection),total=rows=>rows.reduce((sum,row)=>sum+Math.round(Number(row.data.net||0)*100),0)/100;
  const allSelected=ready.length>0&&selected.length===ready.length;
- const approved=items.filter(row=>stateOf(row)==='approved').length,reviewed=items.filter(row=>stateOf(row)==='reviewed').length,blocked=items.length-approved-reviewed;
+ const approved=items.filter(row=>stateOf(row)==='approved').length,blocked=items.length-approved;
  const card={minWidth:140,padding:'12px 14px',border:'1px solid #ddd9ca',borderRadius:10,background:'#fff'};
  const badge={display:'inline-block',padding:'4px 8px',borderRadius:6,fontSize:12,fontWeight:600,whiteSpace:'nowrap'};
  return <div dir="rtl" aria-label="سلة الرواتب الجاهزة للاعتماد والإرسال" style={{color:'#24382e'}}>
   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:10,marginBottom:12}}>
-   <div style={{...card,background:'#eef4ef'}}><small>جاهز للاعتماد والإرسال</small><div style={{fontSize:23,fontWeight:800,marginTop:4}}>{approved+reviewed}</div></div>
-   <div style={card}><small>معتمد إداريًا</small><div style={{fontSize:23,fontWeight:800,marginTop:4}}>{approved}</div></div>
-   <div style={card}><small>تمت مراجعته</small><div style={{fontSize:23,fontWeight:800,marginTop:4}}>{reviewed}</div></div>
+   <div style={{...card,background:'#eef4ef'}}><small>جاهز للإرسال للمالية</small><div style={{fontSize:23,fontWeight:800,marginTop:4}}>{approved}</div></div>
    <div style={card}><small>صافي الرواتب الجاهزة</small><div style={{fontSize:20,fontWeight:800,marginTop:4,fontVariantNumeric:'tabular-nums'}}>{fmt(total(items.filter(isReady)))} <small>ر.س</small></div></div>
   </div>
   {blocked>0&&<p role="status" style={{padding:9,background:'#fff5dc',borderRadius:8,color:'#765925'}}>توجد {blocked} رواتب معتمدة تحتاج إعادة مراجعة أو معالجة الاستحقاقات قبل الإرسال.</p>}
   <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'end',marginBottom:12}}>
    <label style={{flex:'2 1 220px'}}>بحث بالموظف أو الرقم الوظيفي<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="بحث داخل السلة" aria-label="بحث داخل السلة"/></label>
    <label style={{flex:'1 1 160px'}}>المدير المرسل<select value={manager} onChange={e=>setManager(e.target.value)}><option value="">جميع المدراء</option>{managerOptions.map(name=><option key={name} value={name}>{name}</option>)}</select></label>
-   <label style={{flex:'1 1 160px'}}>حالة الاعتماد<select value={status} onChange={e=>setStatus(e.target.value)}><option value="">جميع الحالات</option><option value="approved">معتمد إداريًا</option><option value="reviewed">تمت المراجعة</option><option value="blocked">يتطلب مراجعة</option></select></label>
+   <label style={{flex:'1 1 160px'}}>حالة الاعتماد<select value={status} onChange={e=>setStatus(e.target.value)}><option value="">جميع الحالات</option><option value="approved">معتمد إداريًا</option><option value="blocked">يتطلب مراجعة</option></select></label>
   </div>
   {canApprove&&<div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',padding:10,border:'1px solid #dfd4b7',background:'#faf8f0',borderRadius:9,marginBottom:10}}>
    <button type="button" disabled={saving||!ready.length||allSelected} onClick={()=>setSelection(selectAllReviewedPayroll(ready))}>تحديد الكل ({ready.length})</button>
    <button type="button" disabled={saving||!selected.length} onClick={()=>setSelection([])}>إلغاء التحديد</button>
-   <button className="primary" type="button" disabled={saving||!selected.length} onClick={()=>onSend(selected.map(payrollSelectionKey))}>اعتماد وإرسال المحدد للمالية ({selected.length})</button>
-   <button className="primary" type="button" disabled={saving||!ready.length} onClick={()=>onSend(ready.map(payrollSelectionKey))}>اعتماد وإرسال الكل حسب الفلتر ({ready.length})</button>
+   <button className="primary" type="button" disabled={saving||!selected.length} onClick={()=>onSend(selected.map(payrollSelectionKey))}>إرسال المحدد للمالية ({selected.length})</button>
+   <button className="primary" type="button" disabled={saving||!ready.length} onClick={()=>onSend(ready.map(payrollSelectionKey))}>إرسال الكل حسب الفلتر ({ready.length})</button>
    {onShare&&<button type="button" disabled={saving||!ready.length} onClick={()=>onShare((selected.length?selected:ready).map(payrollSelectionKey))} style={{color:'#166b43',borderColor:'#86b69d'}}>مشاركة المسير عبر واتساب ({selected.length||ready.length})</button>}
    <small role="status" style={{marginInlineStart:'auto',fontWeight:700}}>المحدد: {selected.length} · {fmt(total(selected))} ر.س</small>
   </div>}
@@ -95,7 +93,7 @@ export function UnifiedPayrollBasket({items,stateOf,identity,managerName,saving,
      <td>{row.company}</td><td>{managerName(row)}</td>
      <td style={{textAlign:'end',fontWeight:700,fontVariantNumeric:'tabular-nums'}}>{fmt(row.data.net)}</td><td style={{textAlign:'end',fontVariantNumeric:'tabular-nums'}}>{fmt(row.data.cash_amount)}</td><td style={{textAlign:'end',fontVariantNumeric:'tabular-nums'}}>{fmt(row.data.bank_amount)}</td>
      <td><span style={{...badge,background:state==='approved'?'#e3f2e7':state==='reviewed'?'#f8edcf':'#fce4d9',color:state==='approved'?'#22623b':state==='reviewed'?'#82601a':'#a44925'}}>{state==='approved'?'معتمد · جاهز للإرسال':state==='reviewed'?'تمت المراجعة · جاهز للاعتماد':'يتطلب مراجعة'}</span></td>
-     {canApprove&&<td><div style={{display:'flex',gap:5,flexWrap:'wrap'}}><button type="button" className="primary" disabled={saving||!readyRow} onClick={()=>onSend([key])}>اعتماد وإرسال للمالية</button><button type="button" disabled={saving} onClick={()=>onReturn(row)}>إعادة للمراجعة</button></div></td>}
+     {canApprove&&<td><div style={{display:'flex',gap:5,flexWrap:'wrap'}}><button type="button" className="primary" disabled={saving||!readyRow} onClick={()=>onSend([key])}>إرسال للمالية</button><button type="button" disabled={saving} onClick={()=>onReturn(row)}>إعادة للمراجعة</button></div></td>}
     </tr>})}{!visible.length&&<tr><td colSpan={canApprove?9:7} style={{padding:24,textAlign:'center',color:'#637269'}}>لا توجد رواتب مطابقة ضمن السلة.</td></tr>}</tbody>
    </table>
   </div>
@@ -104,24 +102,22 @@ export function UnifiedPayrollBasket({items,stateOf,identity,managerName,saving,
 }
 
 // A manager's request window, independent of the finance-dispatch basket.
-export function ManagerGroupReviewPanel({items,identity,saving,canApprove,onApprove,onReject,onReview}){
- const [selection,setSelection]=useState([]);
+export function ManagerGroupReviewPanel({items,identity,saving,canApprove,onApprove,onReject,onReview,selection=[],onSelectionChange,isReviewed=()=>false,onPreviewSelection}){
+ const setSelection=onSelectionChange;
  const [result,setResult]=useState(null);
- const eligibleKeys=JSON.stringify(selectAllReviewedPayroll(items));
- useEffect(()=>{const keys=new Set(JSON.parse(eligibleKeys));setSelection(old=>{const next=old.filter(k=>keys.has(k));return next.length===old.length?old:next;});},[eligibleKeys]);
- const selected=selectedReviewedPayroll(items,selection),allSelected=items.length>0&&selected.length===items.length;
+ const selected=selectedReviewedPayroll(items,selection),ready=items.filter(isReviewed),selectedReady=selected.filter(isReviewed),allSelected=items.length>0&&selected.length===items.length;
  const fmt=n=>Number(n||0).toLocaleString('ar-SA',{minimumFractionDigits:2,maximumFractionDigits:2});
  const total=selected.reduce((sum,row)=>sum+Math.round(Number(row.data.net||0)*100),0)/100;
  async function approve(keys){const response=await onApprove(keys);if(response){setResult(response);setSelection([]);}}
  async function reject(keys){const response=await onReject(keys);if(response){setResult(null);setSelection([]);}}
  return <section dir="rtl" aria-label="مراجعة واعتماد طلبات المدير">
  {canApprove&&<div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',padding:10,border:'1px solid #ddd0b0',background:'#faf8f1',borderRadius:9,margin:'10px 0'}}>
-  <button type="button" className="primary" disabled={saving||!items.length} onClick={()=>approve(selectAllReviewedPayroll(items))}>اعتماد جماعي وإضافة الكل للسلة ({items.length})</button>
+  <button type="button" className="primary" disabled={saving||!ready.length} onClick={()=>approve(selectAllReviewedPayroll(ready))}>اعتماد جماعي للمراجعين وإضافتهم للسلة ({ready.length})</button>
   <button type="button" disabled={saving||!items.length||allSelected} onClick={()=>setSelection(selectAllReviewedPayroll(items))}>تحديد الكل</button>
   <button type="button" disabled={saving||!selected.length} onClick={()=>setSelection([])}>إلغاء التحديد</button>
-  <button type="button" className="primary" disabled={saving||!selected.length} onClick={()=>approve(selected.map(payrollSelectionKey))}>اعتماد المحدد ({selected.length})</button>
+  <button type="button" disabled={saving||!ready.length} onClick={()=>setSelection(selectAllReviewedPayroll(ready))}>تحديد المراجعين</button><button type="button" className="primary" disabled={saving||!selected.length} onClick={()=>onPreviewSelection(selected.map(payrollSelectionKey))}>فتح بيانات المحدد للمراجعة ({selected.length})</button><button type="button" className="primary" disabled={saving||!selected.length||selectedReady.length!==selected.length} onClick={()=>approve(selected.map(payrollSelectionKey))}>اعتماد المحدد وإضافة للسلة ({selectedReady.length})</button>
   <button type="button" style={{color:'#a13e32',borderColor:'#d9a8a0'}} disabled={saving||!selected.length} onClick={()=>reject(selected.map(payrollSelectionKey))}>رفض المحدد للمراجعة ({selected.length})</button>
-  <small role="status" style={{marginInlineStart:'auto'}}>المحدد {selected.length} · {fmt(total)} ر.س</small>
+  <small role="status" style={{marginInlineStart:'auto'}}>المحدد {selected.length} · المراجعين {selectedReady.length} · {fmt(total)} ر.س</small>
  </div>}
  {result&&<div role="status" style={{background:'#edf4ed',border:'1px solid #b5cdb8',borderRadius:8,padding:10,marginBottom:10}}>
   <strong>أضيف إلى السلة: {result.submitted||0} · يحتاج مراجعة فردية: {result.blocked?.length||0}</strong>
@@ -130,10 +126,10 @@ export function ManagerGroupReviewPanel({items,identity,saving,canApprove,onAppr
  {!items.length?<p style={{color:'#68776b'}}>لا توجد طلبات تحت المراجعة لهذا المدير.</p>:<div className="table-wrap" style={{maxHeight:440,overflow:'auto',marginTop:10,border:'1px solid #d8e0d9',borderRadius:8}}><table>
   <thead style={{position:'sticky',top:0,zIndex:1}}><tr>{canApprove&&<th><input type="checkbox" aria-label="تحديد جميع طلبات المدير" disabled={saving||!items.length} checked={allSelected} onChange={e=>setSelection(e.target.checked?selectAllReviewedPayroll(items):[])}/></th>}<th>الموظف / الرقم الوظيفي</th><th>الشركة</th><th>صافي الراتب (ر.س)</th><th>الحالة</th><th>الإجراء</th></tr></thead>
   <tbody>{items.map(row=>{const emp=identity(row),key=payrollSelectionKey(row),rejected=row.data.projects_manager_review_rejected_at&&!row.data.split_confirmed;return <tr key={row.id} style={selection.includes(key)?{background:'#f0f5e9'}:undefined}>
-   {canApprove&&<td><input type="checkbox" aria-label={'اختيار '+emp.name} disabled={saving} checked={selection.includes(key)} onChange={e=>setSelection(old=>togglePayrollSelection(old,row,e.target.checked))}/></td>}<td><strong>{emp.name}</strong><small style={{display:'block'}}>{emp.number}</small></td><td>{row.company}</td><td style={{fontVariantNumeric:'tabular-nums',fontWeight:600}}>{fmt(row.data.net)}</td><td>{rejected?<><span style={{color:'#a13e32',fontWeight:600}}>مرفوض · بانتظار مراجعة فردية</span><small style={{display:'block'}}>{row.data.projects_manager_review_reject_note}</small></>:row.data.manager_projects_sent_at?'بانتظار مراجعة إعداد الراتب':'بانتظار المراجعة المباشرة'}</td>
+   {canApprove&&<td><input type="checkbox" aria-label={'اختيار '+emp.name} disabled={saving} checked={selection.includes(key)} onChange={e=>setSelection(old=>togglePayrollSelection(old,row,e.target.checked))}/></td>}<td><strong>{emp.name}</strong><small style={{display:'block'}}>{emp.number}</small></td><td>{row.company}</td><td style={{fontVariantNumeric:'tabular-nums',fontWeight:600}}>{fmt(row.data.net)}</td><td>{isReviewed(row)?<strong style={{color:'#236240'}}>✓ تمت معاينة ومراجعة البيانات</strong>:rejected?<><span style={{color:'#a13e32',fontWeight:600}}>مرفوض · بانتظار مراجعة فردية</span><small style={{display:'block'}}>{row.data.projects_manager_review_reject_note}</small></>:row.data.manager_projects_sent_at?'بانتظار مراجعة إعداد الراتب':'بانتظار المراجعة المباشرة'}</td>
    <td><div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{onReview(row)}{canApprove&&<button type="button" style={{color:'#a13e32',borderColor:'#d9a8a0'}} disabled={saving} onClick={()=>reject([key])}>رفض وإعادة للمراجعة</button>}</div></td>
   </tr>})}</tbody>
  </table></div>}
- {canApprove&&items.length>0&&<small style={{display:'block',marginTop:6,color:'#637269'}}>يضيف الاعتماد الجماعي الرواتب المطابقة فقط إلى السلة دون إرسالها للمالية. تظهر أسباب الاستثناءات للمراجعة الفردية.</small>}
+ {canApprove&&items.length>0&&<small style={{display:'block',marginTop:6,color:'#637269'}}>لا يُعتمد إلا راتب تمت معاينته ومراجعته صراحةً في نسخته الحالية. الإرسال للمالية من السلة فقط.</small>}
  </section>;
 }

@@ -57,9 +57,9 @@ test('all manager payroll accounts share the main workspace before the optional 
  for(const label of ['مركز مراجعة واعتماد مسيرات الرواتب','شهر المسير','حالة المسير','الموظفون في المسيرات','الصافي بعد الخصومات'])assert.ok(top.includes(label),label);
  assert.ok(ui.includes("module==='payroll_batches'&&!permittedRead(user||{},'payroll')"));
  assert.ok(ui.includes('if(scopedManagerPayroll)return false;'));
- assert.ok(ui.includes('fullPayrollPreparation&&<button type="button" disabled={saving||!pendingReview}'));
+ assert.ok(ui.includes('(fullPayrollPreparation||generalProjectsPayrollApproval||managerPayrollHandoffAccess(user,permission))&&<button type="button" disabled={saving||!pendingReview}'));
  assert.ok(ui.includes("generalProjectsPayrollApproval&&<button disabled={saving||!payrollBatchReady(b)}"));
- assert.ok(ui.includes("managerBulkToolbar(visibleCyclePayroll)"));
+ assert.ok(ui.includes("reviewSelectionBar(filteredPayrollRegister,\'register\')"));
  assert.ok(ui.includes("managerPayrollAction(row)"));
 });
 test('project managers and individually scoped directors cannot view another manager employee even on shared projects',()=>{

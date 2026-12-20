@@ -16,7 +16,7 @@ import {payrollAttendanceForSalary,sentSuspensionView} from '../lib/payroll-mont
 import {validatedProjectAllocation} from './project-allocation.mjs';
 import {employeeManagerAssignment} from '../lib/employee-manager-scope.mjs';
 import {managerPayrollScope} from '../lib/manager-payroll-scope.mjs';
-import {managerPayrollHandoffAccess,managerPayrollHandoffLocked,managerPayrollHandoffPatch,managerPayrollHandoffState,individualFinanceReserved,individualPayrollOpen,payrollReviewClosed,projectsFinanceReady,projectsBasketStamped,projectsBasketApproved,projectsManagerRequest,projectsBasketState} from '../lib/manager-payroll-handoff.mjs';
+import {managerPayrollHandoffAccess,managerPayrollHandoffLocked,managerPayrollHandoffPatch,managerPayrollHandoffState,individualFinanceReserved,individualPayrollOpen,payrollReviewClosed,projectsFinanceReady,projectsBasketStamped,projectsBasketApproved,projectsManagerRequest,projectsBasketState,projectsPreviewReviewed} from '../lib/manager-payroll-handoff.mjs';
 import {managerPayrollMonthlyEditKeys,managerPayrollMonthlyInputPatch} from '../lib/manager-payroll-inputs.mjs';
 
 const response=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -210,7 +210,6 @@ function groupReviewedSnapshot(row,batch,master,actor,now){
  const d=row.data;
  if(!master||master.data._deleted||master.data._archived)throw Error('سجل الموظف غير موجود');
  if(d.monthly_inputs_pending)throw Error('استحقاقات الموظف تحتاج مزامنة قبل الاعتماد');
- if(d.projects_manager_review_rejected_at&&!d.split_confirmed)throw Error('أعيد الراتب للمراجعة الفردية؛ راجعه واحفظه أولاً');
  if(projectsFinanceReady(row,batch))return row; // a previously confirmed exception remains subject to handoff validation
  const md=master.data;
  if(['salary','basic','housing','transport'].some(k=>md[k]==null||d[k]==null||!Number.isFinite(Number(md[k]))||!Number.isFinite(Number(d[k]))||cents(md[k])!==cents(d[k])))throw Error('اختلاف الراتب عن سجل الموظف');
@@ -224,6 +223,32 @@ function groupReviewedSnapshot(row,batch,master,actor,now){
  if(cents(split.bank_amount)!==cents(d.bank_amount)||cents(split.cash_amount)!==cents(d.cash_amount))throw Error('توزيع الصرف مختلف عن السجل');
  return {...row,data:{...d,split_confirmed:true,needs_review:syncOnly?false:d.needs_review,reviewed_by:actor,reviewed_at:now,review_method:'manager_group_matching',review_notice_resolved_at:syncOnly?now:d.review_notice_resolved_at}};
 }
+// A short-lived signed receipt proves this exact authorized preview was fetched.
+const previewReceiptWindow=30*60*1000;
+async function previewSigningKey(){
+ const secret=env.REVIEW_PREVIEW_SECRET||globalThis.Deno?.env.get('SUPABASE_SERVICE_ROLE_KEY');
+ if(typeof secret!=='string'||secret.length<32)throw Error('معاينة الرواتب غير متاحة مؤقتًا؛ حاول لاحقًا');
+ return crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);
+}
+function previewReceiptText({row,batch,master,actor,kind,time,nonce}){
+ return JSON.stringify(['maskan-payroll-preview-v1',String(actor).toLowerCase(),kind,row.id,row.revision,batch.id,batch.revision,master.id,master.revision,time,nonce]);
+}
+async function createPreviewReceipt(context){
+ const time=Date.now(),nonce=crypto.randomUUID(),key=await previewSigningKey();
+ const signature=await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(previewReceiptText({...context,time,nonce})));
+ return {time,nonce,signature:Array.from(new Uint8Array(signature),x=>x.toString(16).padStart(2,'0')).join('')};
+}
+async function checkPreviewReceipt(receipt,context){
+ if(!receipt||!Number.isSafeInteger(receipt.time)||receipt.time>Date.now()+1000||Date.now()-receipt.time>previewReceiptWindow||!/^[0-9a-f-]{36}$/i.test(String(receipt.nonce||''))||!/^[0-9a-f]{64}$/.test(String(receipt.signature||'')))return false;
+ const bytes=Uint8Array.from(receipt.signature.match(/../g),x=>parseInt(x,16));
+ return crypto.subtle.verify('HMAC',await previewSigningKey(),bytes,new TextEncoder().encode(previewReceiptText({...context,time:receipt.time,nonce:receipt.nonce})));
+}
+function safePayrollPreview(row,batch,master,directory){
+ const d=row.data,m=master.data,projectName=id=>{const p=directory.find(x=>x.module==='projects'&&x.id===id);return p?.data?.name||'غير محدد'};
+ const fields=['basic','housing','transport','salary','overtime_hours','overtime','bonus','extra_allowance','absence_days','absence_deduction','advance_deduction','scheduled_deduction','deductions','net','cash_amount','bank_amount','suspension_days','suspension_unpaid_days','monthly_inputs_pending','review_reason','exception_note'];
+ const masterFields=['name','code','employee_number','job','employment_status','basic','housing','transport','salary','bank_amount','payment_method','working_company'];
+ return {employee:Object.fromEntries(masterFields.map(k=>[k,m[k]??null])),employee_name:m.name||d.employee_name||'',employee_number:m.code||m.employee_number||d.employee_number||'',company:batch.company,source_company:master.company,month:batch.data.month,project:projectName(m.project_id),cost_company:d.cost_company||batch.company,allocations:(Array.isArray(d.cost_allocations)?d.cost_allocations:[]).map(a=>({project:projectName(a.project_id),percent:a.percent})),cost_project:projectName(d.cost_project_id||d.project_id),manager_name:d.manager_name||m.manager||m.direct_manager||'',salary:Object.fromEntries(fields.map(k=>[k,d[k]??null])),revision:row.revision,batch_revision:batch.revision,employee_revision:master.revision};
+}
 export async function POST(req){
  try{
   // The Next.js proxy validates the browser Origin against the site Origin.
@@ -236,7 +261,8 @@ export async function POST(req){
   const managerInputs=requestedAction==='manager_update_employee';
   const action=managerInputs?'update':requestedAction;
   const execute=async()=>{
-  const managerHandoff=['manager_review_employee','manager_submit_employee','manager_bulk_submit'].includes(action);
+  const previewAction=['review_preview_open','review_preview_confirm'].includes(action),previewKind=String(body.kind||'');
+  const managerHandoff=['manager_review_employee','manager_submit_employee','manager_bulk_submit'].includes(action)||previewAction&&previewKind==='manager';
    if(restrictedDirectorPayroll(u)&&!managerHandoff&&!managerInputs)return err('هذه العملية تتطلب صلاحية اعتماد إدارة المشاريع العامة؛ استخدم مدخلات الموظف المخصص ومراجعته وإرساله',403);
   // Project managers submit only explicitly granted monthly inputs through ERP.
   // A separately designated finance actor retains its existing finance actions.
@@ -249,13 +275,40 @@ export async function POST(req){
   const costRestricted=!permission(u,'cost_changes','edit');
   const financeDecision=isFinance(u)&&permission(u,'payroll','pay')&&permission(u,'payroll_batches','pay')&&['finance_approve','approve_employee_finance','finance_pay','return','return_employee_finance','pay_employee_finance'].includes(action);
   const singleSubmittedReview=action==='review_matching'&&typeof body.row_id==='string'&&Boolean(body.row_id);
-  const directorDecision=isProjectsDirector(u)&&permission(u,'payroll','approve')&&(['projects_approve','send_employee_finance','projects_bulk_send_finance','projects_stage_approve','projects_return_manager','projects_unstage','projects_basket_send_finance','projects_basket_approve_send','projects_manager_group_approve','projects_manager_group_reject','return'].includes(action)||singleSubmittedReview&&permission(u,'payroll_batches','approve'));
+  const directorDecision=isProjectsDirector(u)&&permission(u,'payroll','approve')&&(['review_preview_open','review_preview_confirm','projects_approve','send_employee_finance','projects_bulk_send_finance','projects_stage_approve','projects_stage_selected','projects_return_manager','projects_unstage','projects_basket_send_finance','projects_basket_approve_send','projects_manager_group_approve','projects_manager_group_reject','return'].includes(action)||singleSubmittedReview&&permission(u,'payroll_batches','approve'));
   const monthlyFields={overtime_hours:'monthly_overtime:edit',absence_days:'monthly_absence:edit',bonus:'monthly_bonus:edit',extra_allowance:'monthly_allowance:edit',deductions:'monthly_deductions:edit'};
   const limitedUpdate=!managerInputs&&action==='update'&&isPrep(u)&&permission(u,'payroll','edit')&&Object.values(monthlyFields).some(k=>perms[k]===true);
   if(!restrictedSubmit&&!managerHandoff&&!managerInputs&&costRestricted&&!financeDecision&&!directorDecision&&!limitedUpdate)return err('تعديل المسير مقيد بصلاحيات التكاليف',403);
   const modern=true; // Enforce the current workflow for all clients.
   const prepAllowed=isPrep(u);
   const now=nowIso(),mutation=crypto.randomUUID();
+  // Fetch the exact current employee/payroll snapshot before confirming review.
+  if(previewAction)return await db.transaction(async()=>{
+   const managerKind=previewKind==='manager',projectsKind=previewKind==='projects',prepKind=previewKind==='prep';
+   const general=isProjectsDirector(u)&&!restrictedDirectorPayroll(u)&&!assignedEmployeeScopeRequired(u)&&permission(u,'payroll','approve')&&permission(u,'payroll_batches','approve')&&permission(u,'salary_data','view')&&permission(u,'payroll','view')&&permission(u,'payroll_batches','view');
+   const preparer=isPrep(u)&&!restrictedDirectorPayroll(u)&&!assignedEmployeeScopeRequired(u)&&permission(u,'salary_data','view')&&permission(u,'payroll','view')&&permission(u,'payroll','edit')&&permission(u,'payroll_batches','view')&&permission(u,'cost_changes','edit');
+   if(!(managerKind&&managerPayrollHandoffAccess(u,permission)||projectsKind&&general||prepKind&&preparer))return err('لا تملك صلاحية مراجعة هذا الراتب',403);
+   const all=(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers','payroll','payroll_batches')").all()).results.map(parse);
+   const byId=new Map(all.map(r=>[r.id,r])),batch=byId.get(String(body.batch_id||'')),row=byId.get(String(body.row_id||''));
+   if(!batch||batch.module!=='payroll_batches'||!allowed(u,batch.company)||!row||row.module!=='payroll'||row.company!==batch.company||row.data.batch_id!==batch.id||row.data.month!==batch.data.month)return err('الراتب خارج نطاق المسير أو الصلاحيات',403);
+   if(managerKind&&!managerPayrollScope(u,all).includes(row))return err('الموظف خارج تخصيصك',403);
+   if(prepKind&&row.data.manager_projects_sent_at||projectsKind&&projectsManagerRequest(row)&&!row.data.manager_projects_sent_at)return err('الطلب أعيد للمدير أو تجاوز مرحلة إعداد المسير',409);
+   if(payrollReviewClosed(row,batch)||projectsBasketStamped(row)||Number(body.revision)!==row.revision||Number(body.batch_revision)!==batch.revision)return err('تغير الراتب أو المسير أو أُغلق؛ حدّث الصفحة',409);
+   const master=byId.get(row.data.employee_id);
+   if(!master||master.module!=='employees'||master.data._deleted||master.data._archived||canonicalCompany(master.data.working_company||master.company)!==canonicalCompany(batch.company))return err('سجل الموظف غير متاح أو تغيرت شركة العمل؛ راجع التخصيص',409);
+   const ctx={row,batch,master,actor:u.email,kind:previewKind};
+   if(action==='review_preview_open')return response({ok:true,preview:safePayrollPreview(row,batch,master,all),receipt:await createPreviewReceipt(ctx)});
+   if(managerKind)return err('استخدم تأكيد مراجعة المدير بعد المعاينة',400);
+   if(body.confirm_review!==true||!await checkPreviewReceipt(body.preview_receipt,ctx))return err('افتح بيانات الموظف واطّلع على النسخة الحالية قبل تأكيد المراجعة',409);
+   const attendance=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions')").all()).results.map(parse);
+   const reviewed=groupReviewedSnapshot(sentSuspensionView(row,attendance),batch,master,u.email,now);
+   const attendancePatch=await validateFinanceHandoff(reviewed,batch,attendance);
+   const d=reviewed.data;
+   const updated={...d,...attendancePatch,reviewed_by:u.email,reviewed_at:now,review_method:'visual_preview',...(projectsKind?{projects_preview_reviewed_at:now,projects_preview_reviewed_by:u.email,projects_preview_reviewed_revision:row.revision+1,projects_preview_batch_revision:batch.revision,projects_preview_employee_revision:master.revision}:{prep_preview_reviewed_at:now,prep_preview_reviewed_revision:row.revision+1})};
+   const result=await db.batch([db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll' AND revision=? AND EXISTS(SELECT 1 FROM records WHERE id=? AND module='payroll_batches' AND revision=? AND status=?)").bind(JSON.stringify(updated),now,mutation,row.id,row.revision,batch.id,batch.revision,batch.status),db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,row.id,projectsKind?'payroll_projects_visual_review':'payroll_preparation_visual_review',now,JSON.stringify({batch_id:batch.id,month:batch.data.month,reviewed_revision:row.revision,employee_revision:master.revision,batch_revision:batch.revision,net:d.net}),row.id,mutation)]);
+   if(result.length!==2||result.some(x=>Number(x?.meta?.changes)!==1))throw Error('تغير الراتب؛ أعد المعاينة');
+   return response({ok:true,reviewed:1,revision:row.revision+1});
+  });
   // Manager handoffs acknowledge reviewed salary snapshots only, not an entire company batch.
   // Preflight every selected row before writing any of them; one transaction covers all companies.
   if(managerHandoff)return await db.transaction(async()=>{
@@ -284,6 +337,7 @@ export async function POST(req){
     if(row.data.monthly_inputs_pending)return err('استحقاقات الموظف معدلة وتنتظر إعداد المسير؛ لا يمكن إرسال نسخة غير محدثة',409);
     if(!Number.isFinite(Number(row.data.net))||Number(row.data.net)<0||cents(row.data.cash_amount)+cents(row.data.bank_amount)!==cents(row.data.net))return err('راجع توزيع صافي الراتب مع إدارة المشاريع',409);
     const patch=managerPayrollHandoffPatch({row,batch,actor:u.email,action:handoffAction,now});
+    if(handoffAction==='manager_review_employee'&&!await checkPreviewReceipt(body.preview_receipt,{row,batch,master,actor:u.email,kind:'manager'}))return err('افتح بيانات الموظف واطّلع على النسخة الحالية قبل تأكيد المراجعة',409);
     statements.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll' AND revision=? AND EXISTS(SELECT 1 FROM records WHERE id=? AND module='payroll_batches' AND revision=? AND status=?)").bind(JSON.stringify({...row.data,...patch}),now,mutation,row.id,row.revision,batch.id,batch.revision,batch.status),db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,row.id,handoffAction,now,JSON.stringify({batch_id:batch.id,month:batch.data.month,reviewed_revision:row.revision,...(bulk?{bulk_submission:mutation,bulk_count:selected.length}:{})}),row.id,mutation));
     companiesSent.add(batch.company);
    }
@@ -293,20 +347,21 @@ export async function POST(req){
   });
   // General projects approval: only explicitly selected prepared lines, across allowed companies.
   // Approval sends to Finance, but does not approve payment, pay, or alter the company batch.
-  if(['projects_bulk_send_finance','projects_stage_approve','projects_return_manager','projects_unstage','projects_basket_send_finance','projects_basket_approve_send','projects_manager_group_approve','projects_manager_group_reject'].includes(action))return await db.transaction(async()=>{
+  if(['projects_bulk_send_finance','projects_stage_approve','projects_stage_selected','projects_return_manager','projects_unstage','projects_basket_send_finance','projects_basket_approve_send','projects_manager_group_approve','projects_manager_group_reject'].includes(action))return await db.transaction(async()=>{
    const groupApprove=action==='projects_manager_group_approve',groupReject=action==='projects_manager_group_reject',grouped=groupApprove||groupReject;
-   const stage=action==='projects_stage_approve'||groupApprove,reject=action==='projects_return_manager'||groupReject,unstage=action==='projects_unstage',basketSend=action==='projects_basket_send_finance',approveSend=action==='projects_basket_approve_send';
+   const stage=action==='projects_stage_approve'||action==='projects_stage_selected'||groupApprove,reject=action==='projects_return_manager'||groupReject,unstage=action==='projects_unstage',basketSend=['projects_basket_send_finance','projects_basket_approve_send'].includes(action);
    const note=String(body.note||'').trim().slice(0,1000);
    if((reject||unstage)&&!note)return err('سبب الرفض أو الإعادة مطلوب',400);
    if(!isProjectsDirector(u)||restrictedDirectorPayroll(u)||!permission(u,'payroll','approve')||!permission(u,'payroll_batches','approve')||body.confirm!==true)return err('لا تملك صلاحية الاعتماد الجماعي وإرسال الرواتب للمالية',403);
    const selected=body.items;
    if(!validMonth(body.month)||!Array.isArray(selected)||!selected.length||selected.length>1000||selected.some(x=>!x||typeof x.batch_id!=='string'||!x.batch_id||typeof x.row_id!=='string'||!x.row_id||!Number.isSafeInteger(x.revision)||x.revision<1||!Number.isSafeInteger(x.batch_revision)||x.batch_revision<1)||new Set(selected.map(x=>x.row_id)).size!==selected.length)return err('حدد رواتب مراجعة مستقلة من الشهر الحالي',400);
+   if(action==='projects_bulk_send_finance')return err('الإرسال للمالية من السلة الموحدة فقط',409);
    const allAttendance=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions')").all()).results.map(parse);
    const all=(await db.prepare("SELECT * FROM records WHERE module IN ('payroll','payroll_batches')").all()).results.map(parse);
    const byId=new Map(all.map(r=>[r.id,r])),stmts=[],companies=new Set(),staff=new Set(),blocked=[];
    const managerKey=String(body.manager_key||'').trim().toLowerCase();
    if(grouped&&(!managerKey||managerKey!==body.manager_key))return err('حدد مديرًا واحدًا للعملية',400);
-   const directory=grouped?(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse):[];
+   const directory=(grouped||stage)?(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse):[];
    const masterById=new Map(directory.filter(r=>r.module==='employees').map(r=>[r.id,r]));
    const shared=reject||unstage?null:{paidIds:new Set(approvedPaidLeaves(allAttendance,body.month).map(r=>r.data.employee_id)),calculateScheduled:await scheduledDeductionContext(db),loans:await paidLoanContext()};
    let senderGroup=null;
@@ -327,11 +382,11 @@ export async function POST(req){
     }else if(stage||reject){
      if(staged||((reject||projectsManagerRequest(raw))&&!raw.data.manager_projects_sent_at))return err('الطلب ليس بانتظار مراجعة إدارة المشاريع',409);
      const sender=raw.data.manager_projects_sent_at?(String(raw.data.manager_projects_sent_by||'').trim().toLowerCase()||'unknown:'+raw.id):'direct';
-     if(senderGroup!==null&&senderGroup!==sender)return err('اعتمد أو ارفض طلبات مدير واحد فقط في العملية',409);
+     if(action!=='projects_stage_selected'&&senderGroup!==null&&senderGroup!==sender)return err('اعتمد أو ارفض طلبات مدير واحد فقط في العملية',409);
      senderGroup=sender;
     }else if(basketSend){
      if(!staged)return err('الطلب ليس في سلة الرواتب المعتمدة أو تغيرت نسخته؛ حدّث الصفحة',409);
-    }else if(approveSend||unstage){
+    }else if(unstage){
      if(!(unstage&&staged)&&!projectsBasketState(raw,freshBatch))return err('الطلب ليس جاهزًا في سلة الاعتماد؛ حدّث الصفحة وأكمل المراجعة',409);
     }else if(projectsManagerRequest(raw)||staged)return err('طلب المدير يجب أن يمر بالمراجعة والاعتماد ثم سلة الإرسال للمالية',409);
     if(!reject&&!unstage&&(staff.has(raw.data.employee_id)||employeeCounts.get(raw.data.employee_id)!==1)){
@@ -340,8 +395,10 @@ export async function POST(req){
     }
     staff.add(raw.data.employee_id);
     let row=reject||unstage?raw:sentSuspensionView(raw,allAttendance);
-    if(groupApprove){
-     try{row=groupReviewedSnapshot(row,freshBatch,masterById.get(raw.data.employee_id),u.email,now);}catch(error){blocked.push({id:raw.id,name:raw.data.employee_name||raw.data.employee_number||'',reasons:[String(error.message||'تحتاج مراجعة') ]});continue;}
+    if(stage&&(!masterById.has(raw.data.employee_id)||!projectsPreviewReviewed(raw,freshBatch,masterById.get(raw.data.employee_id)))){
+     const message='لم تتم معاينة ومراجعة النسخة الحالية للموظف؛ افتح بياناته أولًا';
+     if(groupApprove){blocked.push({id:raw.id,name:raw.data.employee_name||raw.data.employee_number||'',reasons:[message]});continue;}
+     return err(message,409);
     }
     const d=row.data;
     let attendancePatch={};
@@ -611,8 +668,7 @@ export async function POST(req){
    if(returning){
     if((!individualFinanceReserved(row))||!note)throw Error('الراتب غير محال للمالية أو سبب الإعادة غير محدد');
    }else{
-    if(projectsManagerRequest(row)||projectsBasketStamped(row))throw Error('اعتمد الطلب وأرسله من سلة الرواتب المعتمدة');
-    attendancePatch=await validateFinanceHandoff(row,freshBatch,attendanceRecords);
+    throw Error('اعتمد الطلب بعد المعاينة وأرسله من سلة الرواتب المعتمدة');
    }
    const updated=returning?{...d,projects_basket_approved_at:null,projects_basket_approved_by:null,projects_basket_revision:null,individual_finance_sent_at:null,individual_finance_revision:null,individual_finance_approved_at:null,individual_finance_approved_by:null,individual_finance_approved_revision:null,individual_finance_returned_at:now,individual_finance_returned_by:u.email,individual_finance_return_note:note,split_confirmed:false,reviewed_by:null,reviewed_at:null}:{...d,...attendancePatch,individual_finance_approved_at:null,individual_finance_approved_by:null,individual_finance_approved_revision:null,individual_finance_sent_at:now,individual_finance_sent_by:u.email,individual_finance_revision:Number(row.revision)+1,individual_finance_return_note:null};
    const result=await db.batch([db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll' AND revision=? AND EXISTS(SELECT 1 FROM records WHERE id=? AND module='payroll_batches' AND revision=? AND status=?)").bind(JSON.stringify(updated),now,mutation,row.id,row.revision,freshBatch.id,freshBatch.revision,freshBatch.status),db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,row.id,returning?'payroll_employee_finance_return':'payroll_employee_finance_send',now,JSON.stringify({batch_id:freshBatch.id,month:freshBatch.data.month,net:d.net,note:note||null,attendance_refreshed:Object.keys(attendancePatch).length>0}),row.id,mutation)]);
@@ -620,6 +676,7 @@ export async function POST(req){
    return response({ok:true,individual_finance_sent:!returning});
   });
   if(action==='review_matching'){
+   if(body.validation_only!==true)return err('افتح بيانات الموظفين قبل تأكيد المراجعة؛ استخدم نافذة المعاينة',409);
    if(!prepAllowed||!permission(u,'payroll','edit')||!['draft','manager_review'].includes(batch.status))return err('المراجعة الجماعية للمسير المفتوح فقط',403);
    if(Number(body.batch_revision)!==batch.revision)throw Error('تغير المسير؛ حدّث الصفحة');
    if(body.confirm_review!==true)throw Error('يلزم تأكيد المراجعة');
@@ -658,11 +715,8 @@ export async function POST(req){
     if(Number(d.absence_days||0)<attendance.absence_days||cents(d.absence_deduction)!==cents(salaryAbsenceDeduction(Number(d.salary||0),Number(d.absence_days||0),batch.data.month)))reasons.push('الغياب يحتاج مراجعة');
     if(reasons.length){blocked.push({code:d.employee_number,name:d.employee_name,reasons});continue;}
     eligible.push(row.id);
-    const updated={...d,...(singleSubmittedReview?{}:{cost_company:company,cost_project_id:primary,cost_allocations:parts}),split_confirmed:true,monthly_inputs_pending:false,reviewed_by:u.email,reviewed_at:now,review_method:singleSubmittedReview?'individual_matching':'bulk_matching',needs_review:syncOnly?false:d.needs_review,review_notice_resolved_at:syncOnly?now:d.review_notice_resolved_at};
-    statements.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND EXISTS(SELECT 1 FROM records WHERE id=? AND revision=? AND status IN ('draft','manager_review'))").bind(JSON.stringify(updated),now,mutation,row.id,row.revision,batch.id,batch.revision));
    }
-   if(statements.length){statements.push(db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),u.email,singleSubmittedReview?body.row_id:batch.id,singleSubmittedReview?'payroll_individual_matching_review':'payroll_bulk_matching_review',now,JSON.stringify({eligible,blocked:blocked.length})));const result=await db.batch(statements);if(result.slice(0,-1).some(x=>!x.meta.changes))throw Error('تغيرت بعض السجلات؛ أعد تحميل المسير ومراجعة النتائج');}
-   return response({ok:true,reviewed:eligible.length,blocked});
+   return response({ok:true,reviewed:0,matched:eligible.length,blocked});
   }
   if(action==='sync_deductions'){
    if(!prepAllowed||!permission(u,'payroll','edit')||!['draft','manager_review'].includes(batch.status))
@@ -969,6 +1023,7 @@ export async function POST(req){
   if(action==='submit'||action==='projects_approve'){
    if(action==='submit'&&(!prepAllowed||batch.status!=='draft'))return err('الإرسال من صلاحيات إعداد المسير فقط',403);
    if(action==='projects_approve'&&(!isProjectsDirector(u)||!permission(u,'payroll','approve')||!['draft','manager_review','projects_review'].includes(batch.status)))return err('اعتماد إدارة المشاريع ليس ضمن صلاحياتك أو المرحلة الحالية',403);
+   if(action==='projects_approve')return err('راجع الموظفين واعتمدهم في السلة الموحدة ثم أرسلهم للمالية',409);
    if(monthly.length!==Number(batch.data.employee_count))throw Error('قائمة الموظفين غير مكتملة');
    if(monthly.every(r=>r.data.excluded))throw Error('لا يمكن إرسال مسير استُبعد منه جميع الموظفين');
    const approvalProjects=new Map((await db.prepare("SELECT id,company,data FROM records WHERE module='projects'").all()).results.map(p=>[p.id,p]));
