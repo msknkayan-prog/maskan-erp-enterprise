@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {managerPayrollHandoffState as state,managerPayrollHandoffPatch as patch} from '../lib/manager-payroll-handoff.mjs';
+import fs from 'node:fs';
+const actor='manager@example.invalid',now='2026-12-20T09:00:00Z';
+const batch={status:'draft',data:{}},row={revision:1,data:{net:100,cash_amount:100,bank_amount:0}};
+const apply=(r,p)=>({...r,revision:r.revision+1,data:{...r.data,...p}});
+const act=(r,action,b=batch,a=actor)=>patch({row:r,batch:b,actor:a,action,now});
+test('requires review before send, locks the submitted row, preserves financial values',()=>{
+ assert.throws(()=>act(row,'manager_submit_employee'));
+ const reviewed=apply(row,act(row,'manager_review_employee'));
+ assert.equal(state(reviewed,batch,actor),'reviewed');
+ assert.throws(()=>act(reviewed,'manager_review_employee'));
+ const sent=apply(reviewed,act(reviewed,'manager_submit_employee'));
+ assert.equal(state(sent,batch,actor),'sent');
+ assert.throws(()=>act(sent,'manager_review_employee'));
+ assert.throws(()=>act(sent,'manager_submit_employee'));
+ assert.equal(state({...sent,revision:99},batch,actor),'sent');
+ assert.equal(sent.data.net,row.data.net);
+ assert.equal(sent.data.cash_amount,row.data.cash_amount);
+ assert.equal(sent.data.bank_amount,row.data.bank_amount);
+});
+test('changed revision or other manager requires fresh review; closed batch and excluded row cannot review',()=>{
+ const reviewed=apply(row,act(row,'manager_review_employee'));
+ assert.equal(state({...reviewed,revision:3},batch,actor),'pending');
+ assert.throws(()=>act({...reviewed,revision:3},'manager_submit_employee'));
+ assert.throws(()=>act(reviewed,'manager_submit_employee',batch,'another@example.invalid'));
+ assert.throws(()=>act(row,'manager_review_employee',{status:'projects_review',data:{}}));
+ assert.throws(()=>act({...row,data:{...row.data,excluded:true}},'manager_review_employee'));
+ assert.throws(()=>act({...row,data:{...row.data,individual_finance_sent_at:now}},'manager_review_employee'));
+});
+test('UI and server enforce assignment, row revision, audit and post-send monthly input lock',()=>{
+ const ui=fs.readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const server=fs.readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
+ const erp=fs.readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ assert.match(ui,/managerPayrollAction\(row\)/);
+ assert.match(ui,/state!=='reviewed'/);
+ assert.match(server,/managerPayrollScope\(u,all\)\.includes\(row\)/);
+ assert.match(server,/row.revision!==Number\(body.revision\)/);
+ assert.match(server,/managerPayrollHandoffPatch\(/);
+ assert.match(server,/managerHandoff&&!permission\(u,'cost_changes','edit'\)/);
+ assert.match(erp,/u.role==='project_manager'&&row.data.manager_projects_sent_at/);
+});
