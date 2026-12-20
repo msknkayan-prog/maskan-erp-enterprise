@@ -3727,7 +3727,8 @@ test('individual salary handoff is revision bound, scoped, and never records pay
  const fn=new Function('row','return '+ui.match(/const cycleIndividualSent=row=>([^;]+);/)[1]);
  const row={revision:5,data:{individual_finance_sent_at:'2026-12-15',individual_finance_revision:5}};
  assert.equal(fn(row),true);assert.equal(fn({...row,revision:6}),false);
- assert.ok(ui.includes('رواتب الموظفين المعتمدة فرديًا والمحالة للمالية'));
+ assert.ok(ui.includes('السلة الموحدة للرواتب المعتمدة'));
+ assert.ok(ui.includes('المحالة للمالية ({financeBasketVisible.length})'));
 });
 
 test('payroll attendance and absence deductions use actual calendar month including leap years',async()=>{
@@ -3770,7 +3771,8 @@ test('individual payroll review is available before confirmation without bypassi
  assert.ok(authority.includes("permission(user,'payroll','approve')")&&authority.includes("permission(user,'payroll_batches','approve')")&&authority.includes('!restrictedDirectorPayroll(user)'));
  assert.ok(section.includes('!projectsFinanceReady(row,cycleBatchFor(row))'));
  assert.ok(section.includes('onClick={()=>cycleEditEmployee(row)}'));
- assert.ok(section.includes('onClick={()=>cycleIndividualFinance(row)}'));
+ assert.ok(section.includes("onClick={()=>managerRequestAction('projects_stage_approve',row)}"));
+ assert.ok(section.includes("onClick={()=>managerRequestAction('projects_basket_send_finance',row)}"));
  assert.ok(section.includes('row.data.excluded'));
 });
 
@@ -4727,3 +4729,4 @@ test('approved suspension makes employee inactive without losing final-month pay
  assert.ok(ui.includes("if(e.target===e.currentTarget)closePayrollManagement()"));
  assert.ok(ui.includes("e.key==='Escape'&&!e.defaultPrevented"));
  });
+
