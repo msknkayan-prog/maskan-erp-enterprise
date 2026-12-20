@@ -119,7 +119,7 @@ test('Magdi onboarding and project approval preserve the general manager role in
 test('all approved direct managers are selectable before login identities are created',()=>{
  const options=employeeDirectManagerOptions([],[],'مسكن الكيان');
  assert.equal(options.filter(option=>option.key.startsWith('roster:')).length,9);
- for(const name of ['م مجدي محجوب','أ. عثمان محمد أحمد','م محمد يوسف','امجد فؤاد محمد راجح']){
+ for(const name of ['م مجدي محجوب','عثمان محمد احمد نور محمد','م محمد يوسف','امجد فؤاد محمد راجح']){
   assert.ok(options.some(option=>normalizeManagerName(option.name)===normalizeManagerName(name)),name);
  }
  assert.ok(options.every(option=>!option.hasLogin));
