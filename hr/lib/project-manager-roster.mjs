@@ -5,7 +5,7 @@ export const preferredProjectManagers=[
  {id:'mohamed_yousef',name:'م محمد يوسف',aliases:['محمد يوسف','محمد يوسف محمد بدوي']},
  {id:'musab',name:'أ مصعب عبد القيوم',aliases:['مصعب عبد القيوم','مصعب عبدالقيوم']},
  {id:'magdi',name:'م مجدي محجوب',aliases:['مجدي محجوب','مجدي محجوب ابراهيم عثمان']},
- {id:'othman',name:'أ. عثمان محمد أحمد',aliases:['عثمان محمداحمد','عثمان محمد احمد','أ عثمان محمداحمد']},
+ {id:'othman',employee_id:'emp-40009',name:'عثمان محمد احمد نور محمد',aliases:['عثمان محمداحمد','عثمان محمد احمد','أ. عثمان محمد أحمد','أ عثمان محمداحمد','أ.عثمان محمد نور','عثمان محمد نور']},
  {id:'mohamed_ismail',name:'م محمد إسماعيل',aliases:['محمد إسماعيل','محمد اسماعيل','محمداسماعيل','محمد إسماعيل سليمان إسحاق']},
  {id:'mohamed_abdullah',name:'محمد عبدالله يوسف رحمة الله',aliases:['محمد عبد الله','محمد عبدالله','محمد عبد الله يوسف رحمة الله','محمد عبدالله يوسف رحمة الله']},
  {id:'amjad_fouad',name:'امجد فؤاد محمد راجح',aliases:['م. أمجد الدعاس','أمجد الدعاس','امجد الدعاس','أمجد فؤاد','امجد فؤاد','امجد فواد','أمجد فواد']}
@@ -22,6 +22,19 @@ export function normalizeManagerName(value){
 export function preferredManagerForName(name){
  const normalized=normalizeManagerName(name);
  return preferredProjectManagers.find(p=>[p.name,...p.aliases].some(alias=>normalizeManagerName(alias)===normalized))||null;
+}
+
+// A name-only supervisor does not imply a login or new authorization.
+export function canonicalManagerPersonnelName(name,records=[]){
+ const raw=String(name||'').trim();
+ if(!raw||raw.includes('@'))return raw;
+ const profile=preferredManagerForName(raw);
+ const live=records.filter(r=>r.module==='employees'&&!r.data?._deleted&&!r.data?._archived&&String(r.data?.name||'').trim());
+ const matches=profile?.employee_id
+  ?live.filter(r=>r.id===profile.employee_id)
+  :live.filter(r=>profile?preferredManagerForName(r.data.name)?.id===profile.id:normalizeManagerName(r.data.name)===normalizeManagerName(raw));
+ if(matches.length===1)return String(matches[0].data.name).trim();
+ return profile?.employee_id?profile.name:raw;
 }
 
 // The general manager's existing admin login also represents this one approved
@@ -82,7 +95,8 @@ export function resolveDirectManagerChoice(options=[],key='',email=''){
 export function employeeDirectManagerOptions(records=[],members=[],company=''){
  const emailOf=v=>String(v||'').trim().toLowerCase();
  const live=r=>!r.data?._deleted&&!r.data?._archived;
- const profileOf=m=>isMagdiGeneralManagerAccount(m)?preferredManagerForName(magdiProjectManagerName):preferredManagerForName(linkedManagerEmployeeName(m,records))||preferredManagerForName(m.username||m.display_name);
+ const profileFor=name=>preferredManagerForName(name)||preferredProjectManagers.find(p=>p.employee_id&&records.some(r=>r.module==='employees'&&r.id===p.employee_id&&live(r)&&normalizeManagerName(r.data?.name)===normalizeManagerName(name)))||null;
+ const profileOf=m=>isMagdiGeneralManagerAccount(m)?preferredManagerForName(magdiProjectManagerName):preferredProjectManagers.find(p=>p.employee_id&&p.employee_id===m.employee_id)||profileFor(linkedManagerEmployeeName(m,records))||profileFor(m.username||m.display_name);
  const relevant=records.filter(r=>{
   if(!live(r))return false;
   const work=canonicalCompany(r.module==='employees'?(r.data?.working_company||r.company):r.company);
@@ -114,7 +128,7 @@ export function employeeDirectManagerOptions(records=[],members=[],company=''){
    const name=row.module==='project_managers'?data.name:row.module==='projects'?data.manager_name:data.manager;
    if(rowEmail===email&&name){const known=preferredManagerForName(name);if(!known||!profile||known.id===profile.id)aliasNames.push(name);}
   }
-  const name=managerAccountDisplayName(m,records,directory?.data?.name)||profile?.name||email;
+  const name=employeeName||canonicalManagerPersonnelName(managerAccountDisplayName(m,records,directory?.data?.name)||profile?.name||email,records);
   return {profile,email,name,aliases:[...new Set([name,...aliasNames].filter(Boolean))],phone:String(directory?.data?.phone||''),directory_id:directory?.id||'',hasLogin:true};
  });
  const choices=new Map();
@@ -124,12 +138,13 @@ export function employeeDirectManagerOptions(records=[],members=[],company=''){
  }
  const add=name=>{
   const normalized=normalizeManagerName(name);if(!normalized)return;
-  const profile=preferredManagerForName(name);
+  const profile=profileFor(name);
   if(descriptors.some(m=>managerOptionMatchesName(m,name)||profile&&m.profile?.id===profile.id))return;
   if([...choices.values()].some(m=>!m.hasLogin&&normalizeManagerName(m.name)===normalized))return;
   const key=profile?'roster:'+profile.id:'name:'+normalized;
   const verified=profile?verifiedProfileNames.get(profile.id)||[]:[];
-  const displayName=(verified.length===1?verified[0]:'')||profile?.name||String(name).trim();
+  const displayName=(verified.length===1?verified[0]:'')||canonicalManagerPersonnelName(profile?.name||name,records);
+  if([...choices.values()].some(m=>!m.hasLogin&&normalizeManagerName(m.name)===normalizeManagerName(displayName)))return;
   if(!choices.has(key))choices.set(key,{key,name:displayName,aliases:[...new Set([displayName,...(profile?[profile.name,...profile.aliases]:[name])])],email:'',phone:'',directory_id:'',hasLogin:false});
  };
  for(const profile of preferredProjectManagers)add(profile.name);
