@@ -5,7 +5,7 @@ export const companies=['رياح الاعمار','مسكن الكيان','شر�
 export const companyDisplayName=(value)=>value==='المعايير العصرية'?'مؤسسة المعايير العصرية لأعمال التكييف':value;
 import {canonicalCompany} from '../lib/employee-project-company.mjs';
 export {canonicalCompany};
-import {employeeManagerAssignment,employeeRequestManager,managerRegisterIncludes} from '../lib/employee-manager-scope.mjs';
+import {employeeManagerAssignment,employeeRequestManager,managerRegisterIncludes,scopeIncludes} from '../lib/employee-manager-scope.mjs';
 // Payroll writes must use the same canonical company scope as payroll visibility.
 export function payrollCompanyScopeAllows(user,company){
  if(!user||typeof company!=='string')return false;
@@ -286,7 +286,8 @@ const safeScope=(raw)=>{
 };
 // Directors without general payroll approval are acting as individual managers.
 export function assignedEmployeeScopeRequired(user){
- return user?.role==='projects_director'&&permissionChoices(user.permissions)['assigned_employee_only:view']===true;
+ // Every project-manager/director account is scoped; finance and HR retain their independent roles.
+ return ['project_manager','projects_director'].includes(user?.role);
 }
 export function restrictedDirectorPayroll(user){
  const choices=permissionChoices(user?.permissions);
@@ -301,16 +302,31 @@ export function visible(user,row,all=[],reviewOnly=false,payrollScope=null){
   const scope=payrollScope||managerPayrollScope(user,all);
   return row.module==='payroll'?scope.includes(row):scope.count(row)>0;
  }
- // A director configured as an individual manager must never receive another manager's
- // staff, even if the project or the employer overlaps the director's project scope.
+ // One fail-closed employee scope for every operational register, lookup and export.
+ // Explicit relations are resolved from live records, not a manager or employee snapshot.
  if(assignedEmployeeScopeRequired(user)){
   const d=row.data||{};
-  const parent=!d.employee_id&&all.find(r=>['leave','advances'].includes(r.module)&&r.id===(d.leave_id||d.advance_id));
-  const employeeId=d.employee_id||parent?.data?.employee_id;
-  const employee=row.module==='employees'?row:employeeId?all.find(r=>r.module==='employees'&&r.id===employeeId):null;
-  if(row.module==='employees'||d.employee_id||d.leave_id||d.advance_id||['leave','advances','resignations','returns','warnings','terminations','work_suspensions','scheduled_deductions','leave_dues','settlements','repayments','performance_reviews','attendance'].includes(row.module)||row.module==='appointments'&&row.id){
+  const linkedModules=['leave','advances','resignations','returns','warnings','terminations','work_suspensions','scheduled_deductions','leave_dues','settlements','repayments','performance_reviews','attendance','appointments'];
+  if(row.module==='employees'||d.employee_id||d.leave_id||d.advance_id||linkedModules.includes(row.module)){
+   const ids=new Set();
+   if(row.module==='employees')ids.add(row.id);
+   if(d.employee_id)ids.add(d.employee_id);
+   for(const [key,module] of [['leave_id','leave'],['advance_id','advances']]){
+    if(!d[key])continue;
+    const parent=all.find(r=>r.id===d[key]&&r.module===module&&!r.data?._deleted);
+    if(!parent?.data?.employee_id)return false;
+    ids.add(parent.data.employee_id);
+   }
+   if(ids.size!==1)return false;
+   const id=[...ids][0],employee=row.module==='employees'?row:all.find(r=>r.module==='employees'&&r.id===id);
    if(!employee||employee.data?._deleted)return false;
    return managerRegisterIncludes(user,employee,employeeManagerAssignment(employee,all));
+  }
+  if(row.module==='project_managers')return String(d.email||'').trim().toLowerCase()===String(user.email||'').trim().toLowerCase()&&scopeIncludes(user.companies,canonicalCompany(row.company),canonicalCompany);
+  if(row.module==='projects'){
+   if(d._deleted||d._archived)return false;
+   const own=String(d.manager_email||'').trim().toLowerCase()===String(user.email||'').trim().toLowerCase()&&scopeIncludes(user.projects,row.id)&&(scopeIncludes(user.companies,canonicalCompany(row.company),canonicalCompany)||(Array.isArray(d._shared_companies)&&d._shared_companies.some(company=>scopeIncludes(user.companies,company,canonicalCompany))));
+   return own||all.some(e=>e.module==='employees'&&!e.data?._deleted&&!e.data?._archived&&e.data?.project_id===row.id&&managerRegisterIncludes(user,e,employeeManagerAssignment(e,all)));
   }
  }
  if(user.role==='employee')return (row.module==='employees'&&row.id===user.employee_id)||row.data?.employee_id===user.employee_id;
@@ -334,7 +350,7 @@ export function visible(user,row,all=[],reviewOnly=false,payrollScope=null){
   return !!employee&&managerRegisterIncludes(user,employee,employeeManagerAssignment(employee,all));
  }
  if(!reviewOnly&&isRequestFinanceActor(user)&&['leave','advances'].includes(row.module)&&['finance','approved','finance_approved','paid'].includes(row.status))return true;
- if(!reviewOnly&&user.role==='project_manager'&&user.employee_id&&(row.module==='employees'&&row.id===user.employee_id||['leave','advances','resignations','returns'].includes(row.module)&&row.data?.employee_id===user.employee_id))return true;
+ // Personal attendance actions are separate; manager registers never add the account's own employee as an exception.
  if(row.module==='project_managers'&&user.role==='project_manager')return String(row.data?.email||'').trim().toLowerCase()===String(user.email||'').trim().toLowerCase();
  const projectScope=safeScope(user.projects);
  if(user.role==='projects_director'&&row.module==='employees'&&managerRegisterIncludes(user,row,employeeManagerAssignment(row,all)))return true;

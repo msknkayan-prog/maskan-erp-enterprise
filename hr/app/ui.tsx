@@ -677,7 +677,7 @@ async function refresh(background=false,approvalOnly=false){
   if(!Array.isArray(d.rows)||!d.user)throw Error('تعذر التحقق من البيانات');
   // Synchronize only calendar-derived values for editable rows, across visible companies and months.
   let payrollSyncFailed=false;
-  if(!approvalOnly&&['admin','administrative_assistant','projects_director'].includes(d.user.role)
+  if(!approvalOnly&&!assignedEmployeeScopeRequired(d.user)&&['admin','administrative_assistant','projects_director'].includes(d.user.role)
     &&['salary_data:view','payroll:view','payroll_batches:view','payroll:edit','cost_changes:edit'].every(key=>{const [m,p]=key.split(':');return permission(d.user,m,p);})
     &&!syncPaused.current&&!assignmentModalOpen.current&&(!background||Date.now()-lastCalendarSync.current>=60000)){
     lastCalendarSync.current=Date.now();
@@ -2489,7 +2489,7 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
  const companyPayrollColumns=(list,paid)=>[list.length,...[payrollSum(list,'salary'),payrollSum(list,'overtime'),payrollSum(list,'deductions')+payrollSum(list,'advance_deduction')+payrollSum(list,'absence_deduction'),payrollSum(list,'net'),payrollSum(list,'bank_amount'),payrollSum(list,'cash_amount'),payrollSum(paid,'net'),payrollSum(list,'net')-payrollSum(paid,'net')].map(payrollWholeMoney)];
  const companyPayrollAllRows=companyPayrollStats.flatMap(x=>x.list);
  const companyPayrollPaidRows=companyPayrollStats.flatMap(x=>x.paid);
- const iqamaRows=allowed.includes('employees')&&!['project_manager','projects_director'].includes(user?.role)?scoped.filter(r=>r.module==='employees'&&!r.data?._archived&&!r.data?._deleted):[];
+ const iqamaRows=allowed.includes('employees')?scoped.filter(r=>r.module==='employees'&&!r.data?._archived&&!r.data?._deleted):[];
  const openIqamaRegister=filter=>{
   setEmployeeFieldFilters({});
   setShowArchivedEmployees(false);

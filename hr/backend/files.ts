@@ -1,10 +1,10 @@
 // @ts-nocheck
-import {env} from './runtime.ts';import {identity} from './erp.ts';import {canRead,visible,permission,permittedRead} from './modules.mjs';
+import {env} from './runtime.ts';import {identity} from './erp.ts';import {canRead,visible,permission,permittedRead,assignedEmployeeScopeRequired} from './modules.mjs';
 import {canReviewReturnedRequest} from '../lib/request-approval.mjs';
 import {employeeManagerAssignment,managerRegisterIncludes} from '../lib/employee-manager-scope.mjs';
 export const dynamic='force-dynamic';const json=(o:any,status=200)=>Response.json(o,{status,headers:{'Cache-Control':'no-store'}});
 function returnedAttachmentAccess(u:any,row:any,rows:any[]){const employee=rows.find(r=>r.module==='employees'&&r.id===row?.data?.employee_id&&!r.data?._deleted&&!r.data?._archived);if(!employee)return false;const assignment=employeeManagerAssignment(employee,rows);return managerRegisterIncludes(u,employee,assignment)&&canReviewReturnedRequest(u,row,assignment.email);}
-async function recordAccess(u:any,id:string){const db=env.DB!;const rows=(await db.prepare('SELECT * FROM records').all()).results.map((r:any)=>({...r,data:JSON.parse(r.data)}));const row=rows.find((r:any)=>r.id===id);if(!permission(u,'salary_data','view')&&row?.module!=='company_profiles'&&!returnedAttachmentAccess(u,row,rows))throw Error('403');if(row?.module==='payroll_batches'&&!permission(u,'payroll','view'))throw Error('403');if(row?.module==='employees'&&!['admin','hr','finance'].includes(u.role))throw Error('403');if(!row||!canRead(u.role,row.module)||!permission(u,row.module,'view')||!visible(u,row,rows))throw Error('403');return row;}
+async function recordAccess(u:any,id:string){const db=env.DB!;const rows=(await db.prepare('SELECT * FROM records').all()).results.map((r:any)=>({...r,data:JSON.parse(r.data)}));const row=rows.find((r:any)=>r.id===id);if(!permission(u,'salary_data','view')&&row?.module!=='company_profiles'&&!returnedAttachmentAccess(u,row,rows))throw Error('403');if(row?.module==='payroll_batches'&&(assignedEmployeeScopeRequired(u)||!permission(u,'payroll','view')))throw Error('403');if(row?.module==='employees'&&!['admin','hr','finance'].includes(u.role))throw Error('403');if(!row||!canRead(u.role,row.module)||!permission(u,row.module,'view')||!visible(u,row,rows))throw Error('403');return row;}
 export async function GET(req:Request){try{const u=await identity();const q=new URL(req.url).searchParams;if(q.has('brand')){
  const kind=q.get('brand');
  if(kind!=='logo'&&kind!=='stamp'&&kind!=='signature')throw Error('403');

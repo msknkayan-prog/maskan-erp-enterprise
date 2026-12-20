@@ -6,7 +6,7 @@ import {approvedPaidLeaves,eligibleForPayroll,effectiveSuspensionEmployee,suspen
 import {operationalActor} from './gm-execution.mjs';
 import {env} from './runtime.ts';
 import {identity} from './erp.ts';
-import {companies,canonicalCompany,permission,isRequestFinanceActor,payrollCompanyScopeAllows,restrictedDirectorPayroll} from './modules.mjs';
+import {companies,canonicalCompany,permission,isRequestFinanceActor,payrollCompanyScopeAllows,restrictedDirectorPayroll,assignedEmployeeScopeRequired} from './modules.mjs';
 import {isAuthorizedProjectManagerAccount,magdiProjectManagerName} from './project-manager-roster.mjs';
 import {calculateScheduledAdvances} from '../lib/payroll-advance-schedule.mjs';
 import {scheduledDeductionContext} from './scheduled-deductions.mjs';
@@ -219,6 +219,7 @@ export async function POST(req){
   // Project managers submit only explicitly granted monthly inputs through ERP.
   // A separately designated finance actor retains its existing finance actions.
   if(u.role==='project_manager'&&!managerHandoff&&!managerInputs&&!(isFinance(u)&&['finance_approve','approve_employee_finance','finance_pay','return','return_employee_finance','pay_employee_finance'].includes(action)))return err('هذه العملية ليست ضمن صلاحيات مدير المشروع',403);
+  if(assignedEmployeeScopeRequired(u)&&!managerHandoff&&!managerInputs&&!(isFinance(u)&&['approve_employee_finance','return_employee_finance','pay_employee_finance'].includes(action)))return err('إجراء المسير العام ليس ضمن تخصيص مدير المشروع',403);
   const perms=typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{};
   const restrictedSubmit=action==='submit'&&u.role==='administrative_assistant'&&perms['monthly_submit:approve']===true&&permission(u,'payroll_batches','view');
   if(!restrictedSubmit&&!(managerHandoff&&managerPayrollHandoffAccess(u,permission))&&!(managerInputs&&managerPayrollMonthlyEditKeys(u,permission).length)&&(!permission(u,'salary_data','view')||!permission(u,'payroll','view')))return err('غير مخول بالوصول إلى الرواتب',403);
@@ -471,6 +472,10 @@ export async function POST(req){
      throw Error('تغير المسير أو انتقل إلى الصرف الجماعي؛ حدّث الصفحة');
     const items=(await db.prepare("SELECT * FROM records WHERE module='payroll' AND company=? AND data::jsonb->>'batch_id'=? FOR UPDATE").bind(source.company,source.id).all()).results.map(parse);
     const selected=items.find(item=>item.id===body.row_id);
+    if(assignedEmployeeScopeRequired(u)){
+     const directory=(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse);
+     if(!selected||!managerPayrollScope(u,directory).includes(selected))return err('الموظف خارج تخصيصك',403);
+    }
     if(!selected||items.length!==Number(source.data.employee_count)||selected.revision!==body.revision||
        selected.status==='paid'||selected.data.paid_at||selected.data.excluded||selected.data._deleted||selected.data._archived||
        selected.data.month!==month||selected.data.batch_id!==source.id||!selected.data.employee_id||
@@ -552,6 +557,10 @@ export async function POST(req){
    const raw=await db.prepare("SELECT * FROM records WHERE id=? AND module='payroll' AND company=?").bind(String(body.row_id||''),freshBatch.company).first();
    if(!raw)throw Error('الموظف غير مرتبط بالمسير');
    const row=sentSuspensionView(parse(raw),attendanceRecords),d=row.data;
+   if(assignedEmployeeScopeRequired(u)){
+    const directory=(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse);
+    if(!managerPayrollScope(u,directory).includes(row))return err('الموظف خارج تخصيصك',403);
+   }
    let attendancePatch={};
    if(d.batch_id!==freshBatch.id||d.month!==freshBatch.data.month||row.revision!==Number(body.revision)||d.excluded||d._deleted||d._archived||d.paid_at)throw Error('تغير سجل الموظف أو تم استبعاده؛ حدّث الصفحة');
    const sent=Number(d.individual_finance_revision||0)===Number(row.revision)&&Boolean(d.individual_finance_sent_at);

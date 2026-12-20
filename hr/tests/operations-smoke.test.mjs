@@ -4489,8 +4489,9 @@ test('employee financial summary follows assignment and financial view permissio
 
 test('projects director register uses individual assignment scope instead of broad department visibility',()=>{
  const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
- assert.ok(backend.includes("const inRegister=visible({...u,role:'project_manager'},r,all,true);"));
- assert.ok(backend.includes('in_manager_register:false,data:{name:r.data.name,code:r.data.code}'));
+ assert.ok(backend.includes('const inRegister=managerRegisterIncludes(u,r,employeeManagerAssignment(r,all));'));
+ assert.ok(!backend.includes('in_manager_register:false,data:{name:r.data.name,code:r.data.code}'));
+ assert.ok(backend.includes('if(!inRegister)throw'))
 });
 
 
@@ -4641,10 +4642,10 @@ test('individually scoped projects director receives only currently assigned emp
  const appointment={id:'a',module:'appointments',company,data:{employee_id:'outsider'}};
  const all=[project,otherProject,own,delegated,outsider,unassigned,batch,payOwn,payOther,leave,dues,appointment];
  for(const lib of [backend,frontend]){
-  assert.equal(lib.restrictedDirectorPayroll(member),true);assert.equal(lib.restrictedDirectorPayroll(broad),false);
+  assert.equal(lib.restrictedDirectorPayroll(member),true);assert.equal(lib.restrictedDirectorPayroll(broad),true);
   for(const r of [own,delegated,payOwn,batch])assert.equal(lib.visible(member,r,all),true,r.id);
   for(const r of [outsider,unassigned,payOther,leave,dues,appointment])assert.equal(lib.visible(member,r,all),false,r.id);
-  assert.equal(lib.visible(broad,payOther,all),true);
+  assert.equal(lib.visible(broad,payOther,all),false);
   assert.equal(lib.visible({...member,role:'admin'},outsider,all),true);
   assert.equal(lib.permission(member,'payroll','approve'),false);
   assert.equal(lib.permission(member,'payroll_batches','edit'),false);

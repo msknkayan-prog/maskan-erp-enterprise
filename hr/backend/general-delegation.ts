@@ -3,7 +3,7 @@ import {env} from './runtime.ts';
 import {identity,POST as erpPost} from './erp.ts';
 import {POST as payrollPost} from './payroll-cycle.ts';
 import {runGrantedCommand} from './gm-execution.mjs';
-import {saudiDate} from './modules.mjs';
+import {saudiDate,assignedEmployeeScopeRequired,visible} from './modules.mjs';
 
 const db=env.DB;
 const respond=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -17,7 +17,7 @@ const draftApprovals=['scheduled_deductions','work_suspensions'];
 const logLabels={gm_delegation_create:'إنشاء التفويض',gm_delegation_revoke:'إنهاء التفويض',employee_manager:'تغيير المدير المباشر',project_manager:'تعيين مدير مشروع',account_status:'تغيير حالة حساب',approve:'اعتماد',projects_approve:'اعتماد المسير',return:'إعادة للمراجعة',reject:'رفض الطلب'};
 const isPending=r=>r.module==='payroll_batches'?payrollStages.includes(r.status):(requestTypes.includes(r.module)&&r.status==='projects_director'||draftApprovals.includes(r.module)&&r.status==='draft');
 const readRow=r=>({...r,data:JSON.parse(r.data||'{}')});
-const activeAccounts=()=>db.prepare(`SELECT a.id::text AS id,m.email,coalesce(nullif(m.username,''),m.email) AS name,m.role,m.is_active
+const activeAccounts=()=>db.prepare(`SELECT a.id::text AS id,m.employee_id,m.email,coalesce(nullif(m.username,''),m.email) AS name,m.role,m.is_active
  FROM members m JOIN auth.users a ON lower(a.email)=lower(m.email) WHERE a.email_confirmed_at IS NOT NULL ORDER BY name`).all().then(r=>r.results);
 async function grants(actor){
  const sql=`SELECT g.id::text,g.owner_id::text,g.deputy_id::text,g.owner_email,g.deputy_email,g.starts_on::text,g.ends_on::text,g.leave_id,g.approvals,g.management,
@@ -71,7 +71,23 @@ async function create(actor,body){
  await audit(actor,grant,'gm_delegation_create',grant.id,{start,end,approvals,management,leave_id:body.leave_id||null});
  return {ok:true,id:grant.id};
 }
+async function delegatedScope(actor){
+ if(!assignedEmployeeScopeRequired(actor))return null;
+ return (await db.prepare("SELECT * FROM records").all()).results.map(readRow);
+}
+function delegatedRecordAllowed(actor,id,records){
+ if(!records)return true;
+ const row=records.find(r=>r.id===id);
+ if(!row||!visible(actor,row,records)||row.data?._deleted||row.data?._archived)return false;
+ if(row.module==='payroll_batches'){
+  const lines=records.filter(r=>r.module==='payroll'&&r.data?.batch_id===row.id&&!r.data.excluded&&!r.data._deleted&&!r.data._archived);
+  return lines.length>0&&lines.every(r=>visible(actor,r,records));
+ }
+ if(row.module==='projects')return records.filter(r=>r.module==='employees'&&r.data?.project_id===row.id&&!r.data._deleted&&!r.data._archived).every(r=>visible(actor,r,records));
+ return true;
+}
 async function listApprovals(actor){
+ const scope=await delegatedScope(actor);
  const records=(await db.prepare(`SELECT r.id,r.module,r.company,r.code,r.status,r.revision,r.data,
  e.data::jsonb->>'name' AS employee_name,coalesce(r.data::jsonb->>'employee_id',l.data::jsonb->>'employee_id') AS subject_id,
   CASE WHEN r.module='payroll_batches' THEN (SELECT sum((p.data::jsonb->>'net')::numeric) FROM records p WHERE p.module='payroll' AND p.data::jsonb->>'batch_id'=r.id AND coalesce(p.data::jsonb->>'excluded','false') NOT IN ('1','true')) END AS payroll_net
@@ -79,25 +95,26 @@ async function listApprovals(actor){
   LEFT JOIN records e ON e.module='employees' AND e.id=coalesce(r.data::jsonb->>'employee_id',l.data::jsonb->>'employee_id')
  WHERE (r.module IN ('leave','advances','resignations','settlements','leave_dues') AND r.status='projects_director'
  OR r.module IN ('scheduled_deductions','work_suspensions') AND r.status='draft' OR r.module='payroll_batches' AND r.status IN ('manager_review','projects_review')) AND coalesce(r.data::jsonb->>'_deleted','false') NOT IN ('true','1') ORDER BY r.updated_at DESC`).all()).results.map(readRow);
- return records.filter(r=>!actor.employee_id||r.subject_id!==actor.employee_id).map(r=>({id:r.id,module:r.module,company:r.company,code:r.code,status:r.status,revision:r.revision,name:r.employee_name||r.data.employee_snapshot?.name||'',month:r.data.month,start:r.data.start,end:r.data.end,amount:r.payroll_net??r.data.net??r.data.amount??r.data.net_dues??r.data.total_dues,reason:r.data.reason||r.data.notes||'',days:r.data.days,leave_type:r.data.leave_type,count:r.data.employee_count}));
+ return records.filter(r=>(!actor.employee_id||r.subject_id!==actor.employee_id)&&delegatedRecordAllowed(actor,r.id,scope)).map(r=>({id:r.id,module:r.module,company:r.company,code:r.code,status:r.status,revision:r.revision,name:r.employee_name||r.data.employee_snapshot?.name||'',month:r.data.month,start:r.data.start,end:r.data.end,amount:r.payroll_net??r.data.net??r.data.amount??r.data.net_dues??r.data.total_dues,reason:r.data.reason||r.data.notes||'',days:r.data.days,leave_type:r.data.leave_type,count:r.data.employee_count}));
 }
-async function managementOptions(){
+async function managementOptions(actor){
+ const scope=await delegatedScope(actor);
  const rows=(await db.prepare(`SELECT id,module,company,revision,coalesce(data::jsonb->>'name',code,id) AS name,data::jsonb->>'code' AS code,
   coalesce(data::jsonb->>'manager',data::jsonb->>'manager_name') AS manager
   FROM records WHERE module IN ('employees','projects') AND coalesce(data::jsonb->>'_deleted','false') NOT IN ('true','1')
   AND coalesce(data::jsonb->>'_archived','false') NOT IN ('true','1') ORDER BY name`).all()).results;
- const accounts=(await activeAccounts()).filter(m=>m.role!=='admin');
- return {rows,accounts};
+ const accounts=(await activeAccounts()).filter(m=>m.role!=='admin'&&(!scope||m.employee_id&&delegatedRecordAllowed(actor,m.employee_id,scope)));
+ return {rows:rows.filter(r=>delegatedRecordAllowed(actor,r.id,scope)),accounts};
 }
 async function keepCommand(actor,grant,body){
- const action=body.operation;
+ const action=body.operation,scope=await delegatedScope(actor);
  let command,handler=erpPost,target;
  if(action==='decision'){
   if(!grant.approvals)forbidden();
   const raw=await db.prepare("SELECT id,module,data,status,revision FROM records WHERE id=?").bind(String(body.target||'')).first();
   if(!raw)fail('السجل غير متاح',404);
   const row=readRow(raw);
-  if(!isPending(row)||row.data._deleted)forbidden();
+  if(!isPending(row)||row.data._deleted||!delegatedRecordAllowed(actor,row.id,scope))forbidden();
   const linked=row.data.leave_id&&await db.prepare("SELECT data::jsonb->>'employee_id' AS employee_id FROM records WHERE module='leave' AND id=?").bind(row.data.leave_id).first();
   if(actor.employee_id&&[row.data.employee_id,linked?.employee_id].includes(actor.employee_id))forbidden();
   if(body.revision!==row.revision)fail('تغير الطلب؛ حدّث القائمة',409);
@@ -113,16 +130,16 @@ async function keepCommand(actor,grant,body){
   if(!grant.management)forbidden();
   const module=action==='employee_manager'?'employees':'projects';
   const row=await db.prepare('SELECT id,revision,data FROM records WHERE id=? AND module=?').bind(String(body.target||''),module).first();
-  if(!row||JSON.parse(row.data)._archived||JSON.parse(row.data)._deleted)fail('السجل غير متاح');
+  if(!row||JSON.parse(row.data)._archived||JSON.parse(row.data)._deleted||!delegatedRecordAllowed(actor,row.id,scope))fail('السجل غير متاح');
   if(row.revision!==body.revision)fail('تغير السجل؛ حدّث القائمة',409);
   const next=(await activeAccounts()).find(m=>m.id===body.manager_id&&m.role==='project_manager'&&m.is_active);
-  if(!next||next.id===actor.userId||module==='employees'&&row.id===actor.employee_id)fail('اختر مدير مشروع آخر لديه حساب نشط');
+  if(!next||scope&&(!next.employee_id||!delegatedRecordAllowed(actor,next.employee_id,scope))||next.id===actor.userId||module==='employees'&&row.id===actor.employee_id)fail('اختر مدير مشروع آخر لديه حساب نشط');
   command=module==='employees'?{action:'set_employee_direct_manager',module,id:row.id,revision:row.revision,direct_manager_mode:'selected',manager_email:next.email}:{action:'assign_project_manager',module,project_id:row.id,revision:row.revision,manager_email:next.email};
   target=row.id;
  }else if(action==='account_status'){
   if(!grant.management)forbidden();
   const member=(await activeAccounts()).find(m=>m.id===body.target&&m.role!=='admin');
-  if(!member||member.id===actor.userId||typeof body.enabled!=='boolean')forbidden();
+  if(!member||scope&&(!member.employee_id||!delegatedRecordAllowed(actor,member.employee_id,scope))||member.id===actor.userId||typeof body.enabled!=='boolean')forbidden();
   if(member.is_active===body.enabled)fail('تغيرت حالة الحساب؛ حدّث القائمة',409);
   command={action:'set_member_status',email:member.email,is_active:body.enabled};target=member.email;
  }else forbidden();
@@ -144,7 +161,7 @@ async function loadView(actor){
  const ownerAccounts=owner?(await activeAccounts()).filter(m=>m.role!=='admin'&&m.is_active):[];
  return {owner,history,today:saudiDate(),grants:all,choices:ownerAccounts.map(({id,name})=>({id,name})),leaves:owner?await availableLeaves(actor):[],
   approvals:deputyGrants.some(g=>g.approvals)?await listApprovals(actor):[],
-  management:deputyGrants.some(g=>g.management)?await managementOptions():null,actor_id:actor.userId};
+  management:deputyGrants.some(g=>g.management)?await managementOptions(actor):null,actor_id:actor.userId};
 }
 export async function GET(){try{
  return respond(await db.transaction(async()=>loadView(await identity())));

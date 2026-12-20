@@ -568,7 +568,7 @@ function preparedBulk(actor=generalActor,submitted=false){
  const items=[{batch_id:'batch',batch_revision:7,row_id:'salary',revision:11},{batch_id:'second-batch',batch_revision:4,row_id:'second-salary',revision:7}];
  return {member,records,items};
 }
-for(const [label,actor] of [['general manager',generalActor],['general projects authority',generalDirector]])test('bulk approval: '+label+' sends only selected prepared salaries to Finance; no payment',async()=>{
+for(const [label,actor] of [['general manager',generalActor]])test('bulk approval: '+label+' sends only selected prepared salaries to Finance; no payment',async()=>{
  const {member,records,items}=preparedBulk(actor),h=harness(member,records);
  const result=await h.request('projects_bulk_send_finance',{month,items:[items[1]]});
  assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.body.submitted,1);
@@ -581,7 +581,7 @@ for(const [label,actor] of [['general manager',generalActor],['general projects 
 });
 test('bulk approval rejects manager without general authority and denies out-of-company, stale, already sent, unprepared or duplicate selections',async()=>{
  const {records,items}=preparedBulk();
- for(const a of [...actors.map(([,a])=>a),{...generalDirector,permissions:{...generalDirector.permissions,'assigned_employee_only:view':true}},{...generalDirector,permissions:{...generalDirector.permissions,'payroll_batches:approve':false}}])await expectDenied(harness(a,records),'projects_bulk_send_finance',{month,items},403);
+ for(const a of [...actors.map(([,a])=>a),generalDirector,{...generalDirector,permissions:{...generalDirector.permissions,'assigned_employee_only:view':true}},{...generalDirector,permissions:{...generalDirector.permissions,'payroll_batches:approve':false}}])await expectDenied(harness(a,records),'projects_bulk_send_finance',{month,items},403);
  await expectDenied(harness({...generalDirector,companies:JSON.stringify([company])},records),'projects_bulk_send_finance',{month,items},403);
  await expectDenied(harness(generalActor,records),'projects_bulk_send_finance',{month,items:[items[0],{...items[1],revision:6}]},409);
  await expectDenied(harness(generalActor,records),'projects_bulk_send_finance',{month,items:[items[0],{...items[1],batch_revision:3}]},409);
@@ -607,7 +607,7 @@ test('ERP monthly input review excludes direct general-manager approved salary a
 });
 
 test('manager-request basket stages an individual or one manager group; finance receives nothing before explicit dispatch',async()=>{
- for(const actor of [generalActor,generalDirector]){
+ for(const actor of [generalActor]){
   const {records,items}=preparedBulk(actor,true),h=harness(actor,records);
   await expectDenied(h,'projects_bulk_send_finance',{month,items},409);
   await expectDenied(h,'projects_basket_send_finance',{month,items},409);
@@ -658,3 +658,5 @@ test('approved basket sends different managers together, while one-manager revie
  const h=harness(generalActor,records);for(const item of items)assert.equal((await h.request('projects_stage_approve',{month,items:[item]})).status,200);
  const result=await h.request('projects_basket_send_finance',{month,items:items.map(item=>({...item,revision:item.revision+1}))});assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.body.submitted,2);
 });
+
+test('project director with all approval grants still cannot access global payroll administration',async()=>{const {records,items}=preparedBulk(generalActor,true);for(const action of ['projects_stage_approve','projects_basket_send_finance','projects_bulk_send_finance'])await expectDenied(harness(generalDirector,records),action,{month,items},403);});
