@@ -515,8 +515,8 @@ test('authorized employee edits stay enabled regardless of request workflow stat
  const p=ui.indexOf('<form onSubmit={save}><fieldset disabled=');
  const fieldset=ui.slice(p,p+430);
  assert.ok(p>=0);
- assert.match(fieldset,/module==='employees'\?\(employeeReadOnly\|\|!permittedWrite\(user\|\|\{\},'employees'\)\)/);
- assert.match(ui,/module==='employees'\?\(!employeeReadOnly&&permittedWrite\(user\|\|\{\},'employees'\)\)/);
+ assert.match(fieldset,/module==='employees'\?\(employeeReadOnly\|\|\(restrictedEmployeeForm\?!edit.can_edit_employee_profile:!permittedWrite\(user\|\|\{\},'employees'\)\)\)/);
+ assert.match(ui,/module==='employees'\?\(!employeeReadOnly&&\(restrictedEmployeeForm\?!!edit.can_edit_employee_profile:permittedWrite\(user\|\|\{\},'employees'\)\)\)/);
  assert.match(ui,/تفعيل تعديل بيانات الموظف/);
  assert.match(ui,/سيُحفظ في سجل التدقيق/);
  assert.match(ui,/module!=='employees'&&!!edit.id/);
@@ -585,7 +585,7 @@ test('company transfer is editable with an auditable reason and historical recor
  assert.match(ui,/employee-company-transfer-note/);
  assert.match(ui,/company_transferred/);
  assert.match(ui,/linked_account_review_required/);
- assert.match(ui,/module==='employees'\?\(employeeReadOnly\|\|!permittedWrite/);
+ assert.match(ui,/module==='employees'\?\(employeeReadOnly\|\|\(restrictedEmployeeForm\?!edit.can_edit_employee_profile:!permittedWrite/);
  assert.match(css,/\.employee-company-transfer-note/);
 });
 
