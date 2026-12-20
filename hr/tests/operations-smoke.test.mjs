@@ -4595,14 +4595,15 @@ test('project manager uses the shared employee modal and only saves delegated pr
  const fields=ui.slice(ui.indexOf('const managerProfileFields='),ui.indexOf('const managerEmployeeRole='));
  const guard=ui.slice(ui.indexOf('const restrictedEmployeeEditable='),ui.indexOf('function restrictedEmployeeValue'));
  const open=ui.slice(ui.indexOf('function openManagerProfile('),ui.indexOf('function openEmployee('));
- const run=new Function('row','allowName',`let edit,posted,readOnly=true,notices=[];const setEdit=v=>edit=v,setEmployeeReadOnly=v=>readOnly=v,notify=v=>notices.push(v),setFormError=()=>{},setEmployeeProjectSearch=()=>{},setSaving=()=>{},refresh=async()=>{},post=async v=>posted=v,user={},permission=()=>allowName;${fields}${guard}${open}
+ const {managerProfileFieldEnabled}=await import('../lib/manager-actions.mjs');
+ const run=new Function('row','allowName','managerProfileFieldEnabled',`let edit,posted,readOnly=true,notices=[];const rows=[{...row,module:'employees'}];const setEdit=v=>edit=v,setEmployeeReadOnly=v=>readOnly=v,notify=v=>notices.push(v),setFormError=()=>{},setEmployeeProjectSearch=()=>{},setSaving=()=>{},refresh=async()=>{},post=async v=>posted=v,user={},permission=()=>allowName;${fields}${guard}${open}
  return (async()=>{openManagerProfile(row);if(!edit)return {posted,readOnly,notices};edit.data={...edit.data,name:'New',phone:'555',salary:'999999',project_id:'OTHER',working_company:'OTHER',bank:'OTHER',code:'OTHER'};await saveManagerProfile({preventDefault(){}});return {posted,readOnly,notices}})();`);
  const row={id:'test',revision:3,can_edit_employee_profile:true,data:{name:'Old',phone:'111',salary:'4000',project_id:'P',working_company:'C',bank:'B',code:'17'}};
- const permitted=await run(row,true);
+ const permitted=await run(row,true,managerProfileFieldEnabled);
  assert.equal(permitted.readOnly,false);
  assert.deepEqual(permitted.posted,{action:'save_manager_employee_profile',id:'test',revision:3,changes:{name:'New',phone:'555'}});
- assert.deepEqual((await run(row,false)).posted.changes,{phone:'555'});
- assert.equal((await run({...row,can_edit_employee_profile:false},true)).posted,undefined);
+ assert.deepEqual((await run(row,false,managerProfileFieldEnabled)).posted.changes,{phone:'555'});
+ assert.equal((await run({...row,can_edit_employee_profile:false},true,managerProfileFieldEnabled)).posted,undefined);
  assert.equal(row.data.name,'Old');
 });
 
