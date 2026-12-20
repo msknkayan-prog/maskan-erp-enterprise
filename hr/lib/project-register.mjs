@@ -1,4 +1,4 @@
-import {unifiedProjectCode} from './project-groups.mjs';
+import {unifiedProjectCode,projectWorkScopeLabel} from './project-groups.mjs';
 import {employeeRegisterValue,isInternalManagerAccount,managerDisplayLabel} from './employee-register.mjs';
 
 // Each project column has one distinct key; salary is derived from personnel,
@@ -7,6 +7,8 @@ export const projectRegisterFields=[
  {key:'name',label:'اسم المشروع'},
  {key:'main_customer',label:'اسم العميل الرئيسي'},
  {key:'code',label:'رمز المشروع'},
+ {key:'work_scope',label:'نوع الأعمال'},
+ {key:'contract_no',label:'رقم العقد المستقل'},
  {key:'manager_name',label:'اسم مدير المشروع'},
  {key:'active_employee_count',label:'الموظفون النشطون'},
  {key:'monthly_salary_total',label:'إجمالي الرواتب الشهرية للموظفين النشطين'},
@@ -25,6 +27,7 @@ export function projectActiveEmployees(project,records=[]){
 
 export function projectRegisterValue(project,key,records=[],members=[]){
  const data=project.data||{};
+ if(key==='work_scope')return projectWorkScopeLabel(project);
  if(key==='code'){
   return unifiedProjectCode(project);
  }

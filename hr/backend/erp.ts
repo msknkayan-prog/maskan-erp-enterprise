@@ -2234,23 +2234,11 @@ const stmt=old
   :db.prepare('INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
     .bind(id,mod,body.company,code,JSON.stringify(data),mod==='returns'?'completed':'draft',1,u.email,now,now,mutation);
 const result=await db.transaction(async()=>{
- // Renaming an approved group is administrative; each financial identity stays intact.
- if(mod==='projects'&&old&&previous?._project_group_id&&String(previous.name)!==String(data.name)){
-  if(u.role!=='admin')throw Error('تعديل اسم المشروع الموحد من صلاحيات المدير العام؛ يمكن تعديل بيانات مركز التكلفة الأخرى دون تغيير الاسم');
-  const labelUpdates=async(projectId:any,oldName:any)=>{
-   // Do not relink or recalculate any employee or payroll entry.
-   await db.prepare("UPDATE records SET data=jsonb_set(data::jsonb,'{project_name}',to_jsonb(?::text),true)::text,revision=revision+1,updated_at=?,mutation=? WHERE module='employees' AND json_extract(data,'$.project_id')=? AND json_extract(data,'$.project_name')=?").bind(data.name,now,mutation,projectId,oldName).run();
-  };
-  await labelUpdates(old.id,previous.name);
-  const siblings=(await db.prepare("SELECT * FROM records WHERE module='projects' AND id<>? AND json_extract(data,'$._project_group_id')=?").bind(old.id,previous._project_group_id).all()).results;
-  for(const sibling of siblings){
-   const details=JSON.parse(sibling.data||'{}');if(details._deleted||details._archived)continue;
-   if(sibling.status!=='draft'||!visible(u,parse(sibling),[]))throw Error('لا يمكن تعديل الاسم الموحد لجميع مراكز التكلفة');
-   const change=await db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=?").bind(JSON.stringify({...details,name:data.name}),now,mutation,sibling.id,sibling.revision).run();
-   if(change.meta.changes!==1)throw Error('تغير مركز تكلفة أثناء التعديل؛ حدّث الصفحة');
-   await labelUpdates(sibling.id,details.name);
-   await db.prepare('INSERT INTO audit VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.email,sibling.id,'project_group_rename',now,JSON.stringify({group:previous._project_group_id,old_name:details.name,new_name:data.name})).run();
-  }
+ // Renaming a contract cost center updates only that record's employee labels.
+ // Other contracts and their cost centers remain independent, even in a legacy group.
+ if(mod==='projects'&&old&&String(previous?.name)!==String(data.name)){
+  if(previous?._project_group_id&&u.role!=='admin')throw Error('تعديل اسم المشروع من صلاحيات المدير العام؛ يمكن تعديل بيانات مركز التكلفة الأخرى دون تغيير الاسم');
+  await db.prepare("UPDATE records SET data=jsonb_set(data::jsonb,'{project_name}',to_jsonb(?::text),true)::text,revision=revision+1,updated_at=?,mutation=? WHERE module='employees' AND json_extract(data,'$.project_id')=? AND json_extract(data,'$.project_name')=?").bind(data.name,now,mutation,old.id,previous.name).run();
  }
  const managerFieldsChanged=mod==='employees'&&old&&['manager','manager_email','manager_phone','direct_manager_id','delegated_manager_email','_manager_assignment_excluded'].some(k=>String(previous?.[k]??'')!==String(data[k]??''));
  const managerUpdates=managerFieldsChanged?await pendingManagerUpdates(db,[{record:old,data}],now,mutation):[];

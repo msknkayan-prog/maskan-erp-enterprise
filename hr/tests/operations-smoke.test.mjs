@@ -4202,7 +4202,7 @@ test('project permission scopes group same-name projects visually but preserve i
 
 test('member identity uses a searchable employee picker and protects duplicate account links',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');assert.ok(ui.includes('مدير المشروع (المدير المباشر)'));assert.ok(ui.includes('بحث الموظف بالاسم أو الرقم الوظيفي أو الشركة'));assert.ok(ui.includes('key={memberEdit.original_email}'));assert.ok(ui.includes('m.employee_id===x.id&&m.email!==memberEdit.original_email'));assert.ok(erp.includes('await validateLinkedEmployee(db,body.employee_id,oldEmail)'));assert.ok(erp.includes('هذا الموظف مرتبط بحساب مستخدم آخر'));});
 
- test('approved project groups preserve distinct financial IDs and never merge unrelated homonyms',async()=>{const {groupedProjectOptions}=await import('../lib/project-groups.mjs');const projects=[{id:'a',company:'A',data:{name:'اسم',code:'101',_project_group_id:'g'}},{id:'b',company:'B',data:{name:'اسم',code:'102',_project_group_id:'g'}},{id:'c',data:{name:'اسم',code:'103'}},{id:'d',data:{name:'اسم',code:'104'}}];const grouped=groupedProjectOptions(projects);assert.equal(grouped.length,3);assert.deepEqual(grouped.find(x=>x.key==='group:g').projects.map(p=>p.id),['a','b']);assert.deepEqual(grouped.flatMap(g=>g.projects.map(p=>p.data.code)).sort(),['101','102','103','104']);});
+ test('approved project groups preserve distinct financial IDs and never merge unrelated homonyms',async()=>{const {groupedProjectOptions}=await import('../lib/project-groups.mjs');const projects=[{id:'a',company:'A',data:{name:'اسم',code:'101',_project_group_id:'g'}},{id:'b',company:'B',data:{name:'اسم',code:'102',_project_group_id:'g'}},{id:'c',data:{name:'اسم',code:'103'}},{id:'d',data:{name:'اسم',code:'104'}}];const grouped=groupedProjectOptions(projects);assert.equal(grouped.length,4);assert.ok(grouped.every(g=>g.projects.length===1));assert.deepEqual(grouped.flatMap(g=>g.projects.map(p=>p.data.code)).sort(),['101','102','103','104']);});
 
 test('active linked directors and legacy aliases appear once using canonical employee identity',()=>{
  const company='مسكن الكيان';
@@ -4246,7 +4246,7 @@ test('employee project selector filters by working company and finds reversed le
  const {available,found}=employeeProjectChoices(projects,employee,employee.data.project_name,{role:'admin'});
  assert.equal(available.length,2);
  assert.deepEqual(found.map(p=>p.id),['a','b']);
- assert.equal(groupedProjectOptions(found).length,1);
+ assert.equal(groupedProjectOptions(found).length,2);
  assert.deepEqual(employeeProjectChoices(projects,employee,'١٠٤٣',{role:'admin'}).found.map(p=>p.id),['b']);
  const inactive={...projects[2],data:{...projects[2].data,_archived:true}};assert.deepEqual(employeeProjectChoices([inactive,projects[3]],employee,'جو',{role:'admin'}).found.map(p=>p.id),['b']);
 });
@@ -4276,14 +4276,14 @@ test('canonical reporting code groups existing centres without changing cost all
  const b={...a,id:'b',company:'B',data:{...a.data,code:'1043'}};
  const c={...a,id:'c',data:{name:'مشروع',code:'1044'}};
  const e={id:'e',module:'employees',company:'A',data:{project_id:'a'}};
- assert.equal(employeeRegisterValue(e,'project_code',[a]),'1003');
- assert.equal(projectRegisterValue(b,'code',[b]),'1003');
- assert.equal(unifiedProjectCode(b),'1003');
+ assert.equal(employeeRegisterValue(e,'project_code',[a]),'1042');
+ assert.equal(projectRegisterValue(b,'code',[b]),'1043');
+ assert.equal(unifiedProjectCode(b),'1043');
  assert.equal(employeeProjectChoices([a],e,'1003').found.length,1);
  const items=[{project_id:'a',company:'A',employee_ids:['e'],net:10.11,gross:12,bank:5,remaining:5.11},{project_id:'b',company:'B',employee_ids:['e','f'],net:20.22,gross:25,bank:10,remaining:10.22},{project_id:'c',company:'A',employee_ids:['x'],net:9,gross:10,bank:2,remaining:7}];
  const totals=summarizeUnifiedCosts(items,[a,b,c]);
- assert.equal(totals.length,2);
- assert.deepEqual(totals.find(r=>r.code==='1003'),{key:'group:g',company:'',project_id:'a',code:'1003',name:'مشروع',count:2,net:30.33,gross:37,bank:15,remaining:15.33});
+ assert.equal(totals.length,3);
+ assert.deepEqual(totals.find(r=>r.code==='1042'),{key:'record:a',company:'',project_id:'a',code:'1042',name:'مشروع',scope:'غير مصنف — للمراجعة',contract_no:'',count:1,net:10.11,gross:12,bank:5,remaining:5.11});
  assert.equal(summarizeUnifiedCosts(items,[a,b,c],true).length,3);
  assert.equal(a.data.code,'1042');assert.equal(b.data.code,'1043');
 });
