@@ -2472,7 +2472,7 @@ test('admin approval bypasses missing supervisor login without changing employee
  assert.match(backend,/!managerEmail&&!adminOverride/);
  assert.match(backend,/!adminOverride&&\(!manager\|\|manager.is_active===false/);
  assert.match(backend,/admin_override:true/);
- assert.match(ui,/user\?\.role==='admin'\|\|\(user\?\.role==='project_manager'\?row\.assigned_for_review===true/);
+ assert.match(ui,/user\?\.role==='admin'\|\|canReviewReturned\(row\)\|\|\(user\?\.role==='project_manager'\?row\.assigned_for_review===true/);
 });
 test('return save computes payroll attendance in its own transaction and suggests date only after leave end',()=>{
  const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
