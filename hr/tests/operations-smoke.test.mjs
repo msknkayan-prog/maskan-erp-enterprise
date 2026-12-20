@@ -4605,3 +4605,34 @@ test('project manager uses the shared employee modal and only saves delegated pr
  assert.equal((await run({...row,can_edit_employee_profile:false},true)).posted,undefined);
  assert.equal(row.data.name,'Old');
 });
+
+test('individually scoped projects director receives only currently assigned employees and payroll, even in shared projects',async()=>{
+ const backend=await import('../backend/modules.mjs');
+ const frontend=await import('../lib/modules.mjs');
+ const company='مسكن الكيان',email='director@example.invalid',other='other@example.invalid';
+ const member={email,role:'projects_director',companies:JSON.stringify([company]),projects:JSON.stringify(['p','other-project']),permissions:JSON.stringify({assigned_employee_only:true,'payroll:approve':true,'payroll_batches:approve':true,'monthly_submit:approve':true})};
+ const broad={...member,permissions:JSON.stringify({'payroll:approve':true,'payroll_batches:approve':true})};
+ const project={id:'p',module:'projects',company,data:{manager_email:email}};
+ const otherProject={id:'other-project',module:'projects',company,data:{manager_email:other}};
+ const own={id:'own',module:'employees',company,data:{project_id:'p',manager_email:email}};
+ const delegated={id:'delegated',module:'employees',company,data:{project_id:'other-project',manager_email:other,delegated_manager_email:email}};
+ const outsider={id:'outsider',module:'employees',company,data:{project_id:'p',manager_email:other}};
+ const unassigned={id:'unassigned',module:'employees',company,data:{project_id:'p',_manager_assignment_excluded:true}};
+ const batch={id:'b',module:'payroll_batches',company,data:{month:'2026-12'}};
+ const payOwn={id:'pay-own',module:'payroll',company,data:{employee_id:'own',batch_id:'b'}};
+ const payOther={id:'pay-other',module:'payroll',company,data:{employee_id:'outsider',project_id:'p',batch_id:'b'}};
+ const leave={id:'l',module:'leave',company,data:{employee_id:'outsider',project_id:'p'}};
+ const dues={id:'d',module:'leave_dues',company,data:{leave_id:'l'}};
+ const appointment={id:'a',module:'appointments',company,data:{employee_id:'outsider'}};
+ const all=[project,otherProject,own,delegated,outsider,unassigned,batch,payOwn,payOther,leave,dues,appointment];
+ for(const lib of [backend,frontend]){
+  assert.equal(lib.restrictedDirectorPayroll(member),true);assert.equal(lib.restrictedDirectorPayroll(broad),false);
+  for(const r of [own,delegated,payOwn,batch])assert.equal(lib.visible(member,r,all),true,r.id);
+  for(const r of [outsider,unassigned,payOther,leave,dues,appointment])assert.equal(lib.visible(member,r,all),false,r.id);
+  assert.equal(lib.visible(broad,payOther,all),true);
+  assert.equal(lib.visible({...member,role:'admin'},outsider,all),true);
+  assert.equal(lib.permission(member,'payroll','approve'),false);
+  assert.equal(lib.permission(member,'payroll_batches','edit'),false);
+  assert.equal(lib.permission(member,'monthly_submit','approve'),true);
+ }
+});
