@@ -293,13 +293,13 @@ export async function POST(req){
     if(body.manager_key!==undefined&&(!raw.data.manager_projects_sent_at||String(raw.data.manager_projects_sent_by||'').trim().toLowerCase()!==body.manager_key||!body.manager_key))return err('الراتب لا ينتمي لطلبات المدير المحدد',409);
     const staged=projectsBasketApproved(raw,freshBatch);
     if(stage||reject){
-     if(!raw.data.manager_projects_sent_at||staged)return err('الطلب ليس بانتظار مراجعة إدارة المشاريع',409);
-     const sender=String(raw.data.manager_projects_sent_by||'').trim().toLowerCase()||'unknown:'+raw.id;
+     if(staged||((reject||projectsManagerRequest(raw))&&!raw.data.manager_projects_sent_at))return err('الطلب ليس بانتظار مراجعة إدارة المشاريع',409);
+     const sender=raw.data.manager_projects_sent_at?(String(raw.data.manager_projects_sent_by||'').trim().toLowerCase()||'unknown:'+raw.id):'direct';
      if(senderGroup!==null&&senderGroup!==sender)return err('اعتمد أو ارفض طلبات مدير واحد فقط في العملية',409);
      senderGroup=sender;
     }else if(unstage||basketSend){
      if(!staged)return err('الطلب ليس في سلة الرواتب المعتمدة أو تغيرت نسخته؛ حدّث الصفحة',409);
-    }else if(projectsManagerRequest(raw))return err('طلب المدير يجب أن يمر بالمراجعة والاعتماد ثم سلة الإرسال للمالية',409);
+    }else if(projectsManagerRequest(raw)||staged)return err('طلب المدير يجب أن يمر بالمراجعة والاعتماد ثم سلة الإرسال للمالية',409);
     if(!reject&&!unstage&&(staff.has(raw.data.employee_id)||employeeCounts.get(raw.data.employee_id)!==1))return err('لا يمكن إحالة راتب الموظف نفسه مرتين؛ راجع القيد المكرر',409);
     staff.add(raw.data.employee_id);
     const row=reject||unstage?raw:sentSuspensionView(raw,allAttendance),d=row.data;
@@ -413,7 +413,7 @@ export async function POST(req){
      if(!allowed(u,b.company)||b.status!=='draft'||b.data.month!==String(body.month||''))throw Error('مسير غير صالح للإرسال: '+b.company);
      if(b.revision!==Number(revisions[id]))throw Error('تغير المسير؛ حدّث الصفحة: '+b.company);
      const details=(await db.prepare("SELECT * FROM records WHERE module='payroll' AND company=?").bind(b.company).all()).results.map(parse).filter(row=>row.data.batch_id===id).map(row=>sentSuspensionView(row,bulkAttendance));
-     if(details.some(r=>!r.data.excluded&&!r.data._deleted&&!r.data._archived&&projectsManagerRequest(r)))throw Error('راجع طلبات مدراء المشاريع واعتمدها من السلة قبل أي إرسال جماعي للمسير');
+     if(details.some(r=>!r.data.excluded&&!r.data._deleted&&!r.data._archived&&(projectsManagerRequest(r)||projectsBasketStamped(r))))throw Error('راجع طلبات مدراء المشاريع واعتمدها من السلة قبل أي إرسال جماعي للمسير');
      if(details.some(individualFinanceReserved))throw Error('أكمل صرف الرواتب المحالة فردياً أو أعدها للمراجعة أولاً؛ استخدم الإرسال الفردي الجماعي لبقية الموظفين');
      if(details.length!==Number(b.data.employee_count)||!details.some(row=>!row.data.excluded))throw Error('قائمة المسير غير مكتملة: '+b.company);
      for(const row of details.filter(row=>!row.data.excluded)){
@@ -454,7 +454,7 @@ export async function POST(req){
   const approvedRow=r=>Boolean(r.data.individual_finance_approved_at)&&Number(r.data.individual_finance_approved_revision)===r.revision;
   // A finance-approved individual line is immutable until explicitly returned.
   if(['update','exclude','restore'].includes(action)&&monthly.some(r=>r.id===body.row_id&&r.data.individual_finance_approved_at))throw Error('أعد الراتب المعتمد من المالية للمراجعة قبل تعديله');
-  if(['submit','projects_approve'].includes(action)&&monthly.some(r=>!r.data.excluded&&!r.data._deleted&&!r.data._archived&&projectsManagerRequest(r)))throw Error('طلبات مدراء المشاريع تُراجع وتُعتمد أولاً ثم تُرسل من سلة المالية؛ لا يمكن تجاوز المسار');
+  if(['submit','projects_approve'].includes(action)&&monthly.some(r=>!r.data.excluded&&!r.data._deleted&&!r.data._archived&&(projectsManagerRequest(r)||projectsBasketStamped(r))))throw Error('طلبات مدراء المشاريع تُراجع وتُعتمد أولاً ثم تُرسل من سلة المالية؛ لا يمكن تجاوز المسار');
   if(['submit','projects_approve'].includes(action)&&monthly.some(individualFinanceReserved))throw Error('يوجد راتب محال للمالية فردياً؛ استخدم الإرسال الفردي الجماعي لبقية الموظفين أو أعد الراتب للمراجعة');
   if(['update','exclude','restore'].includes(action)&&monthly.some(r=>r.id===body.row_id&&projectsBasketStamped(r)))throw Error('أعد الراتب من سلة الاعتماد للمراجعة قبل التعديل');
   if(['update','exclude','restore'].includes(action)&&monthly.some(r=>r.id===body.row_id&&individualFinanceReserved(r)))throw Error('أعد الراتب المحال للمالية للمراجعة أولاً');
@@ -568,7 +568,7 @@ export async function POST(req){
    if(returning){
     if((!individualFinanceReserved(row))||!note)throw Error('الراتب غير محال للمالية أو سبب الإعادة غير محدد');
    }else{
-    if(projectsManagerRequest(row))throw Error('اعتمد طلب المدير وأرسله من سلة الرواتب المعتمدة');
+    if(projectsManagerRequest(row)||projectsBasketStamped(row))throw Error('اعتمد الطلب وأرسله من سلة الرواتب المعتمدة');
     attendancePatch=await validateFinanceHandoff(row,freshBatch,attendanceRecords);
    }
    const updated=returning?{...d,projects_basket_approved_at:null,projects_basket_approved_by:null,projects_basket_revision:null,individual_finance_sent_at:null,individual_finance_revision:null,individual_finance_approved_at:null,individual_finance_approved_by:null,individual_finance_approved_revision:null,individual_finance_returned_at:now,individual_finance_returned_by:u.email,individual_finance_return_note:note,split_confirmed:false,reviewed_by:null,reviewed_at:null}:{...d,...attendancePatch,individual_finance_approved_at:null,individual_finance_approved_by:null,individual_finance_approved_revision:null,individual_finance_sent_at:now,individual_finance_sent_by:u.email,individual_finance_revision:Number(row.revision)+1,individual_finance_return_note:null};

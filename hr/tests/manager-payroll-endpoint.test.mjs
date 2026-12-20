@@ -546,8 +546,8 @@ test('bulk controls available in both salary views, with distinct manager and ge
  assert.ok(ui.includes('managerBulkToolbar(visibleCyclePayroll)'));
  assert.ok(ui.includes('managerBulkToolbar(payrollManagedIncluded)'));
  assert.ok(ui.includes("action:'manager_bulk_submit'"));
- assert.ok(ui.includes("action:'projects_bulk_send_finance'"));
- assert.ok(ui.includes('destination="finance"'));
+ assert.ok(ui.includes("projectsBasketDecision('projects_stage_approve',general,selection)"));
+ assert.ok(ui.includes('destination="basket"'));
 });
 
 test('manager bulk submits only the selected reviewed employee and leaves other reviewed salaries intact',async()=>{const {member,records}=bulkFixture(),h=harness(member,records),items=await reviewBulkRows(h),before=h.db.records();const r=await h.request('manager_bulk_submit',{month,items:[items[1]]});assert.equal(r.status,200);assert.equal(r.body.submitted,1);assert.deepEqual(h.db.record('salary'),before.find(row=>row.id==='salary'));assert.equal(h.db.record('second-salary').data.manager_projects_sent_revision,9);assert.deepEqual(h.db.record('other-salary'),before.find(row=>row.id==='other-salary'));});
@@ -660,3 +660,13 @@ test('approved basket sends different managers together, while one-manager revie
 });
 
 test('project director with all approval grants still cannot access global payroll administration',async()=>{const {records,items}=preparedBulk(generalActor,true);for(const action of ['projects_stage_approve','projects_basket_send_finance','projects_bulk_send_finance'])await expectDenied(harness(generalDirector,records),action,{month,items},403);});
+
+test('direct prepared salaries enter the unified basket and cannot bypass it or be paid before dispatch',async()=>{
+ const {records,items}=preparedBulk(generalActor,false),h=harness(generalActor,records);
+ const staged=await h.request('projects_stage_approve',{month,items});assert.equal(staged.status,200,JSON.stringify(staged));
+ const selected=items.map(i=>({...i,revision:i.revision+1}));
+ for(const i of selected){const row=h.db.record(i.row_id);assert.equal(handoff.projectsBasketApproved(row,h.db.record(i.batch_id)),true);assert.equal(row.data.individual_finance_sent_at,undefined);assert.equal(handoff.managerPayrollHandoffState(row,h.db.record(i.batch_id),baseActor.email),'closed');}
+ await expectDenied(h,'projects_bulk_send_finance',{month,items:selected},409);
+ const result=await h.request('projects_basket_send_finance',{month,items:selected});assert.equal(result.status,200,JSON.stringify(result));
+ assert.equal(h.db.record('salary').data.net,4000);assert.ok(h.db.record('salary').data.individual_finance_sent_at);assert.equal(h.db.record('salary').data.individual_finance_approved_at,null);assert.equal(h.db.record('salary').data.paid_at,undefined);
+});

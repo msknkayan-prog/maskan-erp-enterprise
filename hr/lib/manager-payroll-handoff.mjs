@@ -29,7 +29,7 @@ export const payrollReviewClosed=(row,batch)=>!individualPayrollOpen(batch)||row
 // An administrative approval is a revision-bound queue entry, not a finance handoff.
 export const projectsBasketStamped=row=>Boolean(row?.data?.projects_basket_approved_at)&&Number(row?.data?.projects_basket_revision)===Number(row?.revision);
 export const projectsManagerRequest=row=>Boolean(row?.data?.manager_projects_sent_at||row?.data?.manager_projects_returned_at);
-export const projectsBasketApproved=(row,batch)=>Boolean(row?.data?.manager_projects_sent_at)&&projectsBasketStamped(row)&&!payrollReviewClosed(row,batch);
+export const projectsBasketApproved=(row,batch)=>projectsBasketStamped(row)&&!payrollReviewClosed(row,batch);
 export function projectsFinanceReady(row,batch){
  const d=row?.data||{},cents=n=>Math.round(Number(n)*100);
  return !payrollReviewClosed(row,batch)&&d.split_confirmed===true&&!d.monthly_inputs_pending&&(!d.needs_review||Boolean(d.exception_note))&&['net','cash_amount','bank_amount'].every(k=>d[k]!=null&&Number.isFinite(Number(d[k]))&&Number(d[k])>=0)&&cents(d.net)===cents(d.cash_amount)+cents(d.bank_amount);
@@ -51,7 +51,7 @@ export function payrollReviewLabel(row,batch){
 export const managerPayrollOpen=batch=>['draft','manager_review'].includes(batch?.status)&&!batch?.data?._deleted&&!batch?.data?._archived&&!batch?.data?.paid_at;
 export function managerPayrollHandoffState(row,batch,actor){
  const d=row?.data||{};
- if(payrollReviewClosed(row,batch))return 'closed';
+ if(payrollReviewClosed(row,batch)||projectsBasketStamped(row))return 'closed';
  if(d.manager_projects_sent_at)return 'sent';
  if(!managerPayrollOpen(batch)&&!(batch?.status==='projects_review'&&d.manager_projects_returned_at&&individualPayrollOpen(batch)))return 'closed';
  if(d.manager_payroll_review_at&&account(d.manager_payroll_review_by)===account(actor)&&account(actor)&&Number(d.manager_payroll_review_revision)===Number(row.revision))return 'reviewed';
