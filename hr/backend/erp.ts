@@ -5,7 +5,7 @@ import {scopeIncludes} from '../lib/employee-manager-scope.mjs';
 import {isEmployeeAllocationEligible,employeeManagerAssignment,employeeAssignmentLocked,employeeRequestManager,managerRegisterIncludes,effectiveEmployeeManagerDisplay} from '../lib/employee-manager-scope.mjs';
 import {missingPaidLeavePayrollRows,syncSuspensionPayroll} from './payroll-cycle.ts';
 import {payrollAttendanceFromRecords} from '../lib/payroll-month-bridges.mjs';
-import {isFullyPaidLeave,approvedPaidLeaves,eligibleForPayroll} from '../lib/paid-leave.mjs';
+import {isFullyPaidLeave,approvedPaidLeaves,eligibleForPayroll,effectiveSuspensionEmployee,suspensionPayrollInfo} from '../lib/paid-leave.mjs';
 import {managerPayrollScope,payrollManagerReviewStatus} from '../lib/manager-payroll-scope.mjs';
 import {managerPayrollHandoffLocked} from '../lib/manager-payroll-handoff.mjs';
 // @ts-nocheck
@@ -220,7 +220,16 @@ if(mod==='integrity_report'){
  return json({ok:true,generated_at:new Date().toISOString(),counts:{projects:projects.length,employees:employees.length,directory:directory.length,requests:requests.length,payroll:payrolls.length,batches:batches.length},issues,issue_count:issues.length,truncated:issues.length===500});
 }
 if(mod==='members'){if(u.role!=='admin')throw Error('403');return json({rows:(await db.prepare(`SELECT m.*, (SELECT e.data::jsonb->>'name' FROM records e WHERE e.id=m.employee_id AND e.module='employees' AND coalesce(e.data::jsonb->>'_deleted','false') NOT IN ('true','1') AND coalesce(e.data::jsonb->>'_archived','false') NOT IN ('true','1')) AS employee_name, EXISTS(SELECT 1 FROM auth.users a WHERE lower(a.email)=lower(m.email)) AS auth_ready, EXISTS(SELECT 1 FROM auth.users a WHERE lower(a.email)=lower(m.email) AND a.email_confirmed_at IS NOT NULL) AS auth_confirmed FROM members m ORDER BY m.email`).all()).results});}
-const all=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMIT 10000').all()).results.map(parse);const assignedPayrollOnly=u.role==='hr'&&JSON.parse(u.permissions||'{}').assigned_payroll_only===true;const payrollScope=assignedPayrollScopeRequired(u)?managerPayrollScope(u,all):null;const handoffScope=isAuthorizedProjectManagerAccount(u,magdiProjectManagerName)?(payrollScope||managerPayrollScope(u,all)):null;const dashboardDecisions=all.filter((r:any)=>['work_suspensions','terminations'].includes(r.module));const dashboardDate=saudiDate();const rows=all.filter((r:any)=>!r.data?._deleted&&(modules as any)[r.module]&&permittedRead(u,r.module)&&visible(u,r,all,false,payrollScope)).map((r:any)=>{
+const sourceRows=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMIT 10000').all()).results.map(parse);const suspensionRows=sourceRows.filter(r=>r.module==='work_suspensions');const all=sourceRows.map(r=>r.module==='employees'?effectiveSuspensionEmployee(r,suspensionRows,saudiDate()):r);
+ // Reconcile newly effective or lifted approved decisions on authenticated refresh.
+ // Only the status derived from the existing approved decision may change; no financial record is altered here.
+ for(let i=0;i<all.length;i++){
+  const raw=sourceRows[i],next=all[i];
+  if(raw.module!=='employees'||next===raw||(raw.status===next.status&&JSON.stringify(raw.data)===JSON.stringify(next.data)))continue;
+  const stamp=new Date().toISOString(),marker=crypto.randomUUID();
+  const result=await db.batch([db.prepare("UPDATE records SET status=?,data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=?").bind(next.status,JSON.stringify(next.data),stamp,marker,raw.id,raw.revision),db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),'system:suspension-status',raw.id,'suspension_employment_sync',stamp,JSON.stringify({previous_status:raw.status,status:next.status,suspension_id:next.data.suspension_status_id||raw.data.suspension_status_id}),raw.id,marker)]);
+  if(result[0]?.meta?.changes)all[i]={...next,revision:raw.revision+1,updated_at:stamp,mutation:marker};
+ }const assignedPayrollOnly=u.role==='hr'&&JSON.parse(u.permissions||'{}').assigned_payroll_only===true;const payrollScope=assignedPayrollScopeRequired(u)?managerPayrollScope(u,all):null;const handoffScope=isAuthorizedProjectManagerAccount(u,magdiProjectManagerName)?(payrollScope||managerPayrollScope(u,all)):null;const dashboardDecisions=all.filter((r:any)=>['work_suspensions','terminations'].includes(r.module));const dashboardDate=saudiDate();const rows=all.filter((r:any)=>!r.data?._deleted&&(modules as any)[r.module]&&permittedRead(u,r.module)&&visible(u,r,all,false,payrollScope)).map((r:any)=>{
  if(r.module==='employees')r={...r,dashboard_active:isEmployeeAllocationEligible(r,dashboardDecisions,dashboardDate),...(assignedPayrollOnly?{assigned_payroll_visible:managerRegisterIncludes(u,r,employeeManagerAssignment(r,all)),can_edit_employee_profile:canEditAssignedEmployeeProfile(u,r,all)}:{})};
  if(r.module==='employees'&&['project_manager','projects_director'].includes(u.role)){
   const inRegister=visible({...u,role:'project_manager'},r,all,true);
@@ -315,7 +324,7 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
   // Employee-related records follow the effective direct assignment, not project ownership.
   if(r.module==='employees'&&r.in_manager_register===false)return r;
   if(employee?.module==='employees'){
-   if(r.module==='payroll'){const month=String(d.month||'');if(!payrollPaidIdsByMonth.has(month))payrollPaidIdsByMonth.set(month,new Set(approvedPaidLeaves(all,month).map(x=>x.data.employee_id)));r={...r,payroll_employee_eligible:eligibleForPayroll(employee,payrollPaidIdsByMonth.get(month))};}
+   if(r.module==='payroll'){const month=String(d.month||'');if(!payrollPaidIdsByMonth.has(month))payrollPaidIdsByMonth.set(month,new Set(approvedPaidLeaves(all,month).map(x=>x.data.employee_id)));r={...r,payroll_employee_eligible:eligibleForPayroll(employee,payrollPaidIdsByMonth.get(month),suspensionRows,month),payroll_suspension_due:suspensionPayrollInfo(employee,suspensionRows,month).due};}
    const assignment=employeeManagerAssignment(employee,all);
    const name=effectiveEmployeeManagerDisplay(assignment,all,managerLabel);
    const registerProjection=r.module==='employees'&&u.role!=='employee'&&(u.role==='admin'||scopeIncludes(u.companies,assignment.company,canonicalCompany))?{current_employee_manager_email:assignment.email,current_employee_manager_source:assignment.source}:{};
@@ -1626,7 +1635,7 @@ if(body.action==='transition'&&mod==='work_suspensions'){
  const details=JSON.parse(old.data||'{}');
  if(details._deleted||details._archived)throw Error('القرار غير متاح');
  const next=decision==='approve'?'approved':decision==='reject'?'rejected':'completed';
- if(decision==='approve'&&!['paid','unpaid','through_last_work_day'].includes(details.salary_treatment))throw Error('حدد معاملة الراتب أثناء الإيقاف قبل الاعتماد');
+ if(decision==='approve'&&details.salary_treatment!=='through_last_work_day')throw Error('اعتمد استحقاق الأجر حتى آخر يوم عمل وحدد تاريخه قبل اعتماد الإيقاف');
  if(decision==='approve'&&details.salary_treatment==='through_last_work_day'){
   const last=String(details.last_work_day||''),start=String(details.start_date||'');
   const validDay=v=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
