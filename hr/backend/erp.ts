@@ -21,7 +21,7 @@ import {validatedProjectAllocation} from './project-allocation.mjs';
 import {modules,companies,canonicalCompany,normalize,workflow,canWrite,canRead,operationalModules,relationModules,visible,permission,saudiDate,permittedRead,permittedWrite,isRequestStageActor,isRequestFinanceActor,requestApprovalOwners,assignedPayrollScopeRequired,restrictedDirectorPayroll,assignedEmployeeScopeRequired} from './modules.mjs';
 import {isReturnEligibleLeave,employeeOnLeave} from '../lib/return-to-work.mjs';
 import {employeeStatusLockReason,managerEmployeeStatusPatch,manualEmployeeStatusPayrollReview} from '../lib/manager-employee-status.mjs';
-import {calculateScheduledAdvances,advanceCents} from '../lib/payroll-advance-schedule.mjs';
+import {calculateScheduledAdvances,advanceCents,bankAfterAdvance} from '../lib/payroll-advance-schedule.mjs';
 import {returnPeriodAttendance,salaryAbsenceDeduction,payrollMonthDays} from '../lib/payroll-attendance.mjs';
 import {employeeDirectManagerOptions,managerOptionMatchesName,resolveDirectManagerChoice,normalizeManagerName,magdiGeneralManagerEmail,magdiProjectManagerName,isMagdiGeneralManagerAccount,isAuthorizedProjectManagerAccount,preferredManagerForName,managerAccountDisplayName} from './project-manager-roster.mjs';
 export const dynamic='force-dynamic';
@@ -1178,6 +1178,9 @@ if(body.action==='configure_advance_schedule'){
    if(old.status==='paid'){
     const loans=(await db.prepare("SELECT * FROM records WHERE module='advances' AND status='paid'").all()).results.map(parse).filter((r:any)=>!r.data?._deleted).map((r:any)=>r.id===old.id?{...r,data}:r);
     const context={loans,sums};
+    const calculateScheduled=await scheduledDeductionContext(db);
+    const deductionWorker=await db.prepare("SELECT data FROM records WHERE module='employees' AND id=?").bind(data.payroll_deduction_employee_id||data.employee_id).first<any>();
+    const configuredBank=deductionWorker?JSON.parse(deductionWorker.data||'{}').bank_amount:null;
     const payrollRows=(await db.prepare("SELECT * FROM records WHERE module='payroll'").all()).results.map(parse).filter((r:any)=>r.data?.employee_id===(data.payroll_deduction_employee_id||data.employee_id)&&!r.data.excluded&&!r.data._deleted);
     const batches=(await db.prepare("SELECT id,status,data,revision FROM records WHERE module='payroll_batches'").all()).results;
     for(const row of payrollRows){
@@ -1188,8 +1191,10 @@ if(body.action==='configure_advance_schedule'){
      const allocations=calculateScheduledAdvances(context,data.payroll_deduction_employee_id||data.employee_id,d.month,before);
      const discount=allocations.reduce((n:number,a:any)=>n+advanceCents(a.amount),0);
      if(discount===advanceCents(d.advance_deduction)&&JSON.stringify(allocations)===JSON.stringify(d.advance_allocations||[]))continue;
-     const net=(before-discount-advanceCents(d.scheduled_deduction))/100,bank=Math.max(0,Number(d.bank_amount||0));
-     const updated={...d,advance_deduction:discount/100,advance_allocations:allocations,net,bank_amount:bank,cash_amount:Math.round(Math.max(0,net-bank)*100)/100,split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_by:null,reviewed_at:null,needs_review:true,review_reason:[d.review_reason,'تعديل القسط الشهري للسلفة؛ يلزم إعادة مراجعة الراتب'].filter(Boolean).join('؛ '),advance_schedule_synced_at:now};
+     const beforeScheduled=(before-discount)/100,bank=bankAfterAdvance(Number(configuredBank??d.bank_amount??0),beforeScheduled,discount/100);
+     const scheduled=calculateScheduled(data.payroll_deduction_employee_id||data.employee_id,d.month,beforeScheduled,bank);
+     const net=(before-discount-advanceCents(scheduled.scheduled_deduction))/100;
+     const updated={...d,...scheduled,advance_deduction:discount/100,advance_allocations:allocations,net,bank_amount:bank,cash_amount:Math.round(Math.max(0,net-bank)*100)/100,split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_by:null,reviewed_at:null,needs_review:true,review_reason:[d.review_reason,'تعديل القسط الشهري للسلفة؛ يلزم إعادة مراجعة الراتب'].filter(Boolean).join('؛ '),advance_schedule_synced_at:now};
      syncStatements.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND module='payroll' AND EXISTS(SELECT 1 FROM records WHERE id=? AND status=? AND revision=?) AND EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(JSON.stringify(updated),now,mutation,row.id,row.revision,batch.id,batch.status,batch.revision,old.id,mutation));
      if(!['draft','manager_review'].includes(batch.status)){
       const bd=JSON.parse(batch.data||'{}');
@@ -1397,6 +1402,7 @@ if(body.action==='record_opening_advance_repayment'){
  const sums=new Map();
  for(const payment of repayments)sums.set(payment.data.advance_id,(sums.get(payment.data.advance_id)||0)+advanceCents(payment.data.amount));
  const context={loans:[...paidLoans,{...old,status:'paid',data}],sums};
+ const calculateScheduled=await scheduledDeductionContext(db);
  const batches=(await db.prepare("SELECT id,status FROM records WHERE module='payroll_batches'").all()).results;
  const drafts=new Set(batches.filter((b:any)=>['draft','manager_review'].includes(b.status)).map((b:any)=>b.id));
  const payrollRows=(await db.prepare("SELECT * FROM records WHERE module='payroll'").all()).results;
@@ -1413,13 +1419,15 @@ if(body.action==='record_opening_advance_repayment'){
   const month=String(current.month||'');
   const gross=Number(current.salary||0)+Number(current.bonus||0)+Number(current.extra_allowance||0)+Number(current.overtime||0);
   const beforeLoan=Math.max(0,Math.round((gross-Number(current.absence_deduction||0)-Number(current.deductions||0))*100));
-  const allocations=calculateScheduledAdvances(context,data.employee_id,month,beforeLoan);
+  const allocations=calculateScheduledAdvances(context,data.payroll_deduction_employee_id||data.employee_id,month,beforeLoan);
   const discount=allocations.reduce((sum:number,a:any)=>sum+advanceCents(a.amount),0);
   const previousDiscount=advanceCents(current.advance_deduction);
   if(discount===previousDiscount&&JSON.stringify(allocations)===JSON.stringify(current.advance_allocations||[]))continue;
-  const net=(beforeLoan-discount)/100;
-  const bank=Math.max(0,Number(current.bank_amount||0));
-  const updated={...current,advance_deduction:discount/100,advance_allocations:allocations,net,
+  const beforeScheduled=(beforeLoan-discount)/100;
+  const bank=bankAfterAdvance(Number(employeeData.bank_amount??current.bank_amount??0),beforeScheduled,discount/100);
+  const scheduled=calculateScheduled(data.payroll_deduction_employee_id||data.employee_id,month,beforeScheduled,bank);
+  const net=(beforeLoan-discount-advanceCents(scheduled.scheduled_deduction))/100;
+  const updated={...current,...scheduled,advance_deduction:discount/100,advance_allocations:allocations,net,
     bank_amount:bank,cash_amount:Math.round(Math.max(0,net-bank)*100)/100,split_confirmed:false,
     manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,
     reviewed_by:null,reviewed_at:null,needs_review:true,
@@ -2252,7 +2260,7 @@ if(mod==='returns'){
   const repayments=(await db.prepare("SELECT * FROM records WHERE module='repayments'").all()).results;
   const sums=new Map();
   for(const r of repayments){const d=JSON.parse(r.data||'{}');if(!d._deleted)sums.set(d.advance_id,(sums.get(d.advance_id)||0)+advanceCents(d.amount));}
-  const allocations=calculateScheduledAdvances({loans,sums},data.employee_id,month,advanceCents(salary));
+  const allocations=calculateScheduledAdvances({loans,sums},data.employee_id,month,Math.max(0,advanceCents(salary)-advanceCents(salaryAbsenceDeduction(salary,attendance.absence_days,month))));
   const loanDeduction=allocations.reduce((n:number,a:any)=>n+advanceCents(a.amount),0)/100;
   const employeePayrollId=crypto.randomUUID();
   const line={batch_id:monthlyBatch.id,employee_id:data.employee_id,source_company:body.company,working_company:workCompany,month,
@@ -2313,7 +2321,7 @@ if(mod==='employees'&&old&&!changingWorkingCompany){
    continue;
   }
   if(!salaryFieldsChanged){
-   const net=Number(d.net),bank=Math.max(0,Number(data.bank_amount??d.bank_amount??0));
+   const net=Number(d.net),bank=bankAfterAdvance(Number(data.bank_amount??d.bank_amount??0),net,d.advance_deduction);
    if(!Number.isFinite(net)||!Number.isFinite(bank))throw Error('مبالغ المسير غير صالحة');
    if(centsOf(bank)===centsOf(d.bank_amount)&&Math.max(0,centsOf(net)-centsOf(bank))===centsOf(d.cash_amount)&&!identityChanged)continue;
   }
@@ -2321,12 +2329,13 @@ if(mod==='employees'&&old&&!changingWorkingCompany){
   const hours=Number(d.overtime_hours||0),bonus=Number(d.bonus||0),additional=Number(d.extra_allowance||0);
   const overtime=salaryFieldsChanged?Math.round(hours*(salary*0.65/30/8*1.5)*100)/100:Number(d.overtime||0);
   const absence=salaryFieldsChanged?salaryAbsenceDeduction(salary,Number(d.absence_days||0),d.month):Number(d.absence_deduction||0);
-  const bank=Math.max(0,Number(data.bank_amount??d.bank_amount??0));
-  // Recalculate both approved installment families from their remaining balances and current cash cap, never subtract the previous amounts twice.
+  let bank=Math.max(0,Number(data.bank_amount??d.bank_amount??0));
+  // Recalculate advances against the available wage, then recover from cash and bank if needed.
   const beforeLoans=salary+bonus+additional+overtime-absence-Number(d.deductions||0);
-  const advances=salaryFieldsChanged?calculateScheduledAdvances({loans:salaryLoans,payments:salaryRepayments,sums:salaryLoanSums},old.id,d.month,Math.max(0,centsOf(beforeLoans)-centsOf(bank))):d.advance_allocations||[];
+  const advances=salaryFieldsChanged?calculateScheduledAdvances({loans:salaryLoans,payments:salaryRepayments,sums:salaryLoanSums},old.id,d.month,Math.max(0,centsOf(beforeLoans))):d.advance_allocations||[];
   const advanceDeduction=salaryFieldsChanged?advances.reduce((total:number,part:any)=>total+centsOf(part.amount),0)/100:Number(d.advance_deduction||0);
   const beforeScheduled=(centsOf(beforeLoans)-centsOf(advanceDeduction))/100;
+  bank=bankAfterAdvance(bank,beforeScheduled,advanceDeduction);
   const scheduled=salaryFieldsChanged?calculateScheduled!(old.id,d.month,beforeScheduled,bank):{scheduled_deduction:d.scheduled_deduction||0,scheduled_deduction_allocations:d.scheduled_deduction_allocations||[]};
   const net=salaryFieldsChanged?(centsOf(beforeScheduled)-centsOf(scheduled.scheduled_deduction))/100:Number(d.net);
   if(!Number.isFinite(net)||!Number.isFinite(bank))throw Error('مبالغ المسير غير صالحة');
