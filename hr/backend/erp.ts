@@ -579,6 +579,8 @@ if(body.action==='update_member'){
  const existingGrants=typeof row.permissions==='string'?JSON.parse(row.permissions||'{}'):row.permissions||{};
  if(body.permissions&&(typeof body.permissions!=='object'||Array.isArray(body.permissions)))throw Error('صلاحيات غير صالحة');
  const editableGrants={...(body.permissions||{})};
+ // Preserve an existing individual-only director restriction on unrelated account edits.
+ if(existingGrants['assigned_employee_only:view']===true&&!Object.hasOwn(editableGrants,'assigned_employee_only:view'))editableGrants['assigned_employee_only:view']=true;
  if(Object.hasOwn(editableGrants,'department_request_submission')&&editableGrants.department_request_submission!==existingGrants.department_request_submission)throw Error('لا يمكن تغيير تفويض القسم من صلاحيات التقييم.');
  delete editableGrants.department_request_submission;
  if(Object.entries(editableGrants).some(([k,v])=>typeof v!=='boolean'||!/^([a-z_]+):(view|create|edit|delete|approve|print|export)$/.test(k)))throw Error('صلاحيات غير صالحة');
