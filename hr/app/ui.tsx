@@ -24,7 +24,7 @@ const ClientFinance=dynamic(()=>import('./client-finance'),{loading:sectionLoadi
 const GeneralDelegation=dynamic(()=>import('./general-delegation'),{loading:sectionLoading});
 const AttendancePilot=dynamic(()=>import('./attendance-pilot'),{loading:sectionLoading});
 import {pilotVisible,pilotBuildEnabled} from '../lib/attendance-pilot.mjs';
-const attendancePilotEnabled=pilotBuildEnabled(process.env.NEXT_PUBLIC_VERCEL_ENV,process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_REF,process.env.NEXT_PUBLIC_MASKAN_ATTENDANCE_PILOT);
+const attendancePilotEnabled=pilotBuildEnabled(process.env.NEXT_PUBLIC_MASKAN_ATTENDANCE_ENVIRONMENT,process.env.NEXT_PUBLIC_MASKAN_ATTENDANCE_BRANCH,process.env.NEXT_PUBLIC_MASKAN_ATTENDANCE_PILOT);
 import PerformanceReviews,{ReviewPermissions} from './performance-reviews';
 import {reviewRoles} from '../lib/performance-review.mjs';
 import {departmentChoices,normalizeReviewText} from '../lib/department-review.mjs';
