@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {pilotVisible,classify,distanceMeters,simulateDay,summarizeAttendance} from '../lib/attendance-pilot.mjs';
+import {pilotBuildEnabled,pilotVisible,classify,distanceMeters,simulateDay,summarizeAttendance} from '../lib/attendance-pilot.mjs';
 const zone={latitude:0,longitude:0,radius:100};
 const fix=(at,meters,accuracy=10)=>({at,latitude:meters/111195,longitude:0,accuracy});
 const minute=60000;
@@ -53,4 +53,13 @@ test('reordered samples yield same result',()=>{
  const samples=Array.from({length:10},(_,i)=>fix(i*minute,i<5?200:0));
  const opts={start:0,end:10*minute};
  assert.deepEqual(summarizeAttendance(samples,zone,opts),summarizeAttendance([...samples].reverse(),zone,opts));
+});
+
+test('preview is scoped to the exact branch and never production',()=>{
+ const branch='feature/hr-attendance-pilot-20261220';
+ assert.equal(pilotBuildEnabled('preview',branch),true);
+ assert.equal(pilotBuildEnabled('preview',branch,'0'),false);
+ assert.equal(pilotBuildEnabled('production',branch,'1'),false);
+ assert.equal(pilotBuildEnabled('preview','main','1'),false);
+ assert.equal(pilotBuildEnabled(undefined,undefined,'1'),false);
 });
