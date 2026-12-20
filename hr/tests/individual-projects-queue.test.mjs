@@ -26,3 +26,30 @@ test('WhatsApp review opens authenticated links only, with no financial mutation
  assert.ok(block.includes("window.location.origin+'/?payroll_batch='"));assert.ok(block.includes('https://wa.me/'));assert.ok(!block.includes('cyclePost('));assert.ok(!block.includes('row.data.net'));
  assert.ok(panel.includes('مشاركة المسير عبر واتساب'));assert.ok(ui.includes("permission(m,'salary_data','view')"));
 });
+
+import {payrollWorkspaceTabs,payrollActiveTab,filterPayrollRegister} from '../lib/payroll-workspace.mjs';
+test('compact payroll navigation only exposes the existing authorized panels and never changes pending work',()=>{
+ const basic=payrollWorkspaceTabs({registerCount:4,showInputs:true});
+ assert.deepEqual(basic.map(t=>t.id),['register','inputs','reports']);
+ assert.equal(payrollActiveTab(basic,'finance'),'register');
+ const full=payrollWorkspaceTabs({registerCount:4,showManagers:true,managerCount:2,showBasket:true,basketCount:3,showFinance:true,financeCount:1,showInputs:true,reviewCount:1});
+ assert.deepEqual(full.map(t=>t.id),['register','managers','basket','finance','inputs','reports']);
+ assert.equal(full.find(t=>t.id==='managers').count,2);
+ assert.equal(payrollActiveTab(full,'basket'),'basket');
+ assert.ok(payrollWorkspaceTabs({reviewCount:1}).some(t=>t.id==='inputs'));
+});
+test('register search operates on already-scoped rows only and preserves the original objects',()=>{
+ const list=[{id:'1',company:'أ',data:{name:'موظف أ',number:'40001'}},{id:'2',company:'ب',data:{name:'موظف ب',number:'40002'},current_employee_manager_name:'مدير ب'}];
+ const norm=x=>String(x??'').trim().toLowerCase();
+ const identity=row=>({...row.data,workingCompany:row.company});
+ assert.strictEqual(filterPayrollRegister(list,'',identity,norm),list);
+ assert.deepEqual(filterPayrollRegister(list,'40002',identity,norm),[list[1]]);
+ assert.deepEqual(filterPayrollRegister(list,'مدير ب',identity,norm),[list[1]]);
+ assert.deepEqual(filterPayrollRegister(list,'40003',identity,norm),[]);
+});
+test('workspace preserves separate review, finance and basket actions and expanded register columns',()=>{
+ const ui=source('app/ui.tsx'),css=source('app/payroll-workspace.css');
+ for(const id of ['register','managers','basket','finance','inputs','reports'])assert.ok(ui.includes("activePayrollPane==='"+id+"'"));
+ for(const marker of ['managerBulkToolbar(visibleCyclePayroll)','renderUnifiedBasket(basketVisible','financeBasketVisible.map','ManagerGroupReviewPanel','cycleReviewMatching(b)','cycleTransition(b,\'projects_approve\')','payrollRegisterDetailed','payroll-register-expanded','cycleExcludeEmployee(row)','salaryPrintAction(row)','individualFinanceAction(row)'])assert.ok(ui.includes(marker),marker);
+ assert.ok(css.includes('@media(max-width:600px)'));assert.ok(css.includes('position:sticky'));assert.ok(css.includes('overflow:auto'));
+});

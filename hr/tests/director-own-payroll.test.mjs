@@ -50,7 +50,7 @@ test('server strips company-wide batch totals and disallows legacy/bulk salary m
 
 test('all manager payroll accounts share the main workspace before the optional monthly inputs panel',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- const main=ui.indexOf("{module==='payroll'&&<section className=\"panel\"");
+ const main=ui.indexOf("{module==='payroll'&&<section className=\"panel payroll-workspace-v172\"");
  const disclosure=ui.indexOf('&&<MonthlyInputsDisclosure',main);
  assert.ok(main>0&&disclosure>main);
  const top=ui.slice(main,disclosure);
@@ -74,3 +74,4 @@ test('project managers and individually scoped directors cannot view another man
   }
  }
 });
+
