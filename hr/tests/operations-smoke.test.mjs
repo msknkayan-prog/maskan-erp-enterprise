@@ -272,7 +272,7 @@ test('payroll summary table is replaced with compact company and status filters'
  assert.match(ui,/payrollStage,setPayrollStage/);
  assert.match(ui,/حالة المسير <select/);
  assert.match(ui,/visibleCycleBatches\.map/);
- assert.match(ui,/visibleCyclePayroll\.map/);
+ assert.match(ui,/regularCyclePayroll,\.\.\.suspensionDuesPayroll\]\.map/);
  assert.doesNotMatch(ui,/<th>إجراء المرحلة<\/th>/);
  assert.match(ui,/cycleTransition\(b,cycleBatchFinanceApproved\(b\)\?'finance_pay':'finance_approve'\)/);
 });
@@ -675,7 +675,7 @@ test('air conditioning department is selectable for employees and project manage
 test('payroll generation and manual enrollment use actual work company while preserving legal company',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const backend=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
- assert.match(backend,/all\.filter\(e=>canonicalCompany\(e\.data\.working_company\|\|e\.company\)===co&&eligibleForPayroll\(e,paidEmployeeIds\)/);
+ assert.match(backend,/all\.filter\(e=>canonicalCompany\(e\.data\.working_company\|\|e\.company\)===co&&eligibleForPayroll\(e,paidEmployeeIds,attendanceRecords,month\)/);
  assert.match(backend,/source_company:e\.company,working_company:co/);
  assert.match(backend,/canonicalCompany\(d\.working_company\|\|original\.company\)!==batch\.company/);
  assert.match(backend,/source_company:original\.company,working_company:batch\.company/);
@@ -1066,7 +1066,7 @@ test('project serial numbers are generated on server and kept immutable on edit'
 
 test('inactive employees do not appear in current payroll preview or draft roster',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- assert.match(ui,/const payrollEmployees=rows\.filter\(r=>r\.module==='employees'.*eligibleForPayroll\(r,paidEmployeeIds\)/);
+ assert.match(ui,/const payrollEmployees=rows\.filter\(r=>r\.module==='employees'.*eligibleForPayroll\(r,paidEmployeeIds,rows,payrollMonth\)/);
  assert.match(ui,/const payrollEmployeeIsActive=id=>/);
  assert.match(ui,/const visibleCyclePayroll=cyclePayroll\.filter\(r=>visibleCycleIds\.has\(r\.data\?\.batch_id\)&&cycleRowIncluded\(r\)\)/);
  assert.match(ui,/const cycleRowShouldShow=row=>\{[^\n]*\(batch\?\.status==='paid'\|\|payrollEmployeeIsActive\(row\.data\?\.employee_id\)\)/);
@@ -1079,7 +1079,7 @@ test('server blocks payroll approval and payment for inactive included employees
  assert.match(server,/\['submit','managers_approve','projects_approve','finance_pay','admin_approve','finance_approve'\]\.includes\(action\)/);
  assert.match(server,/SELECT id,company,data FROM records WHERE module='employees'/);
  assert.match(server,/if\(invalid\)throw Error\('يوجد موظف غير نشط في المسير/);
- assert.match(server,/if\(!eligibleForPayroll\(original,paidEmployeeIds\)\)throw Error\('لا يمكن إدراج موظف غير نشط/);
+ assert.match(server,/if\(!eligibleForPayroll\(original,paidEmployeeIds,attendanceRecords,batch\.data\.month\)\)throw Error\('لا يمكن إدراج موظف غير نشط/);
 });
 
 test('project manager directory appears as separate management module and requires active project manager account',async()=>{
@@ -4677,4 +4677,19 @@ test('returned direct-manager requests require a saved revision-specific review 
  assert.ok(ui.includes('disabled={saving||!ready||!requestCanApprove(r)}'));
  assert.ok(backend.includes('can_review_returned_request:'));assert.ok(backend.includes('returned_review_ready:'));
  assert.ok(files.includes('returnedAttachmentAccess'));assert.ok(files.includes('managerRegisterIncludes(u,employee,assignment)'));
+ });
+
+test('approved suspension makes employee inactive without losing final-month payroll or paid history',async()=>{
+ const {effectiveSuspensionEmployee,eligibleForPayroll,suspensionPayrollInfo}=await import('../lib/paid-leave.mjs');
+ const e={id:'E',module:'employees',status:'active',data:{employment_status:'active'}};
+ const d={id:'S',module:'work_suspensions',status:'approved',data:{employee_id:'E',start_date:'2026-12-15',last_work_day:'2026-12-14',salary_treatment:'through_last_work_day'}};
+ const before=effectiveSuspensionEmployee(e,[d],'2026-12-14');assert.equal(before.status,'active');
+ const stopped=effectiveSuspensionEmployee(e,[d],'2026-12-15');assert.equal(stopped.status,'inactive');assert.equal(stopped.data.employment_status,'inactive');
+ assert.equal(eligibleForPayroll(stopped,new Set(),[d],'2026-12'),true);assert.equal(suspensionPayrollInfo(stopped,[d],'2026-12').due,true);
+ assert.equal(eligibleForPayroll(stopped,new Set(),[d],'2027-01'),false);assert.equal(eligibleForPayroll(e,new Set(),[d],'2027-01'),false);
+ assert.equal(eligibleForPayroll(stopped,new Set(),[d],'2026-11'),true);
+ const released={...d,status:'completed',data:{...d.data,resume_date:'2027-01-11'}};
+ assert.equal(effectiveSuspensionEmployee(stopped,[released],'2027-01-11').status,'active');assert.equal(eligibleForPayroll(stopped,new Set(),[released],'2027-01'),true);
+ assert.equal(eligibleForPayroll(e,new Set(),[{...d,data:{...d.data,start_date:'2027-04-04',last_work_day:'2027-04-03'}}],'2026-12'),true);
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('مستحقات الموظفين الموقوفين حتى آخر يوم عمل'));
  });
