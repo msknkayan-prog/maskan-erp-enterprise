@@ -27,6 +27,35 @@ export function requestReturnToPrevious(status,data={},actor={},reason='',at='')
  return {status:target,data:updated,review,previous_tracking:tracking};
 }
 
+// Returned requests are editable only by their currently assigned direct manager.
+const reviewAccount=value=>String(value||'').trim().toLowerCase();
+export function directManagerReturnReview(row){
+ return ['leave','advances','resignations'].includes(row?.module)&&['draft','project_manager'].includes(row.status)&&row.data?.return_review?.to===row.status&&!row.data?._deleted&&!row.data?._archived&&!row.data?.paid_at&&!row.data?.payment_reference&&!row.data?.actual_return&&!row.data?.return_record_id;
+}
+export function canReviewReturnedRequest(user,row,assignedEmail){
+ return Boolean(directManagerReturnReview(row)&&user&&user.is_active!==false&&reviewAccount(assignedEmail)&&reviewAccount(user.email)===reviewAccount(assignedEmail)&&permittedWrite(user,row.module)&&permission(user,row.module,'edit'));
+}
+export function returnedReviewReady(row,assignedEmail){
+ const review=row?.data?.return_review;
+ return Boolean(directManagerReturnReview(row)&&review?.reviewed_at&&reviewAccount(review.reviewed_by)&&(!assignedEmail||reviewAccount(assignedEmail)===reviewAccount(review.reviewed_by))&&Number(review.reviewed_revision)===Number(row.revision));
+}
+export function markReturnedRequestReviewed(row,user,at){
+ if(!directManagerReturnReview(row))throw Error('الطلب غير معاد للمدير المباشر');
+ return {...row.data.return_review,reviewed_by:reviewAccount(user.email),reviewed_at:at,reviewed_revision:Number(row.revision)+1};
+}
+// Legacy rejected leave is reopened explicitly by an authorized administrator, not automatically.
+export function canReopenRejectedLeave(user,row){
+ return Boolean(user&&user.is_active!==false&&['admin','hr'].includes(user.role)&&row?.module==='leave'&&row.status==='rejected'&&!row.data?._deleted&&!row.data?._archived&&!row.data?.paid_at&&!row.data?.payment_reference&&!row.data?.actual_return&&!row.data?.return_record_id&&permittedRead(user,'leave')&&permission(user,'leave','approve'));
+}
+export function reopenRejectedLeave(row,actor,reason,at,manager){
+ if(!canReopenRejectedLeave(actor,row)||!String(reason||'').trim()||!reviewAccount(manager?.email))throw Error('الطلب غير قابل للإرجاع للمراجعة');
+ const d=row.data||{};
+ const review={from:'rejected',to:'project_manager',actor:actor.email,name:actor.username||actor.displayName||'',reason,at,previous_approver:{actor:manager.email,name:manager.name||''},previous_rejection:{reason:d.rejection_reason||'',by:d.rejected_by||'',at:d.rejected_at||''}};
+ const data={...d,approval_tracking:{},direct_manager:{...d.direct_manager,email:manager.email,name:manager.name||d.direct_manager?.name||''},return_review:review};
+ delete data.manager_submitted_at;delete data.manager_submitted_by;delete data.rejected_by;delete data.rejected_at;delete data.rejection_reason;
+ return {status:'project_manager',data,review};
+}
+
 export function requestStageView(row,stage){
  if(stage==='advance_disbursement'){
   if(row?.module!=='advances')return {kind:'future',label:'غير مطبق'};
@@ -49,7 +78,7 @@ export function requestStageView(row,stage){
  if(index<0)return {kind:'future',label:'—'};
  if(current==='rejected')return {kind:'stopped',label:'مرفوض'};
  if(current==='returned')return index===0?{kind:'returned',label:'معاد للتصحيح'}:{kind:'future',label:'معلّق'};
- if(row?.data?.return_review?.to===current&&(stage===current||current==='draft'&&index===0))return {kind:'returned',label:'معاد للمراجعة'};
+ if(row?.data?.return_review?.to===current&&(stage===current||current==='draft'&&index===0))return {kind:'returned',label:returnedReviewReady(row)?'تمت المراجعة — بانتظار الإرسال':'معاد للمراجعة'};
  if(current==='draft')return index===0?{kind:'waiting',label:'إعداد الطلب'}:{kind:'future',label:'لم يبدأ'};
  const next=['approved','paid','finance','finance_approved'].includes(current)?requestApprovalStages.length:requestApprovalStages.findIndex(item=>item.id===current);
  if(next<0)return {kind:'future',label:'لم يبدأ'};
@@ -76,7 +105,7 @@ export function leaveAdministrativeActions(user,row){
  const pending=pendingLeaveStatuses.includes(row.status);
  const approve=permission(user,'leave','approve');
  return {
-  approveAll:!linked&&user.role==='admin'&&approve&&pending&&row.status!=='returned',
+  approveAll:!linked&&user.role==='admin'&&approve&&pending&&row.status!=='returned'&&(!directManagerReturnReview(row)||returnedReviewReady(row)),
   reject:!linked&&approve&&pending,
   remove:!linked&&!['paid','cancelled','completed'].includes(row.status)&&permittedWrite(user,'leave')&&permission(user,'leave','delete')
  };
