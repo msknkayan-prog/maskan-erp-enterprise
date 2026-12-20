@@ -1730,7 +1730,7 @@ test('loan disbursement automatically recalculates draft payroll, preserves appr
  const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.match(erp,/action==='disburse'/);
- assert.match(erp,/calculateScheduledAdvances\(context,data.employee_id,month,beforeLoan\)/);
+ assert.match(erp,/calculateScheduledAdvances\(context,data.payroll_deduction_employee_id\|\|data.employee_id,month,beforeLoan\)/);
  assert.match(erp,/drafts\.has\(current.batch_id\)/);
  assert.match(erp,/\['draft','manager_review'\]\.includes\(b.status\)/);
  assert.match(erp,/split_confirmed:false/);
@@ -2311,7 +2311,7 @@ test('automatic advance installments skip deferred months and stop at actual rem
 test('payroll installment posting remains tied to confirmed finance payment and loan postponement is audited',()=>{
  const payroll=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
  const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
- assert.match(payroll,/autoAdvanceAllocations\(advanceContext,e.id,month,Math.max\(0,cents\(salary\)-cents\(attendance.absence_deduction\)-cents\(payrollPaymentDefaults\(d,salary\).bank_amount\)\)\)/);
+ assert.match(payroll,/autoAdvanceAllocations\(advanceContext,e.id,month,Math.max\(0,cents\(salary\)-cents\(attendance.absence_deduction\)\)\)/);
  assert.match(payroll,/autoAdvanceAllocations\(advanceContext,old.employee_id,batch.data.month,scheduledCap\)/);
  assert.match(payroll,/if\(action==='finance_pay'\)\{\s*for\(const allocation of financeAllocations\)/);
  assert.match(payroll,/payroll_reference:String\(body\.reference\)\.trim\(\)/);
@@ -2686,7 +2686,7 @@ test('employee advance ledger distinguishes approved unpaid loans from disbursed
  assert.match(schedule,/loan\?\.status==='paid'&&loan.data\?\.paid_at/);
  const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  assert.match(backend,/advance_disbursement_ledger/);
- assert.match(backend,/const allocations=calculateScheduledAdvances\(context,data.employee_id,month,beforeLoan\)/);
+ assert.match(backend,/const allocations=calculateScheduledAdvances\(context,data.payroll_deduction_employee_id\|\|data.employee_id,month,beforeLoan\)/);
  assert.match(backend,/status='paid'/);
 });
 
@@ -2930,7 +2930,27 @@ test('approved project deductions use cash and carry forward unpaid installments
  assert.match(css,/employee-register-limited :is\(th,td\):nth-child\(4\) \{right:420px/);
  });
 
-test('all payroll loan caps protect the employee master bank amount',()=>{const server=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');assert.match(server,/const bank_amount=amount\(suspensionBank\(payrollPaymentDefaults\(employeeMaster,salary\).bank_amount/);assert.match(server,/a\.suspension_unpaid_days>0\?Math\.min\(Math\.max\(0,available\),configured\):configured/);assert.match(server,/const scheduledCap=Math.max\(0,cents\(salary\+bonus\+extra_allowance\+overtime-absence_deduction-deductions\)-cents\(bank_amount\)\)/);assert.match(server,/const scheduled=autoAdvanceAllocations\(loans,d.employee_id,batch.data.month,Math.max\(0,.*-cents\(bank\)\)\)/);assert.match(server,/const cash_amount=rounded\(Math.max\(0,net-bank_amount\)\)/);assert.match(server,/if\(cents\(cash_amount\)\+cents\(bank_amount\)!==cents\(net\)\)throw Error/);});
+test('advance installments use wages as cap, prefer cash, and reduce bank only for an uncovered installment',async()=>{
+ const server=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
+ const {bankAfterAdvance,calculateScheduledAdvances}=await import('../lib/payroll-advance-schedule.mjs');
+ assert.match(server,/let bank_amount=amount\(suspensionBank\(payrollPaymentDefaults\(employeeMaster,salary\).bank_amount/);
+ assert.match(server,/a\.suspension_unpaid_days>0\?Math\.min\(Math\.max\(0,available\),configured\):configured/);
+ assert.match(server,/const scheduledCap=Math.max\(0,cents\(salary\+bonus\+extra_allowance\+overtime-absence_deduction-deductions\)\)/);
+ assert.match(server,/bank_amount=bankAfterAdvance\(bank_amount,beforeScheduled,advance_deduction\)/);
+ assert.match(server,/bank=bankAfterAdvance\(bank,beforeScheduled,advance_deduction\)/);
+ assert.match(server,/const cash_amount=rounded\(Math.max\(0,net-bank_amount\)\)/);
+ assert.match(server,/if\(cents\(cash_amount\)\+cents\(bank_amount\)!==cents\(net\)\)throw Error/);
+ const loan={id:'a',status:'paid',data:{employee_id:'e',amount:3000,paid_at:'2026-12-06',first_month:'2026-12',installments:6,monthly_deduction:500}};
+ const ctx={loans:[loan],sums:new Map()};
+ const allocation=calculateScheduledAdvances(ctx,'e','2026-12',900000);
+ assert.deepEqual(allocation,[{advance_id:'a',amount:500}]);
+ for(const [bank,expectedBank,expectedCash] of [[9000,8500,0],[8800,8500,0],[8000,8000,500],[0,0,8500]]){
+  const actualBank=bankAfterAdvance(bank,9000-allocation[0].amount,allocation[0].amount);
+  assert.equal(actualBank,expectedBank);assert.equal(8500-actualBank,expectedCash);
+ }
+ assert.equal(bankAfterAdvance(9000,9000,0),9000);
+ assert.deepEqual(calculateScheduledAdvances(ctx,'e','2026-12',20000),[{advance_id:'a',amount:200}]);
+});
 
 test('approved consolidated advance plan limits three existing loans to 500 SAR per month',async()=>{
  const {calculateScheduledAdvances}=await import('../lib/payroll-advance-schedule.mjs');
