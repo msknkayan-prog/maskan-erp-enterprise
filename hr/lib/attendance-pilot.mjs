@@ -59,10 +59,11 @@ export function simulateDay({radius=100,dwell=180000,scenario='multiple'}={}){
  const zone={latitude:0,longitude:0,radius};
  const samples=[];
  for(let minute=0;minute<540;minute++){
-  if(scenario==='offline'&&minute>=150&&minute<210)continue;
+  if((scenario==='offline'&&minute>=150&&minute<210)||(scenario==='ongoing'&&minute>=480))continue;
   const outside=minute<5||minute>=135&&minute<180||minute>=270&&minute<320||minute>=535;
   const meters=scenario==='jitter'&&minute>=120&&minute<145?radius+(minute%2?5:-5):outside?radius+100:0;
   samples.push({at:start+minute*60000,latitude:meters/111195,longitude:0,accuracy:10});
  }
  return {...summarizeAttendance(samples,zone,{start,end,dwell}),start,end};
 }
+
