@@ -21,11 +21,32 @@ export function managerPayrollHandoffLocked(row,member,permission){
  if(member.role==='admin'||member.role==='projects_director'&&permission(member,'payroll','approve')&&permission(member,'payroll_batches','approve'))return false;
  return member.role==='project_manager'||row.assigned_for_review===true||account(row.data.manager_projects_sent_by)===account(member.email);
 }
+// Individual financial handoff reserves the line until an explicit return.
+export const individualFinanceReserved=row=>Boolean(row?.data?.individual_finance_sent_at||row?.data?.individual_finance_approved_at);
+export const individualPayrollOpen=batch=>['draft','manager_review','projects_review'].includes(batch?.status)&&!batch?.data?._deleted&&!batch?.data?._archived&&!batch?.data?.paid_at;
+export const payrollReviewClosed=(row,batch)=>!individualPayrollOpen(batch)||row?.status==='paid'||Boolean(row?.data?.excluded||row?.data?._deleted||row?.data?._archived||row?.data?.paid_at)||individualFinanceReserved(row);
+export function projectsFinanceReady(row,batch){
+ const d=row?.data||{},cents=n=>Math.round(Number(n)*100);
+ return !payrollReviewClosed(row,batch)&&d.split_confirmed===true&&!d.monthly_inputs_pending&&(!d.needs_review||Boolean(d.exception_note))&&['net','cash_amount','bank_amount'].every(k=>d[k]!=null&&Number.isFinite(Number(d[k]))&&Number(d[k])>=0)&&cents(d.net)===cents(d.cash_amount)+cents(d.bank_amount);
+}
+export function payrollReviewLabel(row,batch){
+ const d=row?.data||{};
+ if(d.excluded)return 'مستبعد';
+ if(row?.status==='paid'||batch?.status==='paid'||d.paid_at)return 'تم الصرف';
+ if(d.individual_finance_approved_at)return Number(d.individual_finance_approved_revision)===Number(row.revision)?'معتمد للصرف':'اعتماد سابق · يلزم الإعادة';
+ if(d.individual_finance_sent_at)return Number(d.individual_finance_revision)===Number(row.revision)?'معتمد إداريًا · محال للمالية':'إحالة سابقة · يلزم الإعادة';
+ if(['finance_review','finance_approved','finance'].includes(batch?.status))return 'معتمد ضمن المسير';
+ if(d.manager_projects_sent_at)return projectsFinanceReady(row,batch)?'أُرسل لإدارة المشاريع · جاهز للاعتماد':'أُرسل لإدارة المشاريع · يحتاج إعدادًا';
+ if(d.monthly_inputs_pending)return 'بانتظار مزامنة الاستحقاقات';
+ if(Number(d.bank_amount||0)>Number(d.net||0))return 'الكاش غير كافٍ — مراجعة مالية';
+ return d.split_confirmed&&!d.needs_review?'تمت المراجعة':'بانتظار المراجعة';
+}
 export const managerPayrollOpen=batch=>['draft','manager_review'].includes(batch?.status)&&!batch?.data?._deleted&&!batch?.data?._archived&&!batch?.data?.paid_at;
 export function managerPayrollHandoffState(row,batch,actor){
  const d=row?.data||{};
+ if(payrollReviewClosed(row,batch))return 'closed';
  if(d.manager_projects_sent_at)return 'sent';
- if(!managerPayrollOpen(batch)||d.excluded||d._deleted||d._archived||d.paid_at||d.individual_finance_sent_at||d.individual_finance_approved_at)return 'closed';
+ if(!managerPayrollOpen(batch))return 'closed';
  if(d.manager_payroll_review_at&&account(d.manager_payroll_review_by)===account(actor)&&account(actor)&&Number(d.manager_payroll_review_revision)===Number(row.revision))return 'reviewed';
  return 'pending';
 }

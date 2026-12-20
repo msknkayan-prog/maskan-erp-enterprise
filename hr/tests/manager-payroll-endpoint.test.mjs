@@ -114,15 +114,17 @@ function database(records,{conflict='',auditFailure=false}={}){
      const handoffUpdate=/WHERE id=\? AND module='payroll' AND revision=\?/.test(sql);
      const employeeUpdate=/WHERE id=\? AND revision=\? AND module='payroll'/.test(sql);
      assert.ok(handoffUpdate||employeeUpdate,'Unknown payroll update guard');
-     if(handoffUpdate)assert.match(sql,/id=\? AND module='payroll_batches' AND revision=\? AND status IN \('draft','manager_review'\)/);
+     const exactBatchStatus=handoffUpdate&&sql.includes("AND revision=? AND status=?)");
+     if(handoffUpdate&&!exactBatchStatus)assert.match(sql,/id=\? AND module='payroll_batches' AND revision=\? AND status IN \('draft','manager_review'\)/);
+     if(exactBatchStatus)assert.match(sql,/id=\? AND module='payroll_batches' AND revision=\? AND status=\?/);
      if(employeeUpdate)assert.match(sql,/EXISTS\(SELECT 1 FROM records b WHERE b.id=\? AND b.status=\?\)/);
-     const [data,updated_at,mutation,id,revision,batchId,batchCondition]=args;
+     const [data,updated_at,mutation,id,revision,batchId,batchCondition,batchStatus]=args;
      const row=stored.find(item=>item.id===id&&item.module==='payroll');
      const batch=stored.find(item=>item.id===batchId&&item.module==='payroll_batches');
      const liveRevision=(row?.revision??-1)+(conflict==='row revision'?1:0);
      const liveBatchRevision=(batch?.revision??-1)+(conflict==='batch revision'?1:0);
      const liveBatchStatus=conflict==='batch status'?'projects_review':batch?.status;
-     const allowed=!!row&&liveRevision===revision&&!!batch&&(handoffUpdate?liveBatchRevision===batchCondition&&['draft','manager_review'].includes(liveBatchStatus):liveBatchStatus===batchCondition);
+     const allowed=!!row&&liveRevision===revision&&!!batch&&(handoffUpdate?liveBatchRevision===batchCondition&&(exactBatchStatus?liveBatchStatus===batchStatus:['draft','manager_review'].includes(liveBatchStatus)):liveBatchStatus===batchCondition);
      if(allowed){row.data=JSON.parse(data);row.revision++;row.updated_at=updated_at;row.mutation=mutation;writes.push({sql,args:clone(args),transactionDepth:db.transactionDepth});}
      results.push({meta:{changes:allowed?1:0}});
     }else if(sql.startsWith('INSERT INTO audit(')){
@@ -535,7 +537,7 @@ test('manager bulk rolls back all salary and audit writes on compare-and-swap or
   assert.ok(failure.db.rollbacks>0);
  }
 });
-test('bulk controls available in salary register and company management, without bulk finance approval',()=>{
+test('bulk controls available in both salary views, with distinct manager and general-authority actions',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const panel=readFileSync(new URL('../app/manager-actions.tsx',import.meta.url),'utf8');
  assert.ok(panel.includes('إرسال جماعي للرواتب المراجعة'));
@@ -544,6 +546,57 @@ test('bulk controls available in salary register and company management, without
  assert.ok(ui.includes('managerBulkToolbar(visibleCyclePayroll)'));
  assert.ok(ui.includes('managerBulkToolbar(payrollManagedIncluded)'));
  assert.ok(ui.includes("action:'manager_bulk_submit'"));
+ assert.ok(ui.includes("action:'projects_bulk_send_finance'"));
+ assert.ok(ui.includes('destination="finance"'));
 });
 
 test('manager bulk submits only the selected reviewed employee and leaves other reviewed salaries intact',async()=>{const {member,records}=bulkFixture(),h=harness(member,records),items=await reviewBulkRows(h),before=h.db.records();const r=await h.request('manager_bulk_submit',{month,items:[items[1]]});assert.equal(r.status,200);assert.equal(r.body.submitted,1);assert.deepEqual(h.db.record('salary'),before.find(row=>row.id==='salary'));assert.equal(h.db.record('second-salary').data.manager_projects_sent_revision,9);assert.deepEqual(h.db.record('other-salary'),before.find(row=>row.id==='other-salary'));});
+
+const generalActor={...baseActor,role:'admin',companies:'*',projects:'*',permissions:{}};
+const generalDirector={...baseActor,role:'projects_director',companies:JSON.stringify([company,otherCompany]),projects:'*',permissions:{...permissions,'payroll:approve':true,'payroll_batches:approve':true}};
+function preparedBulk(actor=generalActor){
+ const {member,records}=bulkFixture(actor);
+ // Use self-consistent financials and current project allocations; no loans or attendance.
+ for(const r of records.filter(r=>r.module==='employees')){
+  Object.assign(r.data,{working_company:r.company,salary:4000,basic:3000,housing:500,transport:500});
+ }
+ for(const r of records.filter(r=>r.module==='payroll')){
+  const emp=records.find(e=>e.id===r.data.employee_id);
+  Object.assign(r.data,{salary:4000,basic:3000,housing:500,transport:500,bonus:0,extra_allowance:0,overtime:0,absence_days:0,absence_deduction:0,advance_deduction:0,advance_allocations:[],deductions:0,scheduled_deduction:0,scheduled_deduction_allocations:[],net:4000,cash_amount:1500,bank_amount:2500,cost_company:r.company,cost_project_id:emp.data.project_id,cost_allocations:[{project_id:emp.data.project_id,percent:100}],split_confirmed:true,needs_review:false,manager_projects_sent_at:'2026-12-20T00:00:00Z',manager_projects_sent_revision:r.revision});
+ }
+ const items=[{batch_id:'batch',batch_revision:7,row_id:'salary',revision:11},{batch_id:'second-batch',batch_revision:4,row_id:'second-salary',revision:7}];
+ return {member,records,items};
+}
+for(const [label,actor] of [['general manager',generalActor],['general projects authority',generalDirector]])test('bulk approval: '+label+' sends only selected prepared salaries to Finance; no payment',async()=>{
+ const {member,records,items}=preparedBulk(actor),h=harness(member,records);
+ const result=await h.request('projects_bulk_send_finance',{month,items:[items[1]]});
+ assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.body.submitted,1);
+ assert.deepEqual(h.db.record('salary'),records.find(r=>r.id==='salary'));
+ assert.deepEqual(h.db.record('other-salary'),records.find(r=>r.id==='other-salary'));
+ const row=h.db.record('second-salary');assert.ok(row.data.individual_finance_sent_at);assert.equal(row.data.individual_finance_revision,8);assert.equal(row.data.individual_finance_approved_at,null);assert.equal(row.data.paid_at,undefined);
+ for(const key of ['salary','basic','housing','transport','net','cash_amount','bank_amount','advance_allocations','cost_allocations'])assert.deepEqual(row.data[key],records.find(r=>r.id===row.id).data[key]);
+ assert.equal(h.db.record('second-batch').status,'draft');assert.equal(h.db.audit[0].action,'payroll_employee_finance_send');
+ await expectDenied(h,'projects_bulk_send_finance',{month,items:[{...items[1],revision:8}]},409);
+});
+test('bulk approval rejects manager without general authority and denies out-of-company, stale, already sent, unprepared or duplicate selections',async()=>{
+ const {records,items}=preparedBulk();
+ for(const a of [...actors.map(([,a])=>a),{...generalDirector,permissions:{...generalDirector.permissions,'assigned_employee_only:view':true}},{...generalDirector,permissions:{...generalDirector.permissions,'payroll_batches:approve':false}}])await expectDenied(harness(a,records),'projects_bulk_send_finance',{month,items},403);
+ await expectDenied(harness({...generalDirector,companies:JSON.stringify([company])},records),'projects_bulk_send_finance',{month,items},403);
+ await expectDenied(harness(generalActor,records),'projects_bulk_send_finance',{month,items:[items[0],{...items[1],revision:6}]},409);
+ await expectDenied(harness(generalActor,records),'projects_bulk_send_finance',{month,items:[items[0],{...items[1],batch_revision:3}]},409);
+ await expectDenied(harness(generalActor,records),'projects_bulk_send_finance',{month,items:[items[0],items[0]]},400);
+ for(const patch of [{individual_finance_sent_at:'2026-12-20',individual_finance_revision:7},{individual_finance_approved_at:'2026-12-20'},{paid_at:'2026-12-20'},{split_confirmed:false},{monthly_inputs_pending:true}]){
+  const copy=clone(records);Object.assign(copy.find(r=>r.id==='second-salary').data,patch);
+  await expectDenied(harness(generalActor,copy),'projects_bulk_send_finance',{month,items});
+ }
+});
+test('bulk approval validates every selected salary before writes and rolls back on audit failure',async()=>{
+ const {records,items}=preparedBulk(),h=harness(generalActor,records,{auditFailure:true});await expectDenied(h,'projects_bulk_send_finance',{month,items},400);assert.ok(h.db.rollbacks>0);
+ const good=harness(generalActor,records);const result=await good.request('projects_bulk_send_finance',{month,items});assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.body.submitted,2);assert.equal(good.db.audit.length,2);assert.deepEqual(good.db.record('other-salary'),records.find(r=>r.id==='other-salary'));
+});
+test('reserved, paid and whole-batch approved rows never reappear in manager review or bulk approval',()=>{
+ const {records}=preparedBulk(),row=records.find(r=>r.id==='salary'),batch=records.find(r=>r.id==='batch');
+ assert.equal(handoff.projectsFinanceReady(row,batch),true);
+ for(const d of [{individual_finance_sent_at:'2026-12-20',individual_finance_revision:row.revision},{individual_finance_sent_at:'2026-12-20',individual_finance_revision:row.revision-1},{individual_finance_approved_at:'2026-12-20'},{paid_at:'2026-12-20'}]){const r={...row,data:{...row.data,...d}};assert.equal(handoff.payrollReviewClosed(r,batch),true);assert.equal(handoff.projectsFinanceReady(r,batch),false);assert.equal(handoff.managerPayrollHandoffState(r,batch,generalActor.email),'closed');assert.notEqual(handoff.payrollReviewLabel(r,batch),'بانتظار المراجعة');}
+ for(const status of ['finance_review','finance_approved','paid']){assert.equal(handoff.payrollReviewClosed(row,{...batch,status}),true);assert.equal(handoff.projectsFinanceReady(row,{...batch,status}),false);}
+});

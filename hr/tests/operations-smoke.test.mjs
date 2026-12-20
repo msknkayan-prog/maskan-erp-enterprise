@@ -454,7 +454,9 @@ test('member directory retains secure reset and account status controls',()=>{
 test('payroll management searches available and enrolled employees by normalized Arabic name and staff number',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  for(const marker of ['payrollSearchNormalize','payrollEmployeeMatches','payrollEmployeeSearch','payrollListedSearch','payrollFilteredAvailableEmployees','payrollManagedFilteredRows','بحث موظفي المسير بالاسم أو الرقم الوظيفي','بحث الموظف المراد إضافته للمسير'])assert.ok(ui.includes(marker),marker);
- assert.match(ui,/payrollManagedFilteredRows\.map\(row=>/);
+ assert.match(ui,/const payrollManagedReviewRows=payrollManagedFilteredRows\.filter/);
+ assert.match(ui,/payrollManagedReviewRows\.map\(row=>/);
+ assert.match(ui,/payrollManagedFinanceRows\.map\(row=>/);
  assert.match(ui,/payrollFilteredAvailableEmployees\.map\(emp=>/);
  assert.match(ui,/setPayrollEmployeeSearch\(e\.target\.value\);setPayrollAddEmployeeId\(''\)/);
 });
@@ -3856,7 +3858,10 @@ test('suspension snapshots survive jsonb key ordering while real changes remain 
 test('individual approval persists only verified attendance with the selected revision and warns about paid suspension and separate absence',()=>{
  const server=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
  const handoff=server.slice(server.indexOf("if(['send_employee_finance'"),server.indexOf("if(action==='review_matching')"));
- assert.ok(handoff.includes('attendancePatch=checkSuspensionForApproval(d,allAttendance,freshBatch.data.month,true)'));
+ const validation=server.slice(server.indexOf('async function validateFinanceHandoff('),server.indexOf('export async function POST'));
+ assert.ok(validation.includes('attendancePatch=checkSuspensionForApproval(d,allAttendance,freshBatch.data.month,true)'));
+ assert.ok(handoff.includes('attendancePatch=await validateFinanceHandoff(row,freshBatch,attendanceRecords)'));
+ assert.ok(server.includes('await validateFinanceHandoff(row,freshBatch,allAttendance)'));
  assert.ok(handoff.includes('...d,...attendancePatch,individual_finance_approved_at:null,individual_finance_approved_by:null,individual_finance_approved_revision:null,individual_finance_sent_at'));
  assert.ok(handoff.includes('attendance_refreshed:'));
  assert.ok(!handoff.includes("action:'sync_deductions'"));
