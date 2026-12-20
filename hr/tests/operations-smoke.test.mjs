@@ -3769,9 +3769,10 @@ test('individual payroll review is available before confirmation without bypassi
  assert.ok(section.includes('generalProjectsPayrollApproval'));
  const authority=ui.split('\n').find(line=>line.startsWith('const generalProjectsPayrollApproval='));
  assert.ok(authority.includes("permission(user,'payroll','approve')")&&authority.includes("permission(user,'payroll_batches','approve')")&&authority.includes('!restrictedDirectorPayroll(user)'));
- assert.ok(section.includes('projectReviewReady(row)'));
- assert.ok(section.includes('onClick={()=>reviewOneSubmittedPayroll(row)}'));
- assert.ok(section.includes("onClick={()=>managerRequestAction('projects_stage_approve',row)}"));
+ assert.ok(section.includes('onClick={()=>openPayrollReview([row],{})}'));
+ assert.ok(section.includes('مراجعة واعتماد للسلة'));
+ assert.ok(ui.includes("action:'projects_review_stage_selected'"));
+ assert.ok(ui.includes("preview_receipt:entries[item.row_id].receipt"));
  assert.ok(!section.includes("managerRequestAction('projects_basket_send_finance',row)"));
  assert.ok(ui.includes("projects_basket_send_finance"));
  assert.ok(section.includes('row.data.excluded'));
