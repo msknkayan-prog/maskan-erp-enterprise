@@ -4450,25 +4450,26 @@ test('authorized requests retain employee display name after restricted role red
 });
 
 
-test('supervisor financial summary is read-only and restricted to explicit manager assignment',()=>{
+test('employee financial summary follows assignment and financial view permissions, not job title',()=>{
  const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- const start=backend.indexOf("  if(r.module==='employees'&&['project_manager','projects_director'].includes(u.role)&&r.in_manager_register!==false&&raw?.module==='employees'");
+ const start=backend.indexOf("  // Only return salary amounts for individually assigned employees");
  const end=backend.indexOf('  const project:any=rawById.get(employee?.data?.project_id',start);
  assert.ok(start>0&&end>start);
- const apply=new Function('r','u','raw','d','all','employeeManagerAssignment','normalizedJobTitle','scopeIncludes','canonicalCompany',backend.slice(start,end)+'return r;');
- const d={job:'مشرف',salary:5000,basic:3000,iban:'private',identity:'private'};
+ const apply=new Function('r','u','raw','d','all','employeeManagerAssignment','managerRegisterIncludes','permission','assignedPayrollOnly','permittedRead',backend.slice(start,end)+'return r;');
+ const d={job:'عامل',salary:5000,basic:3000,iban:'private',identity:'private'};
  const raw={id:'emp-1',module:'employees',data:d};const row={module:'employees',data:{name:'Test'}};
  const user={role:'project_manager',email:'manager@example.test',companies:'*'};
- const run=(owner='manager@example.test',source='direct',data=d,account=user,record=row,scope=true)=>apply(record,account,raw,data,[],()=>({email:owner,source,company:'A'}),x=>x,()=>scope,x=>x);
- assert.deepEqual(run().supervisor_finance_summary,{salary:5000,basic:3000});
- assert.equal(run('other@example.test').supervisor_finance_summary,undefined);
- assert.equal(run(user.email,'project').supervisor_finance_summary,undefined);
- assert.equal(run(user.email,'direct',{...d,job:'عامل'}).supervisor_finance_summary,undefined);
- assert.equal(run(user.email,'direct',{...d,_archived:true}).supervisor_finance_summary,undefined);
- assert.equal(run(user.email,'direct',d,user,row,false).supervisor_finance_summary,undefined);
- assert.equal(run(user.email,'direct',d,{...user,employee_id:'emp-1'}).supervisor_finance_summary,undefined);
- assert.ok(ui.includes('البيانات المالية للمشرف التابع لك — عرض فقط'));
+ const run=(owner=user.email,data=d,account=user,record=row,scope=true,view=true,hr=false)=>apply(record,account,raw,data,[],()=>({email:owner,source:'project',company:'A'}),(u,r,a)=>scope&&u.email===a.email,()=>view,hr,()=>true);
+ assert.deepEqual(run().employee_finance_summary,{salary:5000,basic:3000});
+ assert.equal(run('other@example.test').employee_finance_summary,undefined);
+ assert.equal(run(user.email,{...d,_archived:true}).employee_finance_summary,undefined);
+ assert.equal(run(user.email,d,user,row,false).employee_finance_summary,undefined);
+ assert.equal(run(user.email,d,user,row,true,false).employee_finance_summary,undefined);
+ assert.deepEqual(run(user.email,d,{...user,role:'hr'},{...row,assigned_payroll_visible:true},true,false,true).employee_finance_summary,{salary:5000,basic:3000});
+ assert.ok(ui.includes('البيانات المالية للموظف المخصص لك — عرض فقط'));
+ assert.ok(ui.includes('employeeFinanceVisible&&employeeFinanceKeys.includes(key)'));
+ assert.ok(ui.includes('managerEmployeeRole?openManagerProfile(edit):setEmployeeReadOnly(false)'));
 });
 
 
