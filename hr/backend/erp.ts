@@ -1632,9 +1632,11 @@ if(routedRequest&&details.employee_id&&(current==='draft'||current==='project_ma
  const projectId=String(employeeData.project_id||details.project_id||'').trim();
  const allowUnassignedAdvance=mod==='advances'&&u.role==='admin'&&u.is_active!==false&&decision==='approve';
  if(!projectId&&!allowUnassignedAdvance)throw Error('يجب تحديد مشروع الموظف ومركز تكلفته');
- const projectRecord=projectId?(mod==='advances'||officeSubmission?await db.prepare("SELECT id,company,data FROM records WHERE id=? AND module='projects'").bind(projectId).first<any>():await db.prepare("SELECT id,company,data FROM records WHERE id=? AND module='projects' AND company=?").bind(projectId,old.company).first<any>()):null;
+ // The request stays with the employee's registration company, but its cost center belongs to the actual working company.
+ const projectRecord=projectId?await db.prepare("SELECT id,company,data FROM records WHERE id=? AND module='projects'").bind(projectId).first<any>():null;
  if(!projectRecord&&!allowUnassignedAdvance)throw Error('مشروع الموظف غير موجود');
  const projectData=projectRecord?JSON.parse(projectRecord.data||'{}'):{};
+ if(mod!=='advances'&&projectRecord&&(projectData._deleted||projectData._archived||!employeeProjectCompanyMatches(projectRecord.company,projectData._shared_companies,employeeRecord.company,employeeData.working_company)))throw Error('المشروع غير نشط أو لا يتبع شركة العمل الفعلية للموظف؛ راجع مركز التكلفة');
  if(officeSubmission&&(projectId!==employeeData.project_id||projectData._archived||projectData._deleted))throw Error('راجع المشروع المرتبط بسجل الموظف');
  if(mod==='advances'&&projectRecord&&(projectData._deleted||projectData._archived||!visible(u,parse({...projectRecord,module:'projects'}),[parse({...employeeRecord,module:'employees'})])))throw Error('المشروع غير نشط أو خارج نطاق صلاحياتك');
  if(mod==='advances'&&decision==='approve'){
