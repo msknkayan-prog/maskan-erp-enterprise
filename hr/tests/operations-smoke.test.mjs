@@ -1073,7 +1073,7 @@ test('inactive employees do not appear in current payroll preview or draft roste
  assert.match(ui,/const visibleCyclePayroll=cyclePayroll\.filter\(r=>visibleCycleIds\.has\(r\.data\?\.batch_id\)&&cycleRowIncluded\(r\)\)/);
  assert.match(ui,/const cycleRowShouldShow=row=>\{[^\n]*\(batch\?\.status==='paid'\|\|payrollEmployeeIsActive\(row\.data\?\.employee_id\)\)/);
  assert.match(ui,/const payrollManagedRows=payrollManagedBatch\?cyclePayroll\.filter\(row=>row\.data\.batch_id===payrollManagedBatch\.id&&\(cycleRowShouldShow\(row\)\|\|cycleIndividualOpen\(row\)&&individualFinanceReserved\(row\).*?\)&&\(user\?\.role!=='project_manager'\|\|row\.assigned_for_review===true\)\):\[\];/);
- assert.match(ui,/const payrollManagedReviewRows=payrollManagedFilteredRows\.filter\(row=>!cycleIndividualOpen\(row\)\|\|!individualFinanceReserved\(row\)\)/);
+ assert.match(ui,/const payrollManagedReviewRows=payrollManagedFilteredRows\.filter\(row=>!cycleIndividualOpen\(row\)\|\|!individualFinanceReserved\(row\)&&!projectsBasketApproved\(row,cycleBatchFor\(row\)\)\)/);
  assert.match(ui,/inCount\.every\(r=>\(b\.status==='paid'\|\|payrollEmployeeIsActive\(r\.data\.employee_id\)\)&&/);
  assert.match(ui,/const payrollManagedIncluded=payrollManagedRows\.filter\(cycleRowIncluded\)/);
 });

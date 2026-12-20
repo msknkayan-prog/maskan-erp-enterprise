@@ -21,21 +21,22 @@ export function ManagerEmployeeProfileEditor({row,fields,canEdit,enumOptions,onC
  </form></section>;
 }
 
-export function ManagerBulkSelectionPanel({ready,pending,saving,identity,onSubmit,destination='projects'}){
+export function ManagerBulkSelectionPanel({ready,pending,saving,identity,onSubmit,destination='projects',managerName,onSingle,onReturn}){
  const [selection,setSelection]=useState([]);
  const readyKeys=JSON.stringify(selectAllReviewedPayroll(ready));
  // A stale revision or a row that leaves this scope cannot stay checked.
  useEffect(()=>{const keys=new Set(JSON.parse(readyKeys));setSelection(old=>{const next=old.filter(key=>keys.has(key));return next.length===old.length?old:next;});},[readyKeys]);
+ const stage=destination==='basket',basket=destination==='basket_finance',finance=destination==='finance';
  const selected=selectedReviewedPayroll(ready,selection),allSelected=ready.length>0&&selected.length===ready.length;
  return <section dir="rtl" aria-label="اختيار الرواتب للإرسال الجماعي" style={{padding:12,margin:'10px 0',border:'1px solid #d9c6a0',borderRadius:10,background:'#faf7ed'}}>
  <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>
- <strong>{destination==='finance'?'اعتماد وإرسال جماعي للمالية':'إرسال جماعي للرواتب المراجعة إلى إدارة المشاريع'}</strong>
- <button type="button" className="primary" disabled={saving||!selected.length} onClick={()=>onSubmit(selected.map(payrollSelectionKey))}>{destination==='finance'?'اعتماد وإرسال المحدد للمالية':'إرسال المحدد'} ({selected.length})</button>
+ <strong>{stage?'تحديد الطلبات للاعتماد':basket?'تحديد الرواتب المعتمدة لإرسالها للمالية':finance?'اعتماد وإرسال جماعي للمالية':'إرسال جماعي للرواتب المراجعة إلى إدارة المشاريع'}</strong>
+ <button type="button" className="primary" disabled={saving||!selected.length} onClick={()=>onSubmit(selected.map(payrollSelectionKey))}>{stage?'اعتماد المحدد وإضافته للسلة':basket?'إرسال المحدد للمالية':finance?'اعتماد وإرسال المحدد للمالية':'إرسال المحدد'} ({selected.length})</button>
  <button type="button" disabled={saving||!ready.length||allSelected} onClick={()=>setSelection(selectAllReviewedPayroll(ready))}>تحديد الكل ({ready.length})</button>
  <button type="button" disabled={saving||!selected.length} onClick={()=>setSelection([])}>إلغاء التحديد</button>
- <small role="status">المحدد {selected.length} من {ready.length} جاهز للإرسال · بانتظار المراجعة: {pending}</small>
+ <small role="status">المحدد {selected.length} من {ready.length} {stage?'جاهز للاعتماد':'جاهز للإرسال'} · بانتظار المراجعة: {pending} · صافي المحدد: {selected.reduce((n,row)=>n+Number(row.data.net||0),0).toLocaleString('ar-SA',{maximumFractionDigits:2})} ر.س</small>
  </div>
- {ready.length?<div className="table-wrap" style={{maxHeight:260,overflow:'auto',marginTop:10}}><table><thead><tr><th>اختيار</th><th>الموظف</th><th>الرقم الوظيفي</th><th>الشركة</th><th>الصافي</th><th>الحالة</th></tr></thead><tbody>{ready.map(row=>{const emp=identity(row),key=payrollSelectionKey(row);return <tr key={row.id}><td><input type="checkbox" aria-label={'اختيار '+emp.name} disabled={saving} checked={selection.includes(key)} onChange={e=>setSelection(old=>togglePayrollSelection(old,row,e.target.checked))}/></td><td>{emp.name}</td><td>{emp.number}</td><td>{row.company}</td><td>{Number(row.data.net||0).toLocaleString('ar-SA',{maximumFractionDigits:2})}</td><td>تمت المراجعة</td></tr>;})}</tbody></table></div>:<p style={{marginBottom:0}}>لا توجد رواتب مراجعة جاهزة للاختيار.</p>}
- <small style={{display:'block',marginTop:6}}>{destination==='finance'?'تُعتمد الرواتب المحددة وتُحال للمالية فقط؛ لا يتم صرفها تلقائيًا.':'تُرسل الرواتب المحددة فقط إلى إدارة المشاريع؛ تبقى بقية الرواتب دون تغيير.'}</small>
+ {ready.length?<div className="table-wrap" style={{maxHeight:260,overflow:'auto',marginTop:10}}><table><thead><tr><th>اختيار</th><th>الموظف</th><th>الرقم الوظيفي</th><th>الشركة</th><th>الصافي</th><th>الحالة</th>{basket&&<><th>المدير المرسل</th><th>الإجراءات</th></>}</tr></thead><tbody>{ready.map(row=>{const emp=identity(row),key=payrollSelectionKey(row);return <tr key={row.id}><td><input type="checkbox" aria-label={'اختيار '+emp.name} disabled={saving} checked={selection.includes(key)} onChange={e=>setSelection(old=>togglePayrollSelection(old,row,e.target.checked))}/></td><td>{emp.name}</td><td>{emp.number}</td><td>{row.company}</td><td>{Number(row.data.net||0).toLocaleString('ar-SA',{maximumFractionDigits:2})}</td><td>{basket?'معتمد · بانتظار الإرسال':'تمت المراجعة'}</td>{basket&&<><td>{managerName?.(row)||'—'}</td><td><button type="button" className="primary" disabled={saving} onClick={()=>onSingle(row)}>إرسال للمالية</button><button type="button" disabled={saving} onClick={()=>onReturn(row)}>إعادة للمراجعة</button></td></>}</tr>;})}</tbody></table></div>:<p style={{marginBottom:0}}>لا توجد رواتب مراجعة جاهزة للاختيار.</p>}
+ <small style={{display:'block',marginTop:6}}>{stage?'تضاف الطلبات إلى سلة المعتمد فقط، ولا تُحال للمالية في هذه المرحلة.':basket?'تُرسل الرواتب المعتمدة المحددة فقط؛ لا يتم صرفها تلقائيًا.':finance?'تُعتمد الرواتب المحددة وتُحال للمالية فقط؛ لا يتم صرفها تلقائيًا.':'تُرسل الرواتب المحددة فقط إلى إدارة المشاريع؛ تبقى بقية الرواتب دون تغيير.'}</small>
  </section>;
 }

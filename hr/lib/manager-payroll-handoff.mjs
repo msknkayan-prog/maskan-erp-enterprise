@@ -17,7 +17,7 @@ export function managerPayrollHandoffAccess(member,permission){
 // An explicitly authorized projects approver can correct a submitted salary.
 // Having a projects role alone must not reopen that manager's submitted row.
 export function managerPayrollHandoffLocked(row,member,permission){
- if(individualFinanceReserved(row)||row?.status==='paid'||row?.data?.paid_at)return true;
+ if(projectsBasketStamped(row)||individualFinanceReserved(row)||row?.status==='paid'||row?.data?.paid_at)return true;
  if(!row?.data?.manager_projects_sent_at||!account(member?.email))return false;
  if(member.role==='admin'||member.role==='projects_director'&&permission(member,'payroll','approve')&&permission(member,'payroll_batches','approve'))return false;
  return member.role==='project_manager'||row.assigned_for_review===true||account(row.data.manager_projects_sent_by)===account(member.email);
@@ -26,6 +26,10 @@ export function managerPayrollHandoffLocked(row,member,permission){
 export const individualFinanceReserved=row=>Boolean(row?.data?.individual_finance_sent_at||row?.data?.individual_finance_approved_at);
 export const individualPayrollOpen=batch=>['draft','manager_review','projects_review'].includes(batch?.status)&&!batch?.data?._deleted&&!batch?.data?._archived&&!batch?.data?.paid_at;
 export const payrollReviewClosed=(row,batch)=>!individualPayrollOpen(batch)||row?.status==='paid'||Boolean(row?.data?.excluded||row?.data?._deleted||row?.data?._archived||row?.data?.paid_at)||individualFinanceReserved(row);
+// An administrative approval is a revision-bound queue entry, not a finance handoff.
+export const projectsBasketStamped=row=>Boolean(row?.data?.projects_basket_approved_at)&&Number(row?.data?.projects_basket_revision)===Number(row?.revision);
+export const projectsManagerRequest=row=>Boolean(row?.data?.manager_projects_sent_at||row?.data?.manager_projects_returned_at);
+export const projectsBasketApproved=(row,batch)=>Boolean(row?.data?.manager_projects_sent_at)&&projectsBasketStamped(row)&&!payrollReviewClosed(row,batch);
 export function projectsFinanceReady(row,batch){
  const d=row?.data||{},cents=n=>Math.round(Number(n)*100);
  return !payrollReviewClosed(row,batch)&&d.split_confirmed===true&&!d.monthly_inputs_pending&&(!d.needs_review||Boolean(d.exception_note))&&['net','cash_amount','bank_amount'].every(k=>d[k]!=null&&Number.isFinite(Number(d[k]))&&Number(d[k])>=0)&&cents(d.net)===cents(d.cash_amount)+cents(d.bank_amount);
@@ -37,6 +41,8 @@ export function payrollReviewLabel(row,batch){
  if(d.individual_finance_approved_at)return Number(d.individual_finance_approved_revision)===Number(row.revision)?'معتمد للصرف':'اعتماد سابق · يلزم الإعادة';
  if(d.individual_finance_sent_at)return Number(d.individual_finance_revision)===Number(row.revision)?'معتمد إداريًا · محال للمالية':'إحالة سابقة · يلزم الإعادة';
  if(['finance_review','finance_approved','finance'].includes(batch?.status))return 'معتمد ضمن المسير';
+ if(projectsBasketApproved(row,batch))return 'معتمد إداريًا · في سلة الإرسال للمالية';
+ if(d.manager_projects_returned_at&&!d.manager_projects_sent_at)return 'أعيد للمدير · بانتظار المراجعة';
  if(d.manager_projects_sent_at)return projectsFinanceReady(row,batch)?'أُرسل لإدارة المشاريع · جاهز للاعتماد':'أُرسل لإدارة المشاريع · يحتاج إعدادًا';
  if(d.monthly_inputs_pending)return 'بانتظار مزامنة الاستحقاقات';
  if(Number(d.bank_amount||0)>Number(d.net||0))return 'الكاش غير كافٍ — مراجعة مالية';
@@ -47,7 +53,7 @@ export function managerPayrollHandoffState(row,batch,actor){
  const d=row?.data||{};
  if(payrollReviewClosed(row,batch))return 'closed';
  if(d.manager_projects_sent_at)return 'sent';
- if(!managerPayrollOpen(batch))return 'closed';
+ if(!managerPayrollOpen(batch)&&!(batch?.status==='projects_review'&&d.manager_projects_returned_at&&individualPayrollOpen(batch)))return 'closed';
  if(d.manager_payroll_review_at&&account(d.manager_payroll_review_by)===account(actor)&&account(actor)&&Number(d.manager_payroll_review_revision)===Number(row.revision))return 'reviewed';
  return 'pending';
 }
