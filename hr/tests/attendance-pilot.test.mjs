@@ -63,3 +63,42 @@ test('preview is scoped to the exact branch and never production',()=>{
  assert.equal(pilotBuildEnabled('preview','main','1'),false);
  assert.equal(pilotBuildEnabled(undefined,undefined,'1'),false);
 });
+
+
+import {connectivityAlerts,simulateConnectivity} from '../lib/attendance-connectivity.mjs';
+const connectivityWindow={start:0,end:120*minute,thresholdMinutes:30};
+test('no alert before prolonged missing heartbeat threshold',()=>{
+ assert.equal(connectivityAlerts({...connectivityWindow,now:29*minute,heartbeats:[0]}).alerts.length,0);
+});
+test('one alert per gap and active duration updated without repeated alert identity',()=>{
+ const a=connectivityAlerts({...connectivityWindow,now:30*minute,heartbeats:[0]});
+ const b=connectivityAlerts({...connectivityWindow,now:45*minute,heartbeats:[0]});
+ assert.equal(a.active.id,b.active.id);assert.equal(b.alerts.length,1);assert.equal(b.active.elapsedMs,45*minute);
+});
+test('restoration closes alert and preserves audit history',()=>{
+ const v=connectivityAlerts({...connectivityWindow,now:42*minute,heartbeats:[0,40*minute,41*minute]});
+ assert.deepEqual(v.alerts.map(a=>a.kind),['missing','restored']);assert.equal(v.active,null);
+});
+test('new gap issues a separate alert',()=>{
+ const v=connectivityAlerts({...connectivityWindow,now:80*minute,heartbeats:[0,40*minute]});
+ assert.equal(v.alerts.length,3);assert.notEqual(v.alerts[0].id,v.active.id);
+});
+test('never flags an active outage outside the assigned shift',()=>{
+ assert.equal(connectivityAlerts({...connectivityWindow,now:130*minute,heartbeats:[]}).active,null);
+ assert.equal(connectivityAlerts({...connectivityWindow,now:-minute,heartbeats:[]}).alerts.length,0);
+ assert.equal(connectivityAlerts({...connectivityWindow,now:120*minute,heartbeats:Array.from({length:91},(_,i)=>i*minute)}).alerts.length,0);
+});
+test('no initial heartbeat is reported as no received data, not absence',()=>{
+ const v=connectivityAlerts({...connectivityWindow,now:35*minute,heartbeats:[]});
+ assert.equal(v.active.lastReceived,null);assert.equal(v.active.kind,'missing');
+});
+test('deduplicates and ignores out of window or future heartbeats',()=>{
+ const v=connectivityAlerts({...connectivityWindow,now:35*minute,heartbeats:[-minute,0,0,50*minute,NaN]});
+ assert.equal(v.alerts.length,1);assert.equal(v.active.lastReceived,0);
+});
+test('GPS jitter does not trigger a connectivity alert, offline simulation does',()=>{
+ const config={start:0,end:540*minute,thresholdMinutes:30};
+ assert.equal(simulateConnectivity({...config,scenario:'jitter'}).alerts.length,0);
+ assert.deepEqual(simulateConnectivity({...config,scenario:'offline'}).alerts.map(a=>a.kind),['missing','restored']);
+ assert.ok(simulateConnectivity({...config,scenario:'ongoing'}).active);
+});
