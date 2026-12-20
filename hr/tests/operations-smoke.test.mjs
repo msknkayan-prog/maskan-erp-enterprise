@@ -4583,3 +4583,25 @@ test('leave administrative controls appear on notification, inbox, register and 
 test('return to last approver preserves earlier approvals and blocks closed requests',async()=>{const {requestReturnToPrevious}=await import('../lib/request-approval.mjs');const data={approval_tracking:{project_manager:{actor:'manager',at:'2026-12-01'},projects_director:{actor:'director',at:'2026-12-02'}},manager_submitted_at:'2026-12-01'};const actor={email:'hr'};const ret=requestReturnToPrevious('hr',data,actor,'correct','2026-12-03');assert.equal(ret.status,'projects_director');assert.equal(ret.review.previous_approver.actor,'director');assert.deepEqual(Object.keys(ret.data.approval_tracking),['project_manager']);assert.equal(requestStageView(ret,'project_manager').kind,'done');assert.equal(requestStageView(ret,'projects_director').kind,'returned');assert.equal(requestStageView(ret,'hr').kind,'future');assert.equal(requestReturnToPrevious('projects_director',data,actor,'fix','now').status,'project_manager');assert.equal(requestReturnToPrevious('project_manager',data,actor,'fix','now').status,'draft');for(const state of ['paid','approved','rejected','cancelled'])assert.throws(()=>requestReturnToPrevious(state,data,actor,'fix','now'));});
 
 
+
+test('project manager uses the shared employee modal and only saves delegated profile fields',async()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.ok(ui.includes('edit&&!edit.amendingSuspension&&!edit.assignmentOnly&&spec'));
+ assert.ok(!ui.includes('{edit?.profileOnly&&<div className="modal-backdrop">'));
+ assert.ok(ui.includes("if(module==='employees'&&edit?.profileOnly){if(employeeReadOnly||!edit.can_edit_employee_profile)"));
+ assert.ok(ui.includes('restrictedEmployeeForm&&!restrictedEmployeeEditable(f.key)'));
+ assert.ok(ui.includes('disabled={restrictedEmployeeForm||module'));
+ assert.ok(ui.includes('readOnly={restrictedEmployeeForm}'));
+ const fields=ui.slice(ui.indexOf('const managerProfileFields='),ui.indexOf('const managerEmployeeRole='));
+ const guard=ui.slice(ui.indexOf('const restrictedEmployeeEditable='),ui.indexOf('function restrictedEmployeeValue'));
+ const open=ui.slice(ui.indexOf('function openManagerProfile('),ui.indexOf('function openEmployee('));
+ const run=new Function('row','allowName',`let edit,posted,readOnly=true,notices=[];const setEdit=v=>edit=v,setEmployeeReadOnly=v=>readOnly=v,notify=v=>notices.push(v),setFormError=()=>{},setEmployeeProjectSearch=()=>{},setSaving=()=>{},refresh=async()=>{},post=async v=>posted=v,user={},permission=()=>allowName;${fields}${guard}${open}
+ return (async()=>{openManagerProfile(row);if(!edit)return {posted,readOnly,notices};edit.data={...edit.data,name:'New',phone:'555',salary:'999999',project_id:'OTHER',working_company:'OTHER',bank:'OTHER',code:'OTHER'};await saveManagerProfile({preventDefault(){}});return {posted,readOnly,notices}})();`);
+ const row={id:'test',revision:3,can_edit_employee_profile:true,data:{name:'Old',phone:'111',salary:'4000',project_id:'P',working_company:'C',bank:'B',code:'17'}};
+ const permitted=await run(row,true);
+ assert.equal(permitted.readOnly,false);
+ assert.deepEqual(permitted.posted,{action:'save_manager_employee_profile',id:'test',revision:3,changes:{name:'New',phone:'555'}});
+ assert.deepEqual((await run(row,false)).posted.changes,{phone:'555'});
+ assert.equal((await run({...row,can_edit_employee_profile:false},true)).posted,undefined);
+ assert.equal(row.data.name,'Old');
+});
