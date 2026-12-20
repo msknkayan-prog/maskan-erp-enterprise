@@ -74,5 +74,7 @@ test('UI and server keep single-row handoff wiring, current revision and indepen
  assert.match(server,/managerPayrollScope\(u,all\)\.includes\(row\)/);
  assert.match(server,/row.revision!==Number\(body.revision\)/);
  assert.match(server,/managerPayrollHandoffPatch\(/);
- assert.match(server,/managerHandoff&&!permission\(u,'cost_changes','edit'\)/);
+ assert.match(server,/const costRestricted=!permission\(u,'cost_changes','edit'\)/);
+ assert.match(server,/!managerHandoff&&costRestricted&&!financeDecision&&!directorDecision&&!limitedUpdate/);
+ assert.match(server,/perms\[permissionKey\]!==true/);
 });
