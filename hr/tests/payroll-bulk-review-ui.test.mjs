@@ -19,15 +19,15 @@ const {PayrollSelectionBar,PayrollPreviewDialog}=loadComponent('../app/payroll-p
 const rows=['a','b'].map(id=>({id,revision:3,company:'A',data:{batch_id:'b',net:1000,employee_name:id,manager_projects_sent_at:'2026-12-20'}}));
 const selection=rows.map(payrollSelectionKey),none=()=>false,all=()=>true,noop=()=>{};
 const buttons=html=>[...html.matchAll(/<button\b[^>]*>[^<]*<\/button>/g)].map(x=>x[0]);
-const approval=html=>buttons(html).filter(b=>b.includes('اعتماد المحدد وإضافة للسلة'));
-test('actual manager group renders exactly one enabled collective approval at zero reviewed, with a separate enabled preview',()=>{
+const approval=html=>buttons(html).filter(b=>b.includes('مراجعة واعتماد المحدد للسلة'));
+test('actual manager group renders exactly one enabled collective approval at zero reviewed, with preview and approval combined',()=>{
  const props={items:rows,identity:r=>({name:r.id,number:r.id}),saving:false,canApprove:true,onApprove:noop,onReject:noop,onReview:()=>null,selection,onSelectionChange:noop,isReviewed:none,onPreviewSelection:noop};
  const html=renderToStaticMarkup(React.createElement(ManagerGroupReviewPanel,props));
  assert.equal(approval(html).length,1);assert.doesNotMatch(approval(html)[0],/disabled/);
  assert.doesNotMatch(html,/اعتماد جماعي للمراجعين/);
  const preview=buttons(html).find(b=>b.includes('فتح بيانات المحدد للمراجعة'));
- assert.ok(preview);assert.doesNotMatch(preview,/disabled/);
- assert.match(html,/يحتاج 2 موظف إلى المعاينة/);
+ assert.equal(preview,undefined);
+ assert.match(html,/تأكيد واحد يراجع الرواتب ويضيفها للسلة/);
  const empty=renderToStaticMarkup(React.createElement(ManagerGroupReviewPanel,{...props,selection:[]}));
  assert.match(approval(empty)[0],/disabled/);
  const complete=renderToStaticMarkup(React.createElement(ManagerGroupReviewPanel,{...props,isReviewed:all}));
@@ -35,7 +35,7 @@ test('actual manager group renders exactly one enabled collective approval at ze
 });
 test('actual company register keeps approval actionable before review and routes selected rows without implicit additions',()=>{
  const html=renderToStaticMarkup(React.createElement(PayrollSelectionBar,{items:rows,selected:rows,selection,ready:none,canStage:true,saving:false,onSelectAll:noop,onSelectReviewed:noop,onClear:noop,onReview:noop,onStage:noop}));
- assert.equal(approval(html).length,1);assert.doesNotMatch(approval(html)[0],/disabled/);
+ assert.equal(approval(html).length,1);assert.doesNotMatch(approval(html)[0],/disabled/);assert.doesNotMatch(html,/فتح بيانات المحدد/);
  let actions=[];
  dispatchPayrollSelection(rows.slice(0,1),none,false,keys=>actions.push(['preview',keys]),keys=>actions.push(['stage',keys]));
  dispatchPayrollSelection(rows.slice(0,1),all,false,keys=>actions.push(['preview',keys]),keys=>actions.push(['stage',keys]));
