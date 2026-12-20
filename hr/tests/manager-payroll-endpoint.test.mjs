@@ -286,7 +286,9 @@ const between=(text,start,end)=>{
 const monthlySource=between(erpSource,"if(body.action==='monthly_inputs_list'||body.action==='monthly_inputs_save'){","if(!permission(u,'project_changes','edit')&&");
 const registerSource=between(erpSource,"const all=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMIT 10000')",'const rawById=new Map(all.map(');
 const compileBranch=(source,context)=>new Function(...Object.keys(context),stripTypeScriptTypes('async function run(){\n'+source+'\n}',{mode:'strip'})+'\nreturn run();')(...Object.values(context));
-const erpContext=(u,db)=>({...dependencies,...employeeAssignment,u,db,mayAssignEmployee,payrollMonthDays,parse:row=>({...row,data:JSON.parse(row.data)}),json:value=>value,now:'2026-12-20T00:00:00Z',mutation:'test-mutation'});
+const profileSource=between(erpSource,'const managerProfileFields=','export async function GET');
+const profileHelpers=new Function('permittedRead','permission','managerRegisterIncludes','employeeManagerAssignment',profileSource+'\nreturn {managerProfileFields,canEditAssignedEmployeeProfile};')(modules.permittedRead,modules.permission,employeeAssignment.managerRegisterIncludes,employeeAssignment.employeeManagerAssignment);
+const erpContext=(u,db)=>({...dependencies,...employeeAssignment,...profileHelpers,u,db,mayAssignEmployee,payrollMonthDays,parse:row=>({...row,data:JSON.parse(row.data)}),json:value=>value,now:'2026-12-20T00:00:00Z',mutation:'test-mutation'});
 
 test('real ERP monthly inputs: every assigned manager role sees and enforces the post-send lock',async()=>{
  for(const [label,original] of actors){
