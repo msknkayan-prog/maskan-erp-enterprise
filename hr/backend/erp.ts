@@ -1,5 +1,5 @@
 import {normalizedJobTitle} from '../lib/job-titles.mjs';
-import {leaveAdministrativeActions,requestReturnToPrevious} from '../lib/request-approval.mjs';
+import {leaveAdministrativeActions,requestReturnToPrevious,directManagerReturnReview,canReviewReturnedRequest,returnedReviewReady,markReturnedRequestReviewed,canReopenRejectedLeave,reopenRejectedLeave} from '../lib/request-approval.mjs';
 import {departmentChoices} from '../lib/department-review.mjs';
 import {scopeIncludes} from '../lib/employee-manager-scope.mjs';
 import {isEmployeeAllocationEligible,employeeManagerAssignment,employeeAssignmentLocked,employeeRequestManager,managerRegisterIncludes,effectiveEmployeeManagerDisplay} from '../lib/employee-manager-scope.mjs';
@@ -245,7 +245,7 @@ if(!permission(u,'salary_data','view')){if(r.module==='employees'){const allowed
  return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([key])=>fields.includes(key)))};
 } if(['leave','resignations'].includes(r.module)&&permittedRead(u,r.module)){
  const fields=(modules as any)[r.module].fields.map((f:any)=>f.key);
- const allowed=new Set([...fields,'document_no','project_id','direct_manager','manager_approved_at','projects_approved_at','hr_approved_at','balance_deducted','annual_balance_pending']);
+ const allowed=new Set([...fields,'document_no','project_id','direct_manager','manager_approved_at','projects_approved_at','hr_approved_at','balance_deducted','annual_balance_pending','return_review','rejection_reason']);
  const safe=Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.has(k)));
  if(safe.direct_manager&&typeof safe.direct_manager==='object'){const d:any=safe.direct_manager;safe.direct_manager={name:d.name,email:d.email};}
  return {...r,data:safe};
@@ -1470,6 +1470,26 @@ if(body.action==='leave_dues_workflow'){
  if(!result[0]?.meta?.changes||(employeeLedgerStatement&&!result[1]?.meta?.changes))throw Error('لم يكتمل حفظ مستحقات الإجازة ورصيد الموظف؛ أعد تحديث السجلات وتحقق من مرجع الصرف');
  return json({ok:true,status:next,employee_id:decision==='pay'?employeeId:undefined,employee_ledger_updated:decision==='pay'});
 }
+if(body.action==='return_rejected_leave_to_manager'){
+ if(mod!=='leave'||!old)throw Error('403');
+ const details=JSON.parse(old.data||'{}');
+ if(!canReopenRejectedLeave(u,{...old,data:details}))throw Error('لا يمكن إرجاع الطلب المرفوض في حالته الحالية');
+ const reason=String(body.note||'').trim();if(!reason||reason.length>2000)throw Error('أدخل سبب الإرجاع (حتى 2000 حرف)');
+ const directory=(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse);
+ const employee=directory.find(r=>r.module==='employees'&&r.id===details.employee_id);
+ if(!employee||employee.data?._deleted||employee.data?._archived||canonicalCompany(employee.company)!==canonicalCompany(old.company))throw Error('راجع ربط الموظف بالطلب');
+ const assignment=employeeManagerAssignment(employee,directory);
+ if(!assignment.email)throw Error('يجب تخصيص مدير مباشر نشط أولًا');
+ const manager=await db.prepare('SELECT email,role,is_active,companies,projects,username,employee_id FROM members WHERE lower(email)=?').bind(assignment.email).first<any>();
+ if(!manager||manager.is_active===false||!isAuthorizedProjectManagerAccount(manager)||!managerRegisterIncludes(manager,employee,assignment))throw Error('المدير المباشر لا يملك حسابًا فعالًا ضمن تخصيص الموظف');
+ const returned=reopenRejectedLeave({...old,data:details},u,reason,now,{email:assignment.email,name:assignment.directName||manager.username});
+ const result=await db.batch([
+  db.prepare("UPDATE records SET status=?,data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='leave' AND status='rejected' AND revision=? AND NOT EXISTS(SELECT 1 FROM records child WHERE child.module IN ('leave_dues','returns') AND child.data::jsonb->>'leave_id'=? AND COALESCE(child.data::jsonb->>'_deleted','false')<>'true')").bind(returned.status,JSON.stringify(returned.data),now,mutation,old.id,old.revision,old.id),
+  db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,old.id,'return_rejected_leave_to_manager',now,JSON.stringify({return_review:returned.review,previous_tracking:details.approval_tracking||{}}),old.id,mutation)
+ ]);
+ if(!result[0]?.meta?.changes)throw Error('لا يمكن الإرجاع لوجود مستحقات أو مباشرة مرتبطة أو لتغير الطلب');
+ return json({ok:true,status:returned.status});
+}
 if(body.action==='reject_leave_request'){
  if(mod!=='leave'||!old)throw Error('403');
  const details=JSON.parse(old.data||'{}');
@@ -1653,7 +1673,7 @@ if(body.action==='transition'&&mod==='scheduled_deductions'){
  return json({ok:true,status:next});
 }
 if(body.action==='transition'){if(mod==='leave_dues')throw Error('مستحقات الإجازة تعتمد حصريًا من المدير العام قبل المالية');if(['payroll','payroll_batches'].includes(mod))throw Error('اعتماد المسيرات الشهرية يتم حصريًا من نافذة المسير الشهري');const departmentDraft=old?.status==='draft'&&['leave','advances','resignations'].includes(mod)&&u.role==='project_manager'&&(body.decision||'approve')==='approve'&&permittedWrite(u,mod);
- if(!permission(u,mod,'approve')&&!departmentDraft)throw Error('403');if(!old)throw Error('السجل غير موجود');if(operationalModules.includes(mod)||['repayments'].includes(mod))throw Error('هذا السجل لا يتطلب مسار اعتماد');const current=old.status;const routedRequest=['leave','advances','resignations'].includes(mod);let next=mod==='payroll'?(current==='draft'?'hr':current==='hr'?'finance':current==='finance'?'approved':null):(routedRequest&&current==='finance'?'approved':current==='draft'?workflow[1]:workflow[workflow.indexOf(current)+1]);const decision=body.decision||'approve';if(decision==='return')next='draft';if(decision==='reject')next='rejected';if(!['approve','return','reject'].includes(decision))throw Error('قرار غير صالح');if(decision!=='approve'&&!String(body.note||'').trim())throw Error('سبب الإعادة أو الرفض مطلوب');if(!next)throw Error('السجل مغلق');if(current==='draft'&&decision!=='approve')throw Error('القرار غير متاح للمسودة');if(current==='draft'){if(!permittedWrite(u,mod))throw Error('403');}else if(current==='finance'&&routedRequest&&!['admin','hr'].includes(u.role))throw Error('هذه مرحلة قديمة؛ ترحيل الطلب متاح لشؤون الموظفين أو المدير العام فقط');else if(current==='finance'&&!routedRequest&&!isRequestFinanceActor(u))throw Error('403');else if(routedRequest&&current==='projects_director'&&u.role==='projects_director'&&u.is_active!==false){/* Scoped projects approval; existing record visibility and approve permission were checked above. */}else if(routedRequest?(u.role!=='admin'&&!isRequestStageActor(u,current)):(u.role!=='admin'&&u.role!==current))throw Error('403');const details=JSON.parse(old.data);
+ if(!permission(u,mod,'approve')&&!departmentDraft)throw Error('403');if(!old)throw Error('السجل غير موجود');if(operationalModules.includes(mod)||['repayments'].includes(mod))throw Error('هذا السجل لا يتطلب مسار اعتماد');const current=old.status;const routedRequest=['leave','advances','resignations'].includes(mod);let next=mod==='payroll'?(current==='draft'?'hr':current==='hr'?'finance':current==='finance'?'approved':null):(routedRequest&&current==='finance'?'approved':current==='draft'?workflow[1]:workflow[workflow.indexOf(current)+1]);const decision=body.decision||'approve';if(decision==='return')next='draft';if(decision==='reject')next='rejected';if(!['approve','return','reject'].includes(decision))throw Error('قرار غير صالح');if(decision!=='approve'&&!String(body.note||'').trim())throw Error('سبب الإعادة أو الرفض مطلوب');if(!next)throw Error('السجل مغلق');if(current==='draft'&&decision!=='approve')throw Error('القرار غير متاح للمسودة');if(current==='draft'){if(!permittedWrite(u,mod))throw Error('403');}else if(current==='finance'&&routedRequest&&!['admin','hr'].includes(u.role))throw Error('هذه مرحلة قديمة؛ ترحيل الطلب متاح لشؤون الموظفين أو المدير العام فقط');else if(current==='finance'&&!routedRequest&&!isRequestFinanceActor(u))throw Error('403');else if(routedRequest&&current==='project_manager'&&u.role==='projects_director'&&u.is_active!==false){/* Direct assignment is verified below, not inferred from role. */}else if(routedRequest&&current==='projects_director'&&u.role==='projects_director'&&u.is_active!==false){/* Scoped projects approval; existing record visibility and approve permission were checked above. */}else if(routedRequest?(u.role!=='admin'&&!isRequestStageActor(u,current)):(u.role!=='admin'&&u.role!==current))throw Error('403');const details=JSON.parse(old.data);
 if(routedRequest&&!details.employee_id)throw Error('لا يمكن توجيه طلب دون موظف مرتبط بمشروع');
 if(routedRequest&&details.employee_id&&(current==='draft'||current==='project_manager')){
  const employeeRecord=mod==='advances'?await db.prepare("SELECT id,company,data FROM records WHERE id=? AND module='employees'").bind(String(details.employee_id)).first<any>():await db.prepare("SELECT id,company,data FROM records WHERE id=? AND module='employees' AND company=?").bind(String(details.employee_id),old.company).first<any>();
@@ -1681,6 +1701,7 @@ if(routedRequest&&details.employee_id&&(current==='draft'||current==='project_ma
  const directory=(await db.prepare("SELECT id,module,company,data FROM records WHERE module IN ('projects','project_managers')").all()).results.map(parse);
  const assignment=employeeManagerAssignment({...employeeRecord,data:employeeData},directory);
  const managerEmail=employeeRequestManager(assignment,details.direct_manager?.email);
+ if(decision==='approve'&&directManagerReturnReview({...old,data:details})&&(!managerEmail||!returnedReviewReady({...old,data:details},managerEmail)))throw Error('يجب أن يراجع المدير المباشر الطلب ويحفظ المراجعة قبل إعادة الإرسال');
  const managerName=assignment.source==='delegated'?'':String(employeeData.manager||'').trim();
  const adminOverride=u.role==='admin'&&u.is_active!==false;
  if(!managerEmail&&!adminOverride)throw Error('المدير المباشر للموظف لا يمتلك بريد اعتماد محدداً؛ حدّث سجل الموظف');
@@ -1830,7 +1851,17 @@ if(mod==='employees'&&['archive_employee','restore_employee'].includes(body.acti
 if(['payroll','payroll_batches'].includes(mod))throw Error('إنشاء وتعديل مسيرات الرواتب الشهرية يتم حصريًا من نافذة المسير الشهري');
 if(old&&mod==='repayments'&&JSON.parse(old.data||'{}')._payroll_batch_id)throw Error('سداد السلفة المرتبط بمسير مدفوع مقفل؛ أي تصحيح يتم بسجل تسوية مالي مستقل');
 if(mod==='employees'&&old&&['project_manager','projects_director'].includes(u.role)){const records=(await db.prepare("SELECT id,module,company,data,revision FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse);if(!canEditAssignedEmployeeProfile(u,parse(old),records))throw Error('403');}
- if(!permittedWrite(u,mod)||!permission(u,mod,'edit'))throw Error('403');if(old&&old.status!=='draft'&&mod!=='employees'&&!(mod==='returns'&&u.role==='admin'&&old.status==='completed'))throw Error('التعديل متاح للمسودات فقط؛ ويجوز لمدير النظام تصحيح مباشرة مكتملة بسبب موثق');if(mod==='employees'&&old&&JSON.parse(old.data)._archived)throw Error('يجب استعادة الموظف من الأرشيف قبل تعديل بياناته');const previous=old?JSON.parse(old.data):null;
+ const returnedRecord=old?{...old,data:JSON.parse(old.data||'{}')}:null;
+ const directReview=directManagerReturnReview(returnedRecord);
+ if(directReview){
+  const staff=(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse);
+  const employee=staff.find(r=>r.module==='employees'&&r.id===returnedRecord.data.employee_id);
+  const assignment=employee?employeeManagerAssignment(employee,staff):null;
+  if(!employee||employee.data?._deleted||employee.data?._archived||!managerRegisterIncludes(u,employee,assignment)||!canReviewReturnedRequest(u,returnedRecord,assignment?.email))throw Error('مراجعة الطلب المعاد متاحة للمدير المباشر المخصص فقط');
+  if(body.company!==old.company||String(body.data?.employee_id||'')!==String(returnedRecord.data.employee_id||''))throw Error('لا يمكن تغيير الموظف أو الشركة أثناء مراجعة الطلب المعاد');
+  if(mod==='leave'&&await db.prepare("SELECT id FROM records WHERE module IN ('leave_dues','returns') AND data::jsonb->>'leave_id'=? AND COALESCE(data::jsonb->>'_deleted','false')<>'true' LIMIT 1").bind(old.id).first())throw Error('الطلب مرتبط بمستحقات أو مباشرة؛ لا يمكن تعديله');
+ }
+ if(!permittedWrite(u,mod)||!permission(u,mod,'edit'))throw Error('403');if(old&&old.status!=='draft'&&!directReview&&mod!=='employees'&&!(mod==='returns'&&u.role==='admin'&&old.status==='completed'))throw Error('التعديل متاح للمسودات أو الطلب المعاد للمدير المباشر؛ ويجوز لمدير النظام تصحيح مباشرة مكتملة بسبب موثق');if(mod==='employees'&&old&&JSON.parse(old.data)._archived)throw Error('يجب استعادة الموظف من الأرشيف قبل تعديل بياناته');const previous=old?JSON.parse(old.data):null;
 if(!permission(u,mod,old?'edit':'create'))throw Error('403');
 // Restricted employee editors may update only explicitly administrative fields.
 if(mod==='employees'&&(!permission(u,'salary_data','view')||!permission(u,'cost_changes','edit'))){
@@ -2312,6 +2343,7 @@ if(old){
  const prefix=({work_suspensions:'SUS',appointments:'APT',leave:'LEV',advances:'ADV',warnings:'WRN',resignations:'RES',returns:'RTW',leave_dues:'LDU',settlements:'SET',terminations:'TER',repayments:'RPA',payroll:'PAY',payroll_batches:'PBA',employees:'EMP',projects:'PRJ',project_managers:'MGR',company_profiles:'CMP',vehicles:'VEH',office_rents:'RENT'} as Record<string,string>)[mod]||'HR';
  data.document_no=prefix+'-'+saudiDate().slice(0,4)+'-'+String(serial).padStart(6,'0');
 }
+if(directReview)data.return_review=markReturnedRequestReviewed(returnedRecord,u,now);
 const code=mod==='office_rents'?`${body.company}:${data.contract_no}:${data.start}`:mod==='warnings'&&data.warning_type!=='notice'?data.employee_id+':'+data.sequence:['returns','leave_dues'].includes(mod)?data.leave_id:mod==='company_profiles'?body.company:mod==='payroll'?`${data.employee_id}:${data.month}`:data.code||null;
 const employeeInsertSql=[
  "INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation)",
@@ -2339,6 +2371,6 @@ const result=await db.transaction(async()=>{
  }
  const managerFieldsChanged=mod==='employees'&&old&&['manager','manager_email','manager_phone','direct_manager_id','delegated_manager_email','_manager_assignment_excluded'].some(k=>String(previous?.[k]??'')!==String(data[k]??''));
  const managerUpdates=managerFieldsChanged?await pendingManagerUpdates(db,[{record:old,data}],now,mutation):[];
- const result=await db.batch([...returnSyncUpdates,stmt,...linkedPayrollUpdates,...managerUpdates,db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,id,old?'update':'create',now,JSON.stringify({module:mod,company:body.company,leave_id:mod==='returns'?data.leave_id:undefined,actual_return:mod==='returns'?data.actual_return:undefined,return_payroll_sync:mod==='returns'?returnPayrollSync:undefined,salary_changed:salaryFieldsChanged,synced_payroll_count:synchronizedMonths.length,...(transferringEmployee?{transfer_from:old.company,transfer_to:body.company,historical_records_preserved:true,linked_account_review_required:linkedAccount}:{})}),id,mutation)]);if(returnSyncUpdates.some((_:any,i:number)=>!result[i]?.meta?.changes)||!result[returnSyncUpdates.length]?.meta?.changes||linkedPayrollUpdates.some((_:any,i:number)=>i%2===0&&!result[returnSyncUpdates.length+1+i]?.meta?.changes)||managerUpdates.some((_:any,i:number)=>result[returnSyncUpdates.length+1+linkedPayrollUpdates.length+i]?.meta?.changes!==1))throw Error('تغير سجل الموظف أو المعاملة أثناء الحفظ؛ حدّث الصفحة وأعد المحاولة');return result;});return json({ok:true,id,...(mod==='employees'&&!old?{employee_code:result[0]?.results?.[0]?.code}:{}),payroll_synced:synchronizedMonths.length,return_payroll_sync:mod==='returns'?returnPayrollSync:undefined,company_transferred:transferringEmployee,linked_account_review_required:linkedAccount});}catch(e:any){return json({error:['401','403'].includes(e.message)?'غير مصرح':e.constraint_name==='hr_personal_day_employee_year' || e.message?.includes('hr_personal_day_employee_year')?'يوجد طلب يوم شخصي لهذا الموظف في السنة الميلادية المحددة':e.message?.includes('UNIQUE')?'الرقم أو السجل موجود مسبقًا':e.message||'تعذر الحفظ'},['401','403'].includes(e.message)?Number(e.message):400);}}
+ const result=await db.batch([...returnSyncUpdates,stmt,...linkedPayrollUpdates,...managerUpdates,db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,id,directReview?'returned_request_reviewed':old?'update':'create',now,JSON.stringify({module:mod,company:body.company,leave_id:mod==='returns'?data.leave_id:undefined,actual_return:mod==='returns'?data.actual_return:undefined,return_payroll_sync:mod==='returns'?returnPayrollSync:undefined,salary_changed:salaryFieldsChanged,synced_payroll_count:synchronizedMonths.length,...(transferringEmployee?{transfer_from:old.company,transfer_to:body.company,historical_records_preserved:true,linked_account_review_required:linkedAccount}:{})}),id,mutation)]);if(returnSyncUpdates.some((_:any,i:number)=>!result[i]?.meta?.changes)||!result[returnSyncUpdates.length]?.meta?.changes||linkedPayrollUpdates.some((_:any,i:number)=>i%2===0&&!result[returnSyncUpdates.length+1+i]?.meta?.changes)||managerUpdates.some((_:any,i:number)=>result[returnSyncUpdates.length+1+linkedPayrollUpdates.length+i]?.meta?.changes!==1))throw Error('تغير سجل الموظف أو المعاملة أثناء الحفظ؛ حدّث الصفحة وأعد المحاولة');return result;});return json({ok:true,id,...(mod==='employees'&&!old?{employee_code:result[0]?.results?.[0]?.code}:{}),payroll_synced:synchronizedMonths.length,return_payroll_sync:mod==='returns'?returnPayrollSync:undefined,company_transferred:transferringEmployee,linked_account_review_required:linkedAccount});}catch(e:any){return json({error:['401','403'].includes(e.message)?'غير مصرح':e.constraint_name==='hr_personal_day_employee_year' || e.message?.includes('hr_personal_day_employee_year')?'يوجد طلب يوم شخصي لهذا الموظف في السنة الميلادية المحددة':e.message?.includes('UNIQUE')?'الرقم أو السجل موجود مسبقًا':e.message||'تعذر الحفظ'},['401','403'].includes(e.message)?Number(e.message):400);}}
 
 
