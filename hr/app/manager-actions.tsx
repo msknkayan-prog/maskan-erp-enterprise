@@ -40,3 +40,65 @@ export function ManagerBulkSelectionPanel({ready,pending,saving,identity,onSubmi
  <small style={{display:'block',marginTop:6}}>{stage?'تضاف الطلبات إلى سلة المعتمد فقط، ولا تُحال للمالية في هذه المرحلة.':basket?'تُرسل الرواتب المعتمدة المحددة فقط؛ لا يتم صرفها تلقائيًا.':finance?'تُعتمد الرواتب المحددة وتُحال للمالية فقط؛ لا يتم صرفها تلقائيًا.':'تُرسل الرواتب المحددة فقط إلى إدارة المشاريع؛ تبقى بقية الرواتب دون تغيير.'}</small>
  </section>;
 }
+
+// One visible, revision-bound work queue: no salary appears twice between
+// direct review, manager review and approved handoffs.
+export function UnifiedPayrollBasket({items,stateOf,identity,managerName,saving,canApprove,onSend,onReturn,onShare}){
+ const [selection,setSelection]=useState([]);
+ const [query,setQuery]=useState('');
+ const [manager,setManager]=useState('');
+ const [status,setStatus]=useState('');
+ const fmt=value=>Number(value||0).toLocaleString('ar-SA',{minimumFractionDigits:2,maximumFractionDigits:2});
+ const managerOptions=[...new Set(items.map(managerName))].sort((a,b)=>a.localeCompare(b,'ar'));
+ const searched=query.trim().toLocaleLowerCase('ar');
+ const visible=items.filter(row=>(!manager||managerName(row)===manager)&&(!status||stateOf(row)===status)&&(!searched||[identity(row).name,identity(row).number,row.company,managerName(row)].some(value=>String(value||'').toLocaleLowerCase('ar').includes(searched))));
+ const isReady=row=>stateOf(row)==='approved'||stateOf(row)==='reviewed';
+ const ready=visible.filter(isReady);
+ const readyKeys=JSON.stringify(selectAllReviewedPayroll(ready));
+ useEffect(()=>{const keys=new Set(JSON.parse(readyKeys));setSelection(old=>{const next=old.filter(k=>keys.has(k));return next.length===old.length?old:next;});},[readyKeys]);
+ useEffect(()=>{if(manager&&!managerOptions.includes(manager))setManager('');},[manager,JSON.stringify(managerOptions)]);
+ const selected=selectedReviewedPayroll(ready,selection),total=rows=>rows.reduce((sum,row)=>sum+Math.round(Number(row.data.net||0)*100),0)/100;
+ const allSelected=ready.length>0&&selected.length===ready.length;
+ const approved=items.filter(row=>stateOf(row)==='approved').length,reviewed=items.filter(row=>stateOf(row)==='reviewed').length,blocked=items.length-approved-reviewed;
+ const card={minWidth:140,padding:'12px 14px',border:'1px solid #ddd9ca',borderRadius:10,background:'#fff'};
+ const badge={display:'inline-block',padding:'4px 8px',borderRadius:6,fontSize:12,fontWeight:600,whiteSpace:'nowrap'};
+ return <div dir="rtl" aria-label="سلة الرواتب الجاهزة للاعتماد والإرسال" style={{color:'#24382e'}}>
+  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:10,marginBottom:12}}>
+   <div style={{...card,background:'#eef4ef'}}><small>جاهز للاعتماد والإرسال</small><div style={{fontSize:23,fontWeight:800,marginTop:4}}>{approved+reviewed}</div></div>
+   <div style={card}><small>معتمد إداريًا</small><div style={{fontSize:23,fontWeight:800,marginTop:4}}>{approved}</div></div>
+   <div style={card}><small>تمت مراجعته</small><div style={{fontSize:23,fontWeight:800,marginTop:4}}>{reviewed}</div></div>
+   <div style={card}><small>صافي الرواتب الجاهزة</small><div style={{fontSize:20,fontWeight:800,marginTop:4,fontVariantNumeric:'tabular-nums'}}>{fmt(total(items.filter(isReady)))} <small>ر.س</small></div></div>
+  </div>
+  {blocked>0&&<p role="status" style={{padding:9,background:'#fff5dc',borderRadius:8,color:'#765925'}}>توجد {blocked} رواتب معتمدة تحتاج إعادة مراجعة أو معالجة الاستحقاقات قبل الإرسال.</p>}
+  <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'end',marginBottom:12}}>
+   <label style={{flex:'2 1 220px'}}>بحث بالموظف أو الرقم الوظيفي<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="بحث داخل السلة" aria-label="بحث داخل السلة"/></label>
+   <label style={{flex:'1 1 160px'}}>المدير المرسل<select value={manager} onChange={e=>setManager(e.target.value)}><option value="">جميع المدراء</option>{managerOptions.map(name=><option key={name} value={name}>{name}</option>)}</select></label>
+   <label style={{flex:'1 1 160px'}}>حالة الاعتماد<select value={status} onChange={e=>setStatus(e.target.value)}><option value="">جميع الحالات</option><option value="approved">معتمد إداريًا</option><option value="reviewed">تمت المراجعة</option><option value="blocked">يتطلب مراجعة</option></select></label>
+  </div>
+  {canApprove&&<div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',padding:10,border:'1px solid #dfd4b7',background:'#faf8f0',borderRadius:9,marginBottom:10}}>
+   <button type="button" disabled={saving||!ready.length||allSelected} onClick={()=>setSelection(selectAllReviewedPayroll(ready))}>تحديد الكل ({ready.length})</button>
+   <button type="button" disabled={saving||!selected.length} onClick={()=>setSelection([])}>إلغاء التحديد</button>
+   <button className="primary" type="button" disabled={saving||!selected.length} onClick={()=>onSend(selected.map(payrollSelectionKey))}>اعتماد وإرسال المحدد للمالية ({selected.length})</button>
+   <button className="primary" type="button" disabled={saving||!ready.length} onClick={()=>onSend(ready.map(payrollSelectionKey))}>اعتماد وإرسال الكل حسب الفلتر ({ready.length})</button>
+   {onShare&&<button type="button" disabled={saving||!ready.length} onClick={()=>onShare((selected.length?selected:ready).map(payrollSelectionKey))} style={{color:'#166b43',borderColor:'#86b69d'}}>مشاركة المسير عبر واتساب ({selected.length||ready.length})</button>}
+   <small role="status" style={{marginInlineStart:'auto',fontWeight:700}}>المحدد: {selected.length} · {fmt(total(selected))} ر.س</small>
+  </div>}
+  <div className="table-wrap" style={{maxHeight:560,overflow:'auto',border:'1px solid #d6ddd7',borderRadius:10}}>
+   <table style={{minWidth:1050,width:'100%',borderCollapse:'separate',borderSpacing:0}}>
+    <thead style={{position:'sticky',top:0,zIndex:1,background:'#e8efe9'}}><tr>
+     {canApprove&&<th><input type="checkbox" aria-label="تحديد جميع الرواتب الجاهزة الظاهرة" checked={allSelected} disabled={saving||!ready.length} onChange={e=>setSelection(e.target.checked?selectAllReviewedPayroll(ready):[])}/></th>}
+     <th>الموظف / الرقم الوظيفي</th><th>الشركة</th><th>المدير المرسل</th><th style={{textAlign:'end'}}>الصافي (ر.س)</th><th style={{textAlign:'end'}}>كاش</th><th style={{textAlign:'end'}}>تحويل</th><th>الحالة</th>{canApprove&&<th>الإجراء</th>}
+    </tr></thead>
+    <tbody>{visible.map(row=>{const employee=identity(row),state=stateOf(row),readyRow=isReady(row),key=payrollSelectionKey(row);return <tr key={row.id} style={selection.includes(key)?{background:'#f0f5e9'}:undefined}>
+     {canApprove&&<td><input type="checkbox" aria-label={'اختيار '+employee.name} disabled={saving||!readyRow} checked={selection.includes(key)} onChange={e=>setSelection(old=>togglePayrollSelection(old,row,e.target.checked))}/></td>}
+     <td><strong>{employee.name}</strong><small style={{display:'block',fontVariantNumeric:'tabular-nums',color:'#617367'}}>{employee.number||'—'}</small></td>
+     <td>{row.company}</td><td>{managerName(row)}</td>
+     <td style={{textAlign:'end',fontWeight:700,fontVariantNumeric:'tabular-nums'}}>{fmt(row.data.net)}</td><td style={{textAlign:'end',fontVariantNumeric:'tabular-nums'}}>{fmt(row.data.cash_amount)}</td><td style={{textAlign:'end',fontVariantNumeric:'tabular-nums'}}>{fmt(row.data.bank_amount)}</td>
+     <td><span style={{...badge,background:state==='approved'?'#e3f2e7':state==='reviewed'?'#f8edcf':'#fce4d9',color:state==='approved'?'#22623b':state==='reviewed'?'#82601a':'#a44925'}}>{state==='approved'?'معتمد · جاهز للإرسال':state==='reviewed'?'تمت المراجعة · جاهز للاعتماد':'يتطلب مراجعة'}</span></td>
+     {canApprove&&<td><div style={{display:'flex',gap:5,flexWrap:'wrap'}}><button type="button" className="primary" disabled={saving||!readyRow} onClick={()=>onSend([key])}>اعتماد وإرسال للمالية</button><button type="button" disabled={saving} onClick={()=>onReturn(row)}>إعادة للمراجعة</button></div></td>}
+    </tr>})}{!visible.length&&<tr><td colSpan={canApprove?9:7} style={{padding:24,textAlign:'center',color:'#637269'}}>لا توجد رواتب مطابقة ضمن السلة.</td></tr>}</tbody>
+   </table>
+  </div>
+  <small style={{display:'block',marginTop:8,color:'#637269'}}>المبالغ المعروضة هي صافي الرواتب الفعلي بالهللات. الإرسال لا يعني اعتماد الصرف أو الدفع.</small>
+ </div>;
+}
