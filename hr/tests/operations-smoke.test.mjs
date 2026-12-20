@@ -3867,7 +3867,7 @@ test('individual approval persists only verified attendance with the selected re
  assert.ok(validation.includes('attendancePatch=checkSuspensionForApproval(d,allAttendance,freshBatch.data.month,true)'));
  assert.ok(handoff.includes('attendancePatch=await validateFinanceHandoff(row,freshBatch,attendanceRecords)'));
  assert.ok(server.includes('await validateFinanceHandoff(row,freshBatch,allAttendance,shared)'));
- assert.ok(server.includes('const shared={paidIds:new Set(approvedPaidLeaves(allAttendance,body.month)'));
+ assert.ok(server.includes('const shared=reject||unstage?null:{paidIds:new Set(approvedPaidLeaves(allAttendance,body.month)'));
  assert.ok(handoff.includes('...d,...attendancePatch,individual_finance_approved_at:null,individual_finance_approved_by:null,individual_finance_approved_revision:null,individual_finance_sent_at'));
  assert.ok(handoff.includes('attendance_refreshed:'));
  assert.ok(!handoff.includes("action:'sync_deductions'"));
