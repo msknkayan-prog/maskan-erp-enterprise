@@ -17,6 +17,7 @@ export function managerPayrollHandoffAccess(member,permission){
 // An explicitly authorized projects approver can correct a submitted salary.
 // Having a projects role alone must not reopen that manager's submitted row.
 export function managerPayrollHandoffLocked(row,member,permission){
+ if(individualFinanceReserved(row)||row?.status==='paid'||row?.data?.paid_at)return true;
  if(!row?.data?.manager_projects_sent_at||!account(member?.email))return false;
  if(member.role==='admin'||member.role==='projects_director'&&permission(member,'payroll','approve')&&permission(member,'payroll_batches','approve'))return false;
  return member.role==='project_manager'||row.assigned_for_review===true||account(row.data.manager_projects_sent_by)===account(member.email);

@@ -7,7 +7,7 @@ import {missingPaidLeavePayrollRows,syncSuspensionPayroll} from './payroll-cycle
 import {payrollAttendanceFromRecords} from '../lib/payroll-month-bridges.mjs';
 import {isFullyPaidLeave,approvedPaidLeaves,eligibleForPayroll,effectiveSuspensionEmployee,suspensionPayrollInfo} from '../lib/paid-leave.mjs';
 import {managerPayrollScope,payrollManagerReviewStatus} from '../lib/manager-payroll-scope.mjs';
-import {managerPayrollHandoffLocked} from '../lib/manager-payroll-handoff.mjs';
+import {managerPayrollHandoffLocked,payrollReviewClosed,individualFinanceReserved} from '../lib/manager-payroll-handoff.mjs';
 // @ts-nocheck
 import {saveEmployeeDelegations} from './employee-delegations.mjs';
 import {employeeProjectCompanyMatches,allocationRequiredCompanies,sameEmployeeProjectAllocation} from '../lib/employee-project-company.mjs';
@@ -499,9 +499,11 @@ if(body.action==='monthly_inputs_list'||body.action==='monthly_inputs_save'){
  const emp=all.find(e=>e.module==='employees'&&e.id===r.data.employee_id);
  return !!emp&&!emp.data?._deleted&&!emp.data?._archived&&visible(u,emp,all);
  });
- if(body.action==='monthly_inputs_list')return json({batches:[...batches.values()].map(b=>{const scoped=rows.filter(r=>r.data.batch_id===b.id);const allIncluded=all.filter(r=>r.module==='payroll'&&r.data?.batch_id===b.id&&!r.data?.excluded&&!r.data?._deleted);return {id:b.id,code:b.code||b.id,revision:b.revision,company:b.company,month:b.data.month,status:b.status,reviewed:scoped.filter(r=>r.data.split_confirmed).length,total:scoped.length,can_submit:u.role==='administrative_assistant'&&perms['monthly_submit:approve']===true&&b.status==='draft'&&scoped.length>0&&scoped.length===allIncluded.length&&scoped.every(r=>r.data.split_confirmed)}}),fields:enabled.map(f=>({key:f[0],label:f[2],max:f[0]==='absence_days'?payrollMonthDays(requestedMonth):f[3]})),rows:rows.map(r=>({id:r.id,batch_id:r.data.batch_id,revision:r.revision,company:r.company,month:batches.get(r.data.batch_id).data.month,editable:['draft','manager_review'].includes(batches.get(r.data.batch_id).status)&&!handoffLocked(r),reviewed:!!r.data.split_confirmed,name:all.find(e=>e.module==='employees'&&e.id===r.data.employee_id)?.data?.name||r.data.employee_name||'',data:Object.fromEntries(enabled.map(f=>[f[0],Number(r.data[f[0]]||0)]))}))});
+ const reviewableRows=rows.filter(r=>!payrollReviewClosed(r,batches.get(r.data.batch_id)));
+ if(body.action==='monthly_inputs_list')return json({batches:[...batches.values()].map(b=>{const scoped=reviewableRows.filter(r=>r.data.batch_id===b.id);const allIncluded=all.filter(r=>r.module==='payroll'&&r.data?.batch_id===b.id&&!r.data?.excluded&&!r.data?._deleted);return {id:b.id,code:b.code||b.id,revision:b.revision,company:b.company,month:b.data.month,status:b.status,reviewed:scoped.filter(r=>r.data.split_confirmed).length,total:scoped.length,can_submit:u.role==='administrative_assistant'&&perms['monthly_submit:approve']===true&&b.status==='draft'&&scoped.length>0&&scoped.length===allIncluded.length&&scoped.every(r=>r.data.split_confirmed)}}),fields:enabled.map(f=>({key:f[0],label:f[2],max:f[0]==='absence_days'?payrollMonthDays(requestedMonth):f[3]})),rows:reviewableRows.map(r=>({id:r.id,batch_id:r.data.batch_id,revision:r.revision,company:r.company,month:batches.get(r.data.batch_id).data.month,editable:['draft','manager_review'].includes(batches.get(r.data.batch_id).status)&&!handoffLocked(r),reviewed:!!r.data.split_confirmed,name:all.find(e=>e.module==='employees'&&e.id===r.data.employee_id)?.data?.name||r.data.employee_name||'',data:Object.fromEntries(enabled.map(f=>[f[0],Number(r.data[f[0]]||0)]))}))});
  const row=rows.find(r=>r.id===body.id);
  if(!row||row.revision!==body.revision)throw Error('السجل غير متاح أو تغير؛ حدّث البيانات');
+ if(payrollReviewClosed(row,batches.get(row.data.batch_id)))throw Error('الراتب محال للمالية أو مغلق؛ أعده للمراجعة قبل التعديل');
  if(handoffLocked(row))throw Error('تم إرسال راتب الموظف لإدارة المشاريع؛ لا يمكن تعديله أو مراجعته');
  const input=body.data||{};
  if(!Object.keys(input).length||Object.keys(input).some(k=>!enabled.some(f=>f[0]===k)))throw Error('403');
@@ -1146,6 +1148,7 @@ if(body.action==='backfill_appointment_numbers'){
 }
 const mod=body.module;if(u.role==='project_manager'&&['scheduled_deductions','payroll','payroll_batches'].includes(mod)||restrictedDirectorPayroll(u)&&['payroll','payroll_batches'].includes(mod))throw Error('403');if(!(modules as any)[mod])throw Error('نافذة غير معروفة');const old=body.id?await db.prepare('SELECT * FROM records WHERE id=? AND module=?').bind(body.id,mod).first<any>():null;if(body.id&&!old)throw Error('السجل غير موجود');if(old&&!visible(u,parse(old),(await db.prepare('SELECT * FROM records').all()).results.map(parse)))throw Error('403');if(old&&old.revision!==body.revision)throw Error('تغير السجل؛ حدّث الصفحة');
 if(old&&JSON.parse(old.data)?._deleted)throw Error('هذا الطلب محذوف ولا يمكن تعديله أو إرساله للاعتماد');
+if(old&&mod==='payroll'&&(individualFinanceReserved(parse(old))||old.status==='paid'||JSON.parse(old.data)?.paid_at))throw Error('الراتب محال للمالية أو مصروف؛ لا يمكن تعديله من السجل العام');
 if(old&&mod==='payroll'&&JSON.parse(old.data)?.manager_projects_sent_at){
  const row=parse(old);
  const directory=(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse);
