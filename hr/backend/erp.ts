@@ -156,6 +156,12 @@ export async function syncWorkingCompanyDrafts(db:any,old:any,previous:any,data:
  return moved;
 }
 
+// Manager profile edits require the employee's current individual assignment, not project edit rights.
+const managerProfileFields=['name','job','department','nationality','phone','gender','home_phone','email','identity','iqama_expiry','health_insurance_expiry'];
+function canEditAssignedEmployeeProfile(u,employee,records){
+ if(!['project_manager','projects_director'].includes(u.role)||!permittedRead(u,'employees')||!permission(u,'manager_employee_profile','edit')||!permission(u,'employees','edit')||!employee||employee.data?._archived||employee.data?._deleted)return false;
+ return managerRegisterIncludes(u,employee,employeeManagerAssignment(employee,records));
+}
 export async function GET(req:Request){try{const u=await identity();const db=env.DB!;const query=new URL(req.url).searchParams;const mod=query.get('module');if(mod==='probation_letter'){
  if(!permittedWrite(u,'work_suspensions')||!permittedRead(u,'employees'))throw Error('403');
  const staff=(await db.prepare("SELECT id,module,company,data FROM records WHERE module IN ('employees','projects')").all()).results.map(parse);
@@ -215,7 +221,7 @@ const all=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMI
   const inRegister=visible({...u,role:'project_manager'},r,all,true);
   if(!inRegister&&r.id!==u.employee_id)return {id:r.id,module:r.module,company:r.company,in_manager_register:false,data:{name:r.data.name,code:r.data.code}};
   const assigned=mayAssignEmployee(u,r,all);
-  r={...r,in_manager_register:inRegister,can_assign_projects:assigned,can_edit_employee_profile:assigned&&permission(u,'manager_employee_profile','edit')};
+  r={...r,in_manager_register:inRegister,can_assign_projects:assigned,can_edit_employee_profile:inRegister&&canEditAssignedEmployeeProfile(u,r,all)};
  }
  if(u.role==='project_manager'&&['payroll','payroll_batches','leave','advances','resignations'].includes(r.module)){
   r={...r,assigned_for_review:visible(u,r,all,true,payrollScope)};
@@ -226,7 +232,7 @@ const all=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMI
  if(assignedPayrollOnly&&r.module==='payroll_batches')return {...r,data:{month:r.data.month,employee_count:payrollScope.count(r)}};
  if(assignedPayrollOnly&&r.module==='payroll')return r;
  if(r.module==='payroll_batches'&&!permittedRead(u,'payroll'))return {id:r.id,module:r.module,company:r.company,status:r.status,updated_at:r.updated_at,data:{month:r.data?.month}};
-if(!permission(u,'salary_data','view')){if(r.module==='employees'){const allowed=['name','code','_archived',...(assignedPayrollOnly&&r.assigned_payroll_visible?['basic','housing','transport','salary','bank_amount','cash_amount','payment_method']:[]),...(r.can_edit_employee_profile?['phone']:[]),...(r.can_assign_projects?['cost_allocations','delegated_manager_email']:[]),'job','department','project_id','manager','direct_manager_id','working_company','employment_status','nationality','gender','hire_date','contract_start','contract_expiry','iqama_expiry','health_insurance_expiry','sponsorship','sponsor_company'];return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.includes(k)))};}if(u.role==='hr'&&isRequestStageActor(u,'hr')&&['advances','repayments'].includes(r.module)&&permission(u,r.module,'view')){
+if(!permission(u,'salary_data','view')){if(r.module==='employees'){const allowed=['name','code','_archived',...(assignedPayrollOnly&&r.assigned_payroll_visible?['basic','housing','transport','salary','bank_amount','cash_amount','payment_method']:[]),...(r.can_edit_employee_profile?managerProfileFields:[]),...(r.can_assign_projects?['cost_allocations','delegated_manager_email']:[]),'job','department','project_id','manager','direct_manager_id','working_company','employment_status','nationality','gender','hire_date','contract_start','contract_expiry','iqama_expiry','health_insurance_expiry','sponsorship','sponsor_company'];return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.includes(k)))};}if(u.role==='hr'&&isRequestStageActor(u,'hr')&&['advances','repayments'].includes(r.module)&&permission(u,r.module,'view')){
  const allowed=r.module==='advances'?['employee_id','amount','date','installments','monthly_deduction','installment_amount','first_month','schedule_mode','notes','document_no','paid_at','remaining_installments','deferred_months']:['advance_id','amount','date','code','payroll_month','payroll_reference','method','notes','_opening_balance'];
  return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.includes(k)))};
 } if(r.module==='leave_dues'&&permittedWrite(u,'leave_dues')){
@@ -289,13 +295,14 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
    const employeeName=[current,historical].find(v=>typeof v==='string'&&v.trim());
    if(employeeName)r={...r,data:{...r.data,employee_name:employeeName}};
   }
-  // Read-only salary summary for supervisors actually assigned to this manager; no global salary grant.
-  if(r.module==='employees'&&['project_manager','projects_director'].includes(u.role)&&r.in_manager_register!==false&&raw?.module==='employees'&&!d._deleted&&!d._archived&&raw.id!==u.employee_id){
-   const assignment=employeeManagerAssignment(raw,all);
-   const job=normalizedJobTitle(d.job||d.job_title);
-   if(assignment.email&&assignment.email===String(u.email||'').trim().toLowerCase()&&assignment.source!=='project'&&scopeIncludes(u.companies,assignment.company,canonicalCompany)&&/(?:^|\s)(?:مشرف|مراقب)(?:\s|$)/u.test(job)){
+  // Only return salary amounts for individually assigned employees with an existing financial view grant.
+  if(r.module==='employees'&&raw?.module==='employees'&&!d._deleted&&!d._archived&&r.in_manager_register!==false){
+   const isManager=['project_manager','projects_director'].includes(u.role);
+   const assigned=managerRegisterIncludes(u,raw,employeeManagerAssignment(raw,all));
+   const assignedHr=assignedPayrollOnly&&r.assigned_payroll_visible===true&&permittedRead(u,'payroll');
+   if((isManager&&assigned&&permission(u,'salary_data','view'))||assignedHr){
     const summary=Object.fromEntries(['salary','basic','housing','transport','bank_amount','cash_amount'].filter(k=>d[k]!==null&&d[k]!==undefined&&d[k]!==''&&Number.isFinite(Number(d[k]))).map(k=>[k,Number(d[k])]));
-    r={...r,supervisor_finance_summary:summary};
+    r={...r,employee_finance_summary:summary};
    }
   }
   const project:any=rawById.get(employee?.data?.project_id||d.project_id||parent?.data?.project_id);
@@ -413,23 +420,23 @@ if(body.action==='save_manager_employee_profile'){
  if(!['project_manager','projects_director'].includes(u.role)||!permission(u,'manager_employee_profile','edit'))throw Error('403');
  const records=(await db.prepare("SELECT id,module,company,data,revision FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse);
  const employee=records.find((r:any)=>r.module==='employees'&&r.id===body.id);
- if(!employee||!mayAssignEmployee(u,employee,records))throw Error('403');
+ if(!canEditAssignedEmployeeProfile(u,employee,records))throw Error('403');
  if(employee.revision!==body.revision)throw Error('تغير سجل الموظف؛ أعد فتحه قبل التعديل');
- const values=body.changes,fields=['name','job','department','nationality','phone'];
+ const values=body.changes,fields=managerProfileFields;
  if(!values||typeof values!=='object'||Array.isArray(values)||Object.keys(values).some(k=>!fields.includes(k)))throw Error('حقول تعديل الموظف غير صالحة');
  const patch:Record<string,string>={};
  for(const [key,value] of Object.entries(values)){
   if(typeof value!=='string'||value.length>4000||key==='name'&&!value.trim())throw Error('راجع بيانات الموظف');
   if(key==='name'&&!permission(u,'employee_name','edit'))throw Error('403');
+   if(['iqama_expiry','health_insurance_expiry'].includes(key)&&value.trim()&&!/^\d{4}-\d{2}-\d{2}$/.test(value.trim()))throw Error('تاريخ غير صالح');
   if(value.trim()!==String(employee.data[key]||''))patch[key]=value.trim();
  }
  if(!Object.keys(patch).length)return json({ok:true});
- const result=await db.prepare(`WITH saved AS (
- UPDATE records SET data=(data::jsonb || ?::jsonb)::text,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='employees' AND revision=? RETURNING id
- ), logged AS (
- INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,id,'manager_employee_profile_update',?,? FROM saved
- ) SELECT id FROM saved`).bind(JSON.stringify(patch),now,mutation,employee.id,employee.revision,crypto.randomUUID(),u.email,now,JSON.stringify({fields:Object.keys(patch)})).first();
- if(!result)throw Error('تغير سجل الموظف؛ أعد فتحه قبل التعديل');
+ const assignment=employeeManagerAssignment(employee,records);
+ const project=assignment.project;
+ const statements=[db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='employees' AND revision=?"+(project?" AND EXISTS(SELECT 1 FROM records p WHERE p.id=? AND p.module='projects' AND p.revision=?)":"")).bind(JSON.stringify({...employee.data,...patch}),now,mutation,employee.id,employee.revision,...(project?[project.id,project.revision]:[])),db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,employee.id,'manager_employee_profile_update',now,JSON.stringify({fields:Object.keys(patch)}),employee.id,mutation)];
+ const result=await db.batch(statements);
+ if(!result[0]?.meta?.changes)throw Error('تغير سجل الموظف أو تخصيصه؛ أعد فتحه قبل التعديل');
  return json({ok:true});
 }
 if(body.action==='save_manager_assignment'){
@@ -1805,7 +1812,8 @@ if(mod==='employees'&&['archive_employee','restore_employee'].includes(body.acti
 }
 if(['payroll','payroll_batches'].includes(mod))throw Error('إنشاء وتعديل مسيرات الرواتب الشهرية يتم حصريًا من نافذة المسير الشهري');
 if(old&&mod==='repayments'&&JSON.parse(old.data||'{}')._payroll_batch_id)throw Error('سداد السلفة المرتبط بمسير مدفوع مقفل؛ أي تصحيح يتم بسجل تسوية مالي مستقل');
-if(!permittedWrite(u,mod)||!permission(u,mod,'edit'))throw Error('403');if(old&&old.status!=='draft'&&mod!=='employees'&&!(mod==='returns'&&u.role==='admin'&&old.status==='completed'))throw Error('التعديل متاح للمسودات فقط؛ ويجوز لمدير النظام تصحيح مباشرة مكتملة بسبب موثق');if(mod==='employees'&&old&&JSON.parse(old.data)._archived)throw Error('يجب استعادة الموظف من الأرشيف قبل تعديل بياناته');const previous=old?JSON.parse(old.data):null;
+if(mod==='employees'&&old&&['project_manager','projects_director'].includes(u.role)){const records=(await db.prepare("SELECT id,module,company,data,revision FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse);if(!canEditAssignedEmployeeProfile(u,parse(old),records))throw Error('403');}
+ if(!permittedWrite(u,mod)||!permission(u,mod,'edit'))throw Error('403');if(old&&old.status!=='draft'&&mod!=='employees'&&!(mod==='returns'&&u.role==='admin'&&old.status==='completed'))throw Error('التعديل متاح للمسودات فقط؛ ويجوز لمدير النظام تصحيح مباشرة مكتملة بسبب موثق');if(mod==='employees'&&old&&JSON.parse(old.data)._archived)throw Error('يجب استعادة الموظف من الأرشيف قبل تعديل بياناته');const previous=old?JSON.parse(old.data):null;
 if(!permission(u,mod,old?'edit':'create'))throw Error('403');
 // Restricted employee editors may update only explicitly administrative fields.
 if(mod==='employees'&&(!permission(u,'salary_data','view')||!permission(u,'cost_changes','edit'))){
