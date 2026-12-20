@@ -12,7 +12,8 @@ import {payrollSubmissionNotices} from '../lib/payroll-submission-notices.mjs';
 import {payrollManagerOverview} from '../lib/manager-approval-groups.mjs';
 import {payrollWorkspaceTabs,payrollActiveTab,filterPayrollRegister} from '../lib/payroll-workspace.mjs';
 import './payroll-workspace.css';
-import {PayrollPreviewDialog,PayrollSelectionBar} from './payroll-preview-review';
+import {PayrollPreviewDialog,PayrollGroupPreviewDialog,PayrollSelectionBar} from './payroll-preview-review';
+import {groupReviewCandidates,loadPayrollPreviewPool,reviewItemPayload} from '../lib/payroll-group-preview.mjs';
 import {selectedReviewedPayroll,payrollSelectionKey,managerProfileFieldEnabled,togglePayrollSelection,selectAllReviewedPayroll} from '../lib/manager-actions.mjs';
 import {assetWorkspaceTitle,assetWorkspaceTabs,isAssetWorkspaceModule} from '../lib/asset-workspace.mjs';
 import {DraftField,useCommentPrompt} from './draft-field';
@@ -1758,29 +1759,55 @@ async function loadPayrollPreview(queue){
  }catch(e){if(payrollPreviewGeneration.current===generation)setPayrollPreviewError(e.message);}
  finally{if(payrollPreviewGeneration.current===generation)setPayrollPreviewLoading(false);}
 }
+async function loadGroupPayrollPreview(queue){
+ const generation=++payrollPreviewGeneration.current;
+ setPayrollPreviewQueue(queue);setPayrollPreviewData({});setPayrollPreviewError('');setPayrollPreviewLoading(true);
+ try{
+  await loadPayrollPreviewPool(queue.items,item=>cyclePost({action:'review_preview_open',kind:queue.kind,...reviewItemPayload(item)}),(item,result)=>setPayrollPreviewData(old=>({...old,[item.row_id]:result})),()=>payrollPreviewGeneration.current===generation);
+ }finally{if(payrollPreviewGeneration.current===generation)setPayrollPreviewLoading(false);}
+}
 function openPayrollReview(items){
  if(saving||payrollPreviewLoading)return;
  const valid=reviewCandidates(items);
+ if(valid.length!==items.length)return notify('تغيّرت صلاحية أو حالة بعض الرواتب المحددة؛ حدّث المسير وأعد التحديد');
  const pending=valid.filter(row=>!reviewReady(row));
- const selected=pending.length?pending:valid;
- const kind=selected[0]&&reviewKindFor(selected[0]);
+ const kind=valid[0]&&reviewKindFor(valid[0]);
  if(!kind)return notify('لا توجد رواتب متاحة للمراجعة ضمن التخصيص والصلاحية');
- if(selected.some(row=>reviewKindFor(row)!==kind))return notify('اختر رواتب ضمن نفس صلاحية المراجعة');
- if(kind==='manager'&&!pending.length)return notify('تمت مراجعة الرواتب المحددة بالفعل؛ يمكنك إرسالها لإدارة المشاريع');
+ if(valid.some(row=>reviewKindFor(row)!==kind))return notify('اختر رواتب ضمن نفس صلاحية المراجعة');
+ if(kind==='manager'&&!pending.length&&valid.length===1)return notify('تمت مراجعة الراتب المحدد بالفعل؛ يمكنك إرساله لإدارة المشاريع');
  payrollPreviewChanged.current=false;
- const queue={kind,index:0,items:selected.map(row=>({row_id:row.id,batch_id:row.data.batch_id,revision:row.revision,batch_revision:cycleBatchFor(row).revision}))};
- loadPayrollPreview(queue);
+ const queue={kind,index:0,group:valid.length>1,items:valid.map(row=>{const identity=registerIdentity(row);return {row_id:row.id,batch_id:row.data.batch_id,revision:row.revision,batch_revision:cycleBatchFor(row).revision,employee_name:identity.name,employee_number:identity.number,company:companyDisplayName(row.data.working_company||row.company),already_reviewed:reviewReady(row)};})};
+ if(queue.group)loadGroupPayrollPreview(queue);else loadPayrollPreview(queue);
 }
+function updateReviewedSelection(item,revision){
+ const oldKey=payrollSelectionKey({id:item.row_id,data:{batch_id:item.batch_id},revision:item.revision}),newKey=payrollSelectionKey({id:item.row_id,data:{batch_id:item.batch_id},revision});
+ setPayrollReviewSelections(old=>Object.fromEntries(Object.entries(old).map(([scope,keys])=>[scope,keys.map(key=>key===oldKey?newKey:key)])));
+}
+async function confirmGroupPayrollPreview(ids){
+ const q=payrollPreviewQueue,entries=payrollPreviewData,selected=groupReviewCandidates(q,entries,ids);
+ if(saving||!selected)return;
+ setSaving(true);
+ try{
+  for(const item of selected){
+   try{
+    const confirmed=await cyclePost({action:q.kind==='manager'?'manager_review_employee':'review_preview_confirm',kind:q.kind,...reviewItemPayload(item),preview_receipt:entries[item.row_id].receipt,confirm_review:true,confirm:true});
+    payrollPreviewChanged.current=true;
+    updateReviewedSelection(item,confirmed.revision||item.revision+1);
+    setPayrollPreviewData(old=>({...old,[item.row_id]:{...old[item.row_id],confirmed:true}}));
+   }catch(e){setPayrollPreviewData(old=>({...old,[item.row_id]:{...old[item.row_id],error:e.message||'تعذر حفظ المراجعة'}}));}
+  }
+ }finally{setSaving(false);}
+}
+function groupPreviewEditRow(item){const row=cyclePayroll.find(r=>r.id===item?.row_id&&r.revision===item.revision);return row&&cycleEmployeeEditMode(row)?row:null;}
+async function editGroupPreviewRow(item){const row=groupPreviewEditRow(item);if(row&&await closePayrollPreview())cycleEditEmployee(row);}
 async function confirmPayrollPreview(){
  const q=payrollPreviewQueue,result=payrollPreviewData;
  if(!q||!result?.receipt||saving||payrollPreviewLoading)return;
  const item=q.items[q.index];setSaving(true);setPayrollPreviewError('');
  try{
-  const confirmed=await cyclePost({action:q.kind==='manager'?'manager_review_employee':'review_preview_confirm',kind:q.kind,...item,preview_receipt:result.receipt,confirm_review:true,confirm:true});
+  const confirmed=await cyclePost({action:q.kind==='manager'?'manager_review_employee':'review_preview_confirm',kind:q.kind,...reviewItemPayload(item),preview_receipt:result.receipt,confirm_review:true,confirm:true});
   payrollPreviewChanged.current=true;
-  // Update only the explicitly selected, just-confirmed revision, not other changed salaries.
-  const oldKey=payrollSelectionKey({id:item.row_id,data:{batch_id:item.batch_id},revision:item.revision}),newKey=payrollSelectionKey({id:item.row_id,data:{batch_id:item.batch_id},revision:confirmed.revision||item.revision+1});
-  setPayrollReviewSelections(old=>Object.fromEntries(Object.entries(old).map(([scope,keys])=>[scope,keys.map(key=>key===oldKey?newKey:key)])));
+  updateReviewedSelection(item,confirmed.revision||item.revision+1);
   if(q.index+1<q.items.length)await loadPayrollPreview({...q,index:q.index+1});
   else if(await closePayrollPreview()){notify('تمت مراجعة النسخة المعروضة؛ اضغط اعتماد المحدد لإضافته للسلة أو إرساله لإدارة المشاريع');}
  }catch(e){setPayrollPreviewError(e.message);}finally{setSaving(false);}
@@ -2860,7 +2887,7 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
   </div>
   <small>الحذف هنا استبعاد قابل للإرجاع قبل إرسال المسير، ولا يحذف ملف الموظف. بعد الإرسال تتوقف الإضافة والتعديل والاستبعاد لحين إعادة المسير إلى التجهيز من صاحب صلاحية الاعتماد.</small>
  </section></div>}
- {payrollPreviewQueue&&<PayrollPreviewDialog queue={payrollPreviewQueue} loading={payrollPreviewLoading} saving={saving} error={payrollPreviewError} preview={payrollPreviewData?.preview} onClose={()=>closePayrollPreview()} onSkip={skipPayrollPreview} onConfirm={confirmPayrollPreview} onRetry={()=>loadPayrollPreview(payrollPreviewQueue)} onRefresh={()=>closePayrollPreview(true)} onEdit={(()=>{const item=payrollPreviewQueue.items[payrollPreviewQueue.index],row=cyclePayroll.find(r=>r.id===item?.row_id&&r.revision===item.revision);return row&&cycleEmployeeEditMode(row)?()=>{closePayrollPreview();cycleEditEmployee(row)}:undefined;})()}/> }
+ {payrollPreviewQueue&&(payrollPreviewQueue.group?<PayrollGroupPreviewDialog queue={payrollPreviewQueue} entries={payrollPreviewData||{}} loading={payrollPreviewLoading} saving={saving} onConfirm={confirmGroupPayrollPreview} onClose={()=>closePayrollPreview()} onRefresh={()=>closePayrollPreview(true)} canEdit={item=>Boolean(groupPreviewEditRow(item))} onEdit={editGroupPreviewRow}/>:<PayrollPreviewDialog queue={payrollPreviewQueue} loading={payrollPreviewLoading} saving={saving} error={payrollPreviewError} preview={payrollPreviewData?.preview} onClose={()=>closePayrollPreview()} onSkip={skipPayrollPreview} onConfirm={confirmPayrollPreview} onRetry={()=>loadPayrollPreview(payrollPreviewQueue)} onRefresh={()=>closePayrollPreview(true)} onEdit={(()=>{const item=payrollPreviewQueue.items[payrollPreviewQueue.index],row=cyclePayroll.find(r=>r.id===item?.row_id&&r.revision===item.revision);return row&&cycleEmployeeEditMode(row)?()=>{closePayrollPreview();cycleEditEmployee(row)}:undefined;})()}/>)}
  {cycleEdit&&<div className="modal-backdrop" role="presentation"><section className="modal" role="dialog" aria-modal="true" aria-label="مراجعة بيانات الموظف داخل المسير" style={{width:'95vw',maxWidth:780,padding:22,maxHeight:'90vh',overflowY:'auto'}}>
  <h2>{cycleEdit.monthlyOnly?'المدخلات الشهرية للموظف: ':'تعديل بيانات الموظف داخل مسير الشهر: '}{cycleEdit.name}</h2>{cycleEdit.monthlyOnly&&<p>يمكنك تعديل المدخلات الشهرية الممنوحة لك. الأجر الأساسي وتوزيع الصرف ومراكز التكلفة معروضة للقراءة.</p>}{cycleEdit.data.needs_review&&<p className="review-warning" role="alert">تنبيه للمراجعة: {cycleEdit.data.review_reason||'هناك بيانات تحتاج للتحقق قبل الاعتماد'}</p>}<p>الشركة التي يعمل بها (شركة المسير): {companyDisplayName(cycleEdit.data.working_company||cycleEdit.company)} · شركة السجل/الكفالة: {companyDisplayName(cycleEdit.data.source_company||rows.find(r=>r.id===cycleEdit.data.employee_id)?.company||cycleEdit.company)} · الرقم الوظيفي: {cycleEdit.employee_number} · التعديلات خاصة بالمسير الحالي ولا تغيّر سجل الموظف الأساسي</p>
  {(()=>{const month=String(cycleEdit.data?.month||payrollMonth||'');

@@ -815,3 +815,28 @@ test('operational group toolbar starts preview at zero reviewed and stages only 
  for(const item of items){const row=h.db.record(item.row_id);assert.ok(handoff.projectsBasketApproved(row,h.db.record(item.batch_id)));assert.equal(row.data.net,4000);assert.equal(row.data.individual_finance_sent_at,undefined);assert.equal(row.data.paid_at,undefined);}
  assert.deepEqual(h.db.record('other-salary'),otherBefore);
 });
+
+test('group preview loads both actual server receipts before review, then separately stages selected salaries',async()=>{
+ const {records,items}=preparedBulk(generalActor,true);
+ for(const r of records.filter(r=>r.module==='payroll')){delete r.data.projects_preview_reviewed_at;r.data.split_confirmed=false;}
+ for(const r of records.filter(r=>r.module==='employees'))Object.assign(r.data,{bank_amount:2500,payment_method:'mixed'});
+ const {loadPayrollPreviewPool,groupReviewCandidates,reviewItemPayload}=await import('../lib/payroll-group-preview.mjs');
+ const h=harness(generalActor,records),before=h.db.records(),otherBefore=h.db.record('other-salary'),entries={};
+ const queue={kind:'projects',group:true,items};
+ await loadPayrollPreviewPool(items,async item=>{const opened=await h.request('review_preview_open',{...reviewItemPayload(item),kind:'projects'});assert.equal(opened.status,200,JSON.stringify(opened));return opened.body;},(item,result)=>entries[item.row_id]=result);
+ assert.equal(Object.keys(entries).length,2);
+ assert.ok(items.every(item=>entries[item.row_id].preview&&entries[item.row_id].receipt));
+ assert.deepEqual(h.db.records(),before);
+ const selected=groupReviewCandidates(queue,entries,items.map(item=>item.row_id));
+ assert.equal(selected.length,2);
+ const reviewed=[];
+ for(const item of selected){
+  const confirm=await h.request('review_preview_confirm',{...reviewItemPayload(item),kind:'projects',preview_receipt:entries[item.row_id].receipt,confirm_review:true,confirm:true});
+  assert.equal(confirm.status,200,JSON.stringify(confirm));
+  reviewed.push({...item,revision:confirm.body.revision});
+  const r=h.db.record(item.row_id);assert.equal(r.data.projects_basket_approved_at,undefined);assert.equal(r.data.individual_finance_sent_at,undefined);
+ }
+ const stage=await h.request('projects_stage_selected',{month,items:reviewed});assert.equal(stage.status,200,JSON.stringify(stage));assert.equal(stage.body.submitted,2);
+ for(const item of items){const r=h.db.record(item.row_id);assert.ok(handoff.projectsBasketApproved(r,h.db.record(item.batch_id)));assert.equal(r.data.individual_finance_sent_at,undefined);assert.equal(r.data.paid_at,undefined);}
+ assert.deepEqual(h.db.record('other-salary'),otherBefore);
+});

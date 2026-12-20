@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import ts from 'typescript';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {groupReviewCandidates,loadPayrollPreviewPool,reviewItemPayload} from '../lib/payroll-group-preview.mjs';
+function loadComponent(path){
+ const url=new URL(path,import.meta.url);
+ const code=ts.transpileModule(readFileSync(url,'utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const module={exports:{}};
+ new Function('require','module','exports',code)(createRequire(url),module,module.exports);
+ return module.exports;
+}
+const {PayrollGroupPreviewDialog}=loadComponent('../app/payroll-preview-review.tsx');
+const items=Array.from({length:4},(_,i)=>({row_id:'row'+i,batch_id:'batch',batch_revision:12,revision:3,employee_name:'موظف اختباري '+i,employee_number:'EMP'+i,company:'شركة الاختبار',already_reviewed:i===3}));
+const queue={group:true,kind:'projects',items};
+const result=item=>({preview:{employee_name:item.employee_name,employee_number:item.employee_number,company:item.company,employee:{basic:3000},salary:{basic:3000,housing:1000,transport:500,net:4500,cash_amount:4500,bank_amount:0}},receipt:{signature:item.row_id}});
+const entries=Object.fromEntries(items.map(item=>[item.row_id,result(item)]));
+const render=(props={})=>renderToStaticMarkup(React.createElement(PayrollGroupPreviewDialog,{queue,entries,loading:false,saving:false,onConfirm:()=>{},onClose:()=>{},onRefresh:()=>{},...props}));
+const reviewButton=html=>[...html.matchAll(/<button\b[^>]*>[^<]*<\/button>/g)].map(x=>x[0]).find(b=>b.includes('تمت مراجعة المحدد'));
+test('bulk dialog renders every selected employee at once including already reviewed, and enables explicit confirmation',()=>{
+ const html=render();
+ for(const item of items){assert.ok(html.includes(item.employee_name));assert.ok(html.includes(item.employee_number));}
+ assert.match(html,/معاينة جماعية لرواتب الموظفين \(4\)/);
+ assert.match(html,/تمت مراجعة المحدد \(3\)/);
+ assert.doesNotMatch(reviewButton(html),/disabled/);
+ assert.equal((html.match(/فتح بيانات الموظف/g)||[]).length,4);
+ assert.match(html,/عرض جميع التفاصيل/);
+ assert.doesNotMatch(html,/الموظف 1 من 4/);
+});
+test('all intended rows remain visible during load, incomplete and errored selection cannot confirm',()=>{
+ const html=render({entries:{row0:entries.row0,row1:{error:'تعذر التحقق'}},loading:true});
+ for(const item of items)assert.ok(html.includes(item.employee_number));
+ assert.match(reviewButton(html),/disabled/);
+ assert.match(html,/إغلاق وتحديث المسير/);
+ assert.match(render({saving:true}),/<button[^>]*disabled=.[^>]*>جارٍ حفظ المراجعات…<\/button>/);
+});
+test('confirmation selection requires exact authorized queue IDs and fresh receipts; reviewed rows are not reconfirmed',()=>{
+ assert.deepEqual(groupReviewCandidates(queue,entries,['row2','row0']),[items[2],items[0]]);
+ for(const selected of [[],['row0','row0'],['unknown'],['row0','row3']])assert.equal(groupReviewCandidates(queue,entries,selected),null);
+ assert.equal(groupReviewCandidates(queue,{...entries,row0:{...entries.row0,confirmed:true}},['row0']),null);
+ assert.equal(groupReviewCandidates(queue,{...entries,row0:{...entries.row0,error:'failed'}},['row0']),null);
+ assert.equal(groupReviewCandidates(queue,{...entries,row0:{preview:entries.row0.preview}},['row0']),null);
+ assert.deepEqual(reviewItemPayload(items[0]),{row_id:'row0',batch_id:'batch',revision:3,batch_revision:12});
+});
+test('bounded preview pool loads all selected rows individually, isolates errors and cancels stale updates',async()=>{
+ let active=0,max=0;const results={};
+ await loadPayrollPreviewPool(items,async item=>{active++;max=Math.max(max,active);try{await new Promise(r=>setTimeout(r,5));if(item.row_id==='row1')throw Error('failed');return result(item);}finally{active--;}},(item,data)=>results[item.row_id]=data,()=>true,2);
+ assert.equal(max,2);assert.equal(Object.keys(results).length,4);assert.equal(results.row1.error,'failed');
+ assert.equal(results.row2.receipt.signature,'row2');
+ let current=true,calls=0,updates=0;
+ await loadPayrollPreviewPool(items,async item=>{calls++;current=false;return result(item);},()=>updates++,()=>current,1);
+ assert.equal(calls,1);assert.equal(updates,0);
+});
