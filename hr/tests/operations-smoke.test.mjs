@@ -3826,7 +3826,7 @@ test('automatic calendar sync is isolated, covers stale days and net, and never 
  assert.equal(calendarPatch(febRow,feb).return_payable_days,29);
  assert.deepEqual(calendarBatches([batch,stale,netOnly,feb,febRow]),[batch,feb]);
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- const refresh=ui.slice(ui.indexOf('async function refresh(background=false,approvalOnly=false)'),ui.indexOf('const syncTimer='));
+ const refresh=ui.slice(ui.indexOf('async function refresh(background=false,approvalOnly=false,verification=null)'),ui.indexOf('const syncTimer='));
  assert.ok(refresh.includes("action:'sync_calendar'")&&!refresh.includes("action:'sync_deductions'"));
  const api=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
  const action=api.slice(api.indexOf("if(action==='sync_calendar')"),api.indexOf("if(action==='generate')"));
