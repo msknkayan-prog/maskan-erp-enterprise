@@ -888,3 +888,67 @@ test('project synchronization notices do not bypass real exceptions, stale assig
   assert.notEqual(result.status,200,JSON.stringify(result));assert.match(result.body.error,expected);assert.deepEqual(h.db.records(),before);
  }
 });
+
+async function combinedReceipts(h,items){
+ const opened=await Promise.all(items.map(item=>h.request('review_preview_open',{...item,kind:'projects'})));
+ opened.forEach(result=>assert.equal(result.status,200,JSON.stringify(result)));
+ return items.map((item,i)=>({...item,preview_receipt:opened[i].body.receipt}));
+}
+test('one explicit combined request approves all selected rows across companies; no sequential review or finance dispatch',async()=>{
+ const {records,items}=projectSyncFixture(),h=harness(generalActor,records),before=h.db.records();
+ const selected=await combinedReceipts(h,items);
+ assert.deepEqual(h.db.records(),before);
+ const transactions=h.db.transactions;
+ const result=await h.request('projects_review_stage_selected',{month,manager_key:baseActor.email,items:selected,confirm_review:true});
+ assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.body.submitted,2);
+ assert.equal(h.db.transactions-transactions,1);assert.equal(h.db.audit.length,2);
+ for(const item of items){
+  const row=h.db.record(item.row_id),old=before.find(r=>r.id===item.row_id);
+  assert.equal(row.revision,item.revision+1);
+  assert.equal(row.data.projects_preview_reviewed_revision,row.revision);
+  assert.equal(row.data.projects_basket_revision,row.revision);
+  assert.equal(handoff.projectsBasketApproved(row,h.db.record(item.batch_id)),true);
+  for(const k of ['net','cash_amount','bank_amount','salary','cost_allocations','project_id'])assert.deepEqual(row.data[k],old.data[k]);
+  assert.equal(row.data.individual_finance_sent_at,undefined);assert.equal(row.data.paid_at,undefined);
+ }
+ assert.deepEqual(h.db.record('other-salary'),before.find(r=>r.id==='other-salary'));
+ assert.ok(h.db.audit.every(r=>r.action==='payroll_projects_visual_review_stage'));
+});
+test('combined approval refuses an entire selected group if one receipt is stale or one salary has unresolved exception',async()=>{
+ for(const mutate of ['invalid receipt','pending inputs','wrong manager','revision']){
+  const {records,items}=projectSyncFixture(),second=records.find(r=>r.id===items[1].row_id);
+  if(mutate==='pending inputs')second.data.monthly_inputs_pending=true;
+  if(mutate==='wrong manager')second.data.manager_projects_sent_by='other@example.invalid';
+  const h=harness(generalActor,records),selected=await combinedReceipts(h,items);
+  if(mutate==='invalid receipt')selected[1].preview_receipt.signature='0'.repeat(64);
+  if(mutate==='revision')selected[1].revision--;
+  const before=h.db.records();
+  const result=await h.request('projects_review_stage_selected',{month,manager_key:baseActor.email,items:selected,confirm_review:true});
+  assert.equal(result.status,409,JSON.stringify(result));assert.deepEqual(h.db.records(),before);assert.equal(h.db.audit.length,0);
+  if(['invalid receipt','pending inputs'].includes(mutate))assert.equal(result.body.blocked[0].id,second.id);
+ }
+});
+test('combined endpoint denies restricted actors and missing explicit consent; exact selected rows only',async()=>{
+ const {records,items}=preparedBulk(generalActor,true),h=harness(generalActor,records);
+ const selected=await combinedReceipts(h,items);
+ await expectDenied(h,'projects_review_stage_selected',{month,items:selected},403);
+ await expectDenied(harness(generalDirector,records),'projects_review_stage_selected',{month,items:selected,confirm_review:true},403);
+ await expectDenied(harness(baseActor,records),'projects_review_stage_selected',{month,items:selected,confirm_review:true},403);
+ const result=await h.request('projects_review_stage_selected',{month,items:[selected[0]],confirm_review:true});
+ assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.body.submitted,1);
+ assert.deepEqual(h.db.record(items[1].row_id),records.find(r=>r.id===items[1].row_id));
+});
+test('the requested nine selected salaries are approved in a single backend transaction with nine distinct audit entries',async()=>{
+ const {records,items}=projectSyncFixture();
+ const template=records.find(r=>r.id===items[0].row_id),master=records.find(r=>r.id===template.data.employee_id);
+ for(let i=2;i<9;i++){
+  const emp={...clone(master),id:'bulk-employee-'+i},salary={...clone(template),id:'bulk-salary-'+i};
+  salary.data.employee_id=emp.id;records.push(emp,salary);items.push({batch_id:items[0].batch_id,batch_revision:items[0].batch_revision,row_id:salary.id,revision:salary.revision});
+ }
+ const h=harness(generalActor,records),selected=await combinedReceipts(h,items),before=h.db.transactions;
+ const response=await h.request('projects_review_stage_selected',{month,manager_key:baseActor.email,items:selected,confirm_review:true});
+ assert.equal(response.status,200,JSON.stringify(response));assert.equal(response.body.submitted,9);assert.equal(h.db.transactions-before,1);
+ assert.equal(h.db.audit.length,9);
+ assert.ok(items.every(item=>handoff.projectsBasketApproved(h.db.record(item.row_id),h.db.record(item.batch_id))));
+ assert.ok(items.every(item=>!h.db.record(item.row_id).data.individual_finance_sent_at));
+});
