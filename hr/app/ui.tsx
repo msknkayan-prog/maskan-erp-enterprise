@@ -1651,6 +1651,24 @@ async function cycleIndividualFinance(row,returning=false){
  try{await cyclePost({action:returning?'return_employee_finance':'send_employee_finance',batch_id:b.id,row_id:row.id,revision:row.revision,note});await refresh();notify(returning?'تمت إعادة راتب الموظف للمراجعة':'تم اعتماد راتب الموظف وإرساله منفردًا للمالية');}
  catch(e){notify(e.message)}finally{setSaving(false)}
 }
+function managerPayrollAction(row){
+ const b=cycleBatchFor(row),d=row.data||{};
+ if(d.manager_projects_sent_at)return <span className="payroll-status-chip" title="تم إغلاق مراجعة المدير لهذا الراتب">✓ أرسل لإدارة المشاريع</span>;
+ if(user?.role!=='project_manager'||row.assigned_for_review!==true||!permission(user,'salary_data','view')||!permission(user,'payroll','view')||!permission(user,'payroll_batches','view'))return null;
+ const state=managerPayrollHandoffState(row,b,user.email);
+ if(state==='closed')return <small>المراجعة مغلقة بعد الإرسال</small>;
+ if(d.monthly_inputs_pending)return <small>بانتظار مزامنة الاستحقاقات</small>;
+ return <>{state==='reviewed'?<span className="payroll-status-chip">✓ تمت مراجعة المدير</span>:<button type="button" disabled={saving} onClick={()=>managerPayrollConfirm(row,false)}>مراجعة راتب الموظف</button>}<button type="button" className="primary" disabled={saving||state!=='reviewed'} onClick={()=>managerPayrollConfirm(row,true)}>إرسال لإدارة المشاريع</button></>;
+}
+async function managerPayrollConfirm(row,sending){
+ const b=cycleBatchFor(row),d=row.data||{},state=managerPayrollHandoffState(row,b,user?.email);
+ if(saving||user?.role!=='project_manager'||row.assigned_for_review!==true||state!==(sending?'reviewed':'pending'))return;
+ const message=sending?'إرسال راتب '+registerIdentity(row).name+' إلى إدارة المشاريع؟ بعد الإرسال تُقفل مراجعة المدير لهذا الراتب.':'راجع راتب '+registerIdentity(row).name+' لشهر '+d.month+'\nالأساسي: '+money(d.basic)+'\nالإضافي: '+money(d.overtime)+'\nخصم الغياب: '+money(d.absence_deduction)+'\nصافي الراتب: '+money(d.net)+'\nالكاش: '+money(d.cash_amount)+' · التحويل: '+money(d.bank_amount)+'\nهل تؤكد مراجعة النسخة الحالية؟ لا يعد ذلك اعتماداً مالياً.';
+ if(!window.confirm(message))return;
+ setSaving(true);
+ try{await cyclePost({action:sending?'manager_submit_employee':'manager_review_employee',batch_id:b.id,row_id:row.id,revision:row.revision,confirm:true});await refresh();notify(sending?'تم إرسال راتب الموظف لإدارة المشاريع وإغلاق المراجعة':'تمت مراجعة راتب الموظف؛ يمكنك إرساله الآن');}
+ catch(e){notify(e.message)}finally{setSaving(false)}
+}
 function canRecordSalaryPayment(row){
  return !!user&&(['admin','finance'].includes(user.role)||isRequestFinanceActor(user))&&
   permission(user,'salary_data','view')&&permission(user,'payroll','pay')&&permission(user,'payroll_batches','pay')&&
@@ -1672,24 +1690,6 @@ async function recordSalaryPayment(row){
   if(result.paid_batch_id&&result.paid_row_id===row.id)setPayrollManageBatchId(result.paid_batch_id);
   notify('تم توثيق صرف راتب '+d.employee_name+' وأصبح سند الاستلام متاحًا');
  }catch(e){notify(e.message)}finally{setSaving(false)}
-}
-function managerPayrollAction(row){
- const b=cycleBatchFor(row),d=row.data||{};
- if(d.manager_projects_sent_at)return <span className="payroll-status-chip" title="تم إغلاق مراجعة المدير لهذا الراتب">✓ أرسل لإدارة المشاريع</span>;
- if(user?.role!=='project_manager'||row.assigned_for_review!==true||!permission(user,'salary_data','view')||!permission(user,'payroll','view')||!permission(user,'payroll_batches','view'))return null;
- const state=managerPayrollHandoffState(row,b,user.email);
- if(state==='closed')return <small>المراجعة مغلقة بعد الإرسال</small>;
- if(d.monthly_inputs_pending)return <small>بانتظار مزامنة الاستحقاقات</small>;
- return <>{state==='reviewed'?<span className="payroll-status-chip">✓ تمت مراجعة المدير</span>:<button type="button" disabled={saving} onClick={()=>managerPayrollConfirm(row,false)}>مراجعة راتب الموظف</button>}<button type="button" className="primary" disabled={saving||state!=='reviewed'} onClick={()=>managerPayrollConfirm(row,true)}>إرسال لإدارة المشاريع</button></>;
-}
-async function managerPayrollConfirm(row,sending){
- const b=cycleBatchFor(row),d=row.data||{},state=managerPayrollHandoffState(row,b,user?.email);
- if(saving||user?.role!=='project_manager'||row.assigned_for_review!==true||state!==(sending?'reviewed':'pending'))return;
- const message=sending?'إرسال راتب '+registerIdentity(row).name+' إلى إدارة المشاريع؟ بعد الإرسال تُقفل مراجعة المدير لهذا الراتب.':'راجع راتب '+registerIdentity(row).name+' لشهر '+d.month+'\nالأساسي: '+money(d.basic)+'\nالإضافي: '+money(d.overtime)+'\nخصم الغياب: '+money(d.absence_deduction)+'\nصافي الراتب: '+money(d.net)+'\nالكاش: '+money(d.cash_amount)+' · التحويل: '+money(d.bank_amount)+'\nهل تؤكد مراجعة النسخة الحالية؟ لا يعد ذلك اعتماداً مالياً.';
- if(!window.confirm(message))return;
- setSaving(true);
- try{await cyclePost({action:sending?'manager_submit_employee':'manager_review_employee',batch_id:b.id,row_id:row.id,revision:row.revision,confirm:true});await refresh();notify(sending?'تم إرسال راتب الموظف لإدارة المشاريع وإغلاق المراجعة':'تمت مراجعة راتب الموظف؛ يمكنك إرساله الآن');}
- catch(e){notify(e.message)}finally{setSaving(false)}
 }
 function individualFinanceAction(row){
  if(row.data.individual_payment&&row.data.paid_at&&cycleBatchFor(row)?.status==='paid')return <strong style={{color:'#236240'}}>✓ تم الصرف</strong>;
