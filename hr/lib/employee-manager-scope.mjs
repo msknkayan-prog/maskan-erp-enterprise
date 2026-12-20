@@ -80,3 +80,36 @@ export function isEmployeeAllocationEligible(employee,records=[],today=new Date(
   return false;
  });
 }
+
+
+// Read-only display projection for authorized employee register records. Never use for authorization.
+export function displayedEmployeeAssignment(employee,records){
+ const assignment=employeeManagerAssignment(employee,records);
+ return Object.prototype.hasOwnProperty.call(employee,'current_employee_manager_email')
+  ? {...assignment,email:account(employee.current_employee_manager_email),source:employee.current_employee_manager_source||assignment.source,directName:employee.current_employee_manager_name||assignment.directName}
+  : assignment;
+}
+export function effectiveEmployeeManagerDisplay(assignment,records,canonicalLabel=()=> ''){
+ if(!assignment.email)return assignment.source==='unresolved'&&assignment.directName?assignment.directName+' (غير مرتبط بحساب)':'غير مخصص';
+ const directory=records.find(r=>r.module==='project_managers'&&!r.data?._deleted&&!r.data?._archived&&canonicalCompany(r.company)===assignment.company&&account(r.data?.email)===assignment.email);
+ return canonicalLabel(assignment.email)||directory?.data?.name||(assignment.source==='project'?assignment.project?.data?.manager_name:assignment.source==='direct'?assignment.directName:'')||'اسم المدير يحتاج مراجعة';
+}
+
+// Ownership of a project is distinct from exclusive assignment of its employees.
+export function managerStaffOverview(records,managerEmail,company,today){
+ const target=account(managerEmail),work=canonicalCompany(company),groups=new Map(),seen=new Set();
+ if(!target)return {ownedCount:0,independentCount:0,employeeCount:0,groups:[]};
+ const owned=records.filter(p=>p.module==='projects'&&!p.data?._deleted&&!p.data?._archived&&canonicalCompany(p.company)===work&&account(p.data?.manager_email)===target);
+ for(const p of owned)groups.set(p.id,{id:p.id,name:p.data?.name||p.code||'مشروع غير مسمى',ownsProject:true,staff:[]});
+ for(const e of records){
+  if(e.in_manager_register===false||e.dashboard_active===false||seen.has(e.id)||!isEmployeeAllocationEligible(e,records,today))continue;
+  const a=displayedEmployeeAssignment(e,records);
+  if(a.email!==target||a.company!==work)continue;
+  seen.add(e.id);
+  const p=a.validProject?a.project:null,id=p?.id||'unlinked';
+  if(!groups.has(id))groups.set(id,{id,name:p?.data?.name||p?.code||'تخصيص مستقل — مشروع يحتاج مراجعة',ownsProject:false,staff:[]});
+  groups.get(id).staff.push(e);
+ }
+ return {ownedCount:owned.length,independentCount:[...groups.values()].filter(g=>!g.ownsProject&&g.id!=='unlinked').length,employeeCount:seen.size,groups:[...groups.values()]};
+}
+

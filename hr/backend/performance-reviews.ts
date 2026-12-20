@@ -1,14 +1,14 @@
 // @ts-nocheck
 import {env} from './runtime.ts';
 import {identity} from './erp.ts';
-import {canonicalCompany,permittedRead,permission,permissionChoices,saudiDate,visible} from './modules.mjs';
+import {canonicalCompany,permittedRead,permission,permissionChoices,saudiDate,visible,restrictedDirectorPayroll} from './modules.mjs';
 import {employeeManagerAssignment,managerRegisterIncludes,scopeIncludes} from '../lib/employee-manager-scope.mjs';
 import {currentPeriod,periodBounds,reviewRoles,validateForm,departmentForm,currentRubric,reviewState,reviewWorkflowRights} from '../lib/performance-review.mjs';
 
 import {departmentPermissionKey,reviewDepartment} from '../lib/department-review.mjs';
 
 function inDepartment(user,name){
- if(user.role!=='project_manager')return true;
+ if(!['project_manager','projects_director'].includes(user.role))return true;
  return permissionChoices(user.permissions)[departmentPermissionKey(reviewDepartment(name))]!==false;
 }
 const db=env.DB;
@@ -29,7 +29,7 @@ async function roster(u){
  return all.filter(r=>r.module==='employees').flatMap(r=>{
   const assignment=employeeManagerAssignment(r,all),company=assignment.company;
   const assigned=managerRegisterIncludes(u,r,assignment);
-  if(u.role==='project_manager'&&(!assigned||!inDepartment(u,r.data.department)))return [];
+  if(['project_manager','projects_director'].includes(u.role)&&(!inDepartment(u,r.data.department)||!assigned&&(u.role==='project_manager'||restrictedDirectorPayroll(u)||!permitted(u,'approve'))))return [];
   if(u.role!=='admin'&&!visible(u,{...r,company},all))return [];
   const d=r.data;
   const direct=all.find(x=>x.module==='project_managers'&&!x.data._deleted&&!x.data._archived&&canonicalCompany(x.company)===company&&assignment.email&&String(x.data.email||'').trim().toLowerCase()===assignment.email);
@@ -43,10 +43,12 @@ function scopeReview(u,row){
  return !row||u.role==='admin'||(scopeIncludes(u.companies,row.company,canonicalCompany)&&inDepartment(u,row.snapshot.department));
 }
 function rights(user,employeeId,assigned,review){
- return reviewWorkflowRights(user,employeeId,assigned,review,{
+ const result=reviewWorkflowRights(user,employeeId,assigned,review,{
   create:permitted(user,'create'),edit:permitted(user,'edit'),approve:permitted(user,'approve'),
   print:permitted(user,'print')&&permission(user,'employees','print')
  });
+ if(['project_manager','projects_director'].includes(user.role)&&!assigned)return {...result,edit:false,submit:false,projects:result.projects&&!restrictedDirectorPayroll(user)};
+ return result;
 }
 function publicRow(row){
  if(!row)return null;
@@ -61,8 +63,9 @@ export async function GET(req){
   const byEmployee=new Map(reviews.map(row=>[row.employee_id,row]));
   const employees=(await roster(u)).flatMap(({snapshot,active,assigned})=>{
    const review=byEmployee.get(snapshot.id);
+   if(u.role==='projects_director'&&!assigned&&review?.status!=='projects_review')return [];
    if(!scopeReview(u,review)||(!review&&(!active||snapshot.hire>bounds.end)))return [];
-   return [{employee:review?.snapshot||snapshot,review:publicRow(review)||null,rights:rights(u,snapshot.id,assigned,review)}];
+   return [{employee:review?.snapshot||snapshot,review:publicRow(review)||null,assignment_scope:assigned?'direct':'projects_review',rights:rights(u,snapshot.id,assigned,review)}];
   });
   return send({period,employees});
  })}catch(e){return handleError(e)}
@@ -77,6 +80,7 @@ export async function POST(req){
    const employee=(await roster(u)).find(e=>e.snapshot.id===id);
    if(!employee)fail(403,'الموظف خارج نطاق صلاحيتك.');
    const row=await db.prepare('SELECT * FROM performance_reviews WHERE employee_id=? AND period=? FOR UPDATE').bind(id,body.period).first();
+   if(u.role==='projects_director'&&!employee.assigned&&row?.status!=='projects_review')fail(403,'التقييم خارج نطاق تخصيصك واعتماد إدارة المشاريع.');
    if(!scopeReview(u,row))fail(403,'التقييم خارج نطاق صلاحيتك.');
    if(!row&&(!employee.active||employee.snapshot.hire>bounds.end))fail(400,'الموظف غير متاح لهذه الدورة.');
    if(body.revision!==(row?.revision||0))fail(409,'تغيّر التقييم لدى مستخدم آخر. حدّث القائمة وراجع آخر نسخة.');
