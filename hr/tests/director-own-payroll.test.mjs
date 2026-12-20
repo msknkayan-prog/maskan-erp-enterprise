@@ -45,3 +45,30 @@ test('server strips company-wide batch totals and disallows legacy/bulk salary m
  assert.ok(ui.includes('!restrictedDirectorPayroll(user)'));
 });
 
+
+test('all manager payroll accounts share the main workspace before the optional monthly inputs panel',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const main=ui.indexOf("{module==='payroll'&&<section className=\"panel\"");
+ const disclosure=ui.indexOf('&&<MonthlyInputsDisclosure',main);
+ assert.ok(main>0&&disclosure>main);
+ const top=ui.slice(main,disclosure);
+ for(const label of ['مركز مراجعة واعتماد مسيرات الرواتب','شهر المسير','حالة المسير','الموظفون في المسيرات','الصافي بعد الخصومات'])assert.ok(top.includes(label),label);
+ assert.ok(ui.includes("module==='payroll_batches'&&!permittedRead(user||{},'payroll')"));
+ assert.ok(ui.includes('if(scopedManagerPayroll)return false;'));
+ assert.ok(ui.includes('fullPayrollPreparation&&<button type="button" disabled={saving||!pendingReview}'));
+ assert.ok(ui.includes("generalProjectsPayrollApproval&&<button disabled={saving||!payrollBatchReady(b)}"));
+ assert.ok(ui.includes("managerBulkToolbar(visibleCyclePayroll)"));
+ assert.ok(ui.includes("managerPayrollAction(row)"));
+});
+test('project managers and individually scoped directors cannot view another manager employee even on shared projects',()=>{
+ for(const mod of [front,back]){
+  for(const role of ['project_manager','projects_director']){
+   const member={...director,role,permissions:{'assigned_employee_only:view':true,'payroll:approve':true,'payroll_batches:approve':true}};
+   assert.equal(mod.assignedPayrollScopeRequired(member),true);
+   assert.equal(mod.visible(member,row,all),true);
+   assert.equal(mod.visible(member,another,all),false);
+   assert.equal(mod.visible(member,b1,all),true);
+   assert.equal(mod.visible(member,b2,all),false);
+  }
+ }
+});
