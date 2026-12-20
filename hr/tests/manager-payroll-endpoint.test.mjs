@@ -273,14 +273,14 @@ test('real POST: compare-and-swap conflict or missing audit rolls back the whole
  }
 });
 
-test('real POST: a sent manager salary remains locked even when the same director can normally edit costs',async()=>{
+test('real POST: a sent manager salary and all legacy bulk actions are blocked for a director without general approval',async()=>{
  const actor={...baseActor,role:'projects_director',permissions:{...permissions,'cost_changes:edit':true,'payroll:edit':true}};
  for(const sentBy of [actor.email,'previous-manager@example.invalid']){
   const records=fixture(actor);Object.assign(records.find(row=>row.id==='salary').data,{manager_projects_sent_at:'2026-12-20T00:00:00Z',manager_projects_sent_by:sentBy,manager_projects_sent_revision:11});
   for(const action of ['update','exclude','restore']){
    const h=harness(actor,records);
    const denied=await expectDenied(h,action,{data:{bonus:999},reason:'اختبار منع التعديل'},403);
-   assert.match(denied.body.error,/تم إرسال راتب الموظف/);
+   assert.match(denied.body.error,/هذه العملية تتطلب صلاحية اعتماد إدارة المشاريع العامة/);
   }
  }
 });
@@ -313,7 +313,7 @@ test('real ERP monthly inputs: every assigned manager role sees and enforces the
  }
 });
 
-test('real ERP register mapping: handoff metadata marks only the current manager allocation and retains existing visibility',async()=>{
+test('real ERP register mapping: handoff metadata marks the current allocation and hides foreign payroll for manager-only directors',async()=>{
  for(const [label,original] of actors){
   const actor={...original,permissions:JSON.stringify({...original.permissions,'employees:view':true})},records=fixture(actor);
   records.find(row=>row.id==='other-salary').data.manager_email=actor.email;
@@ -321,7 +321,7 @@ test('real ERP register mapping: handoff metadata marks only the current manager
   const result=await compileBranch(registerSource+'\nreturn rows;',erpContext(actor,db));
   assert.equal(result.find(row=>row.id==='salary')?.assigned_for_review,true,label);
   const foreign=result.find(row=>row.id==='other-salary');
-  if(['project_manager','hr'].includes(actor.role))assert.equal(foreign,undefined,label);
+  if(['project_manager','hr'].includes(actor.role)||actor.role==='projects_director'&&original.permissions['payroll:approve']===false)assert.equal(foreign,undefined,label);
   else assert.equal(foreign?.assigned_for_review,false,label);
   assert.equal(db.writes.length,0,label);assert.equal(db.audit.length,0,label);
   assert.deepEqual(db.records(),records,label);
@@ -483,3 +483,4 @@ test('assigned-only HR can read and save administrative employee profile without
  await assert.rejects(invoke({id:'other-worker',revision:6,changes:{phone:'333'}}),/403/);
  await assert.rejects(invoke({id:'worker',revision:6,changes:{salary:'9999'}}),/حقول تعديل الموظف غير صالحة/);
 });
+
