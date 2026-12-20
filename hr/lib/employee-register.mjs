@@ -2,7 +2,7 @@ import {normalizedJobTitle} from './job-titles.mjs';
 import {unifiedProjectCode} from './project-groups.mjs';
 import {employeeProjectCompanyMatches} from './employee-project-company.mjs';
 import {employeeManagerAssignment} from './employee-manager-scope.mjs';
-import {linkedManagerEmployeeName} from './project-manager-roster.mjs';
+import {linkedManagerEmployeeName,canonicalManagerPersonnelName} from './project-manager-roster.mjs';
 import {annualLeave,leaveAccrualAsOf,leaveEntitlement,leaveBalanceCharge,nextContractExpiry,serviceDuration,companyDisplayName} from './modules.mjs';
 export const employeeRegisterFields = [
  ['working_company','الشركة التي يعمل بها'],['code','الرقم الوظيفي'],['name','اسم الموظف'],['sponsorship','حالة الكفالة'],['manager','مدير المشروع (المدير المباشر)'],['project_code','رمز المشروع'],['project_manager_name','مدير المشروع (المدير المباشر)'],
@@ -31,7 +31,7 @@ export function employeeLinkedProjects(employee,records){
 export const isInternalManagerAccount=value=>/@accounts\.maskan\.invalid$/i.test(String(value||'').trim());
 export function managerDisplayLabel(account,records=[],fallback='',company='',members=[]){
  const email=String(account||'').trim().toLowerCase();
- const label=v=>typeof v==='string'&&v.trim()&&!v.includes('@')?v.trim():'';
+ const label=v=>typeof v==='string'&&v.trim()&&!v.includes('@')?canonicalManagerPersonnelName(v,records):'';
  const live=r=>!r.data?._deleted&&!r.data?._archived;
  const member=members.find(m=>String(m.email||'').trim().toLowerCase()===email&&m.is_active!==false);
  const directory=records.filter(r=>r.module==='project_managers'&&live(r)&&email&&String(r.data?.email||'').trim().toLowerCase()===email);
@@ -57,11 +57,11 @@ export function employeeRegisterValue(row,key,rows,members=[]){
    if(isInternalManagerAccount(a.email))return managerDisplayLabel(a.email,rows,a.source==='delegated'?'':a.source==='project'?a.project?.data?.manager_name:a.directName,a.company,members);
    const directory=rows.find(item=>item.module==='project_managers'&&!item.data?._deleted&&!item.data?._archived&&String(item.data?.email||'').trim().toLowerCase()===a.email&&item.company===a.company);
    const managed=rows.find(item=>item.module==='projects'&&!item.data?._deleted&&!item.data?._archived&&String(item.data?.manager_email||'').trim().toLowerCase()===a.email&&item.company===a.company);
-   if(a.source==='delegated')return directory?.data?.name||managed?.data?.manager_name||a.email;
-   return directory?.data?.name||(a.source==='project'?a.project?.data?.manager_name:a.directName)||managed?.data?.manager_name||a.email;
+   if(a.source==='delegated')return canonicalManagerPersonnelName(directory?.data?.name||managed?.data?.manager_name||a.email,rows);
+   return canonicalManagerPersonnelName(directory?.data?.name||(a.source==='project'?a.project?.data?.manager_name:a.directName)||managed?.data?.manager_name||a.email,rows);
   }
-  if(a.directName)return a.directName;
-  if(key==='manager'&&!data._manager_assignment_excluded&&!data._direct_manager_manual&&!project?.data?.manager_email&&project?.data?.manager_name)return project.data.manager_name;
+  if(a.directName)return canonicalManagerPersonnelName(a.directName,rows);
+  if(key==='manager'&&!data._manager_assignment_excluded&&!data._direct_manager_manual&&!project?.data?.manager_email&&project?.data?.manager_name)return canonicalManagerPersonnelName(project.data.manager_name,rows);
  }
  if(key==='project_code'){
   const code=String(unifiedProjectCode(project)||data.project_number||data.project_code||data.extra_fields?.['رقم المشروع']||'').trim();
