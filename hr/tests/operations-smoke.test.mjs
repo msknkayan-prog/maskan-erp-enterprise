@@ -119,7 +119,7 @@ test('Magdi onboarding and project approval preserve the general manager role in
 test('all approved direct managers are selectable before login identities are created',()=>{
  const options=employeeDirectManagerOptions([],[],'مسكن الكيان');
  assert.equal(options.filter(option=>option.key.startsWith('roster:')).length,9);
- for(const name of ['م مجدي محجوب','أ. عثمان محمد أحمد','م محمد يوسف','امجد فؤاد محمد راجح']){
+ for(const name of ['م مجدي محجوب','عثمان محمد احمد نور محمد','م محمد يوسف','امجد فؤاد محمد راجح']){
   assert.ok(options.some(option=>normalizeManagerName(option.name)===normalizeManagerName(name)),name);
  }
  assert.ok(options.every(option=>!option.hasLogin));
@@ -2195,7 +2195,7 @@ test('project manager editor shows selected name and preserves registered accoun
 });
 test('nine approved project managers are selectable without duplicating Othman',async()=>{
  const {preferredProjectManagers,preferredManagerForName,suggestedProjectsForManager}=await import('../lib/project-manager-roster.mjs');
- assert.deepEqual(preferredProjectManagers.map(p=>p.name),['م محمداحمد','م الهادي الرحيمة','م محمد يوسف','أ مصعب عبد القيوم','م مجدي محجوب','أ. عثمان محمد أحمد','م محمد إسماعيل','محمد عبدالله يوسف رحمة الله','امجد فؤاد محمد راجح']);
+ assert.deepEqual(preferredProjectManagers.map(p=>p.name),['م محمداحمد','م الهادي الرحيمة','م محمد يوسف','أ مصعب عبد القيوم','م مجدي محجوب','عثمان محمد احمد نور محمد','م محمد إسماعيل','محمد عبدالله يوسف رحمة الله','امجد فؤاد محمد راجح']);
  assert.equal(preferredManagerForName('م محمد اسماعيل')?.id,'mohamed_ismail');
  assert.equal(preferredManagerForName('أ.عثمان محمداحمد')?.id,'othman');
  assert.equal(preferredManagerForName('م امجد فؤاد')?.id,'amjad_fouad');
@@ -4731,3 +4731,11 @@ test('approved suspension makes employee inactive without losing final-month pay
  assert.ok(ui.includes("e.key==='Escape'&&!e.defaultPrevented"));
  });
 
+
+test('Othman aliases collapse to the linked employee name without granting login',()=>{
+ const name='عثمان محمد احمد نور محمد';
+ const rows=[{id:'emp-40009',module:'employees',company:'مسكن الكيان',data:{name}},{module:'employees',company:'مسكن الكيان',data:{manager:'أ. عثمان محمد أحمد'}},{module:'projects',company:'مسكن الكيان',data:{manager_name:'أ.عثمان محمد نور'}}];
+ const options=employeeDirectManagerOptions(rows,[],'مسكن الكيان').filter(o=>o.name.includes('عثمان محمد'));
+ assert.equal(options.length,1);assert.equal(options[0].name,name);assert.equal(options[0].email,'');assert.equal(options[0].hasLogin,false);
+ rows[0].data.name=name+' الجديد';assert.equal(employeeDirectManagerOptions(rows,[],'مسكن الكيان').find(o=>o.key==='roster:othman').name,rows[0].data.name);
+});
