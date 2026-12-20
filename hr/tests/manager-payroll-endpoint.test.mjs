@@ -100,7 +100,14 @@ function database(records,{conflict='',auditFailure=false}={}){
    const results=[];
    for(const statement of statements){
     const {sql,args}=statement;
-    if(sql.startsWith('UPDATE records SET data=?,revision=revision+1')){
+    if(sql.startsWith('UPDATE records SET data=?,revision=revision+1')&&sql.includes("module='employees'")){
+     const [data,updated_at,mutation,id,revision,projectId,projectRevision]=args;
+     const row=stored.find(item=>item.id===id&&item.module==='employees');
+     const project=stored.find(item=>item.id===projectId&&item.module==='projects');
+     const allowed=!!row&&row.revision===revision&&(!projectId||project?.revision===projectRevision);
+     if(allowed){row.data=JSON.parse(data);row.revision++;row.updated_at=updated_at;row.mutation=mutation;writes.push({sql,args:clone(args),transactionDepth:db.transactionDepth});}
+     results.push({meta:{changes:allowed?1:0}});
+    }else if(sql.startsWith('UPDATE records SET data=?,revision=revision+1')){
      const handoffUpdate=/WHERE id=\? AND module='payroll' AND revision=\?/.test(sql);
      const employeeUpdate=/WHERE id=\? AND revision=\? AND module='payroll'/.test(sql);
      assert.ok(handoffUpdate||employeeUpdate,'Unknown payroll update guard');
@@ -287,7 +294,7 @@ const monthlySource=between(erpSource,"if(body.action==='monthly_inputs_list'||b
 const registerSource=between(erpSource,"const all=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMIT 10000')",'const rawById=new Map(all.map(');
 const compileBranch=(source,context)=>new Function(...Object.keys(context),stripTypeScriptTypes('async function run(){\n'+source+'\n}',{mode:'strip'})+'\nreturn run();')(...Object.values(context));
 const profileSource=between(erpSource,'const managerProfileFields=','export async function GET');
-const profileHelpers=new Function('permittedRead','permission','managerRegisterIncludes','employeeManagerAssignment',profileSource+'\nreturn {managerProfileFields,canEditAssignedEmployeeProfile};')(modules.permittedRead,modules.permission,employeeAssignment.managerRegisterIncludes,employeeAssignment.employeeManagerAssignment);
+const profileHelpers=new Function('permittedRead','permittedWrite','permission','managerRegisterIncludes','employeeManagerAssignment',profileSource+'\nreturn {managerProfileFields,canEditAssignedEmployeeProfile};')(modules.permittedRead,modules.permittedWrite,modules.permission,employeeAssignment.managerRegisterIncludes,employeeAssignment.employeeManagerAssignment);
 const erpContext=(u,db)=>({...dependencies,...employeeAssignment,...profileHelpers,u,db,mayAssignEmployee,payrollMonthDays,parse:row=>({...row,data:JSON.parse(row.data)}),json:value=>value,now:'2026-12-20T00:00:00Z',mutation:'test-mutation'});
 
 test('real ERP monthly inputs: every assigned manager role sees and enforces the post-send lock',async()=>{
@@ -461,4 +468,18 @@ test('real POST: existing authorized finance decisions retain their cost-permiss
  assert.match(approve.body.error,/أكد اعتماد الصرف/);
  const pay=await expectDenied(h,'pay_employee_finance',{confirm_payment:false},400);
  assert.match(pay.body.error,/أكد الصرف الفعلي/);
+});
+
+test('assigned-only HR can read and save administrative employee profile without financial changes or access to another manager profile',async()=>{
+ const actor={...baseActor,role:'hr',permissions:JSON.stringify({...permissions,assigned_payroll_only:true,'salary_data:view':false,'employees:edit':true,'employees:view':true})};
+ const records=fixture(actor);Object.assign(records.find(r=>r.id==='worker').data,{phone:'111',salary:4000,health_insurance_expiry:'2026-12-31'});
+ const source=between(erpSource,"if(body.action==='save_manager_employee_profile'){","if(body.action==='save_manager_assignment')");
+ const db=database(records),invoke=body=>compileBranch(source, {...erpContext(actor,db),body:{action:'save_manager_employee_profile',...body}});
+ const projected=await compileBranch(registerSource+'\nreturn rows;',erpContext(actor,db));
+ const own=projected.find(r=>r.id==='worker'),foreign=projected.find(r=>r.id==='other-worker');
+ assert.equal(own.can_edit_employee_profile,true);assert.equal(own.data.salary,4000);assert.equal(own.data.phone,'111');assert.equal(foreign.can_edit_employee_profile,false);
+ assert.deepEqual(await invoke({id:'worker',revision:5,changes:{phone:'222',health_insurance_expiry:'2027-01-01'}}),{ok:true});
+ assert.equal(db.record('worker').data.phone,'222');assert.equal(db.record('worker').data.health_insurance_expiry,'2027-01-01');assert.equal(db.record('worker').data.salary,4000);
+ await assert.rejects(invoke({id:'other-worker',revision:6,changes:{phone:'333'}}),/403/);
+ await assert.rejects(invoke({id:'worker',revision:6,changes:{salary:'9999'}}),/حقول تعديل الموظف غير صالحة/);
 });
