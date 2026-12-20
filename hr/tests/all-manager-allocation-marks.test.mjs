@@ -56,7 +56,7 @@ test('professional screen tables preserve the full payroll column set and indepe
  const css=readFileSync(new URL('../app/professional-workspace.css',import.meta.url),'utf8');
  const layout=readFileSync(new URL('../app/layout.tsx',import.meta.url),'utf8');
  assert.match(layout,/import '\.\/professional-workspace.css'/);
- const table=ui.slice(ui.indexOf('className="payroll-readable-grid"'),ui.indexOf('<tbody>{payrollManagedFilteredRows.map'));
+ const table=ui.slice(ui.indexOf('className="payroll-readable-grid"'),ui.indexOf('<tbody>{payrollManagedReviewRows.map'));
  const cols=[...table.matchAll(/<col className="[^"]+"(?: span=\{(\d+)\})?\/>/g)].reduce((n,m)=>n+Number(m[1]||1),0);
  assert.equal(cols,20);
  assert.equal((table.match(/<th>/g)||[]).length,20);
