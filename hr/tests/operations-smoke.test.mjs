@@ -3716,7 +3716,9 @@ test('individual salary handoff is revision bound, scoped, and never records pay
  const end=api.indexOf("if(action==='review_matching')",start);
  assert.ok(start>0&&end>start);
  const block=api.slice(start,end);
- for(const x of ['db.transaction','row.revision!==Number(body.revision)','d.batch_id!==freshBatch.id','checkSuspensionForApproval','assertScheduledDeduction','validatedProjectAllocation','individual_finance_revision:Number(row.revision)+1','isProjectsDirector(u)','isFinance(u)'])assert.ok(block.includes(x),x);
+ for(const x of ['db.transaction','row.revision!==Number(body.revision)','d.batch_id!==freshBatch.id','validateFinanceHandoff','individual_finance_revision:Number(row.revision)+1','isProjectsDirector(u)','isFinance(u)'])assert.ok(block.includes(x),x);
+ const shared=api.slice(api.indexOf('async function validateFinanceHandoff('),api.indexOf('export async function POST'));
+ for(const x of ['checkSuspensionForApproval','assertScheduledDeduction','validatedProjectAllocation','projectsFinanceReady'])assert.ok(shared.includes(x),x);
  assert.ok(!block.includes("module='repayments'"));
  assert.ok(!block.includes('paid_at:now'));
  const fn=new Function('row','return '+ui.match(/const cycleIndividualSent=row=>([^;]+);/)[1]);
@@ -3760,8 +3762,10 @@ test('payroll whole-riyal display preserves stored calculation precision',()=>{
 test('individual payroll review is available before confirmation without bypassing approval permissions',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const section=ui.slice(ui.indexOf('function individualFinanceAction(row)'),ui.indexOf('async function cycleTransition'));
- assert.ok(section.includes("permission(user,'payroll','approve')"));
- assert.ok(section.includes('!row.data.split_confirmed'));
+ assert.ok(section.includes('generalProjectsPayrollApproval'));
+ const authority=ui.split('\n').find(line=>line.startsWith('const generalProjectsPayrollApproval='));
+ assert.ok(authority.includes("permission(user,'payroll','approve')")&&authority.includes("permission(user,'payroll_batches','approve')")&&authority.includes('!restrictedDirectorPayroll(user)'));
+ assert.ok(section.includes('!projectsFinanceReady(row,cycleBatchFor(row))'));
  assert.ok(section.includes('onClick={()=>cycleEditEmployee(row)}'));
  assert.ok(section.includes('onClick={()=>cycleIndividualFinance(row)}'));
  assert.ok(section.includes('row.data.excluded'));
@@ -3968,7 +3972,8 @@ test('an explicitly linked handoff keeps its exact salary, sent revision and app
 
 test('employee statement and filtered printing are read-only and scoped before and after finance handoff',async()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- assert.equal(ui.split('{salaryPrintAction(row)}{individualFinanceAction(row)}').length-1,3);
+ assert.equal(ui.split('{salaryPrintAction(row)}{individualFinanceAction(row)}').length-1,4);
+ assert.ok(ui.includes('payrollManagedFinanceRows.map'));
  assert.ok(ui.includes('onClick={printManagedPayroll}'));
  const source=ui.slice(ui.indexOf('function canPrintPayroll()'),ui.indexOf('function salaryPrintAction('))+
    ui.slice(ui.indexOf('function printManagedPayroll()'),ui.indexOf('function cycleReceipt('));
