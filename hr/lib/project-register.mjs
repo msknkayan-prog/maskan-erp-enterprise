@@ -1,6 +1,8 @@
 import {unifiedProjectCode,projectWorkScopeLabel} from './project-groups.mjs';
 import {employeeRegisterValue,isInternalManagerAccount,managerDisplayLabel} from './employee-register.mjs';
 
+import {canonicalManagerPersonnelName} from './project-manager-roster.mjs';
+
 // Each project column has one distinct key; salary is derived from personnel,
 // not copied into the project record or confused with the numeric project code.
 export const projectRegisterFields=[
@@ -37,9 +39,9 @@ export function projectRegisterValue(project,key,records=[],members=[]){
   const account=members.find(m=>String(m.email||'').trim().toLowerCase()===String(data.manager_email||'').trim().toLowerCase());
   if(account)return managerDisplayLabel(data.manager_email,records,data.manager_name,project.company,members);
   if(isInternalManagerAccount(data.manager_email)||isInternalManagerAccount(data.manager_name))return managerDisplayLabel(data.manager_email||data.manager_name,records,data.manager_name,project.company,members);
-  if(String(data.manager_name||'').trim())return String(data.manager_name).trim();
+  if(String(data.manager_name||'').trim())return canonicalManagerPersonnelName(data.manager_name,records);
   const linked=records.filter(r=>r.module==='employees'&&r.data?.project_id===project.id&&!r.data?._deleted&&!r.data?._archived);
-  const unique=[...new Set(linked.map(r=>String(r.data?.manager||r.data?.direct_manager||'').trim()).filter(Boolean))];
+  const unique=[...new Set(linked.map(r=>canonicalManagerPersonnelName(r.data?.manager||r.data?.direct_manager,records)).filter(Boolean))];
   return unique.length===1?unique[0]:unique.length>1?'يحتاج تحديد مدير المشروع':'غير معيّن';
  }
  if(key==='active_employee_count')return projectActiveEmployees(project,records).length;
