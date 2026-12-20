@@ -4,7 +4,7 @@ export function groupReviewCandidates(queue,entries,ids){
  if(!queue?.group||!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length)return null;
  const byId=new Map(queue.items.map(item=>[item.row_id,item]));
  const selected=ids.map(id=>byId.get(id));
- return selected.every(item=>item&&!item.already_reviewed&&entries?.[item.row_id]?.preview&&entries[item.row_id].receipt&&!entries[item.row_id].error&&!entries[item.row_id].confirmed)?selected:null;
+ return selected.every(item=>item&&(queue.stage||!item.already_reviewed)&&entries?.[item.row_id]?.preview&&entries[item.row_id].receipt&&!entries[item.row_id].error&&!entries[item.row_id].confirmed)?selected:null;
 }
 export async function loadPayrollPreviewPool(items,fetchPreview,onResult,isCurrent=()=>true,concurrency=4){
  let next=0;
