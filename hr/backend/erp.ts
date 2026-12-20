@@ -158,8 +158,13 @@ export async function syncWorkingCompanyDrafts(db:any,old:any,previous:any,data:
 
 // Manager profile edits require the employee's current individual assignment, not project edit rights.
 const managerProfileFields=['name','job','department','nationality','phone','gender','home_phone','email','identity','iqama_expiry','health_insurance_expiry'];
+function assignedEmployeeProfileActor(u){
+ if(['project_manager','projects_director'].includes(u.role))return true;
+ if(u.role!=='hr'||!permittedWrite(u,'employees'))return false;
+ try{return (typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{}).assigned_payroll_only===true;}catch{return false;}
+}
 function canEditAssignedEmployeeProfile(u,employee,records){
- if(!['project_manager','projects_director'].includes(u.role)||!permittedRead(u,'employees')||!permission(u,'manager_employee_profile','edit')||!permission(u,'employees','edit')||!employee||employee.data?._archived||employee.data?._deleted)return false;
+ if(!assignedEmployeeProfileActor(u)||!permittedRead(u,'employees')||!permission(u,'manager_employee_profile','edit')||!permission(u,'employees','edit')||!employee||employee.data?._archived||employee.data?._deleted)return false;
  return managerRegisterIncludes(u,employee,employeeManagerAssignment(employee,records));
 }
 export async function GET(req:Request){try{const u=await identity();const db=env.DB!;const query=new URL(req.url).searchParams;const mod=query.get('module');if(mod==='probation_letter'){
@@ -216,7 +221,7 @@ if(mod==='integrity_report'){
 }
 if(mod==='members'){if(u.role!=='admin')throw Error('403');return json({rows:(await db.prepare(`SELECT m.*, (SELECT e.data::jsonb->>'name' FROM records e WHERE e.id=m.employee_id AND e.module='employees' AND coalesce(e.data::jsonb->>'_deleted','false') NOT IN ('true','1') AND coalesce(e.data::jsonb->>'_archived','false') NOT IN ('true','1')) AS employee_name, EXISTS(SELECT 1 FROM auth.users a WHERE lower(a.email)=lower(m.email)) AS auth_ready, EXISTS(SELECT 1 FROM auth.users a WHERE lower(a.email)=lower(m.email) AND a.email_confirmed_at IS NOT NULL) AS auth_confirmed FROM members m ORDER BY m.email`).all()).results});}
 const all=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMIT 10000').all()).results.map(parse);const assignedPayrollOnly=u.role==='hr'&&JSON.parse(u.permissions||'{}').assigned_payroll_only===true;const payrollScope=u.role==='project_manager'||assignedPayrollOnly?managerPayrollScope(u,all):null;const handoffScope=isAuthorizedProjectManagerAccount(u,magdiProjectManagerName)?(payrollScope||managerPayrollScope(u,all)):null;const dashboardDecisions=all.filter((r:any)=>['work_suspensions','terminations'].includes(r.module));const dashboardDate=saudiDate();const rows=all.filter((r:any)=>!r.data?._deleted&&(modules as any)[r.module]&&permittedRead(u,r.module)&&visible(u,r,all,false,payrollScope)).map((r:any)=>{
- if(r.module==='employees')r={...r,dashboard_active:isEmployeeAllocationEligible(r,dashboardDecisions,dashboardDate),...(assignedPayrollOnly?{assigned_payroll_visible:managerRegisterIncludes(u,r,employeeManagerAssignment(r,all))}:{})};
+ if(r.module==='employees')r={...r,dashboard_active:isEmployeeAllocationEligible(r,dashboardDecisions,dashboardDate),...(assignedPayrollOnly?{assigned_payroll_visible:managerRegisterIncludes(u,r,employeeManagerAssignment(r,all)),can_edit_employee_profile:canEditAssignedEmployeeProfile(u,r,all)}:{})};
  if(r.module==='employees'&&['project_manager','projects_director'].includes(u.role)){
   const inRegister=visible({...u,role:'project_manager'},r,all,true);
   if(!inRegister&&r.id!==u.employee_id)return {id:r.id,module:r.module,company:r.company,in_manager_register:false,data:{name:r.data.name,code:r.data.code}};
@@ -417,7 +422,7 @@ if(body.action==='merge_job_titles'){
  });
 }
 if(body.action==='save_manager_employee_profile'){
- if(!['project_manager','projects_director'].includes(u.role)||!permission(u,'manager_employee_profile','edit'))throw Error('403');
+ if(!assignedEmployeeProfileActor(u)||!permission(u,'manager_employee_profile','edit'))throw Error('403');
  const records=(await db.prepare("SELECT id,module,company,data,revision FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse);
  const employee=records.find((r:any)=>r.module==='employees'&&r.id===body.id);
  if(!canEditAssignedEmployeeProfile(u,employee,records))throw Error('403');
