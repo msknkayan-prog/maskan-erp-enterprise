@@ -178,7 +178,7 @@ const allocateEditedAdvanceTotal=(context,employeeId,month,totalCents,existing=[
 
 
 // The same financial, attendance, allocation and deduction checks protect both individual and selected bulk approvals.
-async function validateFinanceHandoff(row,freshBatch,attendanceRecords){
+async function validateFinanceHandoff(row,freshBatch,attendanceRecords,shared=null){
  const d=row.data;
     if(individualFinanceReserved(row))throw Error('سبق إحالة الراتب للمالية؛ أعده للمراجعة أولاً');
     if(!projectsFinanceReady(row,freshBatch))throw Error('أكمل مراجعة الراتب وتوزيعه المالي قبل الإرسال');
@@ -186,15 +186,15 @@ async function validateFinanceHandoff(row,freshBatch,attendanceRecords){
     const attendancePatch=checkSuspensionForApproval(d,allAttendance,freshBatch.data.month,true);
     const masterRow=await db.prepare("SELECT * FROM records WHERE id=? AND module='employees'").bind(d.employee_id).first();
     const master=masterRow?parse(masterRow):null;
-    const paidIds=new Set(approvedPaidLeaves(allAttendance,freshBatch.data.month).map(r=>r.data.employee_id));
+    const paidIds=shared?.paidIds??new Set(approvedPaidLeaves(allAttendance,freshBatch.data.month).map(r=>r.data.employee_id));
     if(!eligibleForPayroll(master,paidIds,allAttendance,freshBatch.data.month)||canonicalCompany(master.data.working_company||master.company)!==canonicalCompany(freshBatch.company))throw Error('راجع حالة الموظف وشركة العمل قبل الإرسال');
     if(canonicalCompany(d.cost_company||freshBatch.company)!==canonicalCompany(freshBatch.company))throw Error('راجع شركة تحميل الراتب');
     await validatedProjectAllocation(db,d.cost_allocations,d.cost_project_id||master.data.project_id,canonicalCompany(freshBatch.company),null,master.data);
-    const calculateScheduled=await scheduledDeductionContext(db);
+    const calculateScheduled=shared?.calculateScheduled??await scheduledDeductionContext(db);
     assertScheduledDeduction(calculateScheduled,d,freshBatch.data.month);
     const gross=Number(d.salary??(Number(d.basic||0)+Number(d.housing||0)+Number(d.transport||0)));
     const cap=Math.max(0,cents(gross)+cents(d.bonus)+cents(d.extra_allowance)+cents(d.overtime)-cents(d.absence_deduction)-cents(d.deductions)-cents(d.bank_amount));
-    const expected=autoAdvanceAllocations(await paidLoanContext(),d.employee_id,freshBatch.data.month,cap);
+    const expected=autoAdvanceAllocations(shared?.loans??await paidLoanContext(),d.employee_id,freshBatch.data.month,cap);
     const key=a=>JSON.stringify(a.map(x=>[String(x.advance_id),cents(x.amount)]));
     if(key(expected)!==key(Array.isArray(d.advance_allocations)?d.advance_allocations:[])||cents(d.advance_deduction)!==expected.reduce((n,x)=>n+cents(x.amount),0))throw Error('زامن أقساط السلف قبل اعتماد الراتب');
     const attendance=payrollAttendanceForSalary(allAttendance,d.employee_id,freshBatch.data.month,gross);
@@ -277,16 +277,19 @@ export async function POST(req){
    const allAttendance=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions')").all()).results.map(parse);
    const all=(await db.prepare("SELECT * FROM records WHERE module IN ('payroll','payroll_batches')").all()).results.map(parse);
    const byId=new Map(all.map(r=>[r.id,r])),stmts=[],companies=new Set(),staff=new Set();
+   const shared={paidIds:new Set(approvedPaidLeaves(allAttendance,body.month).map(r=>r.data.employee_id)),calculateScheduled:await scheduledDeductionContext(db),loans:await paidLoanContext()};
+   const employeeCounts=new Map();for(const r of all)if(r.module==='payroll'&&r.data.month===body.month&&!r.data.excluded&&!r.data._deleted&&!r.data._archived)employeeCounts.set(r.data.employee_id,(employeeCounts.get(r.data.employee_id)||0)+1);
    for(const item of selected){
     const freshBatch=byId.get(item.batch_id),raw=byId.get(item.row_id);
     if(!freshBatch||freshBatch.module!=='payroll_batches'||!allowed(u,freshBatch.company))return err('الشركة خارج نطاق صلاحياتك',403);
     if(!raw||raw.module!=='payroll'||raw.company!==freshBatch.company||raw.data.batch_id!==freshBatch.id||raw.data.month!==freshBatch.data.month||freshBatch.data.month!==body.month)return err('الراتب خارج المسير أو الشهر المحدد',409);
     if(freshBatch.revision!==item.batch_revision||raw.revision!==item.revision)return err('تغير المسير أو الراتب؛ حدّث الصفحة وأعد التحديد',409);
     if(payrollReviewClosed(raw,freshBatch))return err('الراتب معتمد أو محال للمالية أو مغلق؛ لم يتم اعتماد المجموعة',409);
-    if(staff.has(raw.data.employee_id)||all.filter(r=>r.module==='payroll'&&r.data.employee_id===raw.data.employee_id&&r.data.month===body.month&&!r.data.excluded&&!r.data._deleted&&!r.data._archived).length!==1)return err('لا يمكن إحالة راتب الموظف نفسه مرتين؛ راجع القيد المكرر',409);
+    if(body.manager_key!==undefined&&(!raw.data.manager_projects_sent_at||String(raw.data.manager_projects_sent_by||'').trim().toLowerCase()!==body.manager_key||!body.manager_key))return err('الراتب لا ينتمي لطلبات المدير المحدد',409);
+    if(staff.has(raw.data.employee_id)||employeeCounts.get(raw.data.employee_id)!==1)return err('لا يمكن إحالة راتب الموظف نفسه مرتين؛ راجع القيد المكرر',409);
     staff.add(raw.data.employee_id);
     const row=sentSuspensionView(raw,allAttendance),d=row.data;
-    const attendancePatch=await validateFinanceHandoff(row,freshBatch,allAttendance);
+    const attendancePatch=await validateFinanceHandoff(row,freshBatch,allAttendance,shared);
     const updated={...d,...attendancePatch,individual_finance_approved_at:null,individual_finance_approved_by:null,individual_finance_approved_revision:null,individual_finance_sent_at:now,individual_finance_sent_by:u.email,individual_finance_revision:row.revision+1,individual_finance_return_note:null};
     stmts.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll' AND revision=? AND EXISTS(SELECT 1 FROM records WHERE id=? AND module='payroll_batches' AND revision=? AND status=?)").bind(JSON.stringify(updated),now,mutation,row.id,row.revision,freshBatch.id,freshBatch.revision,freshBatch.status),db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,row.id,'payroll_employee_finance_send',now,JSON.stringify({batch_id:freshBatch.id,month:freshBatch.data.month,net:d.net,bulk_submission:mutation,bulk_count:selected.length,attendance_refreshed:Object.keys(attendancePatch).length>0}),row.id,mutation));
     companies.add(freshBatch.company);
