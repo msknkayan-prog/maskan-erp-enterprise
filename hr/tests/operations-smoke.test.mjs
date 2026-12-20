@@ -4011,7 +4011,7 @@ test('finance records an individual payment only against a confirmed, current ha
   cycleIndividualFinanceApproved:r=>Boolean(r.data.individual_finance_approved_at)&&r.data.individual_finance_approved_revision===r.revision,money:String,
   cycleIndividualOpen:()=>batch.status==='draft',cycleBatchFor:()=>batch,setSaving:()=>{},notify:()=>{},refresh:async()=>{},
   window:{prompt:()=>reference,confirm:s=>{prompts.push(s);return confirm}},
-  cyclePost:async body=>{requests.push(body);return {paid_batch_id:'P',paid_row_id:'E1'}},setPayrollManageBatchId:id=>opened.push(id)};
+  cyclePost:async body=>{requests.push(body);return {paid_batch_id:'P',paid_row_id:'E1'}},setPayrollManageBatchId:id=>opened.push(id),payrollManageCloseGeneration:{current:0}};
  const run=()=>new Function(...Object.keys(ctx),source+';return recordSalaryPayment')(...Object.values(ctx));
  for(const role of ['project_manager','projects_director','administrative_assistant','hr']){ctx.user={role};await run()(sent)}
  ctx.user={role:'finance',permissions:{'payroll:pay':false}};await run()(sent);
@@ -4022,6 +4022,8 @@ test('finance records an individual payment only against a confirmed, current ha
  reference=null;await run()(sent);reference='  example-1 ';confirm=false;await run()(sent);assert.equal(requests.length,0);
  confirm=true;await run()(sent);assert.match(prompts.at(-1),/3,377\.62/);assert.deepEqual(opened,['P']);
  assert.deepEqual(requests,[{action:'pay_employee_finance',batch_id:'B',batch_revision:4,row_id:'E1',revision:8,confirmed_net_cents:337762,confirm_payment:true,reference:'example-1'}]);
+ // Closing while the payment refresh is pending must never reopen the paid batch.
+ ctx.refresh=async()=>{ctx.payrollManageCloseGeneration.current++};await run()(sent);assert.deepEqual(opened,['P']);
  const backend=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
  const pay=backend.slice(backend.indexOf("if(['pay_employee_finance','approve_employee_finance'].includes(action))"),backend.indexOf('// Individual approval is a revision-bound handoff'));
  for(const guard of ['db.transaction','!isFinance(u)','body.confirm_payment!==true','selected.revision!==body.revision','source.revision!==body.batch_revision','Number(selected.data.individual_finance_revision)!==selected.revision','active.length!==1','checkSuspensionForApproval','validatedProjectAllocation','assertScheduledDeduction','paidLoanContext','cents(d.net)!==body.confirmed_net_cents','employee_count:items.length-1','individual_payment:true','payroll_employee_finance_pay','payroll_employee_finance_approve','!approving&&!approvedRow(selected)','results.some','FOR UPDATE'])assert.ok(pay.includes(guard),guard);
@@ -4692,4 +4694,20 @@ test('approved suspension makes employee inactive without losing final-month pay
  assert.equal(effectiveSuspensionEmployee(stopped,[released],'2027-01-11').status,'active');assert.equal(eligibleForPayroll(stopped,new Set(),[released],'2027-01'),true);
  assert.equal(eligibleForPayroll(e,new Set(),[{...d,data:{...d.data,start_date:'2027-04-04',last_work_day:'2027-04-03'}}],'2026-12'),true);
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('مستحقات الموظفين الموقوفين حتى آخر يوم عمل'));
+ });
+
+ test('payroll management close works during pending saving and consumes the deep link without reload',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const source=ui.slice(ui.indexOf('function closePayrollManagement(){'),ui.indexOf('async function cyclePost('));
+ const state={batch:'B',search:'One',add:'E',employeeSearch:'E',history:[],handled:{current:false},generation:{current:2}};
+ const ctx={URL,window:{location:{href:'https://maskan-hr-cloud.vercel.app/?payroll_batch=B&keep=1#x'},history:{state:{next:true},replaceState:(...args)=>state.history.push(args)}},payrollManageCloseGeneration:state.generation,payrollDeepLinkHandled:state.handled,setPayrollManageBatchId:v=>state.batch=v,setPayrollListedSearch:v=>state.search=v,setPayrollAddEmployeeId:v=>state.add=v,setPayrollEmployeeSearch:v=>state.employeeSearch=v};
+ const close=new Function(...Object.keys(ctx),source+';return closePayrollManagement')(...Object.values(ctx));
+ close();assert.equal(state.batch,null);assert.equal(state.generation.current,3);assert.equal(state.handled.current,true);
+ assert.equal(state.search,'');assert.equal(state.add,'');assert.equal(state.employeeSearch,'');
+ assert.deepEqual(state.history,[[{next:true},'','/?keep=1#x']]);
+ ctx.window.history.replaceState=()=>{throw Error('history unavailable')};assert.doesNotThrow(close);assert.equal(state.batch,null);
+ assert.match(ui,/<button type="button" autoFocus aria-label="إغلاق إدارة مسير الرواتب" onClick=\{closePayrollManagement\}>إغلاق<\/button>/);
+ assert.match(ui,/<button type="button" onClick=\{closePayrollManagement\}>إغلاق النافذة<\/button>/);
+ assert.ok(ui.includes("if(e.target===e.currentTarget)closePayrollManagement()"));
+ assert.ok(ui.includes("e.key==='Escape'&&!e.defaultPrevented"));
  });
