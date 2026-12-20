@@ -1,6 +1,6 @@
 // Isolated simulator: never requests location, writes attendance, or touches payroll.
-export const pilotBuildEnabled=(environment,branch,flag)=>environment==='preview' && branch==='feature/hr-attendance-pilot-20261220' && flag!=='0';
-export const pilotVisible=(user,enabled=false)=>enabled===true && user?.role==='admin' && user.is_active!==false;
+export const pilotBuildEnabled=(environment,branch,flag)=>flag!=='0' && (environment==='production' || environment==='preview' && ['feature/hr-attendance-pilot-20261220','release/hr-attendance-admin-window-20261220'].includes(branch));
+export const pilotVisible=(user,enabled=false)=>enabled===true && user?.role==='admin' && user.is_active!==false && String(user.email||'').trim().toLowerCase()==='mskn.kayan@gmail.com';
 const finite=Number.isFinite;
 const point=p=>p && finite(p.latitude)&&finite(p.longitude)&&Math.abs(p.latitude)<=90&&Math.abs(p.longitude)<=180;
 export function distanceMeters(a,b){
