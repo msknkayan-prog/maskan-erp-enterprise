@@ -1786,7 +1786,8 @@ test('project cost center displays staff project and payroll absence amount upda
  const backend=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
  const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  assert.match(ui,/<select disabled=\{!permission\(user,\'cost_changes\',\'edit\'\)\} aria-label="مركز تكلفة المشروع في المسير"/);
- assert.match(ui,/cost_project_id:row\.data\.cost_project_override/);
+ assert.match(ui,/cost_project_id:!permission\(user,'cost_changes','edit'\)\?\(row\.data\.cost_project_id/);
+ assert.match(ui,/:row\.data\.cost_project_override\?row\.data\.cost_project_id/);
  assert.match(ui,/salaryAbsenceDeduction\(cycleSalarySummary\(cycleEdit.data\)\.gross/);
  assert.match(backend,/const cost_project_id=String\(input\.cost_project_id/);
  assert.match(backend,/const absence_deduction=salaryAbsenceDeduction\(salary,absence_days,batch\.data\.month\)/);
