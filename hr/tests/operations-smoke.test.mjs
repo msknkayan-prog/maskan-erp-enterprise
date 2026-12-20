@@ -4590,7 +4590,7 @@ test('project manager uses the shared employee modal and only saves delegated pr
  assert.ok(!ui.includes('{edit?.profileOnly&&<div className="modal-backdrop">'));
  assert.ok(ui.includes("if(module==='employees'&&edit?.profileOnly){if(employeeReadOnly||!edit.can_edit_employee_profile)"));
  assert.ok(ui.includes('restrictedEmployeeForm&&!restrictedEmployeeEditable(f.key)'));
- assert.ok(ui.includes('disabled={restrictedEmployeeForm||module'));
+ assert.ok(ui.includes('disabled={restrictedEmployeeForm||directManagerReturnReview({...edit,module})||module'));
  assert.ok(ui.includes('readOnly={restrictedEmployeeForm}'));
  const fields=ui.slice(ui.indexOf('const managerProfileFields='),ui.indexOf('const managerEmployeeRole='));
  const guard=ui.slice(ui.indexOf('const restrictedEmployeeEditable='),ui.indexOf('function restrictedEmployeeValue'));
@@ -4635,4 +4635,35 @@ test('individually scoped projects director receives only currently assigned emp
   assert.equal(lib.permission(member,'payroll_batches','edit'),false);
   assert.equal(lib.permission(member,'monthly_submit','approve'),true);
  }
+});
+
+test('returned direct-manager requests require a saved revision-specific review and rejected leave is reopened explicitly',async()=>{
+ const {requestReturnToPrevious,requestStageView,canReviewReturnedRequest,markReturnedRequestReviewed,returnedReviewReady,canReopenRejectedLeave,reopenRejectedLeave}=await import('../lib/request-approval.mjs');
+ const manager={role:'projects_director',email:'manager@example.invalid',is_active:true,permissions:{'leave:view':true,'leave:edit':true}};
+ const other={...manager,email:'other@example.invalid'},admin={role:'admin',email:'admin@example.invalid'};
+ const data={employee_id:'employee',direct_manager:{email:manager.email,name:'Manager'},approval_tracking:{project_manager:{actor:manager.email}}};
+ const returned=requestReturnToPrevious('projects_director',data,admin,'correct dates','2026-12-20');
+ const row={id:'l',module:'leave',...returned,revision:5};
+ assert.equal(row.status,'project_manager');
+ assert.equal(canReviewReturnedRequest(manager,row,manager.email),true);
+ assert.equal(canReviewReturnedRequest(other,row,manager.email),false);
+ assert.equal(canReviewReturnedRequest({...manager,permissions:{'leave:edit':false}},row,manager.email),false);
+ assert.equal(returnedReviewReady(row,manager.email),false);
+ const updated={...row,revision:6,data:{...row.data,return_review:markReturnedRequestReviewed(row,manager,'2026-12-20')}};
+ assert.equal(returnedReviewReady(updated,manager.email),true);
+ assert.equal(returnedReviewReady({...updated,revision:7},manager.email),false);
+ assert.equal(returnedReviewReady(updated,other.email),false);
+ assert.equal(requestStageView(updated,'project_manager').label,'تمت المراجعة — بانتظار الإرسال');
+ const rejected={...row,status:'rejected',data:{...data,rejection_reason:'old rejection'}};
+ assert.equal(canReopenRejectedLeave(manager,rejected),false);
+ assert.equal(canReopenRejectedLeave(admin,rejected),true);
+ assert.equal(canReopenRejectedLeave(admin,{...rejected,data:{...data,return_record_id:'completed'}}),false);
+ const reopened=reopenRejectedLeave(rejected,admin,'review again','2026-12-20',{email:manager.email,name:'Manager'});
+ assert.equal(reopened.status,'project_manager');assert.equal(reopened.review.previous_rejection.reason,'old rejection');
+ assert.deepEqual(reopened.data.approval_tracking,{});assert.equal(reopened.data.rejection_reason,undefined);
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ assert.ok(ui.includes('حفظ مراجعة الطلب'));assert.ok(ui.includes('إرجاع للمدير المباشر للمراجعة'));assert.ok(ui.includes('إعادة إرسال'));
+ assert.ok(backend.includes("if(decision==='approve'&&directManagerReturnReview"));assert.ok(backend.includes('!canReviewReturnedRequest(u,returnedRecord,assignment?.email)'));
+ assert.ok(backend.includes('returned_request_reviewed'));assert.ok(backend.includes('markReturnedRequestReviewed(returnedRecord,u,now)'));
 });
