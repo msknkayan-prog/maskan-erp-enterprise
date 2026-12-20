@@ -489,3 +489,56 @@ test('assigned-only HR can read and save administrative employee profile without
 
 
 for(const [label,original] of actors){test('real manager employee status POST: '+label+' protects payroll and scope',async()=>{const actor={...original,permissions:{...original.permissions,'employees:view':true,'employees:edit':true,'employee_status:edit':true}},records=fixture(actor);Object.assign(records.find(r=>r.id==='worker').data,{salary:4000,basic:3000,employee_status:'active'});const source=between(erpSource,"if(body.action==='save_manager_employee_profile'){","if(body.action==='save_manager_assignment')");const db=database(records),invoke=(body,u=actor)=>compileBranch(source,{...erpContext(u,db),body:{action:'save_manager_employee_profile',...body}});await assert.rejects(invoke({id:'other-worker',revision:6,changes:{employment_status:'inactive'}}),/403/);await assert.rejects(invoke({id:'worker',revision:5,changes:{employment_status:'inactive'}},{...actor,permissions:{...actor.permissions,'employee_status:edit':false}}),/403/);assert.deepEqual(await invoke({id:'worker',revision:5,changes:{employment_status:'inactive'}}),{ok:true});const worker=db.record('worker');assert.equal(worker.status,'inactive');assert.equal(worker.data.employment_status,'inactive');assert.equal(worker.data.employee_status,'inactive');assert.equal(worker.data.salary,4000);assert.deepEqual(db.record('salary'),records.find(r=>r.id==='salary'));assert.equal(db.audit[0].details.payroll_amounts_unchanged,true);assert.deepEqual(await invoke({id:'worker',revision:6,changes:{employment_status:'active'}}),{ok:true});assert.equal(db.record('worker').status,'active');const stop={id:'stop',module:'work_suspensions',status:'approved',company,data:{employee_id:'worker',start_date:'2026-12-01'}};const lockedDb=database([...records,stop]);await assert.rejects(compileBranch(source,{...erpContext(actor,lockedDb),body:{action:'save_manager_employee_profile',id:'worker',revision:5,changes:{employment_status:'inactive'}}}),/إيقاف معتمد/);assert.equal(lockedDb.writes.length,0);});}
+
+// Bulk handoff uses the same endpoint, scopes and current-revision acknowledgements as individual handoff.
+function bulkFixture(actor=baseActor){
+ const member={...actor,companies:JSON.stringify([company,otherCompany]),projects:JSON.stringify(['project','second-project'])};
+ const records=fixture(member);
+ records.push({id:'second-batch',module:'payroll_batches',company:otherCompany,status:'draft',revision:4,data:{month,employee_count:1}},
+  {id:'second-project',module:'projects',company:otherCompany,status:'draft',revision:1,data:{name:'second',manager_email:member.email}},
+  {id:'second-worker',module:'employees',company:otherCompany,status:'active',revision:1,data:{name:'second',employment_status:'active',project_id:'second-project'}},
+  {...clone(records.find(r=>r.id==='salary')),id:'second-salary',company:otherCompany,revision:7,data:{...clone(records.find(r=>r.id==='salary').data),employee_id:'second-worker',batch_id:'second-batch',project_id:'second-project'}});
+ return {member,records};
+}
+async function reviewBulkRows(h){
+ assert.equal((await h.request()).status,200);
+ assert.equal((await h.request('manager_review_employee',{row_id:'second-salary',batch_id:'second-batch',revision:7})).status,200);
+ return [{row_id:'salary',batch_id:'batch',revision:12},{row_id:'second-salary',batch_id:'second-batch',revision:8}];
+}
+for(const [label,actor] of actors)test('manager bulk submits across companies only reviewed assigned snapshots: '+label,async()=>{
+ const {member,records}=bulkFixture(actor),h=harness(member,records),items=await reviewBulkRows(h),before=h.db.records();
+ const result=await h.request('manager_bulk_submit',{month,items});
+ assert.deepEqual(result,{status:200,body:{ok:true,status:'sent',submitted:2,companies:2}});
+ for(const item of items){const sent=h.db.record(item.row_id);assert.equal(sent.data.manager_projects_sent_revision,item.revision+1);assert.deepEqual(withoutHandoff(sent.data),withoutHandoff(before.find(r=>r.id===item.row_id).data));}
+ assert.deepEqual(h.db.record('other-salary'),before.find(r=>r.id==='other-salary'));
+ assert.equal(h.db.audit.filter(x=>x.action==='manager_submit_employee').length,2);
+ assert.ok(h.db.audit.filter(x=>x.action==='manager_submit_employee').every(x=>x.details.bulk_count===2&&x.details.bulk_submission));
+ await expectDenied(h,'manager_bulk_submit',{month,items},409);
+});
+test('manager bulk rejects unauthorized, stale, unreviewed, duplicate, cross-month and closed rows atomically',async()=>{
+ const {member,records}=bulkFixture(),h=harness(member,records),items=await reviewBulkRows(h);
+ await expectDenied(h,'manager_bulk_submit',{month,items:[items[0],{row_id:'other-salary',batch_id:'batch',revision:13}]},403);
+ await expectDenied(h,'manager_bulk_submit',{month,items:[items[0],{...items[1],revision:7}]},409);
+ await expectDenied(h,'manager_bulk_submit',{month,items:[items[0],items[0]]},400);
+ await expectDenied(h,'manager_bulk_submit',{month:'2026-11',items},409);
+ await expectDenied(h,'manager_bulk_submit',{month,items,confirm:false},403);
+ const updated=h.db.record('second-salary');delete updated.data.manager_payroll_review_at;h.db.replace(updated);
+ await expectDenied(h,'manager_bulk_submit',{month,items},400);
+ const closed=h.db.record('second-batch');closed.status='projects_review';h.db.replace(closed);
+ await expectDenied(h,'manager_bulk_submit',{month,items},400);
+});
+test('manager bulk rolls back all salary and audit writes on compare-and-swap or audit failure',async()=>{
+ const {member,records}=bulkFixture(),h=harness(member,records),items=await reviewBulkRows(h),reviewed=h.db.records();
+ for(const options of [{conflict:'batch revision'},{auditFailure:true}]){
+  const failure=harness(member,reviewed,options);
+  await expectDenied(failure,'manager_bulk_submit',{month,items},400);
+  assert.ok(failure.db.rollbacks>0);
+ }
+});
+test('bulk controls available in salary register and company management, without bulk finance approval',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.ok(ui.includes('إرسال جماعي للرواتب المراجعة'));
+ assert.ok(ui.includes('managerBulkToolbar(visibleCyclePayroll)'));
+ assert.ok(ui.includes('managerBulkToolbar(payrollManagedIncluded)'));
+ assert.ok(ui.includes("action:'manager_bulk_submit'"));
+});
