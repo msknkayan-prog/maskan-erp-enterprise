@@ -3,11 +3,13 @@
 import {useMemo,useState} from 'react';
 import {pilotVisible,simulateDay} from '../lib/attendance-pilot.mjs';
 import {simulateConnectivity} from '../lib/attendance-connectivity.mjs';
+import AttendanceEnrollment from './attendance-enrollment';
 const labels={inside:'داخل المشروع',outside:'خارج المشروع',unknown:'بيانات غير مؤكدة',entry:'دخول مؤكد',exit:'خروج مؤكد',confirmed_inside:'تأكيد وجود داخل الموقع',confirmed_outside:'تأكيد وجود خارج الموقع'};
 const colors={inside:'#16834c',outside:'#bb3434',unknown:'#a0a5ae'};
 const fmtTime=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Riyadh',hour:'2-digit',minute:'2-digit'}).format(new Date(t));
 const fmtDuration=ms=>{const m=Math.floor(ms/60000);return Math.floor(m/60)+' س '+m%60+' د'};
-export default function AttendancePilot({user,enabled=false}){
+export default function AttendancePilot({user,enabled=false,rows=[],company='',loading=false,today}){
+ const [view,setView]=useState('enrollment');
  const [radius,setRadius]=useState(100),[minutes,setMinutes]=useState(3),[scenario,setScenario]=useState('multiple'),[threshold,setThreshold]=useState(30);
  const result=useMemo(()=>simulateDay({radius,dwell:minutes*60000,scenario}),[radius,minutes,scenario]);
  const connectivity=useMemo(()=>simulateConnectivity({start:result.start,end:result.end,scenario,thresholdMinutes:threshold}),[result.start,result.end,scenario,threshold]);
@@ -15,7 +17,7 @@ export default function AttendancePilot({user,enabled=false}){
  const ticks=[0,2,4,6,9].map(h=>result.start+h*3600000);
  const x=t=>70+(t-result.start)/(result.end-result.start)*540;
  const y=k=>({inside:25,unknown:65,outside:105})[k];
- return <section className="panel" style={{padding:20,display:'grid',gap:16}} dir="rtl">
+ return <><nav dir="rtl" aria-label="تبويبات الحضور الذكي" style={{display:'flex',flexWrap:'wrap',gap:8,marginBottom:12}}><button type="button" className={view==='enrollment'?'primary':''} aria-current={view==='enrollment'?'page':undefined} onClick={()=>setView('enrollment')}>تهيئة وتفعيل الموظفين</button><button type="button" className={view==='simulation'?'primary':''} aria-current={view==='simulation'?'page':undefined} onClick={()=>setView('simulation')}>محاكاة الحضور والتنبيهات</button></nav>{view==='enrollment'?<AttendanceEnrollment user={user} enabled={enabled} rows={rows} company={company} loading={loading} today={today}/>:<section className="panel" style={{padding:20,display:'grid',gap:16}} dir="rtl">
   <div><h2>مختبر الحضور الجغرافي</h2><p style={{color:'#825322'}}>محاكاة تجريبية فقط · لا تتبع مواقع فعلية · لا تسجيل في الرواتب · محجوب عن مديري المشاريع</p></div>
   <div style={{display:'flex',gap:12,flexWrap:'wrap'}}>
    <label>نطاق المشروع (متر)<input type="number" min="25" max="1000" value={radius} onChange={e=>{const n=Number(e.target.value);if(n>=25&&n<=1000)setRadius(n)}}/></label>
@@ -42,5 +44,5 @@ export default function AttendancePilot({user,enabled=false}){
   <h3>سجل الحركات المؤكدة</h3>
   <div className="table-wrap"><table><thead><tr><th>الوقت</th><th>الحركة</th></tr></thead><tbody>{result.events.map((e,i)=><tr key={i}><td dir="ltr">{fmtTime(e.at)}</td><td>{labels[e.kind]}</td></tr>)}</tbody></table></div>
   <small>توقيت الرياض. فترات نقص الدقة والتأكيد والانقطاع غير محسوبة كغياب. لا تستخدم هذه المحاكاة لإثبات الحضور أو الأجر.</small>
- </section>;
+ </section>}</>;
 }
