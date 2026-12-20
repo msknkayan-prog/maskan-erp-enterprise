@@ -4,6 +4,7 @@ import {useMemo,useState} from 'react';
 import {pilotVisible,simulateDay} from '../lib/attendance-pilot.mjs';
 import {simulateConnectivity} from '../lib/attendance-connectivity.mjs';
 import AttendanceEnrollment from './attendance-enrollment';
+import AttendanceWhatsApp from './attendance-whatsapp';
 const labels={inside:'داخل المشروع',outside:'خارج المشروع',unknown:'بيانات غير مؤكدة',entry:'دخول مؤكد',exit:'خروج مؤكد',confirmed_inside:'تأكيد وجود داخل الموقع',confirmed_outside:'تأكيد وجود خارج الموقع'};
 const colors={inside:'#16834c',outside:'#bb3434',unknown:'#a0a5ae'};
 const fmtTime=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Riyadh',hour:'2-digit',minute:'2-digit'}).format(new Date(t));
@@ -41,6 +42,7 @@ export default function AttendancePilot({user,enabled=false,rows=[],company='',l
    {connectivity.alerts.length>0&&<div className="table-wrap"><table><thead><tr><th>الوقت</th><th>الإشعار</th><th>آخر اتصال مؤكد</th></tr></thead><tbody>{connectivity.alerts.map(a=><tr key={a.id+':'+a.kind}><td dir="ltr">{fmtTime(a.at)}</td><td>{a.kind==='missing'?'تأخر وصول البيانات':'استئناف وصول البيانات'}</td><td dir="ltr">{a.lastReceived===null?'غير متاح':fmtTime(a.lastReceived)}</td></tr>)}</tbody></table></div>}
    <small>انقطاع وصول البيانات لا يثبت انقطاع الإنترنت تحديداً؛ قد يكون التطبيق مغلقاً أو الهاتف مطفأً. التنبيهات محاكاة داخل هذه النافذة فقط.</small>
   </section>
+  <AttendanceWhatsApp user={user} enabled={enabled} attendance={result} connectivity={connectivity}/>
   <h3>سجل الحركات المؤكدة</h3>
   <div className="table-wrap"><table><thead><tr><th>الوقت</th><th>الحركة</th></tr></thead><tbody>{result.events.map((e,i)=><tr key={i}><td dir="ltr">{fmtTime(e.at)}</td><td>{labels[e.kind]}</td></tr>)}</tbody></table></div>
   <small>توقيت الرياض. فترات نقص الدقة والتأكيد والانقطاع غير محسوبة كغياب. لا تستخدم هذه المحاكاة لإثبات الحضور أو الأجر.</small>
