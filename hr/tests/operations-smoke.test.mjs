@@ -4469,7 +4469,7 @@ test('employee financial summary follows assignment and financial view permissio
  assert.deepEqual(run(user.email,d,{...user,role:'hr'},{...row,assigned_payroll_visible:true},true,false,true).employee_finance_summary,{salary:5000,basic:3000});
  assert.ok(ui.includes('البيانات المالية للموظف المخصص لك — عرض فقط'));
  assert.ok(ui.includes('employeeFinanceVisible&&employeeFinanceKeys.includes(key)'));
- assert.ok(ui.includes('managerEmployeeRole?openManagerProfile(edit):setEmployeeReadOnly(false)'));
+ assert.ok(ui.includes('managerEmployeeRole||edit.can_edit_employee_profile?openManagerProfile(edit):setEmployeeReadOnly(false)'));
 });
 
 
