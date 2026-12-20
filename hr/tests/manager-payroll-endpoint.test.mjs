@@ -840,3 +840,51 @@ test('group preview loads both actual server receipts before review, then separa
  for(const item of items){const r=h.db.record(item.row_id);assert.ok(handoff.projectsBasketApproved(r,h.db.record(item.batch_id)));assert.equal(r.data.individual_finance_sent_at,undefined);assert.equal(r.data.paid_at,undefined);}
  assert.deepEqual(h.db.record('other-salary'),otherBefore);
 });
+
+function projectSyncFixture(){
+ const {records,items}=preparedBulk(generalActor,true);
+ for(const item of items){
+  const row=records.find(r=>r.id===item.row_id),master=records.find(r=>r.id===row.data.employee_id);
+  Object.assign(master.data,{salary:3700,basic:2405,housing:925,transport:370,bank_amount:3700,payment_method:'bank'});
+  Object.assign(row.data,{project_id:master.data.project_id,salary:3700,basic:2405,housing:925,transport:370,net:3700,cash_amount:0,bank_amount:3700,split_confirmed:false,needs_review:true,review_reason:'تغير مشروع الموظف؛ يلزم إعادة المراجعة؛ تغير تخصيص مشاريع الموظف؛ يلزم إعادة المراجعة؛ تغير تخصيص مشاريع الموظف؛ يلزم إعادة المراجعة'});
+  delete row.data.projects_preview_reviewed_at;
+ }
+ records.find(r=>r.id===items[1].row_id).data.review_reason='تم ربط المشروع المركزي؛ يلزم إعادة المراجعة';
+ return {records,items};
+}
+test('project assignment synchronization notices matching the reported 3700 bank-only salary can be acknowledged together; amounts and allocations unchanged',async()=>{
+ const {records,items}=projectSyncFixture(),h=harness(generalActor,records),revised=[];
+ for(const item of items){
+  const before=h.db.record(item.row_id),open=await h.request('review_preview_open',{...item,kind:'projects'});
+  assert.equal(open.status,200,JSON.stringify(open));
+  assert.equal(open.body.preview.salary.net,3700);assert.deepEqual(h.db.record(item.row_id),before);
+  const reviewed=await h.request('review_preview_confirm',{...item,kind:'projects',confirm_review:true,preview_receipt:open.body.receipt});
+  assert.equal(reviewed.status,200,JSON.stringify(reviewed));
+  const row=h.db.record(item.row_id);assert.equal(row.data.needs_review,false);assert.equal(row.data.split_confirmed,true);
+  assert.ok(row.data.review_notice_resolved_at);
+  for(const k of ['salary','basic','housing','transport','net','cash_amount','bank_amount','project_id','cost_project_id','cost_allocations','review_reason'])assert.deepEqual(row.data[k],before.data[k]);
+  assert.equal(row.data.projects_basket_approved_at,undefined);assert.equal(row.data.individual_finance_sent_at,undefined);
+  revised.push({...item,revision:reviewed.body.revision});
+ }
+ const stage=await h.request('projects_stage_selected',{month,items:revised});
+ assert.equal(stage.status,200,JSON.stringify(stage));assert.equal(stage.body.submitted,2);
+ for(const item of items){const row=h.db.record(item.row_id);assert.equal(row.data.net,3700);assert.ok(handoff.projectsBasketApproved(row,h.db.record(item.batch_id)));assert.equal(row.data.individual_finance_sent_at,undefined);}
+ assert.deepEqual(h.db.record('other-salary'),records.find(r=>r.id==='other-salary'));
+});
+test('project synchronization notices do not bypass real exceptions, stale assignment, financial mismatch or pending inputs',async()=>{
+ for(const [mutate,expected] of [
+  [(row)=>row.data.review_reason+='؛ خصم غير موثق',/خصم غير موثق/],
+  [(row)=>row.data.project_id='old-project',/تخصيص مشروع الموظف/],
+  [(row,master)=>{row.data.employee_allocation_inherited=true;master.data.cost_allocations=[{project_id:master.data.project_id,percent:50},{project_id:'other-project',percent:50}]},/توزيع تكلفة الراتب/],
+  [(row)=>{row.data.bank_amount=3600;row.data.cash_amount=100},/توزيع الصرف مختلف/],
+  [(row)=>{row.data.net=3600;row.data.cash_amount=0;row.data.bank_amount=3600},/توزيع الصرف مختلف|صافي الراتب/],
+  [(row)=>row.data.monthly_inputs_pending=true,/مزامنة/],
+  [(row)=>row.data.basic=2305,/اختلاف الراتب/],
+ ]){
+  const {records,items}=projectSyncFixture(),item=items[0],row=records.find(r=>r.id===item.row_id),master=records.find(r=>r.id===row.data.employee_id);mutate(row,master);
+  const h=harness(generalActor,records),before=h.db.records(),open=await h.request('review_preview_open',{...item,kind:'projects'});
+  assert.equal(open.status,200,JSON.stringify(open));
+  const result=await h.request('review_preview_confirm',{...item,kind:'projects',confirm_review:true,preview_receipt:open.body.receipt});
+  assert.notEqual(result.status,200,JSON.stringify(result));assert.match(result.body.error,expected);assert.deepEqual(h.db.records(),before);
+ }
+});

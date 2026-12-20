@@ -205,7 +205,25 @@ async function validateFinanceHandoff(row,freshBatch,attendanceRecords,shared=nu
 }
 // Group approval may acknowledge only a fully matching, current financial snapshot.
  // It never fills a missing allocation, changes pay, or overrides a manual rejection.
-const groupSyncNotices=new Set(['تحديث تلقائي لقسط السلفة بعد توثيق صرفها','تجب مراجعة توزيع الراتب','مزامنة توزيع الكاش والتحويل من سجل الموظفين','تغير الراتب أو توزيع الصرف من سجل الموظفين','يلزم إعادة المراجعة','مزامنة آلية لخصم السلف والغياب بعد المباشرة','يلزم إعادة مراجعة توزيع الراتب','مطابقة الراتب مع سجل الموظف','مطابقة الراتب وتوزيع الصرف مع سجل الموظف','استكمال مركز التكلفة من سجل الموظف','نقل المسير لشركة العمل حسب سجل الموظف']);
+// These are generated synchronization markers, not unresolved financial exceptions.
+const projectSyncNotices=new Set(['تغير مشروع الموظف','تغير تخصيص مشاريع الموظف','تم ربط المشروع المركزي','نقل مسودة الراتب إلى شركة العمل الفعلية بناء على طلب المستخدم']);
+const groupSyncNotices=new Set([...projectSyncNotices,'استحقاق الأجر حتى آخر يوم عمل','يلزم المراجعة','تحديث تلقائي لقسط السلفة بعد توثيق صرفها','تجب مراجعة توزيع الراتب','مزامنة توزيع الكاش والتحويل من سجل الموظفين','تغير الراتب أو توزيع الصرف من سجل الموظفين','يلزم إعادة المراجعة','مزامنة آلية لخصم السلف والغياب بعد المباشرة','يلزم إعادة مراجعة توزيع الراتب','مطابقة الراتب مع سجل الموظف','مطابقة الراتب وتوزيع الصرف مع سجل الموظف','استكمال مركز التكلفة من سجل الموظف','نقل المسير لشركة العمل حسب سجل الموظف']);
+const payrollReviewNotices=d=>[...new Set(String(d.review_reason||'').split('؛').map(x=>x.trim()).filter(Boolean))];
+const knownSyncReview=(notices,allowEmpty=false)=>notices.length?notices.every(x=>groupSyncNotices.has(x)):allowEmpty;
+function assertCurrentSyncProject(d,md,notices){
+ if(!notices.some(n=>projectSyncNotices.has(n)))return;
+ if(!md.project_id||d.project_id!==md.project_id)throw Error('تخصيص مشروع الموظف في المسير غير مطابق للسجل؛ حدّث المشروع قبل المراجعة');
+ const parts=Array.isArray(d.cost_allocations)?d.cost_allocations:[];
+ const explicitManual=Boolean(d.cost_project_override)||(!d.employee_allocation_inherited&&(parts.length>1||parts.some(p=>String(p.project_id||'')!==String(d.cost_project_id||d.project_id)||cents(p.percent)!==10000)));
+ // Keep authorized manual allocations; the existing financial validation still checks
+ // their manager, company, percentages and existence. Inherited allocations must match.
+ if(!explicitManual){
+  const expected=Array.isArray(md.cost_allocations)&&md.cost_allocations.length?md.cost_allocations:[{project_id:md.project_id,percent:100}];
+  const actual=parts.length?parts:[{project_id:d.cost_project_id||d.project_id,percent:100}];
+  const key=ps=>ps.map(p=>[String(p.project_id||''),cents(p.percent)]).sort((a,b)=>a[0].localeCompare(b[0]));
+  if(String(d.cost_project_id||d.project_id)!==String(md.project_id)||JSON.stringify(key(expected))!==JSON.stringify(key(actual)))throw Error('توزيع تكلفة الراتب لا يطابق تخصيص الموظف الحالي؛ راجع مركز التكلفة والنسب قبل الاعتماد');
+ }
+}
 function groupReviewedSnapshot(row,batch,master,actor,now){
  const d=row.data;
  if(!master||master.data._deleted||master.data._archived)throw Error('سجل الموظف غير موجود');
@@ -214,9 +232,13 @@ function groupReviewedSnapshot(row,batch,master,actor,now){
  const md=master.data;
  if(['salary','basic','housing','transport'].some(k=>md[k]==null||d[k]==null||!Number.isFinite(Number(md[k]))||!Number.isFinite(Number(d[k]))||cents(md[k])!==cents(d[k])))throw Error('اختلاف الراتب عن سجل الموظف');
  if(cents(d.salary)!==cents(d.basic)+cents(d.housing)+cents(d.transport))throw Error('الراتب الأساسي والبدلات لا تطابق إجمالي الأجر');
- const notices=String(d.review_reason||'').split('؛').map(x=>x.trim()).filter(Boolean);
- const syncOnly=notices.length>0&&notices.every(x=>groupSyncNotices.has(x))||Boolean(d.manager_projects_sent_at)&&!notices.length;
- if(d.needs_review&&!syncOnly)throw Error('استثناء يحتاج مراجعة فردية');
+ const notices=payrollReviewNotices(d);
+ const syncOnly=knownSyncReview(notices,Boolean(d.manager_projects_sent_at));
+ if(d.needs_review&&!syncOnly){
+  const unknown=notices.filter(x=>!groupSyncNotices.has(x)).join('؛ ');
+  throw Error('استثناء يحتاج مراجعة فردية: '+(unknown||'سبب المراجعة غير محدد')+' — افتح تعديل البيانات أو أعد الراتب للمدير لتصحيحه، ثم أعد المعاينة');
+ }
+ if(syncOnly)assertCurrentSyncProject(d,md,notices);
  if(!['net','cash_amount','bank_amount'].every(k=>d[k]!=null&&Number.isFinite(Number(d[k]))&&Number(d[k])>=0))throw Error('بيانات الصرف غير مكتملة');
  const split=payrollPaymentDefaults(md,d.net);
  if(Number(d.suspension_unpaid_days||0)>0){split.bank_amount=Math.min(split.bank_amount,Number(d.net||0));split.cash_amount=rounded(Math.max(0,Number(d.net||0)-split.bank_amount));}
@@ -695,10 +717,10 @@ export async function POST(req){
     if(m&&canonicalCompany(m.data.working_company||m.company)!==company)reasons.push('شركة العمل مختلفة');
     if(m&&['salary','basic','housing','transport'].some(k=>!Number.isFinite(Number(m.data[k]))||cents(m.data[k])!==cents(d[k])))reasons.push('اختلاف الراتب عن السجل');
     // Only known synchronization notices can be resolved by the full matching checks below.
-    const syncNotices=new Set(['تحديث تلقائي لقسط السلفة بعد توثيق صرفها','تجب مراجعة توزيع الراتب','مزامنة توزيع الكاش والتحويل من سجل الموظفين','تغير الراتب أو توزيع الصرف من سجل الموظفين','يلزم إعادة المراجعة','مزامنة آلية لخصم السلف والغياب بعد المباشرة','يلزم إعادة مراجعة توزيع الراتب','مطابقة الراتب مع سجل الموظف','مطابقة الراتب وتوزيع الصرف مع سجل الموظف','استكمال مركز التكلفة من سجل الموظف','نقل المسير لشركة العمل حسب سجل الموظف']);
-    const notices=String(d.review_reason||'').split('؛').map(x=>x.trim()).filter(Boolean);
-    const syncOnly=notices.length>0&&notices.every(x=>syncNotices.has(x))||singleSubmittedReview&&!notices.length;
-    if(d.needs_review&&!d.exception_note&&!syncOnly)reasons.push('استثناء يحتاج مراجعة فردية');
+    const notices=payrollReviewNotices(d);
+    const syncOnly=knownSyncReview(notices,singleSubmittedReview);
+    if(d.needs_review&&!d.exception_note&&!syncOnly)reasons.push('استثناء يحتاج مراجعة فردية: '+(notices.filter(x=>!groupSyncNotices.has(x)).join('؛ ')||'سبب المراجعة غير محدد'));
+    if(m&&syncOnly)try{assertCurrentSyncProject(d,m.data,notices)}catch(error){reasons.push(error.message);}
     const gross=cents(d.salary),net=cents(d.net),addition=cents(d.bonus)+cents(d.extra_allowance)+cents(d.overtime),deduction=cents(d.absence_deduction)+cents(d.advance_deduction)+cents(d.deductions)+cents(d.scheduled_deduction);
     if(!['salary','net','bank_amount','cash_amount'].every(k=>Number.isFinite(Number(d[k]))&&Number(d[k])>=0)||gross!==cents(d.basic)+cents(d.housing)+cents(d.transport)||net!==gross+addition-deduction||net!==cents(d.bank_amount)+cents(d.cash_amount))reasons.push('عدم تطابق الحساب');
     if(m){const split=payrollPaymentDefaults(m.data,d.net);if(Number(d.suspension_unpaid_days||0)>0){split.bank_amount=Math.min(split.bank_amount,Number(d.net||0));split.cash_amount=rounded(Math.max(0,Number(d.net||0)-split.bank_amount));}if(cents(split.bank_amount)!==cents(d.bank_amount)||cents(split.cash_amount)!==cents(d.cash_amount))reasons.push('توزيع الصرف مختلف عن السجل');}

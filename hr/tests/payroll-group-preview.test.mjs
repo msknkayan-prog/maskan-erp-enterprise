@@ -54,3 +54,9 @@ test('bounded preview pool loads all selected rows individually, isolates errors
  await loadPayrollPreviewPool(items,async item=>{calls++;current=false;return result(item);},()=>updates++,()=>current,1);
  assert.equal(calls,1);assert.equal(updates,0);
 });
+test('failed employees have explicit reasons and a separate control for selecting only the ready rows',()=>{
+ const html=render({entries:{row0:entries.row0,row1:{...entries.row1,error:'تخصيص مشروع الموظف يحتاج تصحيحًا'},row2:entries.row2,row3:entries.row3}});
+ assert.match(html,/تحديد الجاهزين فقط \(2\)/);
+ assert.match(html,/تخصيص مشروع الموظف يحتاج تصحيحًا/);
+ assert.match(reviewButton(html),/disabled/);
+});
