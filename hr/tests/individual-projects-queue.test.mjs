@@ -56,7 +56,7 @@ test('workspace preserves separate review, finance and basket actions and expand
 test('every company and manager review table selects visible revision-bound rows and previews before approval',()=>{
  const ui=source('app/ui.tsx'),panel=source('app/manager-actions.tsx'),modal=source('app/payroll-preview-review.tsx'),api=source('backend/payroll-cycle.ts');
  assert.ok(ui.includes("reviewCheckRow(row,'register')"));assert.ok(ui.includes("reviewCheckRow(row,'managed|'+payrollManagedBatch.id)"));
- assert.ok(panel.includes('onPreviewSelection(selected.map(payrollSelectionKey))'));assert.ok(panel.includes('selectedReady.length!==selected.length'));
+ assert.ok(panel.includes('onPreviewSelection(selected.map(payrollSelectionKey))'));assert.ok(panel.includes('dispatchPayrollSelection(selected,isReviewed,saving,onPreviewSelection,approve)'));assert.ok(panel.includes("payrollSelectionIntent(selected,isReviewed,saving)==='disabled'"));assert.ok(!panel.includes('اعتماد جماعي للمراجعين'));
  assert.ok(ui.includes("action:'review_preview_open'"));assert.ok(ui.includes('preview_receipt:result.receipt'));
  for(const label of ['بيانات الموظف والتخصيص','مكونات الأجر مقارنة بسجل الموظف','الاستحقاقات والخصومات','توزيع الصرف','تمت المراجعة'])assert.ok(modal.includes(label));
  assert.ok(api.includes('checkPreviewReceipt(body.preview_receipt,ctx)'));assert.ok(api.includes('projectsPreviewReviewed(raw,freshBatch'));assert.ok(ui.includes('const basketIncludes=row=>approvedBasketIds.has(row.id)'));
