@@ -537,8 +537,13 @@ test('manager bulk rolls back all salary and audit writes on compare-and-swap or
 });
 test('bulk controls available in salary register and company management, without bulk finance approval',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- assert.ok(ui.includes('إرسال جماعي للرواتب المراجعة'));
+ const panel=readFileSync(new URL('../app/manager-actions.tsx',import.meta.url),'utf8');
+ assert.ok(panel.includes('إرسال جماعي للرواتب المراجعة'));
+ assert.ok(panel.includes('إرسال المحدد'));
+ assert.ok(ui.includes('selectedReviewedPayroll(managerBulkCandidates(items),selection)'));
  assert.ok(ui.includes('managerBulkToolbar(visibleCyclePayroll)'));
  assert.ok(ui.includes('managerBulkToolbar(payrollManagedIncluded)'));
  assert.ok(ui.includes("action:'manager_bulk_submit'"));
 });
+
+test('manager bulk submits only the selected reviewed employee and leaves other reviewed salaries intact',async()=>{const {member,records}=bulkFixture(),h=harness(member,records),items=await reviewBulkRows(h),before=h.db.records();const r=await h.request('manager_bulk_submit',{month,items:[items[1]]});assert.equal(r.status,200);assert.equal(r.body.submitted,1);assert.deepEqual(h.db.record('salary'),before.find(row=>row.id==='salary'));assert.equal(h.db.record('second-salary').data.manager_projects_sent_revision,9);assert.deepEqual(h.db.record('other-salary'),before.find(row=>row.id==='other-salary'));});
