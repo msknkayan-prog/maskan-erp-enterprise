@@ -4667,3 +4667,14 @@ test('returned direct-manager requests require a saved revision-specific review 
  assert.ok(backend.includes("if(decision==='approve'&&directManagerReturnReview"));assert.ok(backend.includes('!canReviewReturnedRequest(u,returnedRecord,assignment?.email)'));
  assert.ok(backend.includes('returned_request_reviewed'));assert.ok(backend.includes('markReturnedRequestReviewed(returnedRecord,u,now)'));
 });
+
+ test('returned manager review has explicit server-scoped controls and attachments',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ const files=readFileSync(new URL('../backend/files.ts',import.meta.url),'utf8');
+ assert.ok(ui.includes('الطلبات المعادة إليك للمراجعة'));
+ assert.ok(ui.includes('تعديل الطلب ومراجعته'));assert.ok(ui.includes('إعادة إرسال الطلب'));
+ assert.ok(ui.includes('disabled={saving||!ready||!requestCanApprove(r)}'));
+ assert.ok(backend.includes('can_review_returned_request:'));assert.ok(backend.includes('returned_review_ready:'));
+ assert.ok(files.includes('returnedAttachmentAccess'));assert.ok(files.includes('managerRegisterIncludes(u,employee,assignment)'));
+ });
