@@ -20,6 +20,7 @@ import {currentUser} from './runtime.ts';
 import {validatedProjectAllocation} from './project-allocation.mjs';
 import {modules,companies,canonicalCompany,normalize,workflow,canWrite,canRead,operationalModules,relationModules,visible,permission,saudiDate,permittedRead,permittedWrite,isRequestStageActor,isRequestFinanceActor,requestApprovalOwners,assignedPayrollScopeRequired,restrictedDirectorPayroll,assignedEmployeeScopeRequired} from './modules.mjs';
 import {isReturnEligibleLeave,employeeOnLeave} from '../lib/return-to-work.mjs';
+import {employeeStatusLockReason,managerEmployeeStatusPatch,manualEmployeeStatusPayrollReview} from '../lib/manager-employee-status.mjs';
 import {calculateScheduledAdvances,advanceCents} from '../lib/payroll-advance-schedule.mjs';
 import {returnPeriodAttendance,salaryAbsenceDeduction,payrollMonthDays} from '../lib/payroll-attendance.mjs';
 import {employeeDirectManagerOptions,managerOptionMatchesName,resolveDirectManagerChoice,normalizeManagerName,magdiGeneralManagerEmail,magdiProjectManagerName,isMagdiGeneralManagerAccount,isAuthorizedProjectManagerAccount,preferredManagerForName,managerAccountDisplayName} from './project-manager-roster.mjs';
@@ -157,9 +158,10 @@ export async function syncWorkingCompanyDrafts(db:any,old:any,previous:any,data:
 }
 
 // Manager profile edits require the employee's current individual assignment, not project edit rights.
-const managerProfileFields=['name','job','department','nationality','phone','gender','home_phone','email','identity','iqama_expiry','health_insurance_expiry'];
+const managerProfileFields=['name','job','department','nationality','phone','gender','home_phone','email','identity','iqama_expiry','health_insurance_expiry','employment_status'];
 function assignedEmployeeProfileActor(u){
  if(['project_manager','projects_director'].includes(u.role))return true;
+ if(u.role==='finance')return isAuthorizedProjectManagerAccount(u,magdiProjectManagerName)&&permittedWrite(u,'employees');
  if(u.role!=='hr'||!permittedWrite(u,'employees'))return false;
  try{return (typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{}).assigned_payroll_only===true;}catch{return false;}
 }
@@ -236,6 +238,11 @@ const sourceRows=(await db.prepare('SELECT * FROM records ORDER BY updated_at DE
   if(!inRegister&&r.id!==u.employee_id)return {id:r.id,module:r.module,company:r.company,in_manager_register:false,data:{name:r.data.name,code:r.data.code}};
   const assigned=mayAssignEmployee(u,r,all);
   r={...r,in_manager_register:inRegister,can_assign_projects:assigned,can_edit_employee_profile:inRegister&&canEditAssignedEmployeeProfile(u,r,all)};
+ }
+ if(r.module==='employees'&&assignedEmployeeProfileActor(u)){
+  const canEdit=canEditAssignedEmployeeProfile(u,r,all);
+  const reason=canEdit?employeeStatusLockReason(r,all,dashboardDate):'';
+  r={...r,can_edit_employee_profile:canEdit,can_edit_employee_status:canEdit&&permission(u,'employee_status','edit')&&!reason,employee_status_lock_reason:reason};
  }
  if(u.role==='project_manager'&&['payroll','payroll_batches','leave','advances','resignations'].includes(r.module)){
   r={...r,assigned_for_review:visible(u,r,all,true,payrollScope)};
@@ -324,7 +331,7 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
   // Employee-related records follow the effective direct assignment, not project ownership.
   if(r.module==='employees'&&r.in_manager_register===false)return r;
   if(employee?.module==='employees'){
-   if(r.module==='payroll'){const month=String(d.month||'');if(!payrollPaidIdsByMonth.has(month))payrollPaidIdsByMonth.set(month,new Set(approvedPaidLeaves(all,month).map(x=>x.data.employee_id)));r={...r,payroll_employee_eligible:eligibleForPayroll(employee,payrollPaidIdsByMonth.get(month),suspensionRows,month),payroll_suspension_due:suspensionPayrollInfo(employee,suspensionRows,month).due};}
+   if(r.module==='payroll'){const month=String(d.month||'');if(!payrollPaidIdsByMonth.has(month))payrollPaidIdsByMonth.set(month,new Set(approvedPaidLeaves(all,month).map(x=>x.data.employee_id)));r={...r,payroll_employee_eligible:eligibleForPayroll(employee,payrollPaidIdsByMonth.get(month),suspensionRows,month),payroll_suspension_due:suspensionPayrollInfo(employee,suspensionRows,month).due,payroll_status_review_pending:manualEmployeeStatusPayrollReview(employee,suspensionRows,month)};}
    const assignment=employeeManagerAssignment(employee,all);
    const name=effectiveEmployeeManagerDisplay(assignment,all,managerLabel);
    const registerProjection=r.module==='employees'&&u.role!=='employee'&&(u.role==='admin'||scopeIncludes(u.companies,assignment.company,canonicalCompany))?{current_employee_manager_email:assignment.email,current_employee_manager_source:assignment.source}:{};
@@ -338,7 +345,7 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
  });
  const hasDelegation=u.role!=='admin'&&u.userId&&Boolean(await db.prepare("SELECT 1 FROM gm_delegations WHERE deputy_id=?::uuid AND revoked_at IS NULL AND ends_on>=?::date LIMIT 1").bind(u.userId,saudiDate()).first());
 const jobClassification=permittedRead(u,'employees')?await db.prepare("SELECT data,revision FROM records WHERE id='global-job-classification-v1' AND module='job_classification_settings'").first():null;
-return json({jobClassification:jobClassification?{...JSON.parse(jobClassification.data),revision:jobClassification.revision}:{rules:[],revision:0},user:{has_gm_delegation:!!hasDelegation,name:u.username||u.displayName,email:u.email,role:u.role,employee_id:u.employee_id,companies:u.companies,projects:u.projects,permissions:u.permissions},rows:currentRows,companies});}catch(e:any){return json({error:e.message==='401'?'يرجى تسجيل الدخول':e.message==='403'?'الحساب غير مخوّل':'تعذر قراءة البيانات'},['401','403'].includes(e.message)?Number(e.message):500);}}
+return json({jobClassification:jobClassification?{...JSON.parse(jobClassification.data),revision:jobClassification.revision}:{rules:[],revision:0},user:{employee_profile_restricted:assignedEmployeeProfileActor(u),has_gm_delegation:!!hasDelegation,name:u.username||u.displayName,email:u.email,role:u.role,employee_id:u.employee_id,companies:u.companies,projects:u.projects,permissions:u.permissions},rows:currentRows,companies});}catch(e:any){return json({error:e.message==='401'?'يرجى تسجيل الدخول':e.message==='403'?'الحساب غير مخوّل':'تعذر قراءة البيانات'},['401','403'].includes(e.message)?Number(e.message):500);}}
 
 async function pendingManagerUpdates(db:any,employees:any[],now:string,mutation:string){
  const byId=new Map(employees.map(e=>[e.record.id,e.data]));
@@ -443,7 +450,7 @@ if(body.action==='merge_job_titles'){
 }
 if(body.action==='save_manager_employee_profile'){
  if(!assignedEmployeeProfileActor(u)||!permission(u,'manager_employee_profile','edit'))throw Error('403');
- const records=(await db.prepare("SELECT id,module,company,data,revision FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse);
+ const records=(await db.prepare("SELECT id,module,company,status,data,revision FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse);
  const employee=records.find((r:any)=>r.module==='employees'&&r.id===body.id);
  if(!canEditAssignedEmployeeProfile(u,employee,records))throw Error('403');
  if(employee.revision!==body.revision)throw Error('تغير سجل الموظف؛ أعد فتحه قبل التعديل');
@@ -457,9 +464,18 @@ if(body.action==='save_manager_employee_profile'){
   if(value.trim()!==String(employee.data[key]||''))patch[key]=value.trim();
  }
  if(!Object.keys(patch).length)return json({ok:true});
+ const changingStatus=Object.prototype.hasOwnProperty.call(patch,'employment_status');
+ let nextStatus=employee.status,statusAudit=null;
+ if(changingStatus){
+  if(!permission(u,'employee_status','edit'))throw Error('403');
+  const lifecycle=(await db.prepare("SELECT id,module,status,data FROM records WHERE module IN ('work_suspensions','terminations','leave','returns') AND data::jsonb->>'employee_id'=?").bind(employee.id).all()).results.map(parse);
+  const changed=managerEmployeeStatusPatch(employee,patch.employment_status,lifecycle,saudiDate(),u.email,now);
+  Object.assign(patch,changed);statusAudit=changed.manager_employment_status_change;
+  nextStatus=changed.employment_status==='inactive'?'inactive':changed.employment_status==='active'?'active':'draft';
+ }
  const assignment=employeeManagerAssignment(employee,records);
  const project=assignment.project;
- const statements=[db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='employees' AND revision=?"+(project?" AND EXISTS(SELECT 1 FROM records p WHERE p.id=? AND p.module='projects' AND p.revision=?)":"")).bind(JSON.stringify({...employee.data,...patch}),now,mutation,employee.id,employee.revision,...(project?[project.id,project.revision]:[])),db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,employee.id,'manager_employee_profile_update',now,JSON.stringify({fields:Object.keys(patch)}),employee.id,mutation)];
+ const statements=[db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=?"+(changingStatus?",status=?":"")+" WHERE id=? AND module='employees' AND revision=?"+(project?" AND EXISTS(SELECT 1 FROM records p WHERE p.id=? AND p.module='projects' AND p.revision=?)":"")).bind(JSON.stringify({...employee.data,...patch}),now,mutation,...(changingStatus?[nextStatus]:[]),employee.id,employee.revision,...(project?[project.id,project.revision]:[])),db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,employee.id,'manager_employee_profile_update',now,JSON.stringify({fields:Object.keys(patch),...(statusAudit?{status_change:statusAudit,payroll_amounts_unchanged:true}:{})}),employee.id,mutation)];
  const result=await db.batch(statements);
  if(!result[0]?.meta?.changes)throw Error('تغير سجل الموظف أو تخصيصه؛ أعد فتحه قبل التعديل');
  return json({ok:true});
@@ -1860,7 +1876,7 @@ if(mod==='employees'&&['archive_employee','restore_employee'].includes(body.acti
 }
 if(['payroll','payroll_batches'].includes(mod))throw Error('إنشاء وتعديل مسيرات الرواتب الشهرية يتم حصريًا من نافذة المسير الشهري');
 if(old&&mod==='repayments'&&JSON.parse(old.data||'{}')._payroll_batch_id)throw Error('سداد السلفة المرتبط بمسير مدفوع مقفل؛ أي تصحيح يتم بسجل تسوية مالي مستقل');
-if(mod==='employees'&&old&&['project_manager','projects_director'].includes(u.role)){const records=(await db.prepare("SELECT id,module,company,data,revision FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse);if(!canEditAssignedEmployeeProfile(u,parse(old),records))throw Error('403');}
+if(mod==='employees'&&old&&assignedEmployeeProfileActor(u))throw Error('استخدم تعديل بيانات الموظف من سجل الموظفين؛ التعديل العام غير متاح لحساب المدير المخصص');
  const returnedRecord=old?{...old,data:JSON.parse(old.data||'{}')}:null;
  const directReview=directManagerReturnReview(returnedRecord);
  if(directReview){
