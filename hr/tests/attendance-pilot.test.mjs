@@ -1,16 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {pilotBuildEnabled,pilotVisible,classify,distanceMeters,simulateDay,summarizeAttendance} from '../lib/attendance-pilot.mjs';
+const gmEmail='mskn.kayan@gmail.com';
 const zone={latitude:0,longitude:0,radius:100};
 const fix=(at,meters,accuracy=10)=>({at,latitude:meters/111195,longitude:0,accuracy});
 const minute=60000;
 test('disabled by default and closed to all non-admin roles even when flag enabled',()=>{
  for(const role of ['project_manager','projects_director','hr','finance','employee',undefined]){
-  assert.equal(pilotVisible({role,is_active:true,permissions:'*'},true),false);
+  assert.equal(pilotVisible({role,is_active:true,permissions:'*',email:gmEmail},true),false);
  }
- assert.equal(pilotVisible({role:'admin'}),false);assert.equal(pilotVisible({role:'admin',is_active:false},true),false);
- assert.equal(pilotVisible({role:'admin',is_active:true},true),true);
+ assert.equal(pilotVisible({role:'admin'}),false);assert.equal(pilotVisible({role:'admin',is_active:false,email:gmEmail},true),false);
+ assert.equal(pilotVisible({role:'admin',is_active:true,email:gmEmail},true),true);
  assert.equal(pilotVisible(null,true),false);
+ assert.equal(pilotVisible({role:'admin',email:'other@example.com',is_active:true},true),false);
+ assert.equal(pilotVisible({role:'admin',is_active:true},true),false);
 });
 test('geofence uses accuracy and rejects uncertain fixes',()=>{
  assert.equal(classify(fix(0,0),zone),'inside');
@@ -55,11 +58,13 @@ test('reordered samples yield same result',()=>{
  assert.deepEqual(summarizeAttendance(samples,zone,opts),summarizeAttendance([...samples].reverse(),zone,opts));
 });
 
-test('preview is scoped to the exact branch and never production',()=>{
+test('read-only simulator is available in production and exact approved preview branches',()=>{
  const branch='feature/hr-attendance-pilot-20261220';
  assert.equal(pilotBuildEnabled('preview',branch),true);
  assert.equal(pilotBuildEnabled('preview',branch,'0'),false);
- assert.equal(pilotBuildEnabled('production',branch,'1'),false);
+ assert.equal(pilotBuildEnabled('production',branch,'1'),true);
+ assert.equal(pilotBuildEnabled('production','any','0'),false);
+ assert.equal(pilotBuildEnabled('preview','release/hr-attendance-admin-window-20261220'),true);
  assert.equal(pilotBuildEnabled('preview','main','1'),false);
  assert.equal(pilotBuildEnabled(undefined,undefined,'1'),false);
 });
