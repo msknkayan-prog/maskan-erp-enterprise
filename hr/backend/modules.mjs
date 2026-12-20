@@ -8,9 +8,11 @@ export {canonicalCompany};
 import {employeeManagerAssignment,employeeRequestManager,managerRegisterIncludes} from '../lib/employee-manager-scope.mjs';
 // Payroll writes must use the same canonical company scope as payroll visibility.
 export function payrollCompanyScopeAllows(user,company){
- if(user.role==='admin'||user.companies==='*'||!user.companies)return true;
+ if(!user||typeof company!=='string')return false;
  const target=canonicalCompany(company);
  if(!target)return false;
+ if(user.role==='admin'||user.companies==='*')return true;
+ if(typeof user.companies!=='string'||!user.companies.trim())return false;
  try{const scope=JSON.parse(user.companies);return Array.isArray(scope)&&scope.every(c=>typeof c==='string')&&scope.some(c=>canonicalCompany(c)===target);}catch{return false;}
 }
 const f=(key,label,type='text',required=false)=>({key,label,type,required});
