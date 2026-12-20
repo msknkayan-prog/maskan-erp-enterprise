@@ -3,11 +3,12 @@
 import {useEffect,useMemo,useState} from 'react';
 import {buildWhatsAppDrafts,whatsappNoticeTypes} from '../lib/attendance-whatsapp.mjs';
 import {pilotVisible} from '../lib/attendance-pilot.mjs';
+const providerPreview=process.env.NEXT_PUBLIC_MASKAN_ATTENDANCE_ENVIRONMENT==='preview'&&process.env.NEXT_PUBLIC_MASKAN_ATTENDANCE_BRANCH==='feature/hr-attendance-pilot-20261220';
 const labels={missing_connection:'تأخر وصول بيانات الاتصال',restored_connection:'استعادة الاتصال',location_uncertain:'تعذر تأكيد الموقع',repeated_exit:'تكرار الخروج من المشروع'};
 export default function AttendanceWhatsApp({user,enabled=false,attendance,connectivity}){
  const [types,setTypes]=useState([...whatsappNoticeTypes]),[locationMinutes,setLocationMinutes]=useState(15),[exitCount,setExitCount]=useState(3),[copied,setCopied]=useState('');
  const [configuration,setConfiguration]=useState(null),[configError,setConfigError]=useState(false);
- useEffect(()=>{if(!pilotVisible(user,enabled))return;let alive=true;fetch('/api/attendance-whatsapp/status',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('unavailable');return r.json()}).then(d=>{if(alive){setConfiguration(d);setConfigError(false)}}).catch(()=>{if(alive)setConfigError(true)});return()=>{alive=false};},[user,enabled]);
+ useEffect(()=>{if(!pilotVisible(user,enabled)||!providerPreview)return;let alive=true;fetch('/api/attendance-whatsapp/status',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('unavailable');return r.json()}).then(d=>{if(alive){setConfiguration(d);setConfigError(false)}}).catch(()=>{if(alive)setConfigError(true)});return()=>{alive=false};},[user,enabled]);
  const drafts=useMemo(()=>buildWhatsAppDrafts({attendance,connectivity,enabledTypes:types,locationMinutes,exitCount}),[attendance,connectivity,types,locationMinutes,exitCount]);
  if(!pilotVisible(user,enabled))return null;
  const copy=async text=>{try{await navigator.clipboard.writeText(text);setCopied('تم نسخ نص المحاكاة، ولم يتم إرسال رسالة.')}catch{setCopied('تعذر النسخ. يمكنك تحديد نص الرسالة ونسخه يدوياً.')}};
@@ -16,7 +17,7 @@ export default function AttendanceWhatsApp({user,enabled=false,attendance,connec
    <div style={{background:'#fff8e8',color:'#79520b',borderRadius:6,padding:10}}><strong>مستلم التنبيهات: المدير العام فقط</strong><div>الإرسال الفعلي مغلق لحين توثيق رقم الشركة واختبار الخدمة.</div></div>
    <div style={{border:'1px solid #ddd',borderRadius:6,padding:10}}>
     <strong>حالة ربط واتساب الرسمية</strong>
-    {configError?<p role="status">تعذر التحقق من إعدادات الربط حالياً.</p>:!configuration?<p role="status">جارٍ التحقق من الإعدادات…</p>:<div style={{display:'grid',gap:5,marginTop:6}}>
+    {!providerPreview?<p role="status">ربط Meta مؤجل؛ الإرسال الفعلي غير مفعّل، وهذه معاينة نصوص فقط.</p>:configError?<p role="status">تعذر التحقق من إعدادات الربط حالياً.</p>:!configuration?<p role="status">جارٍ التحقق من الإعدادات…</p>:<div style={{display:'grid',gap:5,marginTop:6}}>
      <div>رقم الشركة المرسل: <span dir="ltr">{configuration.senderMasked||'غير محدد'}</span></div>
      <div>رقم المدير العام المستلم: <span dir="ltr">{configuration.recipientMasked||'غير محدد'}</span></div>
      <div>الأرقام: {configuration.numbersConfigured?'محفوظة في إعدادات الخادم':'غير مكتملة'}</div>
