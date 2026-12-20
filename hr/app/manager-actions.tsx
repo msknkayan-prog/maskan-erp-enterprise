@@ -102,3 +102,38 @@ export function UnifiedPayrollBasket({items,stateOf,identity,managerName,saving,
   <small style={{display:'block',marginTop:8,color:'#637269'}}>المبالغ المعروضة هي صافي الرواتب الفعلي بالهللات. الإرسال لا يعني اعتماد الصرف أو الدفع.</small>
  </div>;
 }
+
+// A manager's request window, independent of the finance-dispatch basket.
+export function ManagerGroupReviewPanel({items,identity,saving,canApprove,onApprove,onReject,onReview}){
+ const [selection,setSelection]=useState([]);
+ const [result,setResult]=useState(null);
+ const eligibleKeys=JSON.stringify(selectAllReviewedPayroll(items));
+ useEffect(()=>{const keys=new Set(JSON.parse(eligibleKeys));setSelection(old=>{const next=old.filter(k=>keys.has(k));return next.length===old.length?old:next;});},[eligibleKeys]);
+ const selected=selectedReviewedPayroll(items,selection),allSelected=items.length>0&&selected.length===items.length;
+ const fmt=n=>Number(n||0).toLocaleString('ar-SA',{minimumFractionDigits:2,maximumFractionDigits:2});
+ const total=selected.reduce((sum,row)=>sum+Math.round(Number(row.data.net||0)*100),0)/100;
+ async function approve(keys){const response=await onApprove(keys);if(response){setResult(response);setSelection([]);}}
+ async function reject(keys){const response=await onReject(keys);if(response){setResult(null);setSelection([]);}}
+ return <section dir="rtl" aria-label="مراجعة واعتماد طلبات المدير">
+ {canApprove&&<div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',padding:10,border:'1px solid #ddd0b0',background:'#faf8f1',borderRadius:9,margin:'10px 0'}}>
+  <button type="button" className="primary" disabled={saving||!items.length} onClick={()=>approve(selectAllReviewedPayroll(items))}>اعتماد جماعي وإضافة الكل للسلة ({items.length})</button>
+  <button type="button" disabled={saving||!items.length||allSelected} onClick={()=>setSelection(selectAllReviewedPayroll(items))}>تحديد الكل</button>
+  <button type="button" disabled={saving||!selected.length} onClick={()=>setSelection([])}>إلغاء التحديد</button>
+  <button type="button" className="primary" disabled={saving||!selected.length} onClick={()=>approve(selected.map(payrollSelectionKey))}>اعتماد المحدد ({selected.length})</button>
+  <button type="button" style={{color:'#a13e32',borderColor:'#d9a8a0'}} disabled={saving||!selected.length} onClick={()=>reject(selected.map(payrollSelectionKey))}>رفض المحدد للمراجعة ({selected.length})</button>
+  <small role="status" style={{marginInlineStart:'auto'}}>المحدد {selected.length} · {fmt(total)} ر.س</small>
+ </div>}
+ {result&&<div role="status" style={{background:'#edf4ed',border:'1px solid #b5cdb8',borderRadius:8,padding:10,marginBottom:10}}>
+  <strong>أضيف إلى السلة: {result.submitted||0} · يحتاج مراجعة فردية: {result.blocked?.length||0}</strong>
+  {result.blocked?.length>0&&<details open style={{marginTop:6}}><summary>أسباب عدم اعتماد الرواتب</summary><ul style={{marginBlock:6}}>{result.blocked.map((b,i)=><li key={b.id||i}>{b.name||'الموظف'} — {b.reasons.join('، ')}</li>)}</ul></details>}
+ </div>}
+ {!items.length?<p style={{color:'#68776b'}}>لا توجد طلبات تحت المراجعة لهذا المدير.</p>:<div className="table-wrap" style={{maxHeight:440,overflow:'auto',marginTop:10,border:'1px solid #d8e0d9',borderRadius:8}}><table>
+  <thead style={{position:'sticky',top:0,zIndex:1}}><tr>{canApprove&&<th><input type="checkbox" aria-label="تحديد جميع طلبات المدير" disabled={saving||!items.length} checked={allSelected} onChange={e=>setSelection(e.target.checked?selectAllReviewedPayroll(items):[])}/></th>}<th>الموظف / الرقم الوظيفي</th><th>الشركة</th><th>صافي الراتب (ر.س)</th><th>الحالة</th><th>الإجراء</th></tr></thead>
+  <tbody>{items.map(row=>{const emp=identity(row),key=payrollSelectionKey(row),rejected=row.data.projects_manager_review_rejected_at&&!row.data.split_confirmed;return <tr key={row.id} style={selection.includes(key)?{background:'#f0f5e9'}:undefined}>
+   {canApprove&&<td><input type="checkbox" aria-label={'اختيار '+emp.name} disabled={saving} checked={selection.includes(key)} onChange={e=>setSelection(old=>togglePayrollSelection(old,row,e.target.checked))}/></td>}<td><strong>{emp.name}</strong><small style={{display:'block'}}>{emp.number}</small></td><td>{row.company}</td><td style={{fontVariantNumeric:'tabular-nums',fontWeight:600}}>{fmt(row.data.net)}</td><td>{rejected?<><span style={{color:'#a13e32',fontWeight:600}}>مرفوض · بانتظار مراجعة فردية</span><small style={{display:'block'}}>{row.data.projects_manager_review_reject_note}</small></>:row.data.manager_projects_sent_at?'بانتظار مراجعة إعداد الراتب':'بانتظار المراجعة المباشرة'}</td>
+   <td><div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{onReview(row)}{canApprove&&<button type="button" style={{color:'#a13e32',borderColor:'#d9a8a0'}} disabled={saving} onClick={()=>reject([key])}>رفض وإعادة للمراجعة</button>}</div></td>
+  </tr>})}</tbody>
+ </table></div>}
+ {canApprove&&items.length>0&&<small style={{display:'block',marginTop:6,color:'#637269'}}>يضيف الاعتماد الجماعي الرواتب المطابقة فقط إلى السلة دون إرسالها للمالية. تظهر أسباب الاستثناءات للمراجعة الفردية.</small>}
+ </section>;
+}

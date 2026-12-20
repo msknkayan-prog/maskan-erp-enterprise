@@ -26,7 +26,7 @@ import {calendarPatch} from '../lib/payroll-calendar.mjs';
 const source=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
 const erpSource=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
 const executable=stripTypeScriptTypes(source.replace(/^import\b[^;\n]*;\r?\n/gm,'').replace(/^export /gm,''),{mode:'strip'});
-const dependencies={...modules,...roster,...handoff,...monthlyInputs,...scope,...paidLeave,...monthBridges,operationalActor,calculateScheduledAdvances,payrollMonthDays,salaryAbsenceDeduction,scheduledDeductionContext,validatedProjectAllocation,calendarPatch,crypto:webcrypto};
+const dependencies={...modules,...roster,...handoff,...monthlyInputs,...scope,...employeeAssignment,...paidLeave,...monthBridges,operationalActor,calculateScheduledAdvances,payrollMonthDays,salaryAbsenceDeduction,scheduledDeductionContext,validatedProjectAllocation,calendarPatch,crypto:webcrypto};
 const handlerFactory=new Function(...Object.keys(dependencies),'env','identity',executable+'\nreturn POST;');
 const clone=value=>structuredClone(value);
 const company='مسكن الكيان',otherCompany='بيت الكيان',month='2026-12';
@@ -698,4 +698,43 @@ test('returning an unstamped reviewed salary from the basket clears review and l
  const {records,items}=preparedBulk(generalActor,false),h=harness(generalActor,records);
  const result=await h.request('projects_unstage',{month,items:[items[0]],note:'راجع النسخة'});assert.equal(result.status,200,JSON.stringify(result));const row=h.db.record('salary');
  assert.equal(row.data.split_confirmed,false);assert.equal(row.data.net,4000);assert.equal(row.data.cash_amount,1500);assert.equal(row.data.bank_amount,2500);assert.equal(handoff.projectsBasketState(row,h.db.record('batch')),'');
+});
+
+test('manager group approval stages matching unreviewed salaries, reports exceptions and preserves money and unrelated rows',async()=>{
+ const {records,items}=preparedBulk(generalActor,true);
+ for(const r of records.filter(r=>r.module==='employees'))Object.assign(r.data,{bank_amount:2500,payment_method:'mixed'});
+ for(const r of records.filter(r=>r.module==='payroll'))r.data.split_confirmed=false;
+ records.find(r=>r.id==='second-salary').data.monthly_inputs_pending=true;
+ const h=harness(generalActor,records),result=await h.request('projects_manager_group_approve',{month,items,manager_key:baseActor.email});
+ assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.body.submitted,1,JSON.stringify(result));assert.equal(result.body.blocked.length,1);assert.equal(result.body.blocked[0].id,'second-salary');
+ const row=h.db.record('salary');assert.equal(handoff.projectsBasketApproved(row,h.db.record('batch')),true);assert.equal(row.data.split_confirmed,true);assert.equal(row.data.net,4000);assert.equal(row.data.cash_amount,1500);assert.equal(row.data.bank_amount,2500);assert.equal(row.data.individual_finance_sent_at,undefined);assert.equal(row.data.paid_at,undefined);
+ for(const id of ['second-salary','other-salary'])assert.deepEqual(h.db.record(id),records.find(r=>r.id===id));assert.equal(h.db.audit[0].action,'payroll_manager_group_approve');
+});
+test('direct general manager group can stage and reject only its own salaries and a rejected salary requires individual review',async()=>{
+ const gm={...generalActor,email:roster.magdiGeneralManagerEmail};
+ const {records,items}=preparedBulk(gm,false);
+ for(const r of records.filter(r=>r.module==='employees'))Object.assign(r.data,{bank_amount:2500,payment_method:'mixed'});
+ records.find(r=>r.id==='salary').data.split_confirmed=false;
+ const h=harness(gm,records),group={month,manager_key:gm.email};
+ const stage=await h.request('projects_manager_group_approve',{...group,items:[items[0]]});assert.equal(stage.status,200,JSON.stringify(stage));assert.equal(stage.body.submitted,1,JSON.stringify(stage));
+ const reject=await h.request('projects_manager_group_reject',{...group,items:[items[1]],note:'راجع الاستحقاقات'});assert.equal(reject.status,200,JSON.stringify(reject));assert.equal(reject.body.submitted,1);
+ const row=h.db.record('second-salary');assert.equal(row.data.projects_manager_review_reject_note,'راجع الاستحقاقات');assert.equal(row.data.split_confirmed,false);assert.equal(row.data.net,4000);assert.equal(row.data.individual_finance_sent_at,undefined);
+ const retry=await h.request('projects_manager_group_approve',{...group,items:[{...items[1],revision:8}]});assert.equal(retry.status,200,JSON.stringify(retry));assert.equal(retry.body.submitted,0);assert.equal(retry.body.blocked.length,1);
+ await expectDenied(h,'projects_manager_group_approve',{...group,items:[{...items[0],revision:12}]},409);
+ await expectDenied(h,'projects_manager_group_approve',{...group,items:[{row_id:'other-salary',batch_id:'batch',batch_revision:7,revision:13}]},409);
+});
+test('manager group decisions deny another manager, stale selection, missing reason and unprivileged actors atomically',async()=>{
+ const {records,items}=preparedBulk(generalActor,true);records.find(r=>r.id==='second-salary').data.manager_projects_sent_by='other@example.invalid';
+ const group={month,manager_key:baseActor.email};
+ for(const action of ['projects_manager_group_approve','projects_manager_group_reject']){
+  const args={...group,items,note:'راجع السجل'};
+  await expectDenied(harness(generalActor,records),action,args,409);
+  await expectDenied(harness(generalActor,records),action,{...args,items:[{...items[0],revision:10}]},409);
+  await expectDenied(harness(generalDirector,records),action,args,403);
+  const failure=harness(generalActor,records,{auditFailure:true});await expectDenied(failure,action,{...args,items:[items[0]]},400);assert.ok(failure.db.rollbacks>0);
+ }
+ const h=harness(generalActor,records);
+ await expectDenied(h,'projects_manager_group_reject',{...group,items:[items[0]],note:''},400);
+ const reject=await h.request('projects_manager_group_reject',{...group,items:[items[0]],note:'راجعه مجدداً'});
+ assert.equal(reject.status,200,JSON.stringify(reject));const row=h.db.record('salary');assert.equal(row.data.manager_projects_return_to,baseActor.email);assert.equal(row.data.manager_projects_return_note,'راجعه مجدداً');assert.equal(row.data.manager_projects_sent_at,null);assert.equal(row.data.split_confirmed,false);assert.equal(row.data.net,4000);assert.deepEqual(h.db.record('second-salary'),records.find(r=>r.id==='second-salary'));
 });
