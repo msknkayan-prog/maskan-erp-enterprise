@@ -291,7 +291,7 @@ const between=(text,start,end)=>{
  return text.slice(a,b);
 };
 const monthlySource=between(erpSource,"if(body.action==='monthly_inputs_list'||body.action==='monthly_inputs_save'){","if(!permission(u,'project_changes','edit')&&");
-const registerSource=between(erpSource,"const all=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMIT 10000')",'const rawById=new Map(all.map(');
+const registerSource=between(erpSource,"const sourceRows=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMIT 10000')",'const rawById=new Map(all.map(');
 const compileBranch=(source,context)=>new Function(...Object.keys(context),stripTypeScriptTypes('async function run(){\n'+source+'\n}',{mode:'strip'})+'\nreturn run();')(...Object.values(context));
 const profileSource=between(erpSource,'const managerProfileFields=','export async function GET');
 const profileHelpers=new Function('permittedRead','permittedWrite','permission','managerRegisterIncludes','employeeManagerAssignment',profileSource+'\nreturn {managerProfileFields,assignedEmployeeProfileActor,canEditAssignedEmployeeProfile};')(modules.permittedRead,modules.permittedWrite,modules.permission,employeeAssignment.managerRegisterIncludes,employeeAssignment.employeeManagerAssignment);
