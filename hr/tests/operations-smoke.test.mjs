@@ -69,7 +69,7 @@ test('request approval register shows four role-specific status columns with no 
  assert.match(frontend,/onApprove=\{\(\)=>transition\(row\)\}/);
  const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  assert.match(backend,/details\.approval_tracking=\{\.\.\.tracking,\[completed\]/);
- assert.match(backend,/details\.approval_tracking=\{\};/);
+ assert.match(backend,/requestReturnToPrevious\(current,details,u,reason,now\)/);
 });
 import {projectRegisterFields,projectRegisterValue} from '../lib/project-register.mjs';
 import {employeeDirectManagerOptions,normalizeManagerName,magdiGeneralManagerEmail,magdiProjectManagerName,isMagdiGeneralManagerAccount,isAuthorizedProjectManagerAccount} from '../lib/project-manager-roster.mjs';
@@ -4574,3 +4574,5 @@ test('leave administrative controls appear on notification, inbox, register and 
  assert.match(backend,/administrative_rejection:true/);
  assert.match(backend,/reject_leave_request[\s\S]*?NOT EXISTS\(SELECT 1 FROM records child/);
 });
+
+test('return to last approver preserves earlier approvals and blocks closed requests',async()=>{const {requestReturnToPrevious}=await import('../lib/request-approval.mjs');const data={approval_tracking:{project_manager:{actor:'manager',at:'2026-12-01'},projects_director:{actor:'director',at:'2026-12-02'}},manager_submitted_at:'2026-12-01'};const actor={email:'hr'};const ret=requestReturnToPrevious('hr',data,actor,'correct','2026-12-03');assert.equal(ret.status,'projects_director');assert.equal(ret.review.previous_approver.actor,'director');assert.deepEqual(Object.keys(ret.data.approval_tracking),['project_manager']);assert.equal(requestStageView(ret,'project_manager').kind,'done');assert.equal(requestStageView(ret,'projects_director').kind,'returned');assert.equal(requestStageView(ret,'hr').kind,'future');assert.equal(requestReturnToPrevious('projects_director',data,actor,'fix','now').status,'project_manager');assert.equal(requestReturnToPrevious('project_manager',data,actor,'fix','now').status,'draft');for(const state of ['paid','approved','rejected','cancelled'])assert.throws(()=>requestReturnToPrevious(state,data,actor,'fix','now'));});
