@@ -5,7 +5,7 @@ import {createRequire} from 'node:module';
 import ts from 'typescript';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {groupReviewCandidates,loadPayrollPreviewPool,reviewItemPayload} from '../lib/payroll-group-preview.mjs';
+import {groupReviewCandidates,loadPayrollPreviewPool,reviewItemPayload,confirmedBasketSelection,reconcileBasketSubmission} from '../lib/payroll-group-preview.mjs';
 function loadComponent(path){
  const url=new URL(path,import.meta.url);
  const code=ts.transpileModule(readFileSync(url,'utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
@@ -70,4 +70,33 @@ test('combined review-and-stage dialog includes previously reviewed and unreview
  assert.deepEqual(groupReviewCandidates(combined,entries,items.map(i=>i.row_id)),items);
  assert.equal(groupReviewCandidates(combined,{...entries,row3:{error:'blocked'}},items.map(i=>i.row_id)),null);
  assert.match(render({queue:combined,loading:true}),/<button[^>]*disabled=""[^>]*>تأكيد المراجعة والاعتماد للسلة \(4\)<\/button>/);
+});
+
+const group33=Array.from({length:33},(_,i)=>({row_id:'salary'+i,batch_id:'batch33',revision:4}));
+const staged33=[{id:'batch33',module:'payroll_batches',status:'draft',data:{}},...group33.map(item=>({id:item.row_id,module:'payroll',status:'draft',revision:5,data:{batch_id:item.batch_id,projects_basket_approved_at:'2026-12-20',projects_basket_revision:5}}))];
+test('33 salaries leave review only when all current revision stamps confirm the actual basket',()=>{
+ assert.equal(confirmedBasketSelection(group33,staged33),true);
+ assert.equal(confirmedBasketSelection(group33,staged33.slice(0,-1)),false);
+ assert.equal(confirmedBasketSelection(group33,staged33.map(r=>r.id==='salary0'?{...r,revision:6}:r)),false);
+ assert.equal(confirmedBasketSelection(group33,staged33.map(r=>r.id==='salary0'?{...r,data:{...r.data,individual_finance_sent_at:'now'}}:r)),false);
+});
+test('lost POST response after commit reconciles 33 actual rows without a second mutation',async()=>{
+ let calls=0,reads=0;
+ const result=await reconcileBasketSubmission(group33,async()=>{calls++;throw Error('connection lost')},async()=>{reads++;return reads===1?[]:staged33},{delay:async()=>{},attempts:3});
+ assert.equal(calls,1);assert.equal(reads,2);assert.equal(result.submitted,33);assert.equal(result.recovered,true);
+});
+test('delayed POST can be reconciled from a committed read without waiting for the response',async()=>{
+ let calls=0;
+ const result=await reconcileBasketSubmission(group33,()=>{calls++;return new Promise(()=>{})},async()=>staged33,{delay:async()=>{},attempts:2});
+ assert.equal(result.submitted,33);assert.equal(calls,1);
+});
+test('unverified outcome locks retry, blocked atomic approval never claims completion',async()=>{
+ let calls=0;
+ await assert.rejects(reconcileBasketSubmission(group33,async()=>{calls++;return {submitted:33}},async()=>[],{delay:async()=>{},attempts:2}),e=>e.reconcileRequired===true);
+ assert.equal(calls,1);
+ const blocked=Object.assign(Error('blocked'),{blocked:[{id:'salary0'}]});
+ await assert.rejects(reconcileBasketSubmission(group33,async()=>{throw blocked},async()=>{throw Error('must not read')},{delay:()=>new Promise(()=>{}),attempts:2}),e=>e===blocked);
+ const html=render({queue:{...queue,stage:true,reconcileRequired:true},error:'لم تصل نتيجة مؤكدة من الخادم'});
+ assert.match(html,/إغلاق وتحديث المسير/);
+ assert.match(html,/<button[^>]*disabled=""[^>]*>تأكيد المراجعة والاعتماد للسلة \(4\)<\/button>/);
 });
