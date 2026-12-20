@@ -17,7 +17,7 @@ export default function AttendanceEnrollment({user,enabled=false,rows=[],company
  return <section className="panel" dir="rtl" style={{display:'grid',gap:16,padding:20}}>
   <header style={{display:'block'}}>
    <h2>تهيئة وتفعيل حضور المشرفين والمهندسين</h2>
-   <p style={{marginTop:8}}>الفحص مبني على بيانات الموظفين والمشاريع الحالية بعد المزامنة. النافذة للمدير العام في بيئة الاختبار فقط.</p>
+   <p style={{marginTop:8}}>الفحص مبني على بيانات الموظفين والمشاريع الحالية بعد المزامنة. النافذة التجريبية للمدير العام فقط، دون تفعيل التتبع أو تعديل السجلات.</p>
   </header>
   <div style={{border:'1px solid #e4d6b5',background:'#fff9ed',borderRadius:8,padding:12,color:'#704c0e'}}>
    <strong>رابط التسجيل الموحد — غير متاح للتوزيع بعد</strong>
