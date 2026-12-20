@@ -39,5 +39,6 @@ export function calculateScheduledAdvances(context,employeeId,month,capCents=Inf
 // Keep the configured bank amount when cash covers the installment.
 export function bankAfterAdvance(configuredBank, netAfterAdvance, advanceDeduction){
  const bank=Math.max(0,advanceCents(configuredBank));
- return (advanceCents(advanceDeduction)>0?Math.min(bank,Math.max(0,advanceCents(netAfterAdvance))):bank)/100;
+ const installment=Math.max(0,advanceCents(advanceDeduction));
+ return Math.max(0,bank-Math.min(installment,Math.max(0,bank-advanceCents(netAfterAdvance))))/100;
 }
