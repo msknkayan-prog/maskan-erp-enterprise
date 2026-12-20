@@ -15,7 +15,7 @@ import {salaryAbsenceDeduction,payrollMonthDays} from '../lib/payroll-attendance
 import {payrollAttendanceForSalary,sentSuspensionView} from '../lib/payroll-month-bridges.mjs';
 import {validatedProjectAllocation} from './project-allocation.mjs';
 import {managerPayrollScope} from '../lib/manager-payroll-scope.mjs';
-import {managerPayrollHandoffPatch} from '../lib/manager-payroll-handoff.mjs';
+import {managerPayrollHandoffAccess,managerPayrollHandoffLocked,managerPayrollHandoffPatch} from '../lib/manager-payroll-handoff.mjs';
 
 const response=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
 const err=(message,status=400)=>response({error:message},status);
@@ -34,6 +34,14 @@ const parse=r=>({...r,data:JSON.parse(r.data)});
 const db=env.DB;
 async function batchOf(id){const b=await db.prepare("SELECT * FROM records WHERE id=? AND module='payroll_batches'").bind(id).first();if(!b)throw Error('المسير غير موجود');return parse(b);}
 const isPrep=u=>['admin','administrative_assistant','projects_director'].includes(u.role);
+async function managerSalaryEditLocked(u,row){
+ if(!row?.data?.manager_projects_sent_at)return false;
+ if(!managerPayrollHandoffLocked({...row,assigned_for_review:true},u,permission))return false;
+ if(managerPayrollHandoffLocked(row,u,permission))return true;
+ if(!isAuthorizedProjectManagerAccount(u,magdiProjectManagerName))return false;
+ const all=(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse);
+ return managerPayrollHandoffLocked({...row,assigned_for_review:managerPayrollScope(u,all).includes(row)},u,permission);
+}
 const isManager=u=>['admin','project_manager'].includes(u.role)||u.role==='hr'&&String(u.email||'').trim().toLowerCase()==='magdiosman0@gmail.com';
 const canManageProject=async(u,project,company,employeeId='')=>{
  if(u.role==='admin')return true;
@@ -182,7 +190,7 @@ export async function POST(req){
   if(u.role==='project_manager'&&!managerHandoff&&!(isFinance(u)&&['finance_pay','return','return_employee_finance','pay_employee_finance'].includes(action)))return err('هذه العملية ليست ضمن صلاحيات مدير المشروع',403);
   const perms=typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{};
   const restrictedSubmit=action==='submit'&&u.role==='administrative_assistant'&&perms['monthly_submit:approve']===true&&permission(u,'payroll_batches','view');
-  if(!restrictedSubmit&&(!permission(u,'salary_data','view')||!permission(u,'payroll','view')))return err('غير مخول بالوصول إلى الرواتب',403);
+  if(!restrictedSubmit&&!(managerHandoff&&managerPayrollHandoffAccess(u,permission))&&(!permission(u,'salary_data','view')||!permission(u,'payroll','view')))return err('غير مخول بالوصول إلى الرواتب',403);
   // Conservative restriction until non-cost payroll operations are individually classified.
   if(!restrictedSubmit&&!managerHandoff&&!permission(u,'cost_changes','edit'))return err('تعديل المسير مقيد بصلاحيات التكاليف',403);
   const modern=true; // Enforce the current workflow for all clients.
@@ -191,7 +199,7 @@ export async function POST(req){
   // Manager handoff is a distinct, read-only acknowledgement of a single current salary.
   // Authorization uses the same current employee allocation as the payroll register.
   if(managerHandoff)return await db.transaction(async()=>{
-   if(u.role!=='project_manager'||!permission(u,'payroll_batches','view')||body.confirm!==true)return err('غير مخول لمراجعة وإرسال راتب موظف',403);
+   if(!managerPayrollHandoffAccess(u,permission)||body.confirm!==true)return err('غير مخول لمراجعة وإرسال راتب موظف',403);
    const batch=await batchOf(String(body.batch_id||''));
    if(!allowed(u,batch.company))return err('الشركة خارج نطاقك',403);
    const all=(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers','payroll','payroll_batches')").all()).results.map(parse);
@@ -222,6 +230,7 @@ export async function POST(req){
     for(const row of rows){
      const patch=calendarPatch(row,batch);
      if(!patch)continue;
+     if(await managerSalaryEditLocked(u,row))return err('المسير يشمل راتبًا أرسله المدير؛ المزامنة من صلاحية الإدارة المخولة',403);
      const before=Object.fromEntries(Object.keys(patch).map(k=>[k,row.data[k]??null]));
      updates.push({id:row.id,rev:row.revision,data:JSON.stringify({...row.data,...patch}),
       audit_id:crypto.randomUUID(),details:JSON.stringify({month:batch.data.month,batch_id:batch.id,from_revision:row.revision,before,after:patch,mutation})});
@@ -467,6 +476,7 @@ export async function POST(req){
    const validProject=id=>{const p=projects.get(id);return p&&!p.data._deleted&&!p.data._archived&&(canonicalCompany(p.company)===company||(p.data._shared_companies||[]).some(c=>canonicalCompany(c)===company));};
    for(const row of monthly){
     const d=row.data;if(d.excluded||d.split_confirmed)continue;
+    if(await managerSalaryEditLocked(u,row)){blocked.push({id:row.id,code:d.employee_number||'',name:d.employee_name||'',reasons:['أُرسل لإدارة المشاريع؛ مراجعة المدير مغلقة']});continue;}
     const m=masters.get(d.employee_id),reasons=[];
     if(!eligibleForPayroll(m,paidEmployeeIds))reasons.push('سجل الموظف غير نشط أو غير موجود');
     if(m&&canonicalCompany(m.data.working_company||m.company)!==company)reasons.push('شركة العمل مختلفة');
@@ -510,6 +520,7 @@ export async function POST(req){
    const updates=[];
    for(const row of monthly){
     if(row.data.excluded)continue;
+    if(await managerSalaryEditLocked(u,row))return err('المسير يشمل راتبًا أرسله المدير؛ المزامنة من صلاحية الإدارة المخولة',403);
     const d=row.data;
     const employeeProject=employeeProjectById.get(String(d.employee_id));
     const employeeProjectId=employeeProject!==undefined?employeeProject:String(d.project_id||'');
@@ -645,6 +656,7 @@ export async function POST(req){
    if(!prepAllowed||!permission(u,'payroll','edit')||batch.status!=='draft')return err('استبعاد الموظف أو إعادته متاحان في مرحلة تجهيز المسير فقط',403);
    const employee=monthly.find(r=>r.id===String(body.row_id||''));
    if(!employee)throw Error('هذا الموظف غير مرتبط بالمسير');
+   if(await managerSalaryEditLocked(u,employee))return err('تم إرسال راتب الموظف لإدارة المشاريع؛ لا يمكن تعديله أو مراجعته',403);
    if(employee.revision!==body.revision)throw Error('تغير سجل الموظف، حدّث الصفحة');
    const excluding=action==='exclude';
    if(!excluding){const paid=await db.prepare("SELECT id FROM records WHERE module='payroll' AND data::jsonb->>'employee_id'=? AND data::jsonb->>'month'=? AND id<>? AND COALESCE(data::jsonb->>'excluded','false')<>'true' LIMIT 1").bind(employee.data.employee_id,batch.data.month,employee.id).first();if(paid)throw Error('الموظف مسجل في مسير آخر أو تم صرف راتبه لهذا الشهر');}
@@ -671,6 +683,7 @@ export async function POST(req){
    const prepEditing=prepAllowed&&['draft','manager_review','projects_review'].includes(batch.status);
    if(!permission(u,'payroll','edit')||!(prepEditing||managerEditing))return err('التعديل متاح لمخولي إعداد المسير قبل اعتماد إدارة المشاريع',403);
    const employee=monthly.find(r=>r.id===body.row_id);if(!employee)throw Error('الموظف غير مرتبط بالمسير');
+   if(await managerSalaryEditLocked(u,employee))return err('تم إرسال راتب الموظف لإدارة المشاريع؛ لا يمكن تعديله أو مراجعته',403);
    if(employee.revision!==body.revision)throw Error('تم تعديل بيانات الموظف من مستخدم آخر؛ أعد التحميل');
    if(employee.data.excluded)throw Error('أعد الموظف إلى المسير أولًا قبل تعديل بياناته');
    if(managerEditing){

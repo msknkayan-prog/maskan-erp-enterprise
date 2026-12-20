@@ -7,6 +7,7 @@ import {missingPaidLeavePayrollRows,syncSuspensionPayroll} from './payroll-cycle
 import {payrollAttendanceFromRecords} from '../lib/payroll-month-bridges.mjs';
 import {isFullyPaidLeave} from '../lib/paid-leave.mjs';
 import {managerPayrollScope,payrollManagerReviewStatus} from '../lib/manager-payroll-scope.mjs';
+import {managerPayrollHandoffLocked} from '../lib/manager-payroll-handoff.mjs';
 // @ts-nocheck
 import {saveEmployeeDelegations} from './employee-delegations.mjs';
 import {employeeProjectCompanyMatches,allocationRequiredCompanies,sameEmployeeProjectAllocation} from '../lib/employee-project-company.mjs';
@@ -208,7 +209,7 @@ if(mod==='integrity_report'){
  return json({ok:true,generated_at:new Date().toISOString(),counts:{projects:projects.length,employees:employees.length,directory:directory.length,requests:requests.length,payroll:payrolls.length,batches:batches.length},issues,issue_count:issues.length,truncated:issues.length===500});
 }
 if(mod==='members'){if(u.role!=='admin')throw Error('403');return json({rows:(await db.prepare(`SELECT m.*, (SELECT e.data::jsonb->>'name' FROM records e WHERE e.id=m.employee_id AND e.module='employees' AND coalesce(e.data::jsonb->>'_deleted','false') NOT IN ('true','1') AND coalesce(e.data::jsonb->>'_archived','false') NOT IN ('true','1')) AS employee_name, EXISTS(SELECT 1 FROM auth.users a WHERE lower(a.email)=lower(m.email)) AS auth_ready, EXISTS(SELECT 1 FROM auth.users a WHERE lower(a.email)=lower(m.email) AND a.email_confirmed_at IS NOT NULL) AS auth_confirmed FROM members m ORDER BY m.email`).all()).results});}
-const all=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMIT 10000').all()).results.map(parse);const assignedPayrollOnly=u.role==='hr'&&JSON.parse(u.permissions||'{}').assigned_payroll_only===true;const payrollScope=u.role==='project_manager'||assignedPayrollOnly?managerPayrollScope(u,all):null;const dashboardDecisions=all.filter((r:any)=>['work_suspensions','terminations'].includes(r.module));const dashboardDate=saudiDate();const rows=all.filter((r:any)=>!r.data?._deleted&&(modules as any)[r.module]&&permittedRead(u,r.module)&&visible(u,r,all,false,payrollScope)).map((r:any)=>{
+const all=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMIT 10000').all()).results.map(parse);const assignedPayrollOnly=u.role==='hr'&&JSON.parse(u.permissions||'{}').assigned_payroll_only===true;const payrollScope=u.role==='project_manager'||assignedPayrollOnly?managerPayrollScope(u,all):null;const handoffScope=isAuthorizedProjectManagerAccount(u,magdiProjectManagerName)?(payrollScope||managerPayrollScope(u,all)):null;const dashboardDecisions=all.filter((r:any)=>['work_suspensions','terminations'].includes(r.module));const dashboardDate=saudiDate();const rows=all.filter((r:any)=>!r.data?._deleted&&(modules as any)[r.module]&&permittedRead(u,r.module)&&visible(u,r,all,false,payrollScope)).map((r:any)=>{
  if(r.module==='employees')r={...r,dashboard_active:isEmployeeAllocationEligible(r,dashboardDecisions,dashboardDate),...(assignedPayrollOnly?{assigned_payroll_visible:managerRegisterIncludes(u,r,employeeManagerAssignment(r,all))}:{})};
  if(r.module==='employees'&&['project_manager','projects_director'].includes(u.role)){
   const inRegister=visible({...u,role:'project_manager'},r,all,true);
@@ -220,6 +221,8 @@ const all=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMI
   r={...r,assigned_for_review:visible(u,r,all,true,payrollScope)};
   if(r.module==='payroll_batches')r={...r,data:{month:r.data.month,employee_count:payrollScope.count(r)}};
  }
+ // Assignment metadata describes this account's own employees, regardless of its other role.
+ if(r.module==='payroll'&&handoffScope)r={...r,assigned_for_review:handoffScope.includes(r)};
  if(assignedPayrollOnly&&r.module==='payroll_batches')return {...r,data:{month:r.data.month,employee_count:payrollScope.count(r)}};
  if(assignedPayrollOnly&&r.module==='payroll')return r;
  if(r.module==='payroll_batches'&&!permittedRead(u,'payroll'))return {id:r.id,module:r.module,company:r.company,status:r.status,updated_at:r.updated_at,data:{month:r.data?.month}};
@@ -441,15 +444,17 @@ if(body.action==='monthly_inputs_list'||body.action==='monthly_inputs_save'){
  const all=(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers','payroll','payroll_batches')").all()).results.map(parse);
  const requestedMonth=String(body.month||saudiDate().slice(0,7));if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(requestedMonth))throw Error('شهر غير صالح');
  const payrollScope=u.role==='project_manager'?managerPayrollScope(u,all):null;
+ const handoffScope=isAuthorizedProjectManagerAccount(u,magdiProjectManagerName)?(payrollScope||managerPayrollScope(u,all)):null;
+ const handoffLocked=row=>managerPayrollHandoffLocked({...row,assigned_for_review:handoffScope?.includes(row)===true},u,permission);
  const batches=new Map(all.filter(r=>r.module==='payroll_batches'&&!r.data?._deleted&&r.data?.month===requestedMonth&&visible(u,r,all,false,payrollScope)).map(r=>[r.id,r]));
  const rows=all.filter(r=>r.module==='payroll'&&!r.data?.excluded&&!r.data?._deleted&&batches.has(r.data.batch_id)&&visible(u,r,all,true,payrollScope)).filter(r=>{
  const emp=all.find(e=>e.module==='employees'&&e.id===r.data.employee_id);
  return !!emp&&!emp.data?._deleted&&!emp.data?._archived&&visible(u,emp,all);
  });
- if(body.action==='monthly_inputs_list')return json({batches:[...batches.values()].map(b=>{const scoped=rows.filter(r=>r.data.batch_id===b.id);const allIncluded=all.filter(r=>r.module==='payroll'&&r.data?.batch_id===b.id&&!r.data?.excluded&&!r.data?._deleted);return {id:b.id,code:b.code||b.id,revision:b.revision,company:b.company,month:b.data.month,status:b.status,reviewed:scoped.filter(r=>r.data.split_confirmed).length,total:scoped.length,can_submit:u.role==='administrative_assistant'&&perms['monthly_submit:approve']===true&&b.status==='draft'&&scoped.length>0&&scoped.length===allIncluded.length&&scoped.every(r=>r.data.split_confirmed)}}),fields:enabled.map(f=>({key:f[0],label:f[2],max:f[0]==='absence_days'?payrollMonthDays(requestedMonth):f[3]})),rows:rows.map(r=>({id:r.id,batch_id:r.data.batch_id,revision:r.revision,company:r.company,month:batches.get(r.data.batch_id).data.month,editable:['draft','manager_review'].includes(batches.get(r.data.batch_id).status)&&!(u.role==='project_manager'&&r.data.manager_projects_sent_at),reviewed:!!r.data.split_confirmed,name:all.find(e=>e.module==='employees'&&e.id===r.data.employee_id)?.data?.name||r.data.employee_name||'',data:Object.fromEntries(enabled.map(f=>[f[0],Number(r.data[f[0]]||0)]))}))});
+ if(body.action==='monthly_inputs_list')return json({batches:[...batches.values()].map(b=>{const scoped=rows.filter(r=>r.data.batch_id===b.id);const allIncluded=all.filter(r=>r.module==='payroll'&&r.data?.batch_id===b.id&&!r.data?.excluded&&!r.data?._deleted);return {id:b.id,code:b.code||b.id,revision:b.revision,company:b.company,month:b.data.month,status:b.status,reviewed:scoped.filter(r=>r.data.split_confirmed).length,total:scoped.length,can_submit:u.role==='administrative_assistant'&&perms['monthly_submit:approve']===true&&b.status==='draft'&&scoped.length>0&&scoped.length===allIncluded.length&&scoped.every(r=>r.data.split_confirmed)}}),fields:enabled.map(f=>({key:f[0],label:f[2],max:f[0]==='absence_days'?payrollMonthDays(requestedMonth):f[3]})),rows:rows.map(r=>({id:r.id,batch_id:r.data.batch_id,revision:r.revision,company:r.company,month:batches.get(r.data.batch_id).data.month,editable:['draft','manager_review'].includes(batches.get(r.data.batch_id).status)&&!handoffLocked(r),reviewed:!!r.data.split_confirmed,name:all.find(e=>e.module==='employees'&&e.id===r.data.employee_id)?.data?.name||r.data.employee_name||'',data:Object.fromEntries(enabled.map(f=>[f[0],Number(r.data[f[0]]||0)]))}))});
  const row=rows.find(r=>r.id===body.id);
  if(!row||row.revision!==body.revision)throw Error('السجل غير متاح أو تغير؛ حدّث البيانات');
- if(u.role==='project_manager'&&row.data.manager_projects_sent_at)throw Error('تم إرسال راتب الموظف لإدارة المشاريع؛ لا يمكن تعديله أو مراجعته');
+ if(handoffLocked(row))throw Error('تم إرسال راتب الموظف لإدارة المشاريع؛ لا يمكن تعديله أو مراجعته');
  const input=body.data||{};
  if(!Object.keys(input).length||Object.keys(input).some(k=>!enabled.some(f=>f[0]===k)))throw Error('403');
  const patch:any={};for(const f of enabled){if(!Object.prototype.hasOwnProperty.call(input,f[0]))continue;const n=Number(input[f[0]]);if(!Number.isFinite(n)||n<0||n>(f[0]==='absence_days'?payrollMonthDays(requestedMonth):f[3]))throw Error('قيمة غير صالحة');patch[f[0]]=Math.round(n*100)/100;}
@@ -1091,6 +1096,11 @@ if(body.action==='backfill_appointment_numbers'){
 }
 const mod=body.module;if(u.role==='project_manager'&&['scheduled_deductions','payroll','payroll_batches'].includes(mod))throw Error('403');if(!(modules as any)[mod])throw Error('نافذة غير معروفة');const old=body.id?await db.prepare('SELECT * FROM records WHERE id=? AND module=?').bind(body.id,mod).first<any>():null;if(body.id&&!old)throw Error('السجل غير موجود');if(old&&!visible(u,parse(old),(await db.prepare('SELECT * FROM records').all()).results.map(parse)))throw Error('403');if(old&&old.revision!==body.revision)throw Error('تغير السجل؛ حدّث الصفحة');
 if(old&&JSON.parse(old.data)?._deleted)throw Error('هذا الطلب محذوف ولا يمكن تعديله أو إرساله للاعتماد');
+if(old&&mod==='payroll'&&JSON.parse(old.data)?.manager_projects_sent_at){
+ const row=parse(old);
+ const directory=(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse);
+ if(managerPayrollHandoffLocked({...row,assigned_for_review:managerPayrollScope(u,directory).includes(row)},u,permission))throw Error('تم إرسال راتب الموظف لإدارة المشاريع؛ لا يمكن تعديله أو مراجعته');
+}
 if(mod==='warnings'&&old&&u.role!=='admin'&&body.action!=='transition')throw Error('تعديل أو إلغاء الإنذار من صلاحية المدير العام فقط');
 
 
