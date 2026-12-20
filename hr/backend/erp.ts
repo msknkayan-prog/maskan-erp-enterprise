@@ -1,5 +1,5 @@
 import {normalizedJobTitle} from '../lib/job-titles.mjs';
-import {leaveAdministrativeActions} from '../lib/request-approval.mjs';
+import {leaveAdministrativeActions,requestReturnToPrevious} from '../lib/request-approval.mjs';
 import {departmentChoices} from '../lib/department-review.mjs';
 import {scopeIncludes} from '../lib/employee-manager-scope.mjs';
 import {isEmployeeAllocationEligible,employeeManagerAssignment,employeeAssignmentLocked,employeeRequestManager,managerRegisterIncludes} from '../lib/employee-manager-scope.mjs';
@@ -1452,11 +1452,12 @@ if(body.action==='reject_leave_request'){
  if(!leaveAdministrativeActions(u,{...old,data:details}).reject)throw Error('لا يمكن رفض هذا الطلب في حالته الحالية أو خارج صلاحياتك');
  const reason=String(body.note||'').trim();
  if(!reason||reason.length>2000)throw Error('أدخل سبب الرفض (حتى 2000 حرف)');
- const updated={...details,rejected_by:u.email,rejected_at:now,rejection_reason:reason};
+ const returned=requestReturnToPrevious(old.status,details,u,reason,now);
+  const updated=returned.data;
  const result=await db.batch([
-  db.prepare(`UPDATE records SET status='rejected',data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='leave' AND status=? AND revision=?
-   AND NOT EXISTS(SELECT 1 FROM records child WHERE child.module IN ('leave_dues','returns') AND child.data::jsonb->>'leave_id'=? AND COALESCE(child.data::jsonb->>'_deleted','false')<>'true')`).bind(JSON.stringify(updated),now,mutation,old.id,old.status,old.revision,old.id),
-  db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,old.id,'transition',now,JSON.stringify({from:old.status,to:'rejected',note:reason,administrative_rejection:true}),old.id,mutation)
+  db.prepare(`UPDATE records SET status=?,data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='leave' AND status=? AND revision=?
+   AND NOT EXISTS(SELECT 1 FROM records child WHERE child.module IN ('leave_dues','returns') AND child.data::jsonb->>'leave_id'=? AND COALESCE(child.data::jsonb->>'_deleted','false')<>'true')`).bind(returned.status,JSON.stringify(updated),now,mutation,old.id,old.status,old.revision,old.id),
+  db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,old.id,'transition',now,JSON.stringify({from:old.status,to:returned.status,note:reason,administrative_rejection:true,return_review:returned.review,previous_tracking:returned.previous_tracking}),old.id,mutation)
  ]);
  if(!result[0]?.meta?.changes)throw Error('تعذر الرفض لوجود مستحقات أو مباشرة مرتبطة أو لتغير الطلب؛ حدّث السجل وراجع الارتباطات');
  return json({ok:true});
@@ -1630,7 +1631,6 @@ if(body.action==='transition'&&mod==='scheduled_deductions'){
 if(body.action==='transition'){if(mod==='leave_dues')throw Error('مستحقات الإجازة تعتمد حصريًا من المدير العام قبل المالية');if(['payroll','payroll_batches'].includes(mod))throw Error('اعتماد المسيرات الشهرية يتم حصريًا من نافذة المسير الشهري');const departmentDraft=old?.status==='draft'&&['leave','advances','resignations'].includes(mod)&&u.role==='project_manager'&&(body.decision||'approve')==='approve'&&permittedWrite(u,mod);
  if(!permission(u,mod,'approve')&&!departmentDraft)throw Error('403');if(!old)throw Error('السجل غير موجود');if(operationalModules.includes(mod)||['repayments'].includes(mod))throw Error('هذا السجل لا يتطلب مسار اعتماد');const current=old.status;const routedRequest=['leave','advances','resignations'].includes(mod);let next=mod==='payroll'?(current==='draft'?'hr':current==='hr'?'finance':current==='finance'?'approved':null):(routedRequest&&current==='finance'?'approved':current==='draft'?workflow[1]:workflow[workflow.indexOf(current)+1]);const decision=body.decision||'approve';if(decision==='return')next='draft';if(decision==='reject')next='rejected';if(!['approve','return','reject'].includes(decision))throw Error('قرار غير صالح');if(decision!=='approve'&&!String(body.note||'').trim())throw Error('سبب الإعادة أو الرفض مطلوب');if(!next)throw Error('السجل مغلق');if(current==='draft'&&decision!=='approve')throw Error('القرار غير متاح للمسودة');if(current==='draft'){if(!permittedWrite(u,mod))throw Error('403');}else if(current==='finance'&&routedRequest&&!['admin','hr'].includes(u.role))throw Error('هذه مرحلة قديمة؛ ترحيل الطلب متاح لشؤون الموظفين أو المدير العام فقط');else if(current==='finance'&&!routedRequest&&!isRequestFinanceActor(u))throw Error('403');else if(routedRequest&&current==='projects_director'&&u.role==='projects_director'&&u.is_active!==false){/* Scoped projects approval; existing record visibility and approve permission were checked above. */}else if(routedRequest?(u.role!=='admin'&&!isRequestStageActor(u,current)):(u.role!=='admin'&&u.role!==current))throw Error('403');const details=JSON.parse(old.data);
 if(routedRequest&&!details.employee_id)throw Error('لا يمكن توجيه طلب دون موظف مرتبط بمشروع');
-
 if(routedRequest&&details.employee_id&&(current==='draft'||current==='project_manager')){
  const employeeRecord=mod==='advances'?await db.prepare("SELECT id,company,data FROM records WHERE id=? AND module='employees'").bind(String(details.employee_id)).first<any>():await db.prepare("SELECT id,company,data FROM records WHERE id=? AND module='employees' AND company=?").bind(String(details.employee_id),old.company).first<any>();
  if(!employeeRecord)throw Error('الموظف المرتبط بالطلب غير موجود');
@@ -1687,21 +1687,31 @@ if(routedRequest&&details.employee_id&&(current==='draft'||current==='project_ma
  }
 }
 
+ if(routedRequest&&decision!=='approve'){
+  const reason=String(body.note||'').trim();
+  if(!reason||reason.length>2000||details._deleted||details._archived||details.paid_at||details.payment_reference||details.actual_return||details.return_record_id)throw Error('سبب الإعادة مطلوب والطلب يجب أن يكون غير مصروف أو مغلق');
+  const returned=requestReturnToPrevious(current,details,u,reason,now);
+  const linkedGuard=mod==='leave'?" AND NOT EXISTS(SELECT 1 FROM records child WHERE child.module IN ('leave_dues','returns') AND child.data::jsonb->>'leave_id'=? AND COALESCE(child.data::jsonb->>'_deleted','false')<>'true')":"";
+  const result=await db.batch([
+   db.prepare("UPDATE records SET status=?,data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND status=?"+linkedGuard).bind(returned.status,JSON.stringify(returned.data),now,mutation,old.id,old.revision,current,...(mod==='leave'?[old.id]:[])),
+   db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,old.id,'transition',now,JSON.stringify({from:current,to:returned.status,note:reason,decision,return_review:returned.review,previous_tracking:returned.previous_tracking}),old.id,mutation)
+  ]);
+  if(!result[0]?.meta?.changes)throw Error('تغير الطلب أو وجدت مستحقات مرتبطة؛ حدّث السجل');
+  return json({ok:true,status:returned.status});
+ }
+
+
 if(routedRequest&&current==='finance'&&decision==='approve'){details.legacy_finance_stage_migrated_at=now;details.legacy_finance_stage_migrated_by=u.email;}
 if(routedRequest){
  // Save verified approver and timestamp for the horizontal status register.
  // Audit entries below remain the authoritative history of all decisions.
  if(decision==='approve'){
+  delete details.return_review;
   const completed=current==='draft'?(next==='projects_director'?'project_manager':null):current;
   if(completed&&['project_manager','projects_director','hr'].includes(completed)){
    const tracking=details.approval_tracking&&typeof details.approval_tracking==='object'&&!Array.isArray(details.approval_tracking)?details.approval_tracking:{};
    details.approval_tracking={...tracking,[completed]:{actor:u.email,name:String(u.username||u.displayName||''),at:now,...(u.role==='admin'?{admin_override:true,stage:completed}: {})}};
   }
- }else if(decision==='return'){
-  // A returned request must pass through the approval stages again.
-  details.approval_tracking={};
-  delete details.manager_submitted_at;
-  delete details.manager_submitted_by;
  }
 }
 if(current==='finance'&&!routedRequest&&u.role==='admin'&&!isRequestFinanceActor(u))throw Error('الإدارة المالية وحدها مخولة بالاعتماد المالي');
