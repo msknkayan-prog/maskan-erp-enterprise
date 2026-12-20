@@ -60,3 +60,14 @@ test('failed employees have explicit reasons and a separate control for selectin
  assert.match(html,/تخصيص مشروع الموظف يحتاج تصحيحًا/);
  assert.match(reviewButton(html),/disabled/);
 });
+test('combined review-and-stage dialog includes previously reviewed and unreviewed rows in one confirmation',()=>{
+ const combined={...queue,stage:true};
+ const html=render({queue:combined});
+ for(const item of items)assert.ok(html.includes(item.employee_name));
+ assert.match(html,/تأكيد المراجعة والاعتماد للسلة \(4\)/);
+ assert.doesNotMatch(html,/تمت مراجعة المحدد/);
+ assert.equal([...html.matchAll(/<input\b[^>]*>/g)].filter(m=>m[0].includes('type="checkbox"')&&m[0].includes('checked=""')).length,4);
+ assert.deepEqual(groupReviewCandidates(combined,entries,items.map(i=>i.row_id)),items);
+ assert.equal(groupReviewCandidates(combined,{...entries,row3:{error:'blocked'}},items.map(i=>i.row_id)),null);
+ assert.match(render({queue:combined,loading:true}),/<button[^>]*disabled=""[^>]*>تأكيد المراجعة والاعتماد للسلة \(4\)<\/button>/);
+});
