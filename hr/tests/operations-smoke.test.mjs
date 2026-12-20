@@ -3876,7 +3876,7 @@ test('through_last_work_day is explicit in draft, amendment and approval while p
   }
  }
  const api=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
- for(const name of ['body','details'])assert.ok(api.includes("['paid','unpaid','through_last_work_day'].includes("+name+".salary_treatment)"));
+ assert.ok(api.includes("['paid','unpaid','through_last_work_day'].includes(body.salary_treatment)"));assert.ok(api.includes("details.salary_treatment!=='through_last_work_day'"));
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.ok(ui.includes('enumOptions.suspension_salary.map'));
  assert.ok(ui.includes('لا تُدخل مدة الإيقاف مرة أخرى كغياب'));
