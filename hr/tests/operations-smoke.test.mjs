@@ -4610,7 +4610,7 @@ test('individually scoped projects director receives only currently assigned emp
  const backend=await import('../backend/modules.mjs');
  const frontend=await import('../lib/modules.mjs');
  const company='مسكن الكيان',email='director@example.invalid',other='other@example.invalid';
- const member={email,role:'projects_director',companies:JSON.stringify([company]),projects:JSON.stringify(['p','other-project']),permissions:JSON.stringify({assigned_employee_only:true,'payroll:approve':true,'payroll_batches:approve':true,'monthly_submit:approve':true})};
+ const member={email,role:'projects_director',companies:JSON.stringify([company]),projects:JSON.stringify(['p','other-project']),permissions:JSON.stringify({'assigned_employee_only:view':true,'payroll:approve':true,'payroll_batches:approve':true,'monthly_submit:approve':true})};
  const broad={...member,permissions:JSON.stringify({'payroll:approve':true,'payroll_batches:approve':true})};
  const project={id:'p',module:'projects',company,data:{manager_email:email}};
  const otherProject={id:'other-project',module:'projects',company,data:{manager_email:other}};
