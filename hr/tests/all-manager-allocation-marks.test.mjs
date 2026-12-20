@@ -59,7 +59,8 @@ test('professional screen tables preserve the full payroll column set and indepe
  const table=ui.slice(ui.indexOf('className="payroll-readable-grid"'),ui.indexOf('<tbody>{payrollManagedReviewRows.map'));
  const cols=[...table.matchAll(/<col className="[^"]+"(?: span=\{(\d+)\})?\/>/g)].reduce((n,m)=>n+Number(m[1]||1),0);
  assert.equal(cols,20);
- assert.equal((table.match(/<th>/g)||[]).length,20);
+ assert.equal((table.match(/<th>/g)||[]).length,21);
+ assert.match(table,/reviewCheckAll\(payrollManagedReviewRows/);
  assert.ok(table.includes("المتبقي للصرف")&&table.includes("حالة الصرف"));
  assert.match(css,/table-layout:fixed!important/);
  assert.match(css,/grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
