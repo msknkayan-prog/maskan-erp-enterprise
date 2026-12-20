@@ -471,7 +471,7 @@ test('real POST: existing authorized finance decisions retain their cost-permiss
 });
 
 test('assigned-only HR can read and save administrative employee profile without financial changes or access to another manager profile',async()=>{
- const actor={...baseActor,role:'hr',permissions:JSON.stringify({...permissions,assigned_payroll_only:true,'salary_data:view':false,'employees:edit':true,'employees:view':true})};
+ const actor={...baseActor,role:'hr',companies:'*',projects:'*',permissions:JSON.stringify({...permissions,assigned_payroll_only:true,'salary_data:view':false,'employees:edit':true,'employees:view':true})};
  const records=fixture(actor);Object.assign(records.find(r=>r.id==='worker').data,{phone:'111',salary:4000,health_insurance_expiry:'2026-12-31'});
  const source=between(erpSource,"if(body.action==='save_manager_employee_profile'){","if(body.action==='save_manager_assignment')");
  const db=database(records),invoke=body=>compileBranch(source, {...erpContext(actor,db),body:{action:'save_manager_employee_profile',...body}});
