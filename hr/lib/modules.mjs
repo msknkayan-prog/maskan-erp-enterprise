@@ -277,7 +277,7 @@ const safeScope=(raw)=>{
 };
 export function visible(user,row,all=[],reviewOnly=false,payrollScope=null){
  if(user.role==='admin')return true;
- if(user.role==='project_manager'&&['payroll','payroll_batches'].includes(row.module)){
+ if((user.role==='project_manager'||user.role==='hr'&&permissionChoices(user.permissions).assigned_payroll_only===true)&&['payroll','payroll_batches'].includes(row.module)){
   const scope=payrollScope||managerPayrollScope(user,all);
   return row.module==='payroll'?scope.includes(row):scope.count(row)>0;
  }
@@ -305,6 +305,7 @@ export function visible(user,row,all=[],reviewOnly=false,payrollScope=null){
  if(!reviewOnly&&user.role==='project_manager'&&user.employee_id&&(row.module==='employees'&&row.id===user.employee_id||['leave','advances','resignations','returns'].includes(row.module)&&row.data?.employee_id===user.employee_id))return true;
  if(row.module==='project_managers'&&user.role==='project_manager')return String(row.data?.email||'').trim().toLowerCase()===String(user.email||'').trim().toLowerCase();
  const projectScope=safeScope(user.projects);
+ if(user.role==='projects_director'&&row.module==='employees'&&managerRegisterIncludes(user,row,employeeManagerAssignment(row,all)))return true;
  // Individual employee and request scope applies to projects directors as well as project managers.
  if(user.role==='projects_director'&&['leave','advances','resignations','returns','warnings','terminations','work_suspensions','scheduled_deductions','leave_dues','settlements','repayments'].includes(row.module)){
   const related=employee||all.find(e=>e.module==='employees'&&e.id===all.find(p=>p.id===(row.data?.leave_id||row.data?.advance_id)&&['leave','advances'].includes(p.module))?.data?.employee_id);
@@ -346,6 +347,7 @@ export function permission(user,module,action){
  if(user.role==='project_manager'&&module==='scheduled_deductions'&&['create','edit','delete','approve'].includes(action))return false;
  if(user.role==='admin')return true;
  const p=permissionChoices(user.permissions);
+ if(user.role==='hr'&&p.assigned_payroll_only===true&&['payroll','payroll_batches'].includes(module))return action==='view'&&p[module+':view']===true;
  if(p[module+':view']===false)return false;
  if(module==='payroll'&&p['salary_data:view']===false)return false;
  if(module==='payroll_batches'&&(p['salary_data:view']===false||p['payroll:view']===false)&&!(action==='view'&&p['payroll_batches:view']===true))return false;
