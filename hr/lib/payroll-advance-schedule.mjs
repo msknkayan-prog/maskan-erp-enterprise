@@ -33,3 +33,11 @@ export function calculateScheduledAdvances(context,employeeId,month,capCents=Inf
  }
  return allocations;
 }
+
+
+// Recover installments from cash first, then the bank portion only when needed.
+// Keep the configured bank amount when cash covers the installment.
+export function bankAfterAdvance(configuredBank, netAfterAdvance, advanceDeduction){
+ const bank=Math.max(0,advanceCents(configuredBank));
+ return (advanceCents(advanceDeduction)>0?Math.min(bank,Math.max(0,advanceCents(netAfterAdvance))):bank)/100;
+}
