@@ -18,7 +18,7 @@ import {operationalActor} from './gm-execution.mjs';
 import {env} from './runtime.ts';
 import {currentUser} from './runtime.ts';
 import {validatedProjectAllocation} from './project-allocation.mjs';
-import {modules,companies,canonicalCompany,normalize,workflow,canWrite,canRead,operationalModules,relationModules,visible,permission,saudiDate,permittedRead,permittedWrite,isRequestStageActor,isRequestFinanceActor,requestApprovalOwners,assignedPayrollScopeRequired,restrictedDirectorPayroll} from './modules.mjs';
+import {modules,companies,canonicalCompany,normalize,workflow,canWrite,canRead,operationalModules,relationModules,visible,permission,saudiDate,permittedRead,permittedWrite,isRequestStageActor,isRequestFinanceActor,requestApprovalOwners,assignedPayrollScopeRequired,restrictedDirectorPayroll,assignedEmployeeScopeRequired} from './modules.mjs';
 import {isReturnEligibleLeave,employeeOnLeave} from '../lib/return-to-work.mjs';
 import {calculateScheduledAdvances,advanceCents} from '../lib/payroll-advance-schedule.mjs';
 import {returnPeriodAttendance,salaryAbsenceDeduction,payrollMonthDays} from '../lib/payroll-attendance.mjs';
@@ -282,7 +282,7 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
  };
 
  const managerReviewDirectory=all.filter((r:any)=>r.module==='projects'||r.module==='project_managers');
- const canReviewUnassigned=!['project_manager','employee'].includes(u.role)&&permittedRead(u,'employees')&&permittedRead(u,'payroll')&&permittedRead(u,'payroll_batches')&&permission(u,'salary_data','view');
+ const canReviewUnassigned=!assignedEmployeeScopeRequired(u)&&!['project_manager','employee'].includes(u.role)&&permittedRead(u,'employees')&&permittedRead(u,'payroll')&&permittedRead(u,'payroll_batches')&&permission(u,'salary_data','view');
  const payrollPaidIdsByMonth=new Map();
  const currentRows=rows.map(withProjectNames).map((r:any)=>{
   const raw:any=rawById.get(r.id),d=raw?.data||{};
