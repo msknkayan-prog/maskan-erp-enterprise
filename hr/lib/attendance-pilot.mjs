@@ -1,4 +1,5 @@
 // Isolated simulator: never requests location, writes attendance, or touches payroll.
+export const pilotBuildEnabled=(environment,branch,flag)=>environment==='preview' && branch==='feature/hr-attendance-pilot-20261220' && flag!=='0';
 export const pilotVisible=(user,enabled=false)=>enabled===true && user?.role==='admin' && user.is_active!==false;
 const finite=Number.isFinite;
 const point=p=>p && finite(p.latitude)&&finite(p.longitude)&&Math.abs(p.latitude)<=90&&Math.abs(p.longitude)<=180;
