@@ -2,7 +2,7 @@ import {normalizedJobTitle} from '../lib/job-titles.mjs';
 import {leaveAdministrativeActions,requestReturnToPrevious} from '../lib/request-approval.mjs';
 import {departmentChoices} from '../lib/department-review.mjs';
 import {scopeIncludes} from '../lib/employee-manager-scope.mjs';
-import {isEmployeeAllocationEligible,employeeManagerAssignment,employeeAssignmentLocked,employeeRequestManager,managerRegisterIncludes} from '../lib/employee-manager-scope.mjs';
+import {isEmployeeAllocationEligible,employeeManagerAssignment,employeeAssignmentLocked,employeeRequestManager,managerRegisterIncludes,effectiveEmployeeManagerDisplay} from '../lib/employee-manager-scope.mjs';
 import {missingPaidLeavePayrollRows,syncSuspensionPayroll} from './payroll-cycle.ts';
 import {payrollAttendanceFromRecords} from '../lib/payroll-month-bridges.mjs';
 import {isFullyPaidLeave} from '../lib/paid-leave.mjs';
@@ -299,6 +299,14 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
    }
   }
   const project:any=rawById.get(employee?.data?.project_id||d.project_id||parent?.data?.project_id);
+  // Employee-related records follow the effective direct assignment, not project ownership.
+  if(r.module==='employees'&&r.in_manager_register===false)return r;
+  if(employee?.module==='employees'){
+   const assignment=employeeManagerAssignment(employee,all);
+   const name=effectiveEmployeeManagerDisplay(assignment,all,managerLabel);
+   const registerProjection=r.module==='employees'&&u.role!=='employee'&&(u.role==='admin'||scopeIncludes(u.companies,assignment.company,canonicalCompany))?{current_employee_manager_email:assignment.email,current_employee_manager_source:assignment.source}:{};
+   return {...r,current_employee_manager_name:name,current_project_manager_name:name,...registerProjection};
+  }
   if(!project||project.module!=='projects'||project.data?._deleted||project.data?._archived||!project.data?.manager_email)return r;
   const key=String(project.data.manager_email).trim().toLowerCase();
   const directory=all.find((m:any)=>m.module==='project_managers'&&!m.data?._deleted&&!m.data?._archived&&canonicalCompany(m.company)===canonicalCompany(project.company)&&String(m.data?.email||'').trim().toLowerCase()===key);
