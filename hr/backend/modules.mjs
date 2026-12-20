@@ -286,7 +286,7 @@ const safeScope=(raw)=>{
 };
 // Directors without general payroll approval are acting as individual managers.
 export function assignedEmployeeScopeRequired(user){
- return user?.role==='projects_director'&&permissionChoices(user.permissions).assigned_employee_only===true;
+ return user?.role==='projects_director'&&permissionChoices(user.permissions)['assigned_employee_only:view']===true;
 }
 export function restrictedDirectorPayroll(user){
  const choices=permissionChoices(user?.permissions);
