@@ -6,7 +6,7 @@ import {approvedPaidLeaves,eligibleForPayroll} from '../lib/paid-leave.mjs';
 import {operationalActor} from './gm-execution.mjs';
 import {env} from './runtime.ts';
 import {identity} from './erp.ts';
-import {companies,canonicalCompany,permission,isRequestFinanceActor,payrollCompanyScopeAllows} from './modules.mjs';
+import {companies,canonicalCompany,permission,isRequestFinanceActor,payrollCompanyScopeAllows,restrictedDirectorPayroll} from './modules.mjs';
 import {isAuthorizedProjectManagerAccount,magdiProjectManagerName} from './project-manager-roster.mjs';
 import {calculateScheduledAdvances} from '../lib/payroll-advance-schedule.mjs';
 import {scheduledDeductionContext} from './scheduled-deductions.mjs';
@@ -189,6 +189,7 @@ export async function POST(req){
   const action=managerInputs?'update':requestedAction;
   const execute=async()=>{
   const managerHandoff=['manager_review_employee','manager_submit_employee'].includes(action);
+   if(restrictedDirectorPayroll(u)&&!managerHandoff&&!managerInputs)return err('هذه العملية تتطلب صلاحية اعتماد إدارة المشاريع العامة؛ استخدم مدخلات الموظف المخصص ومراجعته وإرساله',403);
   // Project managers submit only explicitly granted monthly inputs through ERP.
   // A separately designated finance actor retains its existing finance actions.
   if(u.role==='project_manager'&&!managerHandoff&&!managerInputs&&!(isFinance(u)&&['finance_approve','approve_employee_finance','finance_pay','return','return_employee_finance','pay_employee_finance'].includes(action)))return err('هذه العملية ليست ضمن صلاحيات مدير المشروع',403);

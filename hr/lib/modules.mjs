@@ -275,9 +275,17 @@ const safeScope=(raw)=>{
  if(raw==='*'||raw===null||raw===undefined||raw==='')return null;
  try{const parsed=typeof raw==='string'?JSON.parse(raw):raw;return Array.isArray(parsed)&&parsed.every(id=>typeof id==='string')?parsed:[];}catch{return []}
 };
+// Directors without general payroll approval are acting as individual managers.
+export function restrictedDirectorPayroll(user){
+ const choices=permissionChoices(user?.permissions);
+ return user?.role==='projects_director'&&(choices['payroll:approve']===false||choices['payroll_batches:approve']===false);
+}
+export function assignedPayrollScopeRequired(user){
+ return user?.role==='project_manager'||restrictedDirectorPayroll(user)||user?.role==='hr'&&permissionChoices(user.permissions).assigned_payroll_only===true;
+}
 export function visible(user,row,all=[],reviewOnly=false,payrollScope=null){
  if(user.role==='admin')return true;
- if((user.role==='project_manager'||user.role==='hr'&&permissionChoices(user.permissions).assigned_payroll_only===true)&&['payroll','payroll_batches'].includes(row.module)){
+ if(assignedPayrollScopeRequired(user)&&['payroll','payroll_batches'].includes(row.module)){
   const scope=payrollScope||managerPayrollScope(user,all);
   return row.module==='payroll'?scope.includes(row):scope.count(row)>0;
  }
