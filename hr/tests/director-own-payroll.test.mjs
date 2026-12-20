@@ -24,9 +24,11 @@ test('manager without general approval sees own individual payroll and batch onl
   assert.equal(mod.visible({...director,permissions:JSON.stringify(director.permissions)},row,all),true);
  }
 });
-test('authorized general approvers, finance and admin retain the existing scope while managers stay exclusive',()=>{
+test('finance and admin retain their scopes, while every project director stays exclusive',()=>{
  for(const mod of [front,back]){
-  for(const u of [{...director,permissions:{'payroll:approve':true,'payroll_batches:approve':true}},{...director,role:'admin'},{...director,role:'finance'}]){
+  const granted={...director,permissions:{'payroll:approve':true,'payroll_batches:approve':true}};
+  assert.equal(mod.restrictedDirectorPayroll(granted),true);assert.equal(mod.visible(granted,another,all),false);
+  for(const u of [{...director,role:'admin'},{...director,role:'finance'}]){
    assert.equal(mod.restrictedDirectorPayroll(u),false);
    assert.equal(mod.visible(u,another,all),true);
   }
@@ -39,7 +41,7 @@ test('server strips company-wide batch totals and disallows legacy/bulk salary m
  const cycle=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.ok(erp.includes('assignedPayrollScopeRequired(u)?managerPayrollScope(u,all):null'));
- assert.ok(erp.includes('assignedPayrollOnly||restrictedDirectorPayroll(u)'));
+ assert.ok(erp.includes("assignedPayrollScopeRequired(u)&&r.module==='payroll_batches'"));
  assert.ok(erp.includes("restrictedDirectorPayroll(u)&&['payroll','payroll_batches'].includes(mod)"));
  assert.ok(cycle.includes('restrictedDirectorPayroll(u)&&!managerHandoff&&!managerInputs'));
  assert.ok(ui.includes('!restrictedDirectorPayroll(user)'));

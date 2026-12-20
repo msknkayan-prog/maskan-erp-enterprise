@@ -63,7 +63,7 @@ test('sent rows lock the submitting or currently assigned manager unless existin
  const director={...base,role:'projects_director'};
  assert.equal(locked(sent,{...director,permissions:{'payroll:approve':true,'payroll_batches:approve':false}},permission),true);
  assert.equal(locked(sent,{...director,permissions:{'payroll:approve':false,'payroll_batches:approve':true}},permission),true);
- assert.equal(locked(sent,{...director,permissions:{'payroll:approve':true,'payroll_batches:approve':true}},permission),false);
+ assert.equal(locked(sent,{...director,permissions:{'payroll:approve':true,'payroll_batches:approve':true}},permission),true);
  assert.equal(locked(sent,{...base,role:'admin'},permission),false);
  assert.equal(locked({...sent,assigned_for_review:false},{...base,role:'finance',email:'finance@example.invalid'},permission),false);
 });

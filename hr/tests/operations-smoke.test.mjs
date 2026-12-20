@@ -20,7 +20,7 @@ test('leave and advance approval follows the four named accounts without changin
  assert.equal(isRequestStageActor({...mohamed,is_active:false},'hr'),false);
 });
 
-test('Musab receives finance requests across projects, while other project data stays restricted',async()=>{
+test('Finance-role Musab keeps finance access; manager-role accounts receive only assigned records',async()=>{
  const musab={role:'project_manager',email:requestApprovalOwners.finance.email,is_active:true,companies:'*',projects:'*'};
  const other={...musab,email:'manager@example.com'};
  const worker={id:'employee1',module:'employees',company:'مسكن الكيان',data:{project_id:'project1'}};
@@ -28,11 +28,12 @@ test('Musab receives finance requests across projects, while other project data 
  const atFinance={id:'request1',module:'advances',company:'مسكن الكيان',status:'finance',data:{employee_id:'employee1'}};
  const atDirector={...atFinance,id:'request2',status:'projects_director'};
  const records=[worker,project,atFinance,atDirector];
- assert.equal(visible(musab,atFinance,records),true);
+ assert.equal(visible(musab,atFinance,records),false);
+ assert.equal(visible({...musab,role:'finance'},atFinance,records),true);
  assert.equal(visible(musab,atDirector,records),false);
  assert.equal(visible(musab,worker,records),false);
  assert.equal(visible(musab,project,records),false);
- assert.equal(visible(other,atFinance,records),false); // Financial requests no longer route to the project owner.
+ assert.equal(visible(other,atFinance,records),true); // Assigned staff remain visible; the finance approval permission is independent.
  assert.equal(visible(musab,{...worker,id:'not-in-finance',data:{project_id:'project2'}},records),false);
  const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  assert.match(backend,/routedRequest\?\(u\.role!=='admin'&&\!isRequestStageActor\(u,current\)\)/);
@@ -3039,8 +3040,8 @@ test('employee delegation preserves authorized supervisory and finance visibilit
    for(const role of ['projects_director','finance','hr']){
     const supervisor={role,email:role+'@example.test',companies:JSON.stringify([co]),projects:'*'};
     const individualRequest=['returns','terminations','warnings','leave','advances','resignations'].includes(row.module);
-    assert.equal(visible(supervisor,row,records),!(role==='projects_director'&&individualRequest),path+' scoped '+role+' '+row.module);
-    if(role==='projects_director'&&individualRequest)assert.equal(visible({...supervisor,email:assigned.email},row,records),true,path+' assigned director '+row.module);
+    assert.equal(visible(supervisor,row,records),role!=='projects_director',path+' scoped '+role+' '+row.module);
+    if(role==='projects_director')assert.equal(visible({...supervisor,email:assigned.email},row,records),true,path+' assigned director '+row.module);
     assert.equal(visible({...supervisor,companies:'[]'},row,records),false,path+' company isolation '+role+' '+row.module);
    }
   }
