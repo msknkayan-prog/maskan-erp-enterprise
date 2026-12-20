@@ -158,3 +158,20 @@
 
 .payroll-review-guidance{flex-basis:100%;color:#725b30!important;font-size:12px!important;line-height:1.5;background:#f5eedb;padding:6px 9px;border-radius:6px}
 .payroll-preview-retry{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+
+/* Unsent manager payroll notifications: separate from approval requests. */
+.payroll-submission-notices{padding:13px!important;border:1px solid #d9e3db!important;border-radius:10px!important;background:#fff}
+.payroll-notice-header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-radius:8px;background:#234639;color:#fff}
+.payroll-notice-header h3{font-size:15px;margin:0 0 3px;color:#fff!important}
+.payroll-notice-header small{color:#e0e8e2;font-size:12px}
+.payroll-notice-count{color:#fff;background:#ffffff28;border:1px solid #ffffff35;border-radius:20px;padding:5px 10px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.payroll-notice-description,.payroll-notice-empty{margin:10px 2px;color:#65796c;font-size:13px}
+.payroll-notice-group{border:1px solid #dce5dd;border-radius:7px;margin:7px 0;background:#f8faf8;overflow:hidden}
+.payroll-notice-group summary{cursor:pointer;padding:9px 12px;color:#234639;font-weight:650}
+.payroll-notice-group summary span{float:left;color:#725825;background:#f4ead2;padding:2px 7px;border-radius:5px;font-size:12px}
+.payroll-notice-table{max-height:320px;overflow:auto;margin:0!important}
+.payroll-notice-table table{min-width:650px;width:100%;font-size:12px}
+.payroll-notice-table th{position:sticky;top:0;background:#e7efe8;color:#234639;z-index:1}
+.payroll-notice-table td,.payroll-notice-table th{padding:7px 9px!important}
+.payroll-notice-table td small{display:block;color:#6e8075}
+.payroll-notice-table td button{min-height:30px;padding:5px 9px;font-size:12px}
