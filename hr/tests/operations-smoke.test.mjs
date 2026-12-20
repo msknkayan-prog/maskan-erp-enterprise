@@ -627,7 +627,7 @@ test('monthly payroll stores salary-charged company and project cost center inde
  assert.match(ui,/aria-label="مركز تكلفة المشروع في المسير"/);
  assert.match(ui,/cycleEdit\.data\.working_company/);
  assert.match(ui,/const cycleCostProjectName=\(id,fallback=''/);
- assert.match(ui,/<select aria-label="مركز تكلفة المشروع في المسير"/);
+ assert.match(ui,/<select disabled=\{!permission\(user,\'cost_changes\',\'edit\'\)\} aria-label="مركز تكلفة المشروع في المسير"/);
  assert.doesNotMatch(ui,/<th>أيام الاستحقاق<\/th>/);
  assert.doesNotMatch(ui,/<td>\{row\.data\.return_payable_days/);
  assert.match(ui,/<th>خصم الغياب<\/th>/);
@@ -1785,7 +1785,7 @@ test('project cost center displays staff project and payroll absence amount upda
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const backend=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
  const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
- assert.match(ui,/<select aria-label="مركز تكلفة المشروع في المسير"/);
+ assert.match(ui,/<select disabled=\{!permission\(user,\'cost_changes\',\'edit\'\)\} aria-label="مركز تكلفة المشروع في المسير"/);
  assert.match(ui,/cost_project_id:row\.data\.cost_project_override/);
  assert.match(ui,/salaryAbsenceDeduction\(cycleSalarySummary\(cycleEdit.data\)\.gross/);
  assert.match(backend,/const cost_project_id=String\(input\.cost_project_id/);
@@ -1841,7 +1841,7 @@ test('open payroll can re-sync loan installments and return attendance without r
  assert.match(backend,/const absence_days=Math.min\(payrollMonthDays\(batch\.data\.month\),manualAbsence\+attendance.absence_days\)/);
  assert.match(backend,/return_absence_days:attendance.absence_days/);
  assert.match(backend,/أقساط السلف تغيرت لدى الموظف/);
- assert.match(ui,/readOnly=\{key==='absence_deduction'\|\|key==='advance_deduction'\}/);
+ assert.match(ui,/readOnly=\{key==='absence_deduction'\|\|key==='advance_deduction'\|\|/);
 });
 
 test('GM approves advance directly, records employee ledger and issues printable receipt',()=>{
@@ -3856,7 +3856,7 @@ test('individual approval persists only verified attendance with the selected re
  const server=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
  const handoff=server.slice(server.indexOf("if(['send_employee_finance'"),server.indexOf("if(action==='review_matching')"));
  assert.ok(handoff.includes('attendancePatch=checkSuspensionForApproval(d,allAttendance,freshBatch.data.month,true)'));
- assert.ok(handoff.includes('...d,...attendancePatch,individual_finance_sent_at'));
+ assert.ok(handoff.includes('...d,...attendancePatch,individual_finance_approved_at:null,individual_finance_approved_by:null,individual_finance_approved_revision:null,individual_finance_sent_at'));
  assert.ok(handoff.includes('attendance_refreshed:'));
  assert.ok(!handoff.includes("action:'sync_deductions'"));
  assert.ok(!handoff.includes('syncSuspensionPayroll('));
