@@ -21,6 +21,7 @@ import {returnPeriodAttendance,salaryAbsenceDeduction,payrollMonthDays} from '..
 import {Bell,LayoutDashboard,Users,Building2,FileText,Wallet,ShoppingCart,CalendarDays,TriangleAlert,ChartNoAxesCombined,Search,Plus,ArrowUpLeft,Cloud,ChevronLeft,Download,Upload,X,Check,ShieldCheck,LogOut,RefreshCw,ArrowRight,MapPin} from 'lucide-react';
 import {companies,canonicalCompany,companyDisplayName,modules,states,annualLeave,leaveAccrualAsOf,leaveEntitlement,leaveBalanceCharge,nextContractExpiry,canRead,canWrite,workflow,enumOptions,relationModules,operationalModules,saudiDate,fixedLeaveDays,leaveEndDate,leaveNextDate,leaveCalendarDays,leaveChargedDays,permission,permissionChoice,permittedRead,permittedWrite,isRequestStageActor,isRequestFinanceActor,requestApprovalOwners} from '../lib/modules.mjs';
 import {Migration,Attachments,CompanyStampUpload,ApprovalSignatureUpload,RecordPrintControls,RecordPaper,RecordHistory} from './operations';
+import LeaveAttachments from './leave-attachments';
 import dynamic from 'next/dynamic';
 const sectionLoading=()=> <p role="status" aria-live="polite">جارٍ تحميل النافذة…</p>;
 const ClientFinance=dynamic(()=>import('./client-finance'),{loading:sectionLoading});
@@ -625,6 +626,7 @@ const [advanceBalanceFilter,setAdvanceBalanceFilter]=useState('all');
 const [loanRegisterStatus,setLoanRegisterStatus]=useState('all'),[loanRegisterMethod,setLoanRegisterMethod]=useState('all'),[loanRegisterMonth,setLoanRegisterMonth]=useState(''),[loanRegisterSearch,setLoanRegisterSearch]=useState('');
 const [cycleProjectSearch,setCycleProjectSearch]=useState('');
 const [linkedFinance,setLinkedFinance]=useState(null);
+const [leaveAttachmentRow,setLeaveAttachmentRow]=useState(null);
 const [duesPayment,setDuesPayment]=useState({reference:'',method:'bank'});
 const [repairRequest,setRepairRequest]=useState(null);
 const advanceTableScrollRef=useRef(null);
@@ -2936,6 +2938,7 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
  {row.status==='paid'&&isRequestStageActor(user,'projects_director')&&<button type="button" className="danger-action" disabled={saving} onClick={()=>notify('لا يمكن حذف سلفة مصروفة مباشرة؛ يلزم إجراء تسوية مالية موثقة لحماية الرصيد والسدادات السابقة')}>حذف / تسوية</button>}
  </div>}
  {module==='leave'&&leaveRequestActions(row)}
+ {module==='leave'&&permittedRead(user||{},'leave')&&<button type="button" onClick={()=>setLeaveAttachmentRow(row)}><FileText size={13}/>عرض المرفقات</button>}
  {module!=='advances'&&<button onClick={()=>setEdit({...row,data:{...row.data}})}>{row.status==='draft'&&(permittedWrite(user||{},module))?'فتح / تعديل':'عرض'}</button>}{module==='projects'&&user?.role==='admin'&&<button type="button" className="danger-action" disabled={saving} onClick={()=>deleteProject(row)}>حذف المشروع</button>}{module==='project_managers'&&user?.role==='admin'&&<button type="button" disabled={saving} onClick={()=>renameProjectManager(row)}>تعديل اسم المدير</button>}{module==='project_managers'&&user?.role==='admin'&&<button type="button" className="danger-action" disabled={saving} onClick={()=>deleteProjectManager(row)}>حذف المدير</button>}{module==='leave'&&permission(user||{},module,'print')&&<button type="button" onClick={()=>printSelectedRequest(row)}>طباعة الطلب</button>}{row.status==='draft'&&['resignations','warnings'].includes(module)&&['admin','hr'].includes(user?.role)&&permittedWrite(user||{},module)&&permission(user||{},module,'edit')&&<button type="button" className="danger-action" disabled={saving} onClick={()=>deleteDraftRequest(row)}>حذف الطلب</button>}{['leave','resignations'].includes(module)&&<button type="button" style={{fontSize:11,padding:'5px 8px'}} onClick={()=>{
  const linkedDue=module==='leave'?rows.find(record=>record.module==='leave_dues'&&record.company===row.company&&record.data?.leave_id===row.id&&!record.data?._deleted):null;
  setLinkedFinance({kind:module==='leave'?'leave_dues':'repayments',parentId:row.id,amount:'',date:saudiDate(),reference:'',method:'cash',travel_amount:String(linkedDue?.data?.travel_amount??0),other_amount:String(linkedDue?.data?.other_amount??0),deductions:String(linkedDue?.data?.deductions??0),notes:linkedDue?.data?.notes||'',ticket_description:linkedDue?.data?.ticket_description||'',other_description:linkedDue?.data?.other_description||'',deduction_reason:linkedDue?.data?.deduction_reason||'',payment_note:linkedDue?.data?.payment_note||''});
@@ -3035,6 +3038,7 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
   </div>
  </section>
 </div>}
+{module==='leave'&&leaveAttachmentRow&&permittedRead(user||{},'leave')&&<LeaveAttachments key={leaveAttachmentRow.id} row={leaveAttachmentRow} onClose={()=>setLeaveAttachmentRow(null)} employeeName={employeeById.get(leaveAttachmentRow.data?.employee_id)?.data?.name||leaveAttachmentRow.data?.employee_snapshot?.name||leaveAttachmentRow.data?.employee_name||''}/>}
 {contractEmployee&&<div className="modal-backdrop"><section className="modal" role="dialog" aria-label="عقود الموظف" dir="rtl"><div className="modal-head"><div><h2>عقود الموظف</h2><small>{contractEmployee.data.name} · {contractEmployee.data.code||contractEmployee.code}</small></div><button type="button" onClick={()=>setContractEmployee(null)} aria-label="إغلاق"><X/></button></div><Attachments record={contractEmployee.id} notify={notify} contractOnly={true} readOnly={!permittedWrite(user||{},'employees')}/><small>يُحفظ كل عقد جديد كمرفق مستقل، وتظل العقود السابقة متاحة.</small></section></div>}
  {edit?.assignmentOnly&&<div className="modal-backdrop"><section className="modal" dir="rtl"><div className="modal-head"><h2>تخصيص مشاريع {edit.data.name}</h2><button disabled={saving} onClick={()=>setEdit(edit.employeeDraft||null)} aria-label="إغلاق"><X/></button></div><fieldset disabled={saving}>{renderProjectAssignment()}</fieldset><button className="primary" disabled={saving} onClick={saveManagerProjects}>حفظ التخصيص</button></section></div>}
 {edit?.profileOnly&&<div className="modal-backdrop"><section className="modal" dir="rtl" role="dialog" aria-label="تعديل بيانات الموظف">
