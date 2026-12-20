@@ -6,7 +6,7 @@ import {isEmployeeAllocationEligible,employeeManagerAssignment,employeeAssignmen
 import {missingPaidLeavePayrollRows,syncSuspensionPayroll} from './payroll-cycle.ts';
 import {payrollAttendanceFromRecords} from '../lib/payroll-month-bridges.mjs';
 import {isFullyPaidLeave} from '../lib/paid-leave.mjs';
-import {managerPayrollScope} from '../lib/manager-payroll-scope.mjs';
+import {managerPayrollScope,payrollManagerReviewStatus} from '../lib/manager-payroll-scope.mjs';
 // @ts-nocheck
 import {saveEmployeeDelegations} from './employee-delegations.mjs';
 import {employeeProjectCompanyMatches,allocationRequiredCompanies,sameEmployeeProjectAllocation} from '../lib/employee-project-company.mjs';
@@ -228,10 +228,17 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
   return {...r,data:next};
  };
 
+ const managerReviewDirectory=all.filter((r:any)=>r.module==='projects'||r.module==='project_managers');
+ const canReviewUnassigned=!['project_manager','employee'].includes(u.role)&&permittedRead(u,'employees')&&permittedRead(u,'payroll')&&permittedRead(u,'payroll_batches')&&permission(u,'salary_data','view');
  const currentRows=rows.map(withProjectNames).map((r:any)=>{
   const raw:any=rawById.get(r.id),d=raw?.data||{};
   const parent:any=rawById.get(d.leave_id||d.advance_id);
   const employee:any=raw?.module==='employees'?raw:rawById.get(d.employee_id||parent?.data?.employee_id);
+  // Derive status only for employee records already authorized by the server.
+  if(canReviewUnassigned&&r.module==='employees'&&r.in_manager_register!==false&&raw?.module==='employees'){
+   const work=canonicalCompany(d.working_company)||canonicalCompany(raw.company);
+   if(u.role==='admin'||scopeIncludes(u.companies,work,canonicalCompany))r={...r,current_manager_review_status:payrollManagerReviewStatus(raw,managerReviewDirectory)};
+  }
   // Only enrich already-authorized requests; never return the private employee record or financial snapshot.
   if(['leave','advances','resignations','warnings','returns','terminations','leave_dues','settlements','work_suspensions','scheduled_deductions'].includes(r.module)&&r.data?.employee_id&&r.data.employee_id===d.employee_id){
    const snapshot=d.employee_snapshot;
