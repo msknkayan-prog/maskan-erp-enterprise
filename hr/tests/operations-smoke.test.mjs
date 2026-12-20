@@ -3799,7 +3799,7 @@ test('automatic calendar sync is isolated, covers stale days and net, and never 
  assert.equal(calendarPatch(febRow,feb).return_payable_days,29);
  assert.deepEqual(calendarBatches([batch,stale,netOnly,feb,febRow]),[batch,feb]);
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- const refresh=ui.slice(ui.indexOf('async function refresh(background=false)'),ui.indexOf('const syncTimer='));
+ const refresh=ui.slice(ui.indexOf('async function refresh(background=false,approvalOnly=false)'),ui.indexOf('const syncTimer='));
  assert.ok(refresh.includes("action:'sync_calendar'")&&!refresh.includes("action:'sync_deductions'"));
  const api=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
  const action=api.slice(api.indexOf("if(action==='sync_calendar')"),api.indexOf("if(action==='generate')"));
@@ -3866,7 +3866,8 @@ test('individual approval persists only verified attendance with the selected re
  const validation=server.slice(server.indexOf('async function validateFinanceHandoff('),server.indexOf('export async function POST'));
  assert.ok(validation.includes('attendancePatch=checkSuspensionForApproval(d,allAttendance,freshBatch.data.month,true)'));
  assert.ok(handoff.includes('attendancePatch=await validateFinanceHandoff(row,freshBatch,attendanceRecords)'));
- assert.ok(server.includes('await validateFinanceHandoff(row,freshBatch,allAttendance)'));
+ assert.ok(server.includes('await validateFinanceHandoff(row,freshBatch,allAttendance,shared)'));
+ assert.ok(server.includes('const shared={paidIds:new Set(approvedPaidLeaves(allAttendance,body.month)'));
  assert.ok(handoff.includes('...d,...attendancePatch,individual_finance_approved_at:null,individual_finance_approved_by:null,individual_finance_approved_revision:null,individual_finance_sent_at'));
  assert.ok(handoff.includes('attendance_refreshed:'));
  assert.ok(!handoff.includes("action:'sync_deductions'"));
