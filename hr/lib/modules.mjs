@@ -276,9 +276,12 @@ const safeScope=(raw)=>{
  try{const parsed=typeof raw==='string'?JSON.parse(raw):raw;return Array.isArray(parsed)&&parsed.every(id=>typeof id==='string')?parsed:[];}catch{return []}
 };
 // Directors without general payroll approval are acting as individual managers.
+export function assignedEmployeeScopeRequired(user){
+ return user?.role==='projects_director'&&permissionChoices(user.permissions).assigned_employee_only===true;
+}
 export function restrictedDirectorPayroll(user){
  const choices=permissionChoices(user?.permissions);
- return user?.role==='projects_director'&&(choices['payroll:approve']===false||choices['payroll_batches:approve']===false);
+ return user?.role==='projects_director'&&(assignedEmployeeScopeRequired(user)||choices['payroll:approve']===false||choices['payroll_batches:approve']===false);
 }
 export function assignedPayrollScopeRequired(user){
  return user?.role==='project_manager'||restrictedDirectorPayroll(user)||user?.role==='hr'&&permissionChoices(user.permissions).assigned_payroll_only===true;
@@ -288,6 +291,18 @@ export function visible(user,row,all=[],reviewOnly=false,payrollScope=null){
  if(assignedPayrollScopeRequired(user)&&['payroll','payroll_batches'].includes(row.module)){
   const scope=payrollScope||managerPayrollScope(user,all);
   return row.module==='payroll'?scope.includes(row):scope.count(row)>0;
+ }
+ // A director configured as an individual manager must never receive another manager's
+ // staff, even if the project or the employer overlaps the director's project scope.
+ if(assignedEmployeeScopeRequired(user)){
+  const d=row.data||{};
+  const parent=!d.employee_id&&all.find(r=>['leave','advances'].includes(r.module)&&r.id===(d.leave_id||d.advance_id));
+  const employeeId=d.employee_id||parent?.data?.employee_id;
+  const employee=row.module==='employees'?row:employeeId?all.find(r=>r.module==='employees'&&r.id===employeeId):null;
+  if(row.module==='employees'||d.employee_id||d.leave_id||d.advance_id||['leave','advances','resignations','returns','warnings','terminations','work_suspensions','scheduled_deductions','leave_dues','settlements','repayments','performance_reviews','attendance'].includes(row.module)||row.module==='appointments'&&row.id){
+   if(!employee||employee.data?._deleted)return false;
+   return managerRegisterIncludes(user,employee,employeeManagerAssignment(employee,all));
+  }
  }
  if(user.role==='employee')return (row.module==='employees'&&row.id===user.employee_id)||row.data?.employee_id===user.employee_id;
  const companyScope=safeScope(user.companies);
@@ -354,6 +369,7 @@ export function permission(user,module,action){
  if(module==='warnings'&&user.role!=='admin'&&action==='delete')return false;
  if(user.role==='project_manager'&&module==='scheduled_deductions'&&['create','edit','delete','approve'].includes(action))return false;
  if(user.role==='admin')return true;
+ if(assignedEmployeeScopeRequired(user)&&(['payroll','payroll_batches'].includes(module)&&['approve','create','delete'].includes(action)||module==='payroll_batches'&&action==='edit'))return false;
  const p=permissionChoices(user.permissions);
  if(user.role==='hr'&&p.assigned_payroll_only===true&&['payroll','payroll_batches'].includes(module))return action==='view'&&p[module+':view']===true;
  if(p[module+':view']===false)return false;
