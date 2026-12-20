@@ -6,14 +6,18 @@ import {webcrypto} from 'node:crypto';
 import * as modules from '../backend/modules.mjs';
 import * as roster from '../backend/project-manager-roster.mjs';
 import * as handoff from '../lib/manager-payroll-handoff.mjs';
+import * as monthlyInputs from '../lib/manager-payroll-inputs.mjs';
 import * as scope from '../lib/manager-payroll-scope.mjs';
 import * as paidLeave from '../lib/paid-leave.mjs';
 import * as monthBridges from '../lib/payroll-month-bridges.mjs';
 import * as employeeAssignment from '../lib/employee-manager-scope.mjs';
 import {operationalActor} from '../backend/gm-execution.mjs';
 import {calculateScheduledAdvances} from '../lib/payroll-advance-schedule.mjs';
-import {payrollMonthDays} from '../lib/payroll-attendance.mjs';
+import {payrollMonthDays,salaryAbsenceDeduction} from '../lib/payroll-attendance.mjs';
 import {mayAssignEmployee} from '../backend/manager-project-assignment.mjs';
+import {scheduledDeductionContext} from '../backend/scheduled-deductions.mjs';
+import {validatedProjectAllocation} from '../backend/project-allocation.mjs';
+import {calendarPatch} from '../lib/payroll-calendar.mjs';
 
 // Run the complete production handler, including its access gates and catch.
 // Only identity and persistence are replaced; role, permission and allocation
@@ -21,7 +25,7 @@ import {mayAssignEmployee} from '../backend/manager-project-assignment.mjs';
 const source=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
 const erpSource=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
 const executable=stripTypeScriptTypes(source.replace(/^import\b[^;\n]*;\r?\n/gm,'').replace(/^export /gm,''),{mode:'strip'});
-const dependencies={...modules,...roster,...handoff,...scope,...paidLeave,...monthBridges,operationalActor,calculateScheduledAdvances,crypto:webcrypto};
+const dependencies={...modules,...roster,...handoff,...monthlyInputs,...scope,...paidLeave,...monthBridges,operationalActor,calculateScheduledAdvances,payrollMonthDays,salaryAbsenceDeduction,scheduledDeductionContext,validatedProjectAllocation,calendarPatch,crypto:webcrypto};
 const handlerFactory=new Function(...Object.keys(dependencies),'env','identity',executable+'\nreturn POST;');
 const clone=value=>structuredClone(value);
 const company='مسكن الكيان',otherCompany='بيت الكيان',month='2026-12';
@@ -63,12 +67,17 @@ function database(records,{conflict='',auditFailure=false}={}){
  const packed=row=>row?{...clone(row),data:JSON.stringify(row.data)}:null;
  const select=(sql,args)=>{
   queries.push({sql,args});
+  if(sql.startsWith('SELECT p.data FROM records p JOIN records b')){
+   return stored.filter(row=>row.module==='payroll'&&Array.isArray(row.data.scheduled_deduction_allocations)&&stored.some(batch=>batch.module==='payroll_batches'&&batch.id===row.data.batch_id&&batch.status==='paid')).map(packed);
+  }
   let selected=stored;
   const list=sql.match(/module IN \(([^)]+)\)/);
   const single=sql.match(/module='([^']+)'/);
   if(list){const names=[...list[1].matchAll(/'([^']+)'/g)].map(match=>match[1]);selected=selected.filter(row=>names.includes(row.module));}
   else if(single)selected=selected.filter(row=>row.module===single[1]);
   else if(!sql.startsWith('SELECT * FROM records ORDER BY updated_at DESC'))throw Error('Unexpected read query: '+sql);
+  const status=sql.match(/\bstatus='([^']+)'/);
+  if(status)selected=selected.filter(row=>row.status===status[1]);
   let bound=0;
   for(const match of sql.matchAll(/\b(id|company)=\?/g)){
    const [key,value]=[match[1],args[bound++]];
@@ -77,13 +86,14 @@ function database(records,{conflict='',auditFailure=false}={}){
   return selected.map(packed);
  };
  const db={
-  audit,writes,queries,rollbacks:0,
+  audit,writes,queries,rollbacks:0,transactions:0,transactionDepth:0,
   records:()=>clone(stored),
   record:id=>clone(stored.find(row=>row.id===id)),
   replace:row=>{stored=stored.map(item=>item.id===row.id?clone(row):item);},
   transaction:async fn=>{
    const before=clone(stored),auditCount=audit.length,writeCount=writes.length;
-   try{return await fn();}catch(error){stored=before;audit.length=auditCount;writes.length=writeCount;db.rollbacks++;throw error;}
+   db.transactions++;db.transactionDepth++;
+   try{return await fn();}catch(error){stored=before;audit.length=auditCount;writes.length=writeCount;db.rollbacks++;throw error;}finally{db.transactionDepth--;}
   },
   prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this;},async first(){return select(sql,this.args)[0]||null;},async all(){return {results:select(sql,this.args)};}};},
   async batch(statements){
@@ -91,19 +101,22 @@ function database(records,{conflict='',auditFailure=false}={}){
    for(const statement of statements){
     const {sql,args}=statement;
     if(sql.startsWith('UPDATE records SET data=?,revision=revision+1')){
-     assert.match(sql,/WHERE id=\? AND module='payroll' AND revision=\?/);
-     assert.match(sql,/id=\? AND module='payroll_batches' AND revision=\? AND status IN \('draft','manager_review'\)/);
-     const [data,updated_at,mutation,id,revision,batchId,batchRevision]=args;
+     const handoffUpdate=/WHERE id=\? AND module='payroll' AND revision=\?/.test(sql);
+     const employeeUpdate=/WHERE id=\? AND revision=\? AND module='payroll'/.test(sql);
+     assert.ok(handoffUpdate||employeeUpdate,'Unknown payroll update guard');
+     if(handoffUpdate)assert.match(sql,/id=\? AND module='payroll_batches' AND revision=\? AND status IN \('draft','manager_review'\)/);
+     if(employeeUpdate)assert.match(sql,/EXISTS\(SELECT 1 FROM records b WHERE b.id=\? AND b.status=\?\)/);
+     const [data,updated_at,mutation,id,revision,batchId,batchCondition]=args;
      const row=stored.find(item=>item.id===id&&item.module==='payroll');
      const batch=stored.find(item=>item.id===batchId&&item.module==='payroll_batches');
      const liveRevision=(row?.revision??-1)+(conflict==='row revision'?1:0);
      const liveBatchRevision=(batch?.revision??-1)+(conflict==='batch revision'?1:0);
      const liveBatchStatus=conflict==='batch status'?'projects_review':batch?.status;
-     const allowed=!!row&&liveRevision===revision&&!!batch&&liveBatchRevision===batchRevision&&['draft','manager_review'].includes(liveBatchStatus);
-     if(allowed){row.data=JSON.parse(data);row.revision++;row.updated_at=updated_at;row.mutation=mutation;writes.push({sql,args:clone(args)});}
+     const allowed=!!row&&liveRevision===revision&&!!batch&&(handoffUpdate?liveBatchRevision===batchCondition&&['draft','manager_review'].includes(liveBatchStatus):liveBatchStatus===batchCondition);
+     if(allowed){row.data=JSON.parse(data);row.revision++;row.updated_at=updated_at;row.mutation=mutation;writes.push({sql,args:clone(args),transactionDepth:db.transactionDepth});}
      results.push({meta:{changes:allowed?1:0}});
     }else if(sql.startsWith('INSERT INTO audit(')){
-     assert.match(sql,/WHERE EXISTS\(SELECT 1 FROM records WHERE id=\? AND mutation=\?\)/);
+     assert.match(sql,/WHERE EXISTS\(SELECT 1 FROM records WHERE id=\? AND (?:module='payroll' AND )?mutation=\?\)/);
      const [id,actor,record_id,action,at,details,rowId,mutation]=args;
      const allowed=!auditFailure&&stored.some(row=>row.id===rowId&&row.mutation===mutation);
      if(allowed)audit.push({id,actor,record_id,action,at,details:JSON.parse(details)});
@@ -160,7 +173,7 @@ for(const [label,actor] of actors){
   assert.deepEqual(h.db.audit.map(entry=>entry.details),[{batch_id:'batch',month,reviewed_revision:11},{batch_id:'batch',month,reviewed_revision:12}]);
   await expectDenied(h,'manager_review_employee',{},400);
   await expectDenied(h,'manager_submit_employee',{},400);
-  for(const action of ['update','projects_approve','finance_pay','pay_employee_finance'])await expectDenied(h,action,{},403);
+  for(const action of ['update','projects_approve','finance_approve','approve_employee_finance','finance_pay','pay_employee_finance'])await expectDenied(h,action,{},403);
  });
 }
 
@@ -230,7 +243,7 @@ test('real POST: closed, excluded, deleted, archived, paid or finance-sent salar
  const edits=[
   ...['projects_review','finance_review','finance_approved','paid'].map(status=>records=>{records.find(row=>row.id==='batch').status=status;}),
   ...['_deleted','_archived','paid_at'].map(key=>records=>{records.find(row=>row.id==='batch').data[key]=true;}),
-  ...['excluded','_deleted','_archived','paid_at','individual_finance_sent_at','manager_projects_sent_at'].map(key=>records=>{records.find(row=>row.id==='salary').data[key]=true;})
+  ...['excluded','_deleted','_archived','paid_at','individual_finance_sent_at','individual_finance_approved_at','manager_projects_sent_at'].map(key=>records=>{records.find(row=>row.id==='salary').data[key]=true;})
  ];
  for(const edit of edits){const records=fixture();edit(records);await expectDenied(harness(baseActor,records),'manager_review_employee',{});}
 });
@@ -304,4 +317,146 @@ test('real ERP register mapping: handoff metadata marks only the current manager
   assert.equal(db.writes.length,0,label);assert.equal(db.audit.length,0,label);
   assert.deepEqual(db.records(),records,label);
  }
+});
+
+const monthlyPermissionKeys={overtime_hours:'monthly_overtime:edit',absence_days:'monthly_absence:edit',bonus:'monthly_bonus:edit',extra_allowance:'monthly_allowance:edit',deductions:'monthly_deductions:edit'};
+const monthlyActor=original=>({...original,permissions:{...original.permissions,'monthly_overtime:edit':true}});
+function monthlyFixture(actor=monthlyActor(baseActor)){
+ const records=fixture(actor);
+ Object.assign(records.find(row=>row.id==='worker').data,{basic:3000,housing:500,transport:500,salary:4000,bank_amount:2500,cash_amount:1500,payment_method:'mixed'});
+ Object.assign(records.find(row=>row.id==='salary').data,{
+  basic:3000,housing:500,transport:500,salary:4000,bonus:100,extra_allowance:50,overtime_hours:0,overtime:0,
+  absence_days:0,absence_deduction:0,deductions:25,advance_deduction:200,advance_allocations:[{advance_id:'paid-advance',amount:200}],
+  scheduled_deduction:50,scheduled_deduction_allocations:[{deduction_id:'approved-deduction',amount:50}],
+  net:3875,bank_amount:2500,cash_amount:1375,method:'mixed',cost_company:company,cost_project_id:'project',
+  cost_allocations:[{percent:60,project_id:'project'},{percent:40,project_id:'secondary-project'}],
+  cost_project_override:false,employee_allocation_inherited:true,
+  notes:'ملاحظة إعداد محفوظة',manager_notes:'ملاحظة مدير محفوظة',exception_note:'',needs_review:false,
+  reviewed_by:'preparer@example.invalid',reviewed_at:'2026-12-20T00:00:00Z',split_confirmed:true,
+  manager_payroll_review_by:actor.email,manager_payroll_review_at:'2026-12-20T01:00:00Z',manager_payroll_review_revision:11
+ });
+ records.push(
+  {id:'secondary-project',module:'projects',company,status:'draft',revision:2,data:{name:'مشروع تكلفة ثان',manager_email:actor.email}},
+  {id:'paid-advance',module:'advances',company,status:'paid',revision:4,data:{employee_id:'worker',amount:1000,date:'2026-12-01',paid_at:'2026-12-01T00:00:00Z',first_month:month,installments:5,monthly_deduction:200}},
+  {id:'unpaid-advance',module:'advances',company,status:'approved',revision:2,data:{employee_id:'worker',amount:9000,date:'2026-12-01',first_month:month,installments:1,monthly_deduction:9000}},
+  {id:'approved-deduction',module:'scheduled_deductions',company,status:'approved',revision:3,data:{employee_id:'worker',amount:250,first_month:month,installments:5,monthly_deduction:50,projects_approval_at:'2026-12-01T00:00:00Z',projects_approval_decision:'approve'}},
+  {id:'unapproved-deduction',module:'scheduled_deductions',company,status:'draft',revision:1,data:{employee_id:'worker',amount:9000,first_month:month,installments:1,monthly_deduction:9000,projects_approval_at:'2026-12-01T00:00:00Z',projects_approval_decision:'approve'}}
+ );
+ return records;
+}
+const monthlyHarness=(actor=monthlyActor(baseActor),records=monthlyFixture(actor),options={})=>harness(actor,records,options);
+
+for(const [label,original] of actors){
+ test('real monthly update: '+label+' saves granted overtime, recalculates server totals, then separately reviews and sends',async()=>{
+  const h=monthlyHarness(monthlyActor(original)),before=h.db.records(),memberBefore=clone(h.actor),old=h.db.record('salary');
+  assert.equal(handoff.managerPayrollHandoffState(old,h.db.record('batch'),h.actor.email),'reviewed');
+  assert.equal(modules.permission(h.actor,'cost_changes','edit'),false);
+  assert.equal(modules.permission(h.actor,'payroll','edit'),false);
+  const result=await h.request('manager_update_employee',{data:{overtime_hours:8}});
+  assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.body.ok,true);
+  const saved=h.db.record('salary');
+  assert.equal(saved.revision,old.revision+1);
+  // Eight hours on the 4,000 SAR base add exactly 130 SAR. The approved
+  // 200 SAR advance and 50 SAR scheduled deduction retain their authority.
+  assert.equal(saved.data.overtime_hours,8);assert.equal(saved.data.overtime,130);
+  assert.equal(saved.data.advance_deduction,200);assert.deepEqual(saved.data.advance_allocations,[{advance_id:'paid-advance',amount:200}]);
+  assert.equal(saved.data.scheduled_deduction,50);assert.deepEqual(saved.data.scheduled_deduction_allocations,[{deduction_id:'approved-deduction',amount:50}]);
+  assert.equal(saved.data.net,4005);assert.equal(saved.data.bank_amount,2500);assert.equal(saved.data.cash_amount,1505);
+  for(const key of ['basic','housing','transport','salary','bonus','extra_allowance','absence_days','deductions','cost_company','cost_project_id','cost_allocations','cost_project_override','employee_allocation_inherited','project_id','employee_id','batch_id','month','notes','manager_notes','exception_note'])assert.deepEqual(saved.data[key],old.data[key],key);
+  assert.equal(JSON.stringify(saved.data.cost_allocations),JSON.stringify(old.data.cost_allocations));
+  assert.equal(saved.data.split_confirmed,false);assert.equal(saved.data.reviewed_by,null);assert.equal(saved.data.reviewed_at,null);
+  assert.equal(saved.data.monthly_inputs_pending,false);
+  assert.equal(handoff.managerPayrollHandoffState(saved,h.db.record('batch'),h.actor.email),'pending');
+  assert.deepEqual(h.db.records().filter(row=>row.id!=='salary'),before.filter(row=>row.id!=='salary'));
+  assert.deepEqual(h.actor,memberBefore);
+  assert.equal(h.db.writes.length,1);assert.ok(h.db.writes[0].transactionDepth>0);
+  assert.equal(h.db.audit.length,1);
+  await expectDenied(h,'manager_submit_employee',{},400);
+  assert.equal((await h.request('manager_review_employee')).status,200);
+  assert.equal((await h.request('manager_submit_employee')).status,200);
+  assert.equal(h.db.record('salary').data.split_confirmed,false);
+  await expectDenied(h,'manager_update_employee',{data:{overtime_hours:9}});
+  await expectDenied(h,'update',{data:{overtime_hours:9}},403);
+  await expectDenied(h,'projects_approve',{},403);
+ });
+}
+
+test('real monthly update: each monthly permission is explicit and independent of submission approval',async()=>{
+ const actor=monthlyActor(baseActor);
+ for(const permissions of [{...actor.permissions,'monthly_overtime:edit':false},{...baseActor.permissions},{...actor.permissions,'monthly_overtime:edit':'true'}])await expectDenied(monthlyHarness({...actor,permissions}),'manager_update_employee',{data:{overtime_hours:8}});
+ for(const field of ['bonus','extra_allowance','absence_days','deductions'])await expectDenied(monthlyHarness(actor),'manager_update_employee',{data:{[field]:1}});
+ const saveOnly={...actor,permissions:{...actor.permissions,'monthly_submit:approve':false}},h=monthlyHarness(saveOnly);
+ assert.equal((await h.request('manager_update_employee',{data:{overtime_hours:8}})).status,200);
+ await expectDenied(h,'manager_review_employee',{},403);
+ await expectDenied(h,'manager_submit_employee',{},403);
+ const allFields={...actor,permissions:{...actor.permissions,...Object.fromEntries(Object.values(monthlyPermissionKeys).map(key=>[key,true]))}},all=monthlyHarness(allFields);
+ const result=await all.request('manager_update_employee',{data:{overtime_hours:8,bonus:120,extra_allowance:60,absence_days:1,deductions:30}});
+ assert.equal(result.status,200,JSON.stringify(result));
+ const saved=all.db.record('salary').data;
+ assert.equal(saved.absence_deduction,129.03);assert.equal(saved.net,3900.97);assert.equal(saved.cash_amount,1400.97);
+});
+
+test('real monthly update: full salary, cost, approved deduction, identity, notes and approval fields are rejected',async()=>{
+ const fields=['basic','housing','transport','salary','net','overtime','absence_deduction','cash_amount','bank_amount','cost_company','cost_project_id','cost_allocations','advance_deduction','advance_allocations','scheduled_deduction','scheduled_deduction_allocations','employee_id','month','notes','manager_notes','exception_note','split_confirmed','reviewed_by','manager_payroll_review_at','manager_projects_sent_at','individual_finance_approved_at','individual_finance_approved_by','individual_finance_approved_revision'];
+ for(const key of fields){
+  const h=monthlyHarness(),old=h.db.record('salary').data;
+  await expectDenied(h,'manager_update_employee',{data:{overtime_hours:8,[key]:old[key]??'forged'}});
+ }
+});
+
+test('real monthly update: malformed or out-of-range input fails before mutation',async()=>{
+ for(const data of [null,[],{},'8',{overtime_hours:null},{overtime_hours:''},{overtime_hours:true},{overtime_hours:{}},{overtime_hours:'invalid'},{overtime_hours:-1},{overtime_hours:301}])await expectDenied(monthlyHarness(),'manager_update_employee',{data});
+ const actor=monthlyActor(baseActor);actor.permissions={...actor.permissions,...Object.fromEntries(Object.values(monthlyPermissionKeys).map(key=>[key,true]))};
+ for(const data of [{absence_days:32},{bonus:-1},{bonus:1000001},{extra_allowance:1000001},{deductions:-1}])await expectDenied(monthlyHarness(actor),'manager_update_employee',{data});
+});
+
+test('real monthly update: current allocation, account, company, revision and open state remain mandatory',async()=>{
+ for(const [change,status] of [[{row_id:'other-salary',revision:13},403],[{row_id:'missing'},undefined],[{revision:10},undefined]])await expectDenied(monthlyHarness(),'manager_update_employee',{data:{overtime_hours:8},...change},status);
+ for(const change of [{role:'employee'},{role:'hr',email:'unlisted@example.invalid'},{role:'finance',email:'unlisted@example.invalid'},{is_active:false},{companies:JSON.stringify([otherCompany])},{projects:'[]'}]){
+  const actor={...monthlyActor(baseActor),...change};await expectDenied(monthlyHarness(actor),'manager_update_employee',{data:{overtime_hours:8}});
+ }
+ const edits=[
+  records=>{records.find(row=>row.id==='worker').data.delegated_manager_email='other@example.invalid';},
+  records=>{records.find(row=>row.id==='worker').data.employment_status='inactive';},
+  records=>{records.find(row=>row.id==='worker').data._deleted=true;},
+  records=>{records.find(row=>row.id==='batch').status='projects_review';},
+  records=>{records.find(row=>row.id==='batch').data._archived=true;},
+  records=>{records.find(row=>row.id==='salary').data.manager_projects_sent_at='2026-12-20T00:00:00Z';},
+  records=>{records.find(row=>row.id==='salary').data.individual_finance_sent_at='2026-12-20T00:00:00Z';},
+  records=>{records.find(row=>row.id==='salary').data.individual_finance_approved_at='2026-12-20T00:00:00Z';},
+  records=>{records.find(row=>row.id==='salary').data.paid_at='2026-12-20T00:00:00Z';},
+  records=>{records.find(row=>row.id==='salary').data.excluded=true;}
+ ];
+ for(const edit of edits){const records=monthlyFixture();edit(records);await expectDenied(monthlyHarness(monthlyActor(baseActor),records),'manager_update_employee',{data:{overtime_hours:8}});}
+});
+
+test('real monthly update: a wage-base disagreement requires financial preparation even with an existing exception note',async()=>{
+ for(const edit of [
+  records=>{records.find(row=>row.id==='worker').data.basic=3001;},
+  records=>{records.find(row=>row.id==='worker').data.salary=4001;},
+  records=>{records.find(row=>row.id==='worker').data.bank_amount=2600;},
+  records=>{records.find(row=>row.id==='salary').data.salary=4001;}
+ ]){
+  const records=monthlyFixture();edit(records);records.find(row=>row.id==='salary').data.exception_note='مبرر مالي سابق لا يمنح تعديل الأجر';
+  await expectDenied(monthlyHarness(monthlyActor(baseActor),records),'manager_update_employee',{data:{overtime_hours:8}});
+ }
+});
+
+test('real monthly update: stale salary, changed batch state or audit failure leaves all financial sources unchanged',async()=>{
+ for(const options of [{conflict:'row revision'},{conflict:'batch status'},{auditFailure:true}]){
+  const h=monthlyHarness(monthlyActor(baseActor),monthlyFixture(),options);
+  await expectDenied(h,'manager_update_employee',{data:{overtime_hours:8}});
+  assert.equal(h.db.rollbacks,1);assert.equal(h.db.writes.length,0);assert.equal(h.db.audit.length,0);
+ }
+});
+
+test('real POST: existing authorized finance decisions retain their cost-permission exemption and separate confirmations',async()=>{
+ const original=actors.find(([label])=>label==='linked finance manager')[1];
+ const actor={...original,permissions:{...original.permissions,'payroll:pay':true,'payroll_batches:pay':true}};
+ const h=harness(actor);
+ assert.equal(modules.permission(actor,'cost_changes','edit'),false);
+ const approve=await expectDenied(h,'approve_employee_finance',{confirm_approval:false},400);
+ assert.match(approve.body.error,/أكد اعتماد الصرف/);
+ const pay=await expectDenied(h,'pay_employee_finance',{confirm_payment:false},400);
+ assert.match(pay.body.error,/أكد الصرف الفعلي/);
 });

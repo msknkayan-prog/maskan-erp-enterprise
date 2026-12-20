@@ -25,7 +25,7 @@ export const managerPayrollOpen=batch=>['draft','manager_review'].includes(batch
 export function managerPayrollHandoffState(row,batch,actor){
  const d=row?.data||{};
  if(d.manager_projects_sent_at)return 'sent';
- if(!managerPayrollOpen(batch)||d.excluded||d._deleted||d._archived||d.paid_at||d.individual_finance_sent_at)return 'closed';
+ if(!managerPayrollOpen(batch)||d.excluded||d._deleted||d._archived||d.paid_at||d.individual_finance_sent_at||d.individual_finance_approved_at)return 'closed';
  if(d.manager_payroll_review_at&&account(d.manager_payroll_review_by)===account(actor)&&account(actor)&&Number(d.manager_payroll_review_revision)===Number(row.revision))return 'reviewed';
  return 'pending';
 }

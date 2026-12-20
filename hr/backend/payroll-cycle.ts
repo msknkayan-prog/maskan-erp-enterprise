@@ -15,7 +15,8 @@ import {salaryAbsenceDeduction,payrollMonthDays} from '../lib/payroll-attendance
 import {payrollAttendanceForSalary,sentSuspensionView} from '../lib/payroll-month-bridges.mjs';
 import {validatedProjectAllocation} from './project-allocation.mjs';
 import {managerPayrollScope} from '../lib/manager-payroll-scope.mjs';
-import {managerPayrollHandoffAccess,managerPayrollHandoffLocked,managerPayrollHandoffPatch} from '../lib/manager-payroll-handoff.mjs';
+import {managerPayrollHandoffAccess,managerPayrollHandoffLocked,managerPayrollHandoffPatch,managerPayrollHandoffState} from '../lib/manager-payroll-handoff.mjs';
+import {managerPayrollMonthlyEditKeys,managerPayrollMonthlyInputPatch} from '../lib/manager-payroll-inputs.mjs';
 
 const response=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
 const err=(message,status=400)=>response({error:message},status);
@@ -183,21 +184,24 @@ export async function POST(req){
   // All mutations still require verified JWT, active session, role and scope.
   const u=operationalActor(await identity());
   const body=await req.json();
-  const action=String(body.action||'');
+  const requestedAction=String(body.action||'');
+  const managerInputs=requestedAction==='manager_update_employee';
+  const action=managerInputs?'update':requestedAction;
+  const execute=async()=>{
   const managerHandoff=['manager_review_employee','manager_submit_employee'].includes(action);
   // Project managers submit only explicitly granted monthly inputs through ERP.
   // A separately designated finance actor retains its existing finance actions.
-  if(u.role==='project_manager'&&!managerHandoff&&!(isFinance(u)&&['finance_approve','approve_employee_finance','finance_pay','return','return_employee_finance','pay_employee_finance'].includes(action)))return err('هذه العملية ليست ضمن صلاحيات مدير المشروع',403);
+  if(u.role==='project_manager'&&!managerHandoff&&!managerInputs&&!(isFinance(u)&&['finance_approve','approve_employee_finance','finance_pay','return','return_employee_finance','pay_employee_finance'].includes(action)))return err('هذه العملية ليست ضمن صلاحيات مدير المشروع',403);
   const perms=typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{};
   const restrictedSubmit=action==='submit'&&u.role==='administrative_assistant'&&perms['monthly_submit:approve']===true&&permission(u,'payroll_batches','view');
-  if(!restrictedSubmit&&!(managerHandoff&&managerPayrollHandoffAccess(u,permission))&&(!permission(u,'salary_data','view')||!permission(u,'payroll','view')))return err('غير مخول بالوصول إلى الرواتب',403);
+  if(!restrictedSubmit&&!(managerHandoff&&managerPayrollHandoffAccess(u,permission))&&!(managerInputs&&managerPayrollMonthlyEditKeys(u,permission).length)&&(!permission(u,'salary_data','view')||!permission(u,'payroll','view')))return err('غير مخول بالوصول إلى الرواتب',403);
   // Conservative restriction until non-cost payroll operations are individually classified.
   const costRestricted=!permission(u,'cost_changes','edit');
   const financeDecision=isFinance(u)&&permission(u,'payroll','pay')&&permission(u,'payroll_batches','pay')&&['finance_approve','approve_employee_finance','finance_pay','return','return_employee_finance','pay_employee_finance'].includes(action);
   const directorDecision=isProjectsDirector(u)&&permission(u,'payroll','approve')&&['projects_approve','send_employee_finance','return'].includes(action);
   const monthlyFields={overtime_hours:'monthly_overtime:edit',absence_days:'monthly_absence:edit',bonus:'monthly_bonus:edit',extra_allowance:'monthly_allowance:edit',deductions:'monthly_deductions:edit'};
-  const limitedUpdate=action==='update'&&isPrep(u)&&permission(u,'payroll','edit')&&Object.values(monthlyFields).some(k=>perms[k]===true);
-  if(!restrictedSubmit&&!managerHandoff&&costRestricted&&!financeDecision&&!directorDecision&&!limitedUpdate)return err('تعديل المسير مقيد بصلاحيات التكاليف',403);
+  const limitedUpdate=!managerInputs&&action==='update'&&isPrep(u)&&permission(u,'payroll','edit')&&Object.values(monthlyFields).some(k=>perms[k]===true);
+  if(!restrictedSubmit&&!managerHandoff&&!managerInputs&&costRestricted&&!financeDecision&&!directorDecision&&!limitedUpdate)return err('تعديل المسير مقيد بصلاحيات التكاليف',403);
   const modern=true; // Enforce the current workflow for all clients.
   const prepAllowed=isPrep(u);
   const now=nowIso(),mutation=crypto.randomUUID();
@@ -701,20 +705,22 @@ export async function POST(req){
    return response({ok:true,excluded:excluding});
   }
   if(action==='update'){
-   const managerEditing=false;
-   const prepEditing=prepAllowed&&['draft','manager_review','projects_review'].includes(batch.status);
-   if(!permission(u,'payroll','edit')||!(prepEditing||managerEditing))return err('التعديل متاح لمخولي إعداد المسير قبل اعتماد إدارة المشاريع',403);
+   const managerEditing=managerInputs;
+   const prepEditing=!managerEditing&&prepAllowed&&['draft','manager_review','projects_review'].includes(batch.status);
+   if(managerEditing?!managerPayrollMonthlyEditKeys(u,permission).length:!permission(u,'payroll','edit')||!prepEditing)return err('التعديل متاح حسب صلاحيات المدخلات الشهرية أو إعداد المسير',403);
    const employee=monthly.find(r=>r.id===body.row_id);if(!employee)throw Error('الموظف غير مرتبط بالمسير');
    if(await managerSalaryEditLocked(u,employee))return err('تم إرسال راتب الموظف لإدارة المشاريع؛ لا يمكن تعديله أو مراجعته',403);
    if(employee.revision!==body.revision)throw Error('تم تعديل بيانات الموظف من مستخدم آخر؛ أعد التحميل');
    if(employee.data.excluded)throw Error('أعد الموظف إلى المسير أولًا قبل تعديل بياناته');
    if(managerEditing){
-     const linked=await db.prepare("SELECT data FROM records WHERE id=? AND module='employees'").bind(employee.data.employee_id||'').first();
-     const projectId=employee.data.project_id||(linked?JSON.parse(linked.data).project_id:'');
-     if(!await canManageProject(u,projectId,batch.company,employee.data.employee_id))return err('الموظف خارج تكليف مدير المشروع المخوّل',403);
+    const directory=(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse);
+    if(employee.data.month!==batch.data.month||!managerPayrollScope(u,directory).includes(employee))return err('الموظف خارج تخصيصك',403);
+    if(!['pending','reviewed'].includes(managerPayrollHandoffState(employee,batch,u.email)))return err('الراتب مرسل أو مغلق للمدخلات الشهرية',409);
    }
-   const input=body.data||{},old=employee.data;
-   if(costRestricted){
+   const old=employee.data;
+   const monthlyPatch=managerEditing?managerPayrollMonthlyInputPatch(u,permission,body.data,batch.data.month):null;
+   const input=managerEditing?{...old,...monthlyPatch}:body.data||{};
+   if(costRestricted&&!managerEditing){
     if(!limitedUpdate)return err('تعديل الرواتب مقيد بالصلاحيات',403);
     if(u.projects&&u.projects!=='*'){let scope;try{scope=JSON.parse(u.projects)}catch{return err('نطاق المشاريع غير صالح',403)};const master=await db.prepare("SELECT data FROM records WHERE id=? AND module='employees'").bind(old.employee_id).first();if(!Array.isArray(scope)||!master||!scope.includes(String(JSON.parse(master.data).project_id||'')))return err('الموظف خارج نطاق المشاريع',403);}
     for(const k of ['basic','housing','transport'])if(cents(input[k])!==cents(old[k]))return err('تغيير مكونات الراتب الأساسي يتطلب صلاحية التكاليف',403);
@@ -741,12 +747,13 @@ export async function POST(req){
    if(managerEditing&&cost_project_id!==String(old.cost_project_id||old.project_id||''))return err('تغيير مركز تكلفة المشروع من صلاحية إعداد المسير؛ يمكن لمدير المشروع مراجعة تكليف موظفيه فقط',403);
    const cost_allocations=await validatedProjectAllocation(db,input.cost_allocations??old.cost_allocations,cost_project_id,cost_company,null,employeeMaster);
    const priorParts=old.cost_allocations?.length?old.cost_allocations:[{project_id:old.cost_project_id||assignedProjectId,percent:100}];
-   const allocationEdited=JSON.stringify(cost_allocations)!==JSON.stringify(priorParts);
+   const allocationEdited=!managerEditing&&JSON.stringify(cost_allocations)!==JSON.stringify(priorParts);
    if(allocationEdited&&(!prepAllowed||managerEditing||!permission(u,'cost_changes','edit')))return err('تغيير نسب التكلفة يتطلب صلاحية إعداد المسير وتعديل التكاليف',403);
    const basic=amount(input.basic,'الراتب الأساسي');
    const housing=amount(input.housing,'بدل السكن');
    const transport=amount(input.transport,'بدل النقل');
    const salary=rounded(basic+housing+transport);
+   if(managerEditing&&(!Number.isFinite(Number(old.salary))||cents(old.salary)!==cents(salary)))throw Error('إجمالي الأجر لا يطابق مكوناته؛ يلزم مراجعة مخول إعداد المسير');
    const bonus=amount(input.bonus??0,'المكافآت');
    const extra_allowance=amount(input.extra_allowance??0,'بدلات إضافية');
    const overtime_hours=Number(input.overtime_hours||0);
@@ -776,12 +783,17 @@ export async function POST(req){
    const activeEmployee=eligibleForPayroll({id:old.employee_id,data:employeeMaster},paidEmployeeIds);
    if(!activeEmployee)throw Error('لا يمكن مراجعة راتب موظف غير نشط؛ يجب استبعاده');
    const requiresException=['salary','basic','housing','transport'].some(k=>!Number.isFinite(Number(employeeMaster[k]))||cents(employeeMaster[k])!==cents(({salary,basic,housing,transport})[k]));
+   if(managerEditing&&requiresException)throw Error('الأجر الأساسي لا يطابق سجل الموظف؛ يلزم تصحيحه من مخول إعداد المسير قبل حفظ المدخلات الشهرية');
    if(requiresException&&!exception_note)throw Error('اختلاف الأجر عن سجل الموظف يتطلب مبرراً');
    const data={...old,employee_allocation_inherited:old.employee_allocation_inherited&&!allocationEdited,cost_company,cost_project_id,cost_allocations,cost_project_override:cost_project_id!==assignedProjectId,basic,housing,transport,salary,bonus,extra_allowance,overtime_hours,absence_days,...(automatic.suspension_days||Number(old.suspension_days||0)?{...suspensionFields(automatic),return_absence_days:automatic.absence_days,return_parts:automatic.return_parts,return_payable_days:payrollMonthDays(batch.data.month)-absence_days}:{}),overtime,absence_deduction,advance_deduction,advance_allocations,deductions,...approved,net,cash_amount,bank_amount,split_confirmed:true,monthly_inputs_pending:false,needs_review:requiresException,exception_note,notes:String(input.notes||'').slice(0,2000),method:cash_amount&&bank_amount?'mixed':cash_amount?'cash':'bank',reviewed_by:u.email,reviewed_at:now,manager_reviewed:managerEditing?true:false,manager_notes:managerEditing?String(input.manager_notes||'').trim().slice(0,2000):old.manager_notes||'',manager_reviewed_by:managerEditing?u.email:null,manager_reviewed_at:managerEditing?now:null};
+   if(managerEditing){
+    for(const key of ['cost_company','cost_project_id','cost_allocations','cost_project_override','employee_allocation_inherited','notes','manager_notes','exception_note']){if(Object.prototype.hasOwnProperty.call(old,key))data[key]=old[key];else delete data[key];}
+    Object.assign(data,{split_confirmed:false,reviewed_by:null,reviewed_at:null,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,monthly_inputs_pending:false,monthly_inputs_updated_at:now,monthly_inputs_updated_by:u.email,needs_review:true});
+   }
    const res=await db.batch([db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND module='payroll' AND EXISTS(SELECT 1 FROM records b WHERE b.id=? AND b.status=?)")
     .bind(JSON.stringify(data),now,mutation,employee.id,employee.revision,batch.id,batch.status),
-    db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND module='payroll' AND mutation=?)").bind(crypto.randomUUID(),u.email,employee.id,'payroll_employee_edit',now,JSON.stringify({batch_id:batch.id,month:batch.data.month,cost_company,cost_project_id,previous_cost_company:old.cost_company||batch.company,previous_cost_project_id:old.cost_project_id||old.project_id||''}),employee.id,mutation)]);
-   if(!res[0].meta.changes)throw Error('المسير تغير؛ أعد التحميل');
+    db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND module='payroll' AND mutation=?)").bind(crypto.randomUUID(),u.email,employee.id,managerEditing?'manager_monthly_update':'payroll_employee_edit',now,JSON.stringify({batch_id:batch.id,month:batch.data.month,...(managerEditing?{fields:Object.keys(monthlyPatch)}:{cost_company,cost_project_id,previous_cost_company:old.cost_company||batch.company,previous_cost_project_id:old.cost_project_id||old.project_id||''})}),employee.id,mutation)]);
+   if(!res[0].meta.changes||managerEditing&&Number(res[1]?.meta?.changes)!==1)throw Error('المسير تغير؛ أعد التحميل');
    return response({ok:true});
   }
   // Enforce employment status at every approval/payment boundary, including
@@ -904,6 +916,8 @@ export async function POST(req){
    db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND module='payroll_batches' AND mutation=? AND status=?)").bind(crypto.randomUUID(),u.email,batch.id,'payroll_batch_'+action,now,JSON.stringify({from:batch.status,to:next,note:body.note||'',reference:action==='finance_pay'?String(body.reference):undefined,advance_installments:ledgerStatements.length}),batch.id,mutation,next)]);
   if(!res[0].meta.changes||action==='finance_pay'&&ledgerStatements.some((_,i)=>!res[i+1]?.meta?.changes))throw Error('تعارض في صرف المسير أو تسجيل أقساط السلف؛ حدث الصفحة وراجع السجل المالي');
   return response({ok:true,status:next});
+  };
+  return managerInputs?await db.transaction(execute):await execute();
  }catch(error){return err(error.message||'تعذر تنفيذ العملية',String(error.message||'').includes('UNIQUE')?409:400);}
 }
 

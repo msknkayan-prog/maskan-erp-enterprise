@@ -29,6 +29,7 @@ test('changed revision or other manager requires fresh review; closed batch and 
  assert.throws(()=>act(row,'manager_review_employee',{status:'projects_review',data:{}}));
  assert.throws(()=>act({...row,data:{...row.data,excluded:true}},'manager_review_employee'));
  assert.throws(()=>act({...row,data:{...row.data,individual_finance_sent_at:now}},'manager_review_employee'));
+ assert.throws(()=>act({...row,data:{...row.data,individual_finance_approved_at:now}},'manager_review_employee'));
 });
 test('manager access is independent of finance rights and respects explicit denials',()=>{
  const member={role:'projects_director',email:actor,employee_id:'linked',is_active:true,permissions:{'salary_data:view':true,'payroll:view':true,'payroll_batches:view':true,'cost_changes:edit':false,'payroll:approve':false,'payroll_batches:approve':false,'payroll:pay':false}};
@@ -75,6 +76,7 @@ test('UI and server keep single-row handoff wiring, current revision and indepen
  assert.match(server,/row.revision!==Number\(body.revision\)/);
  assert.match(server,/managerPayrollHandoffPatch\(/);
  assert.match(server,/const costRestricted=!permission\(u,'cost_changes','edit'\)/);
- assert.match(server,/!managerHandoff&&costRestricted&&!financeDecision&&!directorDecision&&!limitedUpdate/);
+ assert.match(server,/const financeDecision=isFinance\(u\)&&permission\(u,'payroll','pay'\)&&permission\(u,'payroll_batches','pay'\)/);
+ assert.match(server,/!managerHandoff&&!managerInputs&&costRestricted&&!financeDecision&&!directorDecision&&!limitedUpdate/);
  assert.match(server,/perms\[permissionKey\]!==true/);
 });
