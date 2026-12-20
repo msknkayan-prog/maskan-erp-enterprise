@@ -10,6 +10,23 @@ export const requestApprovalStages=[
 export const advanceFinanceStage={id:'advance_finance',title:'اعتماد المالية للصرف',name:'مصعب عبد القيوم / مدير النظام'};
 export const advanceDisbursementStage={id:'advance_disbursement',title:'توثيق صرف السلفة',name:'الإدارة المالية / مدير النظام'};
 
+
+ // Return only the last completed stage; older records without tracking use the ordered workflow.
+export function requestReturnToPrevious(status,data={},actor={},reason='',at=''){
+ const stages=requestApprovalStages.map(s=>s.id);
+ const current=status==='finance'?stages.length:stages.indexOf(status);
+ if(!['draft','returned','finance',...stages].includes(status))throw Error('لا يمكن إعادة طلب مغلق أو معتمد نهائياً');
+ const target=current>0?stages[current-1]:'draft';
+ const tracking=data.approval_tracking&&typeof data.approval_tracking==='object'&&!Array.isArray(data.approval_tracking)?data.approval_tracking:{};
+ const previous=tracking[target]||(target==='project_manager'?{actor:data.manager_submitted_by||data.direct_manager?.email,name:data.direct_manager?.name,at:data.manager_submitted_at}:null);
+ const retained=Object.fromEntries(Object.entries(tracking).filter(([key])=>stages.indexOf(key)>=0&&stages.indexOf(key)<stages.indexOf(target)));
+ const review={from:status,to:target,actor:String(actor.email||''),name:String(actor.username||actor.displayName||''),reason,at,previous_approver:previous||null};
+ const updated={...data,approval_tracking:retained,return_review:review};
+ if(target==='draft'||target==='project_manager'){delete updated.manager_submitted_at;delete updated.manager_submitted_by;}
+ delete updated.rejected_by;delete updated.rejected_at;delete updated.rejection_reason;
+ return {status:target,data:updated,review,previous_tracking:tracking};
+}
+
 export function requestStageView(row,stage){
  if(stage==='advance_disbursement'){
   if(row?.module!=='advances')return {kind:'future',label:'غير مطبق'};
@@ -32,6 +49,7 @@ export function requestStageView(row,stage){
  if(index<0)return {kind:'future',label:'—'};
  if(current==='rejected')return {kind:'stopped',label:'مرفوض'};
  if(current==='returned')return index===0?{kind:'returned',label:'معاد للتصحيح'}:{kind:'future',label:'معلّق'};
+ if(row?.data?.return_review?.to===current&&(stage===current||current==='draft'&&index===0))return {kind:'returned',label:'معاد للمراجعة'};
  if(current==='draft')return index===0?{kind:'waiting',label:'إعداد الطلب'}:{kind:'future',label:'لم يبدأ'};
  const next=['approved','paid','finance','finance_approved'].includes(current)?requestApprovalStages.length:requestApprovalStages.findIndex(item=>item.id===current);
  if(next<0)return {kind:'future',label:'لم يبدأ'};
