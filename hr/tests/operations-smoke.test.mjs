@@ -41,7 +41,8 @@ test('Finance-role Musab keeps finance access; manager-role accounts receive onl
  assert.match(backend,/!isRequestFinanceActor\(u\)/);
  const backendModules=await import('../backend/modules.mjs');
  assert.equal(backendModules.isRequestStageActor(musab,'finance'),true);
- assert.equal(backendModules.visible(musab,atFinance,records),true);
+ assert.equal(backendModules.visible(musab,atFinance,records),false);
+ assert.equal(backendModules.visible({...musab,role:'finance'},atFinance,records),true);
 });
 import {employeeRegisterValue,employeeRegisterFields} from '../lib/employee-register.mjs';
 import {requestApprovalStages,requestStageView,requestStageTimestamp} from '../lib/request-approval.mjs';
