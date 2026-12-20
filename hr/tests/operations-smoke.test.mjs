@@ -274,7 +274,7 @@ test('payroll summary table is replaced with compact company and status filters'
  assert.match(ui,/visibleCycleBatches\.map/);
  assert.match(ui,/visibleCyclePayroll\.map/);
  assert.doesNotMatch(ui,/<th>إجراء المرحلة<\/th>/);
- assert.match(ui,/cycleTransition\(b,'finance_pay'\)/);
+ assert.match(ui,/cycleTransition\(b,cycleBatchFinanceApproved\(b\)\?'finance_pay':'finance_approve'\)/);
 });
 
 test('corporate print reference includes bilingual letterhead and sign-off',()=>{
@@ -1894,11 +1894,13 @@ test('advances display administrative approvals only, without finance or payout 
 test('finance or general manager records payment only after director approval',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const backend=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
- assert.doesNotMatch(ui,/cycleTransition\(b,'finance_approve'\)/);
- assert.match(ui,/تعميد وتوثيق الصرف الفعلي/);
+ assert.match(ui,/cycleBatchFinanceApproved\(b\)\?'finance_pay':'finance_approve'/);
+ assert.match(ui,/اعتماد الصرف أو توثيق الدفع الفعلي/);
  assert.match(backend,/const isFinance=u=>\['admin','finance'\]\.includes\(u.role\)\|\|isRequestFinanceActor\(u\)/);
- assert.match(backend,/projects_approve:'finance_review',finance_pay:'paid'/);
- assert.match(backend,/if\(!body.confirm_payment\)/);
+ assert.match(backend,/projects_approve:'finance_review',finance_approve:'finance_approved',finance_pay:'paid'/);
+ assert.match(backend,/if\(body.confirm_payment!==true\)/);
+ assert.match(backend,/if\(!approved\)throw Error\('يجب اعتماد الصرف/);
+ assert.match(backend,/finance_approved_rows:monthly.map/);
  assert.match(backend,/projects_approved_by:u.email/);
  assert.match(backend,/paid_by:u.email/);
  assert.match(backend,/if\(!isFinance\(u\)/);
@@ -3999,12 +4001,13 @@ test('finance records an individual payment only against a confirmed, current ha
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const source=ui.slice(ui.indexOf('function canRecordSalaryPayment('),ui.indexOf('function individualFinanceAction('));
  const {permission,isRequestFinanceActor}=await import('../lib/modules.mjs');
- assert.ok(ui.includes('onClick={()=>recordSalaryPayment(row)}>تم الصرف'));
- const sent={id:'E1',revision:8,data:{month:'2026-12',employee_name:'One',individual_finance_sent_at:'now',individual_finance_revision:8,split_confirmed:true,net:3377.62,bank_amount:0,cash_amount:3377.62}};
+ assert.ok(ui.includes('cycleIndividualFinanceApproved(row)?recordSalaryPayment(row):approveSalaryPayment(row)'));
+ const sent={id:'E1',revision:8,data:{month:'2026-12',employee_name:'One',individual_finance_sent_at:'now',individual_finance_revision:8,individual_finance_approved_at:'now',individual_finance_approved_revision:8,split_confirmed:true,net:3377.62,bank_amount:0,cash_amount:3377.62}};
  const batch={id:'B',revision:4,status:'draft'},requests=[],prompts=[],opened=[];
  let reference='  example-1 ',confirm=true;
  const ctx={user:{role:'finance'},permission,isRequestFinanceActor,saving:false,
   cycleIndividualSent:r=>Boolean(r.data.individual_finance_sent_at)&&r.data.individual_finance_revision===r.revision,
+  cycleIndividualFinanceApproved:r=>Boolean(r.data.individual_finance_approved_at)&&r.data.individual_finance_approved_revision===r.revision,money:String,
   cycleIndividualOpen:()=>batch.status==='draft',cycleBatchFor:()=>batch,setSaving:()=>{},notify:()=>{},refresh:async()=>{},
   window:{prompt:()=>reference,confirm:s=>{prompts.push(s);return confirm}},
   cyclePost:async body=>{requests.push(body);return {paid_batch_id:'P',paid_row_id:'E1'}},setPayrollManageBatchId:id=>opened.push(id)};
@@ -4012,15 +4015,15 @@ test('finance records an individual payment only against a confirmed, current ha
  for(const role of ['project_manager','projects_director','administrative_assistant','hr']){ctx.user={role};await run()(sent)}
  ctx.user={role:'finance',permissions:{'payroll:pay':false}};await run()(sent);
  ctx.user={role:'finance'};batch.status='paid';await run()(sent);batch.status='draft';
- for(const d of [{excluded:true},{split_confirmed:false},{paid_at:'now'},{individual_finance_sent_at:null},{individual_finance_revision:7}]){
+ for(const d of [{excluded:true},{split_confirmed:false},{paid_at:'now'},{individual_finance_sent_at:null},{individual_finance_revision:7},{individual_finance_approved_revision:7},{individual_finance_approved_at:null}]){
   await run()({...sent,data:{...sent.data,...d}});
  }
  reference=null;await run()(sent);reference='  example-1 ';confirm=false;await run()(sent);assert.equal(requests.length,0);
  confirm=true;await run()(sent);assert.match(prompts.at(-1),/3,377\.62/);assert.deepEqual(opened,['P']);
  assert.deepEqual(requests,[{action:'pay_employee_finance',batch_id:'B',batch_revision:4,row_id:'E1',revision:8,confirmed_net_cents:337762,confirm_payment:true,reference:'example-1'}]);
  const backend=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
- const pay=backend.slice(backend.indexOf("if(action==='pay_employee_finance')"),backend.indexOf('// Individual approval is a revision-bound handoff'));
- for(const guard of ['db.transaction','!isFinance(u)','body.confirm_payment!==true','selected.revision!==body.revision','source.revision!==body.batch_revision','Number(selected.data.individual_finance_revision)!==selected.revision','active.length!==1','checkSuspensionForApproval','validatedProjectAllocation','assertScheduledDeduction','paidLoanContext','cents(d.net)!==body.confirmed_net_cents','employee_count:items.length-1','individual_payment:true','payroll_employee_finance_pay','results.some','FOR UPDATE'])assert.ok(pay.includes(guard),guard);
+ const pay=backend.slice(backend.indexOf("if(['pay_employee_finance','approve_employee_finance'].includes(action))"),backend.indexOf('// Individual approval is a revision-bound handoff'));
+ for(const guard of ['db.transaction','!isFinance(u)','body.confirm_payment!==true','selected.revision!==body.revision','source.revision!==body.batch_revision','Number(selected.data.individual_finance_revision)!==selected.revision','active.length!==1','checkSuspensionForApproval','validatedProjectAllocation','assertScheduledDeduction','paidLoanContext','cents(d.net)!==body.confirmed_net_cents','employee_count:items.length-1','individual_payment:true','payroll_employee_finance_pay','payroll_employee_finance_approve','!approving&&!approvedRow(selected)','results.some','FOR UPDATE'])assert.ok(pay.includes(guard),guard);
 });
 
 test('admin onboarding offers all live projects and transfers prior manual and delegated staff assignments atomically',()=>{
