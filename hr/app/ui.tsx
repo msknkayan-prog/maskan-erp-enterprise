@@ -26,6 +26,7 @@ import {requestApprovalStages,advanceFinanceStage,advanceDisbursementStage,reque
 import {approvedPaidLeaves,eligibleForPayroll,isFullyPaidLeave} from '../lib/paid-leave.mjs';
 import {availableReturnLeaves,employeeOnLeave,isReturnEligibleLeave,returnToWorkRegister} from '../lib/return-to-work.mjs';
 import {sentSuspensionView} from '../lib/payroll-month-bridges.mjs';
+import {bankAfterAdvance} from '../lib/payroll-advance-schedule.mjs';
 import {calendarBatches} from '../lib/payroll-calendar.mjs';
 import {returnPeriodAttendance,salaryAbsenceDeduction,payrollMonthDays} from '../lib/payroll-attendance.mjs';
 import {Bell,LayoutDashboard,Users,Building2,FileText,Wallet,ShoppingCart,CalendarDays,TriangleAlert,ChartNoAxesCombined,Search,Plus,ArrowUpLeft,Cloud,ChevronLeft,Download,Upload,X,Check,ShieldCheck,LogOut,RefreshCw,ArrowRight,MapPin} from 'lucide-react';
@@ -1695,7 +1696,7 @@ function cycleEditEmployee(row){
  const linked=rows.find(e=>e.module==='employees'&&e.id===row.data.employee_id);
  const cost_company=canonicalCompany(row.data.working_company||row.company);
  setCycleEdit({row_id:row.id,batch_id:b.id,revision:row.revision,company:row.company,name:row.data.employee_name,employee_number:row.data.employee_number,
-   status:row.data.employment_status,monthlyOnly,data:monthlyOnly?{...row.data}:{...row.data,cost_company:companies.includes(cost_company)?cost_company:row.company,cost_project_id:!permission(user,'cost_changes','edit')?(row.data.cost_project_id||linked?.data?.project_id||''):row.data.cost_project_override?row.data.cost_project_id:(linked?.data?.project_id||row.data.project_id||row.data.cost_project_id||'')}});
+   status:row.data.employment_status,monthlyOnly,data:monthlyOnly?{...row.data}:{...row.data,bank_amount:Number(row.data.suspension_unpaid_days||0)>0?row.data.bank_amount:(linked?.data?.bank_amount??row.data.bank_amount),cost_company:companies.includes(cost_company)?cost_company:row.company,cost_project_id:!permission(user,'cost_changes','edit')?(row.data.cost_project_id||linked?.data?.project_id||''):row.data.cost_project_override?row.data.cost_project_id:(linked?.data?.project_id||row.data.project_id||row.data.cost_project_id||'')}});
 }
 function cycleSalarySummary(d){
  const n=k=>Number(d[k]??0);
@@ -1706,7 +1707,7 @@ function cycleSalarySummary(d){
  const additions=round(n('bonus')+n('extra_allowance')+overtime);
  const deductions=round(salaryAbsenceDeduction(gross,n('absence_days'),d.month)+n('advance_deduction')+n('deductions')+n('scheduled_deduction'));
  const net=round(gross+additions-deductions);
- const requestedBank=n('bank_amount'),bank=round(Math.max(0,requestedBank)),cash=round(Math.max(0,net-bank)),allocated=round(cash+bank);
+ const requestedBank=n('bank_amount'),bank=bankAfterAdvance(requestedBank,net,n('advance_deduction')),cash=round(Math.max(0,net-bank)),allocated=round(cash+bank);
  const values=[gross,overtime,additions,deductions,net,cash,bank];
  const valid=Number.isFinite(requestedBank)&&requestedBank>=0&&values.every(Number.isFinite)&&values.every(v=>v>=0)&&round(net-allocated)===0;
  return {gross,overtime,additions,deductions,net,cash,bank,requestedBank,bankAdjusted:requestedBank>net&&net>=0,allocated,difference:round(net-allocated),valid};
@@ -2919,7 +2920,7 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
  </div>;
 })()}
  <form onSubmit={cycleSave}>
- <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))',gap:10,padding:12,marginBottom:12,background:'#f5f8f2',border:'1px solid #cfdfc7',borderRadius:10}}><label>{cycleEdit.monthlyOnly?'صافي الراتب التقديري (ر.س)':'صافي الراتب (ر.س)'}<input readOnly value={payrollWholeMoney(cycleSalarySummary(cycleEdit.data).net)}/></label><label>التحويل البنكي (ر.س)<input aria-label="مبلغ التحويل البنكي في المسير" type="number" readOnly={cycleEdit.monthlyOnly||!permission(user,'cost_changes','edit')} min="0" step="0.01" required value={cycleEdit.data.bank_amount===""?"":cycleSalarySummary(cycleEdit.data).bank} onChange={e=>setCycleEdit(p=>({...p,data:{...p.data,bank_amount:e.target.value}}))}/></label><label>الكاش المستحق (ر.س)<input aria-label="مبلغ الكاش في المسير" readOnly value={payrollWholeMoney(cycleSalarySummary(cycleEdit.data).cash)}/></label><small style={{gridColumn:'1 / -1'}}>مجموع الكاش والتحويل يساوي صافي الراتب بعد الخصومات؛ هذه مبالغ مقترحة حتى اعتماد المسير.</small>{cycleSalarySummary(cycleEdit.data).bankAdjusted&&<small style={{gridColumn:"1 / -1",color:"#795511"}}>الكاش غير كافٍ لتغطية الخصومات مع تثبيت التحويل البنكي؛ راجع الخصومات قبل اعتماد المسير.</small>}</div>
+ <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))',gap:10,padding:12,marginBottom:12,background:'#f5f8f2',border:'1px solid #cfdfc7',borderRadius:10}}><label>{cycleEdit.monthlyOnly?'صافي الراتب التقديري (ر.س)':'صافي الراتب (ر.س)'}<input readOnly value={payrollWholeMoney(cycleSalarySummary(cycleEdit.data).net)}/></label><label>التحويل البنكي (ر.س)<input aria-label="مبلغ التحويل البنكي في المسير" type="number" readOnly={cycleEdit.monthlyOnly||!permission(user,'cost_changes','edit')} min="0" step="0.01" required value={cycleEdit.data.bank_amount===""?"":cycleSalarySummary(cycleEdit.data).bank} onChange={e=>setCycleEdit(p=>({...p,data:{...p.data,bank_amount:e.target.value}}))}/></label><label>الكاش المستحق (ر.س)<input aria-label="مبلغ الكاش في المسير" readOnly value={payrollWholeMoney(cycleSalarySummary(cycleEdit.data).cash)}/></label><small style={{gridColumn:'1 / -1'}}>مجموع الكاش والتحويل يساوي صافي الراتب بعد الخصومات؛ هذه مبالغ مقترحة حتى اعتماد المسير.</small>{cycleSalarySummary(cycleEdit.data).bankAdjusted&&<small style={{gridColumn:"1 / -1",color:"#795511"}}>{cycleSalarySummary(cycleEdit.data).valid?'يخصم قسط السلفة من الكاش أولاً، ثم من التحويل البنكي عند عدم كفايته.':'الكاش غير كافٍ لتغطية الخصومات الأخرى؛ راجع توزيع الصرف قبل اعتماد المسير.'}</small>}</div>
  {cycleEdit.monthlyOnly?<div style={{padding:12,marginBottom:12,background:'#f8f4e9',border:'1px solid #d9c6a0',borderRadius:10}}><div>شركة تحميل الراتب: <strong>{companyDisplayName(cycleEdit.data.cost_company||cycleEdit.data.working_company||cycleEdit.company)}</strong></div><div>مركز التكلفة: <strong>{cycleCostProjectName(cycleEdit.data.cost_project_id||cycleEdit.data.project_id,cycleEdit.data.cost_project_name||'')}</strong></div><small>توزيع التكلفة المسجل: {projectAllocationParts(cycleEdit.data).map(p=>cycleCostProjectName(p.project_id)+' · '+p.percent+'%').join('، ')||'غير محدد'}</small></div>:<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(250px,1fr))',gap:10,marginBottom:12,padding:12,background:'#f8f4e9',border:'1px solid #d9c6a0',borderRadius:10}}>
   <label>الشركة المحمّلة بتكلفة الراتب (شركة العمل فقط)
    <input aria-label="شركة تحميل الراتب في المسير" readOnly value={companyDisplayName(cycleEdit.data.working_company||cycleEdit.company)}/>
