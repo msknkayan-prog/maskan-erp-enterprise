@@ -19,3 +19,32 @@ export async function loadPayrollPreviewPool(items,fetchPreview,onResult,isCurre
  }
  await Promise.all(Array.from({length:Math.min(items.length,Math.max(1,concurrency))},worker));
 }
+
+// A transaction can commit even if the browser loses its POST response. Only a
+// fresh server projection with a current basket revision proves the move.
+export function confirmedBasketSelection(items,rows){
+ if(!Array.isArray(items)||!items.length||!Array.isArray(rows))return false;
+ const byId=new Map(rows.map(r=>[r.id,r]));
+ return items.every(item=>{
+  const r=byId.get(item.row_id),b=byId.get(item.batch_id),d=r?.data||{};
+  return r?.module==='payroll'&&b?.module==='payroll_batches'&&d.batch_id===item.batch_id&&
+   ['draft','manager_review','projects_review'].includes(b.status)&&!b.data?._deleted&&!b.data?._archived&&
+   !d.excluded&&!d._deleted&&!d._archived&&!d.paid_at&&!d.individual_finance_sent_at&&!d.individual_finance_approved_at&&r.status!=='paid'&&
+   Number(r.revision)>Number(item.revision)&&Boolean(d.projects_basket_approved_at)&&Number(d.projects_basket_revision)===Number(r.revision);
+ });
+}
+// One mutation only; reconciliation is read-only, including when the response
+// is lost or delayed. A blocked atomic approval must never be silently retried.
+export async function reconcileBasketSubmission(items,submit,readRows,{delay=ms=>new Promise(resolve=>setTimeout(resolve,ms)),pollAfter=7000,attempts=5}={}){
+ const pending=Promise.resolve().then(submit).then(result=>({result}),error=>({error}));
+ let outcome=null;
+ for(let i=0;i<attempts;i++){
+  if(!outcome)outcome=await Promise.race([pending,delay(pollAfter).then(()=>null)]);
+  if(outcome?.error?.blocked?.length)throw outcome.error;
+  const rows=await readRows().catch(()=>null);
+  if(confirmedBasketSelection(items,rows))return {submitted:items.length,rows,recovered:!outcome?.result};
+  if(outcome&&i+1<attempts)await delay(1500);
+ }
+ const error=Error(outcome?.error?.message||'تعذر التحقق من انتقال الرواتب إلى السلة. حدّث المسير قبل إعادة الاعتماد.');
+ error.reconcileRequired=true;throw error;
+}
