@@ -319,7 +319,8 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
    const assignment=employeeManagerAssignment(employee,all);
    const name=effectiveEmployeeManagerDisplay(assignment,all,managerLabel);
    const registerProjection=r.module==='employees'&&u.role!=='employee'&&(u.role==='admin'||scopeIncludes(u.companies,assignment.company,canonicalCompany))?{current_employee_manager_email:assignment.email,current_employee_manager_source:assignment.source}:{};
-   return {...r,current_employee_manager_name:name,current_project_manager_name:name,...registerProjection};
+   const reviewProjection=directManagerReturnReview(raw)?{can_review_returned_request:!employee.data?._deleted&&!employee.data?._archived&&managerRegisterIncludes(u,employee,assignment)&&canReviewReturnedRequest(u,raw,assignment.email),returned_review_ready:Boolean(assignment.email)&&returnedReviewReady(raw,assignment.email)}:{};
+   return {...r,current_employee_manager_name:name,current_project_manager_name:name,...registerProjection,...reviewProjection};
   }
   if(!project||project.module!=='projects'||project.data?._deleted||project.data?._archived||!project.data?.manager_email)return r;
   const key=String(project.data.manager_email).trim().toLowerCase();
