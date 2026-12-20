@@ -1,7 +1,7 @@
 // @ts-nocheck
 'use client';
 import {useEffect,useState} from 'react';
-import {payrollSelectionKey,selectedReviewedPayroll,togglePayrollSelection,selectAllReviewedPayroll} from '../lib/manager-actions.mjs';
+import {payrollSelectionKey,selectedReviewedPayroll,togglePayrollSelection,selectAllReviewedPayroll,dispatchPayrollSelection,payrollSelectionIntent} from '../lib/manager-actions.mjs';
 
 export function ManagerEmployeeProfileEditor({row,fields,canEdit,enumOptions,onChange,onSubmit,onView,saving,error}){
  const statusOptions=enumOptions.employment.filter(([key])=>['active','inactive','needs_review'].includes(key));
@@ -108,16 +108,15 @@ export function ManagerGroupReviewPanel({items,identity,saving,canApprove,onAppr
  const selected=selectedReviewedPayroll(items,selection),ready=items.filter(isReviewed),selectedReady=selected.filter(isReviewed),allSelected=items.length>0&&selected.length===items.length;
  const fmt=n=>Number(n||0).toLocaleString('ar-SA',{minimumFractionDigits:2,maximumFractionDigits:2});
  const total=selected.reduce((sum,row)=>sum+Math.round(Number(row.data.net||0)*100),0)/100;
- async function approve(keys){const response=await onApprove(keys);if(response){setResult(response);setSelection([]);}}
+ async function approve(keys){const response=await onApprove(keys);if(response){setResult(response);if(response.submitted>0)setSelection(old=>old.filter(key=>!keys.includes(key)||response.blocked?.some(b=>b.id===JSON.parse(key)[0])));}}
  async function reject(keys){const response=await onReject(keys);if(response){setResult(null);setSelection([]);}}
  return <section dir="rtl" aria-label="مراجعة واعتماد طلبات المدير">
  {canApprove&&<div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',padding:10,border:'1px solid #ddd0b0',background:'#faf8f1',borderRadius:9,margin:'10px 0'}}>
-  <button type="button" className="primary" disabled={saving||!ready.length} onClick={()=>approve(selectAllReviewedPayroll(ready))}>اعتماد جماعي للمراجعين وإضافتهم للسلة ({ready.length})</button>
   <button type="button" disabled={saving||!items.length||allSelected} onClick={()=>setSelection(selectAllReviewedPayroll(items))}>تحديد الكل</button>
   <button type="button" disabled={saving||!selected.length} onClick={()=>setSelection([])}>إلغاء التحديد</button>
-  <button type="button" disabled={saving||!ready.length} onClick={()=>setSelection(selectAllReviewedPayroll(ready))}>تحديد المراجعين</button><button type="button" className="primary" disabled={saving||!selected.length} onClick={()=>onPreviewSelection(selected.map(payrollSelectionKey))}>فتح بيانات المحدد للمراجعة ({selected.length})</button><button type="button" className="primary" disabled={saving||!selected.length||selectedReady.length!==selected.length} onClick={()=>approve(selected.map(payrollSelectionKey))}>اعتماد المحدد وإضافة للسلة ({selectedReady.length})</button>
+  <button type="button" disabled={saving||!ready.length} onClick={()=>setSelection(selectAllReviewedPayroll(ready))}>تحديد المراجعين</button><button type="button" className="primary" disabled={saving||!selected.length} onClick={()=>onPreviewSelection(selected.map(payrollSelectionKey))}>فتح بيانات المحدد للمراجعة ({selected.length})</button><button type="button" className="primary" disabled={payrollSelectionIntent(selected,isReviewed,saving)==='disabled'} onClick={()=>dispatchPayrollSelection(selected,isReviewed,saving,onPreviewSelection,approve)}>اعتماد المحدد وإضافة للسلة ({selected.length})</button>
   <button type="button" style={{color:'#a13e32',borderColor:'#d9a8a0'}} disabled={saving||!selected.length} onClick={()=>reject(selected.map(payrollSelectionKey))}>رفض المحدد للمراجعة ({selected.length})</button>
-  <small role="status" style={{marginInlineStart:'auto'}}>المحدد {selected.length} · المراجعين {selectedReady.length} · {fmt(total)} ر.س</small>
+  <small role="status" style={{marginInlineStart:'auto'}}>المحدد {selected.length} · تمت المراجعة {selectedReady.length} · {fmt(total)} ر.س</small>{selected.length>selectedReady.length&&<small className="payroll-review-guidance" style={{flexBasis:'100%'}}>يحتاج {selected.length-selectedReady.length} موظف إلى المعاينة. عند الضغط على الاعتماد تُفتح بياناتهم أولًا؛ بعد إتمام المراجعة اضغط اعتماد المحدد مرة أخرى لإضافتهم إلى السلة.</small>}
  </div>}
  {result&&<div role="status" style={{background:'#edf4ed',border:'1px solid #b5cdb8',borderRadius:8,padding:10,marginBottom:10}}>
   <strong>أضيف إلى السلة: {result.submitted||0} · يحتاج مراجعة فردية: {result.blocked?.length||0}</strong>

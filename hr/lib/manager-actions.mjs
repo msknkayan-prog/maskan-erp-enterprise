@@ -6,3 +6,15 @@ export function selectAllReviewedPayroll(ready){return ready.map(payrollSelectio
 export function managerProfileFieldEnabled(row,key,permission,fields){
  return row?.can_edit_employee_profile===true&&fields.some(([field])=>field===key)&&(key!=='name'||permission('employee_name','edit'))&&(key!=='employment_status'||row.can_edit_employee_status===true&&permission('employee_status','edit'));
 }
+
+// The single approval action opens actual review for pending selections; it never stages unseen rows.
+export function payrollSelectionIntent(selected,isReviewed,saving=false){
+ if(saving||!selected.length)return "disabled";
+ return selected.every(isReviewed)?"stage":"preview";
+}
+export function dispatchPayrollSelection(selected,isReviewed,saving,onPreview,onStage){
+ const intent=payrollSelectionIntent(selected,isReviewed,saving);
+ if(intent==="preview")return onPreview(selected.map(payrollSelectionKey));
+ if(intent==="stage")return onStage(selected.map(payrollSelectionKey));
+ return null;
+}

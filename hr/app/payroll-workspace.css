@@ -155,3 +155,6 @@
 .payroll-preview-footer>div{display:flex;gap:6px;flex-wrap:wrap}
 .payroll-preview-footer small{font-size:12px;color:#617466}
 @media(max-width:600px){.payroll-preview-head,.payroll-preview-footer,.payroll-preview-content{padding:9px}.payroll-preview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.payroll-preview-person>div:last-child strong{font-size:17px}}
+
+.payroll-review-guidance{flex-basis:100%;color:#725b30!important;font-size:12px!important;line-height:1.5;background:#f5eedb;padding:6px 9px;border-radius:6px}
+.payroll-preview-retry{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}

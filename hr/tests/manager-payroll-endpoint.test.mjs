@@ -798,3 +798,20 @@ test('unviewed direct salary cannot enter basket; a viewed selected mix is stage
  const send=await h.request('projects_basket_send_finance',{month,items:[{...first,revision:first.revision+1}]});assert.equal(send.status,200,JSON.stringify(send));assert.equal(send.body.submitted,1);
  assert.ok(h.db.record(first.row_id).data.individual_finance_sent_at);assert.equal(h.db.record(second.row_id).data.individual_finance_sent_at,undefined);
 });
+
+test('operational group toolbar starts preview at zero reviewed and stages only after explicit second approval',async()=>{
+ const {records,items}=preparedBulk(generalActor,true);
+ for(const r of records.filter(r=>r.module==='payroll')){delete r.data.projects_preview_reviewed_at;r.data.split_confirmed=false;}
+ for(const r of records.filter(r=>r.module==='employees'))Object.assign(r.data,{bank_amount:2500,payment_method:'mixed'});
+ const {dispatchPayrollSelection,payrollSelectionKey}=await import('../lib/manager-actions.mjs');
+ const h=harness(generalActor,records),otherBefore=h.db.record('other-salary');
+ let current=items.map(item=>h.db.record(item.row_id)),selected=current.map(payrollSelectionKey),reviewedCount=0,stageCount=0;
+ const ready=row=>handoff.projectsPreviewReviewed(row,h.db.record(row.data.batch_id),h.db.record(row.data.employee_id));
+ const preview=async keys=>{assert.equal(keys.length,2);for(const item of items){const before=h.db.record(item.row_id);const opened=await h.request('review_preview_open',{...item,kind:'projects'});assert.equal(opened.status,200,JSON.stringify(opened));assert.deepEqual(h.db.record(item.row_id),before);assert.ok(opened.body.preview.employee);const result=await h.request('review_preview_confirm',{...item,kind:'projects',confirm_review:true,preview_receipt:opened.body.receipt});assert.equal(result.status,200,JSON.stringify(result));reviewedCount++;const saved=h.db.record(item.row_id);selected=selected.map(key=>key===payrollSelectionKey(before)?payrollSelectionKey(saved):key);assert.equal(saved.data.individual_finance_sent_at,undefined);assert.equal(saved.data.projects_basket_approved_at,undefined);}current=items.map(item=>h.db.record(item.row_id));};
+ const approve=async keys=>{stageCount++;assert.deepEqual(keys,selected);const result=await h.request('projects_manager_group_approve',{month,manager_key:baseActor.email,items:current.map(row=>({...items.find(item=>item.row_id===row.id),revision:row.revision}))});assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.body.submitted,2);};
+ assert.equal(current.filter(ready).length,0);
+ await dispatchPayrollSelection(current,ready,false,preview,approve);assert.equal(reviewedCount,2);assert.equal(stageCount,0);assert.equal(current.filter(ready).length,2);
+ await dispatchPayrollSelection(current,ready,false,preview,approve);assert.equal(stageCount,1);
+ for(const item of items){const row=h.db.record(item.row_id);assert.ok(handoff.projectsBasketApproved(row,h.db.record(item.batch_id)));assert.equal(row.data.net,4000);assert.equal(row.data.individual_finance_sent_at,undefined);assert.equal(row.data.paid_at,undefined);}
+ assert.deepEqual(h.db.record('other-salary'),otherBefore);
+});
