@@ -81,7 +81,7 @@ for(const [runtime,api] of [['frontend',frontend],['backend',backend]]){
    assert.equal(api.resolveDirectManagerChoice(options,option.key,id+'@example.test'),null);
    for(const key of ['role','companies','projects','permissions','employee_id'])assert.equal(Object.hasOwn(option,key),false);
   }
-  assert.equal(options.find(x=>x.key==='roster:othman').name,'أ. عثمان محمد أحمد');
+  assert.equal(options.find(x=>x.key==='roster:othman').name,'عثمان محمد احمد نور محمد');
  });
 
  test(`${runtime}: inactive and unauthorized accounts cannot supply verified name-only fallbacks or login choices`,()=>{
