@@ -2,7 +2,7 @@ import {normalizedJobTitle} from '../lib/job-titles.mjs';
 import {leaveAdministrativeActions} from '../lib/request-approval.mjs';
 import {departmentChoices} from '../lib/department-review.mjs';
 import {scopeIncludes} from '../lib/employee-manager-scope.mjs';
-import {isEmployeeAllocationEligible,employeeManagerAssignment,employeeAssignmentLocked,employeeRequestManager} from '../lib/employee-manager-scope.mjs';
+import {isEmployeeAllocationEligible,employeeManagerAssignment,employeeAssignmentLocked,employeeRequestManager,managerRegisterIncludes} from '../lib/employee-manager-scope.mjs';
 import {missingPaidLeavePayrollRows,syncSuspensionPayroll} from './payroll-cycle.ts';
 import {payrollAttendanceFromRecords} from '../lib/payroll-month-bridges.mjs';
 import {isFullyPaidLeave} from '../lib/paid-leave.mjs';
@@ -118,6 +118,43 @@ function setEmployeeDirectManager(data:any,manager:any,manual:boolean){
 }
 export async function identity(){const u=currentUser();if(!u)throw Error('401');const row=await env.DB.prepare('SELECT * FROM members WHERE email=?').bind(u.email.toLowerCase()).first();if(!row||row.is_active===false)throw Error('403');return {...u,...row};}
 const parse=(r:any)=>({...r,data:JSON.parse(r.data)});
+// Move only open, unsubmitted salary drafts when the employee's actual working company changes.
+// All writes are in the employee-save transaction. Paid/archived history is immutable.
+export async function syncWorkingCompanyDrafts(db:any,old:any,previous:any,data:any,owner:string,actor:string,now:string,mutation:string,salaryFieldsChanged=false){
+ const from=canonicalCompany(previous.working_company||old.company),to=canonicalCompany(data.working_company||owner);
+ if(from===to)return [];
+ if(!companies.includes(to))throw Error('شركة العمل الجديدة غير معتمدة');
+ const records=(await db.prepare("SELECT * FROM records WHERE module IN ('payroll','payroll_batches')").all()).results.map(parse);
+ const batches=records.filter((r:any)=>r.module==='payroll_batches'&&!r.data._deleted&&!r.data._archived);
+ const rows=records.filter((r:any)=>r.module==='payroll'&&!r.data._deleted&&!r.data._archived);
+ const moved:string[]=[];
+ for(const r of rows.filter((r:any)=>r.data.employee_id===old.id&&!r.data.excluded&&canonicalCompany(r.company)!==to)){
+  const d=r.data,src=batches.find((b:any)=>b.id===d.batch_id);
+  if(r.status==='paid'||d.paid_at||src?.status==='paid')continue;
+  if(canonicalCompany(r.company)!==from||!src||src.status!=='draft'||r.status!=='draft'||d.manager_projects_sent_at||d.individual_finance_sent_at )throw Error('راتب '+d.month+' ليس مسودة قابلة للنقل؛ راجع إدارة المشاريع والمالية أولًا');
+  if(salaryFieldsChanged)throw Error('احفظ نقل شركة العمل أولًا ثم عدّل الراتب في إجراء مستقل');
+  const destinations=batches.filter((b:any)=>canonicalCompany(b.company)===to&&b.data.month===d.month&&b.data.source!=='individual_finance');
+  if(destinations.length!==1||destinations[0].status!=='draft')throw Error('يلزم وجود مسودة مفتوحة لشركة العمل الجديدة لشهر '+d.month+' قبل نقل الموظف');
+  const dst=destinations[0];
+  if(rows.some((x:any)=>x.id!==r.id&&x.data.employee_id===old.id&&x.data.month===d.month&&!x.data.excluded))throw Error('يوجد راتب آخر للموظف في الشهر نفسه؛ راجع المسير قبل النقل');
+  const allocations=Array.isArray(d.cost_allocations)?d.cost_allocations:[];
+  if(d.cost_project_override||(!d.employee_allocation_inherited&&(allocations.length>1||allocations.some((a:any)=>a.project_id!==(d.cost_project_id||d.project_id)))))throw Error('راجع توزيع تكلفة الراتب اليدوي قبل نقل شركة العمل');
+  if(!data.project_id)throw Error('حدد مركز تكلفة الموظف في شركة العمل الجديدة قبل نقل مسودة الراتب');
+  const next={...d,batch_id:dst.id,source_company:owner,working_company:to,cost_company:to,project_id:data.project_id,cost_project_id:data.project_id,cost_allocations:data.cost_allocations?.length?data.cost_allocations:[{project_id:data.project_id,percent:100}],employee_allocation_inherited:Boolean(data.cost_allocations?.length),manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_by:null,reviewed_at:null,split_confirmed:false,needs_review:true,review_reason:[d.review_reason,'تغيرت شركة العمل؛ يلزم إعادة مراجعة المسودة'].filter(Boolean).join('؛ ')};
+  delete next.manager_payroll_review_at;delete next.manager_payroll_review_by;delete next.manager_payroll_review_revision;
+  const srcCount=rows.filter((x:any)=>x.data.batch_id===src.id).length,dstCount=rows.filter((x:any)=>x.data.batch_id===dst.id).length;
+  const changed=await db.batch([
+   db.prepare("UPDATE records SET company=?,code=?,data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll' AND revision=? AND status='draft'").bind(to,old.id+':'+d.month+':'+dst.id,JSON.stringify(next),now,mutation,r.id,r.revision),
+   db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll_batches' AND revision=? AND status='draft'").bind(JSON.stringify({...src.data,employee_count:srcCount-1}),now,mutation,src.id,src.revision),
+   db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll_batches' AND revision=? AND status='draft'").bind(JSON.stringify({...dst.data,employee_count:dstCount+1}),now,mutation,dst.id,dst.revision),
+   db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),actor,r.id,'payroll_draft_company_transfer',now,JSON.stringify({employee_id:old.id,month:d.month,from_company:from,to_company:to,from_batch:src.id,to_batch:dst.id,net_unchanged:true}))
+  ]);
+  if(changed.some((x:any)=>x?.meta?.changes!==1))throw Error('تغير المسير أثناء النقل؛ حدّث الصفحة وأعد المحاولة');
+  moved.push(d.month);
+ }
+ return moved;
+}
+
 export async function GET(req:Request){try{const u=await identity();const db=env.DB!;const query=new URL(req.url).searchParams;const mod=query.get('module');if(mod==='probation_letter'){
  if(!permittedWrite(u,'work_suspensions')||!permittedRead(u,'employees'))throw Error('403');
  const staff=(await db.prepare("SELECT id,module,company,data FROM records WHERE module IN ('employees','projects')").all()).results.map(parse);
@@ -171,8 +208,8 @@ if(mod==='integrity_report'){
  return json({ok:true,generated_at:new Date().toISOString(),counts:{projects:projects.length,employees:employees.length,directory:directory.length,requests:requests.length,payroll:payrolls.length,batches:batches.length},issues,issue_count:issues.length,truncated:issues.length===500});
 }
 if(mod==='members'){if(u.role!=='admin')throw Error('403');return json({rows:(await db.prepare(`SELECT m.*, (SELECT e.data::jsonb->>'name' FROM records e WHERE e.id=m.employee_id AND e.module='employees' AND coalesce(e.data::jsonb->>'_deleted','false') NOT IN ('true','1') AND coalesce(e.data::jsonb->>'_archived','false') NOT IN ('true','1')) AS employee_name, EXISTS(SELECT 1 FROM auth.users a WHERE lower(a.email)=lower(m.email)) AS auth_ready, EXISTS(SELECT 1 FROM auth.users a WHERE lower(a.email)=lower(m.email) AND a.email_confirmed_at IS NOT NULL) AS auth_confirmed FROM members m ORDER BY m.email`).all()).results});}
-const all=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMIT 10000').all()).results.map(parse);const payrollScope=u.role==='project_manager'?managerPayrollScope(u,all):null;const dashboardDecisions=all.filter((r:any)=>['work_suspensions','terminations'].includes(r.module));const dashboardDate=saudiDate();const rows=all.filter((r:any)=>!r.data?._deleted&&(modules as any)[r.module]&&permittedRead(u,r.module)&&visible(u,r,all,false,payrollScope)).map((r:any)=>{
- if(r.module==='employees')r={...r,dashboard_active:isEmployeeAllocationEligible(r,dashboardDecisions,dashboardDate)};
+const all=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMIT 10000').all()).results.map(parse);const assignedPayrollOnly=u.role==='hr'&&JSON.parse(u.permissions||'{}').assigned_payroll_only===true;const payrollScope=u.role==='project_manager'||assignedPayrollOnly?managerPayrollScope(u,all):null;const dashboardDecisions=all.filter((r:any)=>['work_suspensions','terminations'].includes(r.module));const dashboardDate=saudiDate();const rows=all.filter((r:any)=>!r.data?._deleted&&(modules as any)[r.module]&&permittedRead(u,r.module)&&visible(u,r,all,false,payrollScope)).map((r:any)=>{
+ if(r.module==='employees')r={...r,dashboard_active:isEmployeeAllocationEligible(r,dashboardDecisions,dashboardDate),...(assignedPayrollOnly?{assigned_payroll_visible:managerRegisterIncludes(u,r,employeeManagerAssignment(r,all))}:{})};
  if(r.module==='employees'&&['project_manager','projects_director'].includes(u.role)){
   const inRegister=visible({...u,role:'project_manager'},r,all,true);
   if(!inRegister&&r.id!==u.employee_id)return {id:r.id,module:r.module,company:r.company,in_manager_register:false,data:{name:r.data.name,code:r.data.code}};
@@ -183,8 +220,10 @@ const all=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMI
   r={...r,assigned_for_review:visible(u,r,all,true,payrollScope)};
   if(r.module==='payroll_batches')r={...r,data:{month:r.data.month,employee_count:payrollScope.count(r)}};
  }
+ if(assignedPayrollOnly&&r.module==='payroll_batches')return {...r,data:{month:r.data.month,employee_count:payrollScope.count(r)}};
+ if(assignedPayrollOnly&&r.module==='payroll')return r;
  if(r.module==='payroll_batches'&&!permittedRead(u,'payroll'))return {id:r.id,module:r.module,company:r.company,status:r.status,updated_at:r.updated_at,data:{month:r.data?.month}};
-if(!permission(u,'salary_data','view')){if(r.module==='employees'){const allowed=['name','code','_archived',...(r.can_edit_employee_profile?['phone']:[]),...(r.can_assign_projects?['cost_allocations','delegated_manager_email']:[]),'job','department','project_id','manager','direct_manager_id','working_company','employment_status','nationality','gender','hire_date','contract_start','contract_expiry','iqama_expiry','health_insurance_expiry','sponsorship','sponsor_company'];return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.includes(k)))};}if(u.role==='hr'&&isRequestStageActor(u,'hr')&&['advances','repayments'].includes(r.module)&&permission(u,r.module,'view')){
+if(!permission(u,'salary_data','view')){if(r.module==='employees'){const allowed=['name','code','_archived',...(assignedPayrollOnly&&r.assigned_payroll_visible?['basic','housing','transport','salary','bank_amount','cash_amount','payment_method']:[]),...(r.can_edit_employee_profile?['phone']:[]),...(r.can_assign_projects?['cost_allocations','delegated_manager_email']:[]),'job','department','project_id','manager','direct_manager_id','working_company','employment_status','nationality','gender','hire_date','contract_start','contract_expiry','iqama_expiry','health_insurance_expiry','sponsorship','sponsor_company'];return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.includes(k)))};}if(u.role==='hr'&&isRequestStageActor(u,'hr')&&['advances','repayments'].includes(r.module)&&permission(u,r.module,'view')){
  const allowed=r.module==='advances'?['employee_id','amount','date','installments','monthly_deduction','installment_amount','first_month','schedule_mode','notes','document_no','paid_at','remaining_installments','deferred_months']:['advance_id','amount','date','code','payroll_month','payroll_reference','method','notes','_opening_balance'];
  return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.includes(k)))};
 } if(r.module==='leave_dues'&&permittedWrite(u,'leave_dues')){
@@ -1880,6 +1919,14 @@ if(mod==='employees'){
   projectOwnerName=String(details.manager_name||'').trim();
  }
  let resolved:any=null;
+ // Preserve the explicit individual manager across a working-company change only
+ // when that very account is still authorized in the new company.
+ const workChanged=Boolean(old)&&canonicalCompany(previous?.working_company||old.company)!==canonicalCompany(data.working_company||body.company);
+ const priorExplicit=String(previous?.delegated_manager_email||(previous?._direct_manager_manual?previous?.manager_email:'' )||'').trim().toLowerCase();
+ if(workChanged&&priorExplicit&&!projectCompanyMismatch&&(!body.data?._direct_manager_manual||!body.data?.manager_email||String(body.data.manager_email).trim().toLowerCase()===priorExplicit)){
+  const retained=await resolveEmployeeDirectManager(db,canonicalCompany(data.working_company||body.company),priorExplicit,previous?.manager||'',false);
+  if(retained.email){data._direct_manager_manual=true;data.manager_email=retained.email;data.manager=retained.name;data.direct_manager_id=retained.directory_id;}
+ }
  // Imported employee assignments may reference legacy managers no longer present in
  // the active directory. Keep the already saved assignment on unrelated edits.
  const managerAssignmentUnchanged=Boolean(old&&old.company===body.company&&canonicalCompany(previous?.working_company||old.company)===canonicalCompany(data.working_company||body.company)
@@ -2128,9 +2175,10 @@ if(mod==='returns'){
 
 const centsOf=(value:any)=>Math.round(Number(value||0)*100);
 const salaryFieldsChanged=mod==='employees'&&Boolean(old)&&(['basic','housing','transport','salary','bank_amount','cash_amount'].some(k=>centsOf(previous?.[k])!==centsOf(data[k]))||String(previous?.payment_method||'')!==String(data.payment_method||''));
+const changingWorkingCompany=mod==='employees'&&Boolean(old)&&canonicalCompany(previous?.working_company||old.company)!==canonicalCompany(data.working_company||body.company);
 const linkedPayrollUpdates:any[]=[];
 const synchronizedMonths:string[]=[];
-if(mod==='employees'&&old){
+if(mod==='employees'&&old&&!changingWorkingCompany){
  const calculateScheduled=salaryFieldsChanged?await scheduledDeductionContext(db):null;
  const salaryLoans=salaryFieldsChanged?(await db.prepare("SELECT * FROM records WHERE module='advances' AND status='paid'").all()).results.map(parse).filter((r:any)=>!r.data._deleted):[];
  const salaryRepayments=salaryFieldsChanged?(await db.prepare("SELECT * FROM records WHERE module='repayments'").all()).results.map(parse).filter((r:any)=>!r.data._deleted):[];
@@ -2235,6 +2283,7 @@ const stmt=old
   :db.prepare('INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
     .bind(id,mod,body.company,code,JSON.stringify(data),mod==='returns'?'completed':'draft',1,u.email,now,now,mutation);
 const result=await db.transaction(async()=>{
+ if(changingWorkingCompany)synchronizedMonths.push(...await syncWorkingCompanyDrafts(db,old,previous,data,body.company,u.email,now,mutation,salaryFieldsChanged));
  // Renaming a contract cost center updates only that record's employee labels.
  // Other contracts and their cost centers remain independent, even in a legacy group.
  if(mod==='projects'&&old&&String(previous?.name)!==String(data.name)){
