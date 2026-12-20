@@ -100,3 +100,14 @@
  .payroll-search{flex:1 1 100%;min-width:0;}
  .payroll-workspace-v172 .payroll-register-table{max-height:65vh;}
 }
+/* The per-company modal keeps its original detailed register but collapses
+   secondary tasks so the employee list is accessible immediately. */
+.payroll-compact-modal .payroll-modal-disclosure {
+ border:1px solid #dce5dd; border-radius:8px; margin:7px 0; background:#fbfcfa; padding:8px 12px;
+}
+.payroll-compact-modal .payroll-modal-disclosure summary {cursor:pointer; color:#294635; font-size:13px; font-weight:700; padding:3px 0;}
+.payroll-compact-modal .payroll-modal-disclosure[open] {padding-bottom:12px; background:#fff;}
+.payroll-compact-modal .payroll-modal-disclosure[open]>summary {margin-bottom:8px; border-bottom:1px solid #e6ece6; padding-bottom:7px;}
+.payroll-compact-modal .payroll-management-add {margin:0!important; padding:6px!important; border:0!important; background:transparent!important;}
+.payroll-compact-modal .payroll-management-list {max-height:56vh; border-radius:8px; border:1px solid #dce5dd;}
+.payroll-compact-modal .payroll-management-list td,.payroll-compact-modal .payroll-management-list th {padding-block:6px!important; font-size:12px;}
