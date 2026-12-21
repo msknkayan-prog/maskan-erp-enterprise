@@ -6,6 +6,25 @@ export function groupReviewCandidates(queue,entries,ids){
  const selected=ids.map(id=>byId.get(id));
  return selected.every(item=>item&&(queue.stage||!item.already_reviewed)&&entries?.[item.row_id]?.preview&&entries[item.row_id].receipt&&!entries[item.row_id].error&&!entries[item.row_id].confirmed)?selected:null;
 }
+// Preview is a read-only endpoint. Retry only transport/temporary service errors,
+ // never a business validation or a payroll mutation.
+export async function fetchPayrollPreviewWithRetry(fetchPreview,{attempts=3,timeoutMs=20000,delay=ms=>new Promise(resolve=>setTimeout(resolve,ms)),isCurrent=()=>true}={}){
+ let last;
+ for(let attempt=0;attempt<attempts&&isCurrent();attempt++){
+  const controller=new AbortController();
+  let timer;
+  try{
+   const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Object.assign(Error('انتهت مهلة تحميل المعاينة'),{temporary:true}));},timeoutMs);});
+   return await Promise.race([Promise.resolve().then(()=>fetchPreview(controller.signal)),timeout]);
+  }catch(error){
+   last=error;
+   const temporary=error?.temporary||error?.name==='AbortError'||error instanceof TypeError||error?.status===429||error?.status>=500;
+   if(!temporary||attempt===attempts-1||!isCurrent())throw error;
+  }finally{clearTimeout(timer);}
+  await delay(500*(attempt+1));
+ }
+ throw last||Error('أغلقت نافذة المعاينة');
+}
 export async function loadPayrollPreviewPool(items,fetchPreview,onResult,isCurrent=()=>true,concurrency=4){
  let next=0;
  async function worker(){
