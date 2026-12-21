@@ -1156,3 +1156,26 @@ test('site change: an existing monthly payroll retains the historical project wh
  assert.equal(h.db.record('salary').data.project_id,'other-project');
  assert.equal(h.db.record('salary').data.net,4000);
 });
+
+// Regression: the same editable administrative data must be hydrated for both salary-view choices.
+for(const role of ['project_manager','projects_director'])for(const salaryView of [true,false])test('manager employee profile projection and save, '+role+' salary view='+salaryView,async()=>{
+ const actor={...baseActor,role,permissions:JSON.stringify({...permissions,'salary_data:view':salaryView,'manager_employee_profile:edit':true,'employees:view':true})};
+ const records=fixture(actor);
+ const master=records.find(r=>r.id==='worker');
+ Object.assign(master.data,{phone:'111',home_phone:'222',email:'worker@example.invalid',identity:'example-id',job:'job',department:'department',nationality:'nationality',gender:'male',iqama_expiry:'2027-01-01',health_insurance_expiry:'2027-02-01',notes:'Administrative note',hire_date:'2026-01-01',contract_start:'2026-01-01',salary:4000,basic:3000,housing:600,transport:400,bank_amount:2500,cash_amount:1500,iban:'private-account',bank:'private-bank'});
+ const db=database(records),source=between(erpSource,"if(body.action==='save_manager_employee_profile'){","if(body.action==='save_manager_assignment')");
+ const result=await compileBranch(registerSource+'\nreturn rows;',erpContext(actor,db));
+ const own=result.find(r=>r.id==='worker');assert.equal(own.can_edit_employee_profile,true);assert.equal(result.some(r=>r.id==='other-worker'),false);
+ for(const k of ['phone','home_phone','email','identity','job','department','nationality','gender','iqama_expiry','health_insurance_expiry','notes','hire_date','contract_start'])assert.equal(own.data[k],master.data[k],k);
+ for(const k of ['salary','basic','housing','transport','bank_amount','cash_amount','iban','bank'])assert.equal(own.data[k],undefined,k);
+ const invoke=(body,u=actor)=>compileBranch(source,{...erpContext(u,db),body:{action:'save_manager_employee_profile',...body}});
+ const changes={phone:'333',home_phone:'444',email:'updated@example.invalid',identity:'updated-id',notes:'Updated note',iqama_expiry:'2027-03-01'};
+ assert.deepEqual(await invoke({id:'worker',revision:5,changes}),{ok:true});
+ const saved=db.record('worker');
+ for(const [key,value] of Object.entries(changes))assert.equal(saved.data[key],value,key);
+ for(const k of ['salary','basic','housing','transport','bank_amount','cash_amount','iban','bank','project_id','hire_date','contract_start'])assert.equal(saved.data[k],master.data[k],k);
+ for(const key of ['salary','basic','housing','transport','bank_amount','cash_amount','bank','iban','payment_method','cost_allocations','working_company','project_id','manager_email','salary_hold_active','manual_leave_entitlement','opening_leave'])await assert.rejects(invoke({id:'worker',revision:6,changes:{[key]:'unauthorized'}}),/حقول تعديل الموظف غير صالحة/);
+ await assert.rejects(invoke({id:'other-worker',revision:6,changes:{phone:'555'}}),/403/);
+ for(const key of ['employees:edit','manager_employee_profile:edit'])await assert.rejects(invoke({id:'worker',revision:6,changes:{phone:'555'}},{...actor,permissions:JSON.stringify({...JSON.parse(actor.permissions),[key]:false})}),/403/);
+ assert.equal(db.record('worker').revision,6);
+});

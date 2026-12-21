@@ -7,13 +7,13 @@ export function ManagerEmployeeProfileEditor({row,fields,canEdit,enumOptions,onC
  const statusOptions=enumOptions.employment.filter(([key])=>['active','inactive','needs_review'].includes(key));
  return <section dir="rtl" aria-label="تعديل البيانات الإدارية" style={{border:'1px solid #caba92',borderRadius:10,padding:14,margin:'12px 0',background:'#faf8f1'}}>
  <h3 style={{margin:'0 0 6px'}}>تعديل بيانات الموظف: {row.data.name}</h3>
- <small>الحقول المسموح بها حسب تخصيصك فقط. بيانات الراتب والمشروع محفوظة.</small>
+ <small>يمكنك تعديل البيانات الإدارية للموظف المخصص لك. الراتب والبدلات وتوزيع الصرف والحسابات البنكية والتخصيص محفوظة دون تغيير.</small>
  <form onSubmit={onSubmit} style={{marginTop:12}}>
  <fieldset disabled={saving||row.can_edit_employee_profile!==true}>
  <div className="form-grid">{fields.map(([key,label])=>{
   const allowed=canEdit(key),value=String(row.data[key]??''),options=key==='employment_status'?statusOptions:key==='gender'?enumOptions.gender:null;
   const displayed=key==='employment_status'?enumOptions.employment.find(([v])=>v===value)?.[1]||value:key==='gender'?enumOptions.gender.find(([v])=>v===value)?.[1]||value:value;
-  return <label key={key}>{label}{!allowed?<><input aria-label={label} readOnly value={displayed}/>{key==='employment_status'&&<small>{row.employee_status_lock_reason||'لا توجد صلاحية لتعديل الحالة'}</small>}</>:options?<select aria-label={label} value={value} onChange={e=>onChange(key,e.target.value)}>{!options.some(([v])=>v===value)&&<option value={value} disabled>{displayed||'اختر الحالة'}</option>}{options.map(([v,name])=><option key={v} value={v}>{name}</option>)}</select>:<input aria-label={label} required={key==='name'} type={key==='email'?'email':['iqama_expiry','health_insurance_expiry'].includes(key)?'date':key==='phone'||key==='home_phone'?'tel':'text'} value={value} onChange={e=>onChange(key,e.target.value)}/>}</label>;
+  return <label key={key}>{label}{!allowed?<><input aria-label={label} readOnly value={displayed}/>{key==='employment_status'&&<small>{row.employee_status_lock_reason||'لا توجد صلاحية لتعديل الحالة'}</small>}</>:options?<select aria-label={label} value={value} onChange={e=>onChange(key,e.target.value)}>{!options.some(([v])=>v===value)&&<option value={value} disabled>{displayed||'اختر الحالة'}</option>}{options.map(([v,name])=><option key={v} value={v}>{name}</option>)}</select>:key==='notes'?<textarea aria-label={label} rows={3} maxLength={4000} value={value} onChange={e=>onChange(key,e.target.value)}/>:<input aria-label={label} required={key==='name'} type={key==='email'?'email':['iqama_expiry','health_insurance_expiry'].includes(key)?'date':key==='phone'||key==='home_phone'?'tel':'text'} value={value} onChange={e=>onChange(key,e.target.value)}/>}</label>;
  })}</div>
  </fieldset>
  {error&&<p role="alert" style={{color:'#a42626'}}>{error}</p>}
