@@ -1243,7 +1243,8 @@ export async function POST(req){
   if(!res[0].meta.changes||action==='finance_pay'&&ledgerStatements.some((_,i)=>!res[i+1]?.meta?.changes))throw Error('تعارض في صرف المسير أو تسجيل أقساط السلف؛ حدث الصفحة وراجع السجل المالي');
   return response({ok:true,status:next});
   };
-  return managerInputs?await db.transaction(execute):await execute();
+  // Hold the existing advisory lock from finance validation through the ledger and conflict checks.
+  return (managerInputs||['finance_approve','finance_pay'].includes(action))?await db.transaction(execute):await execute();
  }catch(error){return err(error.message||'تعذر تنفيذ العملية',String(error.message||'').includes('UNIQUE')?409:400);}
 }
 
