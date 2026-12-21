@@ -11,3 +11,15 @@ export function firstById(rows,module){
  for(const row of rows)if(row.module===module&&!index.has(row.id))index.set(row.id,row);
  return index;
 }
+
+// Coalesce only concurrent identical reads. A success or error always evicts the request.
+// The caller supplies the authenticated actor/scope and resource, never a cross-user cache key.
+export function createInFlightRequestGroup(){
+ const pending=new Map();
+ return (key,load)=>{
+  if(pending.has(key))return pending.get(key);
+  const request=Promise.resolve().then(load).finally(()=>{if(pending.get(key)===request)pending.delete(key)});
+  pending.set(key,request);
+  return request;
+ };
+}

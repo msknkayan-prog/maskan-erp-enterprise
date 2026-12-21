@@ -1,4 +1,4 @@
-import {employeeOnLeave,payrollReturnHold,payrollHoldReason,manualSalaryHold} from '../lib/return-to-work.mjs';
+import {employeeOnLeave,payrollReturnHold,payrollReturnHoldIndex,payrollReturnHoldForMonth,payrollHoldReason,manualSalaryHold} from '../lib/return-to-work.mjs';
 import {approvedPaidLeaves,eligibleForPayroll,effectiveSuspensionEmployee,suspensionPayrollInfo} from '../lib/paid-leave.mjs';
 // @ts-nocheck
 // Monthly payroll is a company/month batch, immutable after approval except by explicit return.
@@ -181,7 +181,8 @@ const allocateEditedAdvanceTotal=(context,employeeId,month,totalCents,existing=[
 
 // The same financial, attendance, allocation and deduction checks protect both individual and selected bulk approvals.
 async function validateFinanceHandoff(row,freshBatch,attendanceRecords,shared=null){
-    if(payrollReturnHold(attendanceRecords,row.data.employee_id,freshBatch.data.month))throw Error(payrollHoldReason(payrollReturnHold(attendanceRecords,row.data.employee_id,freshBatch.data.month)));
+    const hold=shared?.returnHolds?payrollReturnHoldForMonth(shared.returnHolds.get(row.data.employee_id),freshBatch.data.month):payrollReturnHold(attendanceRecords,row.data.employee_id,freshBatch.data.month);
+    if(hold)throw Error(payrollHoldReason(hold));
  const d=row.data;
     if(individualFinanceReserved(row))throw Error('سبق إحالة الراتب للمالية؛ أعده للمراجعة أولاً');
     if(!projectsFinanceReady(row,freshBatch))throw Error('أكمل مراجعة الراتب وتوزيعه المالي قبل الإرسال');
@@ -383,7 +384,7 @@ export async function POST(req){
    if(grouped&&(!managerKey||managerKey!==body.manager_key))return err('حدد مديرًا واحدًا للعملية',400);
    const directory=(grouped||stage)?(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse):[];
    const masterById=new Map(directory.filter(r=>r.module==='employees').map(r=>[r.id,r]));
-   const shared=reject||unstage?null:{paidIds:new Set(approvedPaidLeaves(allAttendance,body.month).map(r=>r.data.employee_id)),calculateScheduled:await scheduledDeductionContext(db),loans:await paidLoanContext()};
+   const shared=reject||unstage?null:{paidIds:new Set(approvedPaidLeaves(allAttendance,body.month).map(r=>r.data.employee_id)),calculateScheduled:await scheduledDeductionContext(db),loans:await paidLoanContext(),returnHolds:payrollReturnHoldIndex(allAttendance)};
    let senderGroup=null;
    const employeeCounts=new Map();for(const r of all)if(r.module==='payroll'&&r.data.month===body.month&&!r.data.excluded&&!r.data._deleted&&!r.data._archived)employeeCounts.set(r.data.employee_id,(employeeCounts.get(r.data.employee_id)||0)+1);
    for(const item of selected){

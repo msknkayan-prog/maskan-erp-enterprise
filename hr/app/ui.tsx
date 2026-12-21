@@ -61,7 +61,7 @@ const payrollWholeMoney=n=>(Math.round(Number(n||0)*100)/100).toLocaleString('ar
 // Build metadata reflects the actually deployed commit; no manually maintained V counter.
 import {groupedProjectOptions as groupApprovedProjects,employeeProjectChoices,unifiedProjectCode,summarizeUnifiedCosts,projectWorkScopeLabel,projectWorkScope} from '../lib/project-groups.mjs';
 import {releaseVersion} from '../lib/release-version.mjs';
-import {retainUnchangedProjection,firstById} from '../lib/workspace-performance.mjs';
+import {retainUnchangedProjection,firstById,createInFlightRequestGroup} from '../lib/workspace-performance.mjs';
 const buildVersion=releaseVersion;
 const buildCommit=(process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA||'').slice(0,8);
 const payrollSearchNormalize=value=>String(value??'').normalize('NFKC').toLocaleLowerCase('ar').replace(/[\u064b-\u065f\u0670]/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632)).replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)).replace(/[^\p{L}\p{N}]+/gu,' ').trim();
@@ -661,6 +661,12 @@ const notify=t=>{setToast(t);setTimeout(()=>setToast(''),4500)};
 const refreshGeneration=useRef(0),lastBackgroundRefresh=useRef(0);
 const syncBusy=useRef(false),syncPaused=useRef(false),foregroundBusy=useRef(false),assignmentModalOpen=useRef(false);
 const lastCalendarSync=useRef(0),lastMemberSync=useRef(0);
+const memberDirectoryRequest=useMemo(()=>createInFlightRequestGroup(),[]);
+const readDirectory=(actor,resource)=>memberDirectoryRequest(JSON.stringify([actor?.email,actor?.role,actor?.companies,actor?.projects,actor?.permissions,resource]),async()=>{
+ const response=await fetch('/api/erp?module='+resource,{cache:'no-store'});const data=await response.json();
+ if(!response.ok||!Array.isArray(data.rows))throw Error(data.error||'تعذر قراءة قائمة المستخدمين');
+ return data.rows;
+});
 assignmentModalOpen.current=Boolean(memberEdit);
 const assignmentModule=useRef(module);assignmentModule.current=module;
 const [lastSync,setLastSync]=useState(null),[syncWarning,setSyncWarning]=useState(false);
@@ -713,7 +719,7 @@ async function refresh(background=false,approvalOnly=false,verification=null){
   // Refresh login choices alongside the canonical employee record; never overwrite unsaved account fields.
   if(!approvalOnly&&(['employees','members'].includes(assignmentModule.current)||assignmentModule.current==='payroll'&&d.user.role==='admin')&&['admin','hr','projects_director'].includes(d.user.role)&&(!background||Date.now()-lastMemberSync.current>=60000)){
    lastMemberSync.current=Date.now();
-   try{const response=await fetch('/api/erp?module='+(d.user.role==='admin'?'members':'project_manager_choices'),{cache:'no-store'});const latest=await response.json();if(response.ok&&Array.isArray(latest.rows)&&generation===refreshGeneration.current)setMembers(latest.rows);else payrollSyncFailed=true;}catch{payrollSyncFailed=true;}
+   try{const latest=await readDirectory(d.user,d.user.role==='admin'?'members':'project_manager_choices');if(generation===refreshGeneration.current)setMembers(previous=>retainUnchangedProjection(previous,latest));}catch{payrollSyncFailed=true;}
   }
   if(generation!==refreshGeneration.current||(background&&syncPaused.current))return;
   if(verification?.acceptRows&&!verification.acceptRows(d.rows))return d.rows;
@@ -733,8 +739,21 @@ useEffect(()=>{
  return()=>{clearInterval(syncTimer);window.removeEventListener('storage',onManagerSync);window.removeEventListener('focus',recheck);document.removeEventListener('visibilitychange',recheck);refreshGeneration.current++}
 },[]);
 useEffect(()=>{const tick=()=>{const date=saudiDate();setToday(previous=>previous===date?previous:date)};const timer=setInterval(tick,60000);window.addEventListener('focus',tick);document.addEventListener('visibilitychange',tick);return()=>{clearInterval(timer);window.removeEventListener('focus',tick);document.removeEventListener('visibilitychange',tick)}},[]);
-useEffect(()=>{setSearch('');setImportRows(null);if(!['leave','advances','warnings','resignations','returns','terminations','leave_dues','settlements','payroll'].includes(module))setLinkedEmployee(null);if(['members','audit','projects','project_managers','employees','appointments'].includes(module)&&((['members','audit'].includes(module)&&user?.role==='admin')||(['projects','project_managers','employees','appointments'].includes(module)&&['admin','hr','projects_director'].includes(user?.role))))fetch('/api/erp?module='+(['projects','project_managers','employees','appointments'].includes(module)?(user?.role==='admin'?'members':'project_manager_choices'):module),{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||'تعذر قراءة صلاحيات المستخدمين');if(!Array.isArray(d.rows))throw Error('تعذر قراءة قائمة المستخدمين');return d}).then(d=>['members','projects','project_managers','employees','appointments'].includes(module)?setMembers(d.rows):setAudit(d.rows)).catch(err=>{setError(err.message);notify(err.message)})},[module]);
-useEffect(()=>{if(module==='payroll'&&user?.role==='admin')fetch('/api/erp?module=members',{cache:'no-store'}).then(async r=>{const d=await r.json();if(r.ok&&Array.isArray(d.rows))setMembers(d.rows)}).catch(()=>{});},[module,user?.role]);
+useEffect(()=>{setSearch('');setImportRows(null);if(!['leave','advances','warnings','resignations','returns','terminations','leave_dues','settlements','payroll'].includes(module))setLinkedEmployee(null)},[module]);
+useEffect(()=>{
+ const admin=user?.role==='admin';
+ const accountModule=['members','audit','payroll'].includes(module)&&admin;
+ const choiceModule=['projects','project_managers','employees','appointments'].includes(module)&&['admin','hr','projects_director'].includes(user?.role);
+ if(!accountModule&&!choiceModule)return;
+ let cancelled=false;
+ const resource=module==='audit'?'audit':user?.role==='admin'?'members':'project_manager_choices';
+ readDirectory(user,resource).then(latest=>{
+  if(cancelled)return;
+  if(resource==='audit')setAudit(previous=>retainUnchangedProjection(previous,latest));
+  else{setMembers(previous=>retainUnchangedProjection(previous,latest));lastMemberSync.current=Date.now();}
+ }).catch(err=>{if(!cancelled&&module!=='payroll'){setError(err.message);notify(err.message)}});
+ return()=>{cancelled=true};
+},[module,user?.role,user?.email,user?.companies,user?.projects,user?.permissions]);
 const permissionMap=raw=>{try{return typeof raw==='string'?JSON.parse(raw||'{}'):raw||{}}catch{return {}}};
 const startMemberEdit=m=>{let selectedCompanies=[];let selectedProjects=[];try{if(m.companies!=='*')selectedCompanies=JSON.parse(m.companies||'[]')}catch{}try{if(m.projects!=='*')selectedProjects=JSON.parse(m.projects||'[]')}catch{}setMemberEdit({...m,original_email:m.email,original_role:m.role,contact_email:m.contact_email||m.email,username:m.username||'',companyMode:m.companies==='*'?'all':'selected',selectedCompanies,projectMode:m.projects==='*'?'all':'selected',selectedProjects});setMemberEditPermissions(permissionMap(m.permissions));};
 

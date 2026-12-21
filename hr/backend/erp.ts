@@ -231,10 +231,15 @@ const sourceRows=(await db.prepare('SELECT * FROM records ORDER BY updated_at DE
   const stamp=new Date().toISOString(),marker=crypto.randomUUID();
   const result=await db.batch([db.prepare("UPDATE records SET status=?,data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=?").bind(next.status,JSON.stringify(next.data),stamp,marker,raw.id,raw.revision),db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),'system:suspension-status',raw.id,'suspension_employment_sync',stamp,JSON.stringify({previous_status:raw.status,status:next.status,suspension_id:next.data.suspension_status_id||raw.data.suspension_status_id}),raw.id,marker)]);
   if(result[0]?.meta?.changes)all[i]={...next,revision:raw.revision+1,updated_at:stamp,mutation:marker};
- }const assignedPayrollOnly=u.role==='hr'&&JSON.parse(u.permissions||'{}').assigned_payroll_only===true;const payrollScope=assignedPayrollScopeRequired(u)?managerPayrollScope(u,all):null;const handoffScope=isAuthorizedProjectManagerAccount(u,magdiProjectManagerName)?(payrollScope||managerPayrollScope(u,all)):null;const dashboardDecisions=all.filter((r:any)=>['work_suspensions','terminations'].includes(r.module));const dashboardDate=saudiDate();const rows=all.filter((r:any)=>!r.data?._deleted&&(modules as any)[r.module]&&permittedRead(u,r.module)&&visible(u,r,all,false,payrollScope)).map((r:any)=>{
- if(r.module==='employees')r={...r,dashboard_active:isEmployeeAllocationEligible(r,dashboardDecisions,dashboardDate),...(assignedPayrollOnly?{assigned_payroll_visible:managerRegisterIncludes(u,r,employeeManagerAssignment(r,all)),can_edit_employee_profile:canEditAssignedEmployeeProfile(u,r,all)}:{})};
+ }const assignedPayrollOnly=u.role==='hr'&&JSON.parse(u.permissions||'{}').assigned_payroll_only===true;const payrollScope=assignedPayrollScopeRequired(u)?managerPayrollScope(u,all):null;const handoffScope=isAuthorizedProjectManagerAccount(u,magdiProjectManagerName)?(payrollScope||managerPayrollScope(u,all)):null;const dashboardDecisions=all.filter((r:any)=>['work_suspensions','terminations'].includes(r.module));const dashboardDate=saudiDate();
+ // One immutable manager directory per authenticated request. Preserve the same record order and assignment rules.
+ const managerReviewDirectory=all.filter((r:any)=>r.module==='projects'||r.module==='project_managers');
+ const assignmentCache=new WeakMap();
+ const assignmentFor=(employee:any)=>{let assignment=assignmentCache.get(employee);if(!assignment){assignment=employeeManagerAssignment(employee,managerReviewDirectory);assignmentCache.set(employee,assignment);}return assignment;};
+ const rows=all.filter((r:any)=>!r.data?._deleted&&(modules as any)[r.module]&&permittedRead(u,r.module)&&visible(u,r,all,false,payrollScope)).map((r:any)=>{
+ if(r.module==='employees')r={...r,dashboard_active:isEmployeeAllocationEligible(r,dashboardDecisions,dashboardDate),...(assignedPayrollOnly?{assigned_payroll_visible:managerRegisterIncludes(u,r,assignmentFor(r)),can_edit_employee_profile:canEditAssignedEmployeeProfile(u,r,all)}:{})};
  if(r.module==='employees'&&['project_manager','projects_director'].includes(u.role)){
-  const inRegister=managerRegisterIncludes(u,r,employeeManagerAssignment(r,all));
+  const inRegister=managerRegisterIncludes(u,r,assignmentFor(r));
   if(!inRegister)throw Error('403'); // visibility must reject rather than return another employee's name or code
   const assigned=mayAssignEmployee(u,r,all);
   r={...r,in_manager_register:inRegister,can_assign_projects:assigned,can_edit_employee_profile:inRegister&&canEditAssignedEmployeeProfile(u,r,all)};
@@ -279,7 +284,7 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
   const next={...d};
   if(r.module==='project_managers'&&d.email&&managerLabel(d.email))next.name=managerLabel(d.email);
   if(r.module==='projects'&&d.manager_email&&managerLabel(d.manager_email))next.manager_name=managerLabel(d.manager_email);
-  if(r.module==='employees'&&Object.prototype.hasOwnProperty.call(d,'project_id')){const raw:any=rawById.get(r.id);const assignment=employeeManagerAssignment(raw,all);const name=managerLabel(assignment.email);if(name)next.manager=name;}
+  if(r.module==='employees'&&Object.prototype.hasOwnProperty.call(d,'project_id')){const raw:any=rawById.get(r.id);const assignment=assignmentFor(raw);const name=managerLabel(assignment.email);if(name)next.manager=name;}
   if(d.direct_manager&&typeof d.direct_manager==='object'&&managerLabel(d.direct_manager.email))next.direct_manager={...d.direct_manager,name:managerLabel(d.direct_manager.email)};
   if(projectName&&!(r.module==='payroll'&&d.project_name)){if(r.module==='employees'&&d.project_name&&d.project_name!==projectName)next._project_name_review=d.project_name;next.project_name=projectName;if(r.module==='employees')next.project_number=String(visibleProjects.get(String(d.project_id))?.data?.project_number||'');}
   if(costName&&!(r.module==='payroll'&&d.cost_project_name))next.cost_project_name=costName;
@@ -293,7 +298,7 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
   return {...r,data:next};
  };
 
- const managerReviewDirectory=all.filter((r:any)=>r.module==='projects'||r.module==='project_managers');
+ const managerDisplayCache=new WeakMap();
  const canReviewUnassigned=!assignedEmployeeScopeRequired(u)&&!['project_manager','employee'].includes(u.role)&&permittedRead(u,'employees')&&permittedRead(u,'payroll')&&permittedRead(u,'payroll_batches')&&permission(u,'salary_data','view');
  const payrollPaidIdsByMonth=new Map();
  const payrollAttendanceRows=all.filter((row:any)=>['leave','returns','work_suspensions','employees'].includes(row.module));
@@ -319,7 +324,7 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
   // Only return salary amounts for individually assigned employees with an existing financial view grant.
   if(r.module==='employees'&&raw?.module==='employees'&&!d._deleted&&!d._archived&&r.in_manager_register!==false){
    const isManager=['project_manager','projects_director'].includes(u.role);
-   const assigned=managerRegisterIncludes(u,raw,employeeManagerAssignment(raw,all));
+   const assigned=isManager&&managerRegisterIncludes(u,raw,assignmentFor(raw));
    const assignedHr=assignedPayrollOnly&&r.assigned_payroll_visible===true&&permittedRead(u,'payroll');
    if((isManager&&assigned&&permission(u,'salary_data','view'))||assignedHr){
     const summary=Object.fromEntries(['salary','basic','housing','transport','bank_amount','cash_amount'].filter(k=>d[k]!==null&&d[k]!==undefined&&d[k]!==''&&Number.isFinite(Number(d[k]))).map(k=>[k,Number(d[k])]));
@@ -331,8 +336,8 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
   if(r.module==='employees'&&r.in_manager_register===false)return r;
   if(employee?.module==='employees'){
    if(r.module==='payroll'){const month=String(d.month||'');if(!payrollPaidIdsByMonth.has(month))payrollPaidIdsByMonth.set(month,new Set(approvedPaidLeaves(all,month).map(x=>x.data.employee_id)));r={...r,payroll_return_hold:payrollRowReturnHold(raw,rawById.get(d.batch_id),returnHoldIndex),payroll_employee_eligible:eligibleForPayroll({...employee,payroll_return_hold:returnHoldIndex.get(employee.id)||null},payrollPaidIdsByMonth.get(month),payrollAttendanceRows,month),payroll_suspension_due:suspensionPayrollInfo(employee,suspensionRows,month).due,payroll_status_review_pending:manualEmployeeStatusPayrollReview(employee,suspensionRows,month)};}
-   const assignment=employeeManagerAssignment(employee,all);
-   const name=effectiveEmployeeManagerDisplay(assignment,all,managerLabel);
+   const assignment=assignmentFor(employee);
+   let name=managerDisplayCache.get(assignment);if(name===undefined){name=effectiveEmployeeManagerDisplay(assignment,managerReviewDirectory,managerLabel);managerDisplayCache.set(assignment,name);}
    const registerProjection=r.module==='employees'&&u.role!=='employee'&&(u.role==='admin'||scopeIncludes(u.companies,assignment.company,canonicalCompany))?{current_employee_manager_email:assignment.email,current_employee_manager_source:assignment.source}:{};
    const currentProject=visibleProjects.get(String(employee.data?.project_id||''));
    const siteProjection=currentProject?{current_employee_project_id:currentProject.id,current_employee_project_name:String(currentProject.data?.name||''),current_employee_project_code:String(currentProject.data?.code||currentProject.code||''),...(r.module==='payroll'?{payroll_project_stale:String(d.project_id||'')!==String(currentProject.id)}:{})}:{};
@@ -341,7 +346,7 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
   }
   if(!project||project.module!=='projects'||project.data?._deleted||project.data?._archived||!project.data?.manager_email)return r;
   const key=String(project.data.manager_email).trim().toLowerCase();
-  const directory=all.find((m:any)=>m.module==='project_managers'&&!m.data?._deleted&&!m.data?._archived&&canonicalCompany(m.company)===canonicalCompany(project.company)&&String(m.data?.email||'').trim().toLowerCase()===key);
+  const directory=managerReviewDirectory.find((m:any)=>m.module==='project_managers'&&!m.data?._deleted&&!m.data?._archived&&canonicalCompany(m.company)===canonicalCompany(project.company)&&String(m.data?.email||'').trim().toLowerCase()===key);
   return {...r,current_project_manager_name:managerLabel(project.data.manager_email)||directory?.data?.name||project.data.manager_name||''};
  });
  const hasDelegation=u.role!=='admin'&&u.userId&&Boolean(await db.prepare("SELECT 1 FROM gm_delegations WHERE deputy_id=?::uuid AND revoked_at IS NULL AND ends_on>=?::date LIMIT 1").bind(u.userId,saudiDate()).first());

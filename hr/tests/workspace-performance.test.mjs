@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {retainUnchangedProjection,firstById} from '../lib/workspace-performance.mjs';
+import {retainUnchangedProjection,firstById,createInFlightRequestGroup} from '../lib/workspace-performance.mjs';
 
 test('unchanged authorized projection retains reference; same-revision redactions, ownership and permissions invalidate it',()=>{
  const old=[{id:'e',revision:1,module:'employees',assigned_for_review:true,data:{salary:1200}}];
@@ -16,4 +16,33 @@ test('indexed payroll employee lookups match Array.find for missing, duplicate a
  const rows=[{id:'e',module:'projects'},{id:'e',module:'employees',data:{salary:1200}},{id:'e',module:'employees',data:{salary:1500}}];
  const index=firstById(rows,'employees');
  for(const id of ['e','missing'])assert.equal(index.get(id),rows.find(r=>r.module==='employees'&&r.id===id));
+});
+
+import {employeeManagerAssignment,effectiveEmployeeManagerDisplay} from '../lib/employee-manager-scope.mjs';
+import {payrollReturnHold,payrollReturnHoldIndex,payrollReturnHoldForMonth} from '../lib/return-to-work.mjs';
+test('in-flight reads coalesce only identical actor/scope keys and always refresh after settlement',async()=>{
+ const group=createInFlightRequestGroup();let calls=0,resolve;
+ const first=group('admin:members',()=>{calls++;return new Promise(r=>{resolve=r})});
+ assert.equal(group('admin:members',()=>assert.fail('duplicate fetch')),first);
+ const other=group('hr:choices',async()=>{calls++;return ['limited']});
+ assert.deepEqual(await other,['limited']);assert.equal(calls,2);
+ resolve(['admin']);assert.deepEqual(await first,['admin']);
+ assert.deepEqual(await group('admin:members',async()=>['updated']),['updated']);
+ await assert.rejects(group('admin:members',async()=>{throw Error('failed')}),/failed/);
+ assert.deepEqual(await group('admin:members',async()=>['retry']),['retry']);
+});
+test('narrow manager directory preserves assignment and display with unrelated and ambiguous rows',()=>{
+ const company='مسكن الكيان',project={id:'p',module:'projects',company,data:{manager_email:'owner@test.invalid',manager_name:'Owner'}};
+ const directory=[project,{id:'m',module:'project_managers',company,data:{name:'Direct',email:'direct@test.invalid'}}];
+ const all=[{id:'p',module:'payroll',company,data:{}},...directory,{id:'m2',module:'project_managers',company,data:{name:'Direct',email:'other@test.invalid',_archived:true}}];
+ const subset=all.filter(r=>['projects','project_managers'].includes(r.module));
+ for(const data of [{project_id:'p'},{project_id:'p',manager:'Direct'},{project_id:'p',manager_email:'direct@test.invalid'},{project_id:'p',delegated_manager_email:'other@test.invalid'},{project_id:'p',_manager_assignment_excluded:true},{project_id:'missing'}]){
+  const employee={id:'e',module:'employees',company,data};const before=employeeManagerAssignment(employee,all),after=employeeManagerAssignment(employee,subset);
+  assert.deepEqual(after,before);assert.equal(effectiveEmployeeManagerDisplay(after,subset),effectiveEmployeeManagerDisplay(before,all));
+ }
+});
+test('bulk indexed return holds agree with individual validation across months',()=>{
+ const rows=[{id:'e',module:'employees',status:'active',data:{}},{id:'l',module:'leave',status:'approved',data:{employee_id:'e',start:'2026-12-10',end:'2026-12-11',leave_type:'annual'}}];
+ const today='2026-12-21',index=payrollReturnHoldIndex(rows,today);
+ for(const employee of ['e','missing'])for(const month of ['2026-11','2026-12','2027-01'])assert.deepEqual(payrollReturnHoldForMonth(index.get(employee),month),payrollReturnHold(rows,employee,month,today));
 });
