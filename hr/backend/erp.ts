@@ -19,7 +19,7 @@ import {env} from './runtime.ts';
 import {currentUser} from './runtime.ts';
 import {validatedProjectAllocation} from './project-allocation.mjs';
 import {modules,companies,canonicalCompany,normalize,workflow,canWrite,canRead,operationalModules,relationModules,visible,permission,saudiDate,permittedRead,permittedWrite,isRequestStageActor,isRequestFinanceActor,requestApprovalOwners,assignedPayrollScopeRequired,restrictedDirectorPayroll,assignedEmployeeScopeRequired} from './modules.mjs';
-import {isReturnEligibleLeave,employeeOnLeave} from '../lib/return-to-work.mjs';
+import {isReturnEligibleLeave,employeeOnLeave,payrollReturnHoldIndex,payrollReturnHoldForMonth,payrollRowReturnHold,payrollReturnHold} from '../lib/return-to-work.mjs';
 import {employeeStatusLockReason,managerEmployeeStatusPatch,manualEmployeeStatusPayrollReview} from '../lib/manager-employee-status.mjs';
 import {calculateScheduledAdvances,advanceCents,bankAfterAdvance} from '../lib/payroll-advance-schedule.mjs';
 import {returnPeriodAttendance,salaryAbsenceDeduction,payrollMonthDays} from '../lib/payroll-attendance.mjs';
@@ -296,6 +296,8 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
  const managerReviewDirectory=all.filter((r:any)=>r.module==='projects'||r.module==='project_managers');
  const canReviewUnassigned=!assignedEmployeeScopeRequired(u)&&!['project_manager','employee'].includes(u.role)&&permittedRead(u,'employees')&&permittedRead(u,'payroll')&&permittedRead(u,'payroll_batches')&&permission(u,'salary_data','view');
  const payrollPaidIdsByMonth=new Map();
+ const payrollAttendanceRows=all.filter((row:any)=>['leave','returns','work_suspensions'].includes(row.module));
+ const returnHoldIndex=payrollReturnHoldIndex(payrollAttendanceRows,dashboardDate);
  const currentRows=rows.map(withProjectNames).map((r:any)=>{
   const raw:any=rawById.get(r.id),d=raw?.data||{};
   const parent:any=rawById.get(d.leave_id||d.advance_id);
@@ -315,6 +317,7 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
   }
   // Only return salary amounts for individually assigned employees with an existing financial view grant.
   if(r.module==='employees'&&raw?.module==='employees'&&!d._deleted&&!d._archived&&r.in_manager_register!==false){
+   r={...r,payroll_return_hold:returnHoldIndex.get(raw.id)||null};
    const isManager=['project_manager','projects_director'].includes(u.role);
    const assigned=managerRegisterIncludes(u,raw,employeeManagerAssignment(raw,all));
    const assignedHr=assignedPayrollOnly&&r.assigned_payroll_visible===true&&permittedRead(u,'payroll');
@@ -327,7 +330,7 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
   // Employee-related records follow the effective direct assignment, not project ownership.
   if(r.module==='employees'&&r.in_manager_register===false)return r;
   if(employee?.module==='employees'){
-   if(r.module==='payroll'){const month=String(d.month||'');if(!payrollPaidIdsByMonth.has(month))payrollPaidIdsByMonth.set(month,new Set(approvedPaidLeaves(all,month).map(x=>x.data.employee_id)));r={...r,payroll_employee_eligible:eligibleForPayroll(employee,payrollPaidIdsByMonth.get(month),suspensionRows,month),payroll_suspension_due:suspensionPayrollInfo(employee,suspensionRows,month).due,payroll_status_review_pending:manualEmployeeStatusPayrollReview(employee,suspensionRows,month)};}
+   if(r.module==='payroll'){const month=String(d.month||'');if(!payrollPaidIdsByMonth.has(month))payrollPaidIdsByMonth.set(month,new Set(approvedPaidLeaves(all,month).map(x=>x.data.employee_id)));r={...r,payroll_return_hold:payrollRowReturnHold(raw,rawById.get(d.batch_id),returnHoldIndex),payroll_employee_eligible:eligibleForPayroll({...employee,payroll_return_hold:returnHoldIndex.get(employee.id)||null},payrollPaidIdsByMonth.get(month),payrollAttendanceRows,month),payroll_suspension_due:suspensionPayrollInfo(employee,suspensionRows,month).due,payroll_status_review_pending:manualEmployeeStatusPayrollReview(employee,suspensionRows,month)};}
    const assignment=employeeManagerAssignment(employee,all);
    const name=effectiveEmployeeManagerDisplay(assignment,all,managerLabel);
    const registerProjection=r.module==='employees'&&u.role!=='employee'&&(u.role==='admin'||scopeIncludes(u.companies,assignment.company,canonicalCompany))?{current_employee_manager_email:assignment.email,current_employee_manager_source:assignment.source}:{};
@@ -485,13 +488,14 @@ if(body.action==='monthly_inputs_list'||body.action==='monthly_inputs_save'){
  const fields=[["overtime_hours","monthly_overtime:edit","الساعات الإضافية",300],["absence_days","monthly_absence:edit","أيام الغياب",31],["bonus","monthly_bonus:edit","المكافآت",1000000],["extra_allowance","monthly_allowance:edit","الاستحقاقات الإضافية",1000000],["deductions","monthly_deductions:edit","الخصومات الشهرية",1000000]];
  const enabled=fields.filter(f=>u.role==='admin'||perms[f[1]]===true);
  if((!enabled.length&&!(body.action==='monthly_inputs_list'&&u.role==='administrative_assistant'&&perms['monthly_submit:approve']===true))||!permittedRead(u,'employees')||!permittedRead(u,'payroll_batches'))throw Error('403');
- const all=(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers','payroll','payroll_batches')").all()).results.map(parse);
+ const all=(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers','payroll','payroll_batches','leave','returns')").all()).results.map(parse);
  const requestedMonth=String(body.month||saudiDate().slice(0,7));if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(requestedMonth))throw Error('شهر غير صالح');
  const payrollScope=assignedPayrollScopeRequired(u)?managerPayrollScope(u,all):null;
  const handoffScope=isAuthorizedProjectManagerAccount(u,magdiProjectManagerName)?(payrollScope||managerPayrollScope(u,all)):null;
  const handoffLocked=row=>managerPayrollHandoffLocked({...row,assigned_for_review:handoffScope?.includes(row)===true},u,permission);
  const batches=new Map(all.filter(r=>r.module==='payroll_batches'&&!r.data?._deleted&&r.data?.month===requestedMonth&&visible(u,r,all,false,payrollScope)).map(r=>[r.id,r]));
- const rows=all.filter(r=>r.module==='payroll'&&!r.data?.excluded&&!r.data?._deleted&&batches.has(r.data.batch_id)&&visible(u,r,all,true,payrollScope)).filter(r=>{
+ const returnHolds=payrollReturnHoldIndex(all,saudiDate());
+ const rows=all.filter(r=>r.module==='payroll'&&!r.data?.excluded&&!r.data?._deleted&&batches.has(r.data.batch_id)&&!payrollRowReturnHold(r,batches.get(r.data.batch_id),returnHolds)&&visible(u,r,all,true,payrollScope)).filter(r=>{
  const emp=all.find(e=>e.module==='employees'&&e.id===r.data.employee_id);
  return !!emp&&!emp.data?._deleted&&!emp.data?._archived&&visible(u,emp,all);
  });
@@ -2207,6 +2211,19 @@ if(mod==='returns'){
  // Approved, paid, and prior-month batches remain untouched.
  const month=String(data.actual_return).slice(0,7);
  const attendance=returnAttendance;
+ const returnHistory=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions') AND json_extract(data,'$.employee_id')=?").bind(data.employee_id).all()).results.map(parse);
+ const afterReturnHistory=[...returnHistory.filter(r=>r.id!==id&&r.id!==returnLeaveRecord.id),
+  {id:returnLeaveRecord.id,module:'leave',status:returnLeaveRecord.status,data:updatedLeave},
+  {id,module:'returns',status:'completed',data:{...data,leave_id:returnLeaveRecord.id}}];
+ const resetReturnReview=(prior:any)=>({split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_by:null,reviewed_at:null,
+  manager_payroll_review_at:null,manager_payroll_review_by:null,manager_payroll_review_revision:null,
+  projects_basket_approved_at:null,projects_basket_approved_by:null,projects_basket_revision:null,
+  projects_preview_reviewed_at:null,projects_preview_reviewed_by:null,projects_preview_reviewed_revision:null,
+  projects_preview_batch_revision:null,projects_preview_employee_revision:null,
+  individual_finance_sent_at:null,individual_finance_sent_by:null,individual_finance_revision:null,
+  individual_finance_approved_at:null,individual_finance_approved_by:null,individual_finance_approved_revision:null,
+  ...(prior.manager_projects_sent_at?{manager_projects_sent_at:null,manager_projects_sent_by:null,manager_projects_sent_revision:null,manager_projects_returned_at:now,manager_projects_returned_by:u.email,manager_projects_return_note:'تسجيل المباشرة؛ يلزم مراجعة الراتب من جديد'}:{}),
+  needs_review:true});
  data.absence_days=attendance.absence_days;
  data.payable_days=attendance.payable_days;
  data.unpaid_leave_days=attendance.unpaid_leave_days;
@@ -2219,7 +2236,7 @@ if(mod==='returns'){
  const current=matched.find((r:any)=>monthlyBatch&&JSON.parse(r.data||'{}').batch_id===monthlyBatch.id);
  data.payroll_sync_month=month;
  // Reconcile the month of actual attendance; never rewrite a different (current) payroll month.
- if(monthlyBatch&&['draft','manager_review'].includes(monthlyBatch.status)&&current){
+ if(monthlyBatch&&['draft','manager_review','projects_review'].includes(monthlyBatch.status)&&current&&current.status!=='paid'&&!JSON.parse(current.data||'{}').paid_at){
   const prior=JSON.parse(current.data||'{}');
   if(prior.excluded){
    data.payroll_sync_status='excluded_needs_restore';returnPayrollSync.status='excluded_needs_restore';
@@ -2238,7 +2255,7 @@ if(mod==='returns'){
    const newNet=Math.round((monthlySalary+Number(prior.bonus||0)+Number(prior.extra_allowance||0)+Number(prior.overtime||0)-newAbsenceDeduction-Number(prior.advance_deduction||0)-Number(prior.deductions||0)-Number(prior.scheduled_deduction||0))*100)/100;
    if(newNet<0)throw Error('الخصومات تتجاوز المستحق بعد المباشرة؛ يلزم تصحيح المسير');
    const bank=Math.max(0,Number(prior.bank_amount||0));
-   const updated={...prior,employment_status:'active',return_to_work_at:data.actual_return,return_record_id:id,
+   const updated={...prior,...resetReturnReview(prior),employment_status:'active',return_to_work_at:data.actual_return,return_record_id:id,
     cost_project_id:employeeData.project_id||prior.project_id||'',
     absence_days:payrollDays,return_absence_days:automaticDays,absence_deduction:newAbsenceDeduction,
     return_payable_days:payrollMonthDays(month)-payrollDays,return_unpaid_leave_days:attendance.unpaid_leave_days,
@@ -2251,7 +2268,7 @@ if(mod==='returns'){
    returnPayrollSync.updated++;returnPayrollSync.status='updated';
    data.payroll_sync_status='updated';
   }
- }else if(monthlyBatch&&monthlyBatch.status==='draft'&&!matched.some((r:any)=>!JSON.parse(r.data||'{}').excluded)){
+ }else if(monthlyBatch&&monthlyBatch.status==='draft'&&!payrollReturnHold(afterReturnHistory,data.employee_id,month)&&!matched.some((r:any)=>!JSON.parse(r.data||'{}').excluded)){
   const basic=Number(employeeData.basic??employeeData.basic_salary??0);
   const housing=Number(employeeData.housing??employeeData.housing_allowance??0);
   const transport=Number(employeeData.transport??employeeData.transport_allowance??0);
@@ -2281,6 +2298,18 @@ if(mod==='returns'){
  }else{
   data.payroll_sync_status=monthlyBatch?monthlyBatch.status==='paid'?'paid_batch_unchanged':monthlyBatch.status==='draft'?'excluded_needs_restore':'requires_payroll_return_to_draft':'next_payroll_generation';
   returnPayrollSync.status=data.payroll_sync_status;
+ }
+ // A late return can release an earlier open month; never silently reuse the
+ // prior review on that month. Attendance synchronization recalculates the exact
+ // historical month before another approval, without touching paid rows.
+ for(const row of payrollRows){
+  const prior=JSON.parse(row.data||'{}');
+  if(prior.employee_id!==data.employee_id||prior.month===month||prior.month<leaveData.start.slice(0,7)||prior.month>month||prior.excluded||prior._deleted||prior._archived||prior.paid_at||row.status==='paid')continue;
+  const batch=openBatches.find((b:any)=>b.id===prior.batch_id);
+  if(!batch||!['draft','manager_review','projects_review'].includes(batch.status)||payrollReturnHold(afterReturnHistory,data.employee_id,prior.month))continue;
+  const updated={...prior,...resetReturnReview(prior),review_reason:[prior.review_reason,'اعتماد مباشرة الموظف؛ يلزم مراجعة حضور الشهر وتوزيع الراتب'].filter(Boolean).join('؛ ')};
+  returnSyncUpdates.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll' AND revision=? AND EXISTS(SELECT 1 FROM records b WHERE b.id=? AND b.status IN ('draft','manager_review','projects_review'))").bind(JSON.stringify(updated),now,mutation,row.id,row.revision,batch.id));
+  returnPayrollSync.updated++;
  }
 }
 
