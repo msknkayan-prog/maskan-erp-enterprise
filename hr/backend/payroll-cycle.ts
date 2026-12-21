@@ -1,4 +1,4 @@
-import {employeeOnLeave,payrollReturnHold,payrollReturnHoldMessage} from '../lib/return-to-work.mjs';
+import {employeeOnLeave,payrollReturnHold,payrollHoldReason,manualSalaryHold} from '../lib/return-to-work.mjs';
 import {approvedPaidLeaves,eligibleForPayroll,effectiveSuspensionEmployee,suspensionPayrollInfo} from '../lib/paid-leave.mjs';
 // @ts-nocheck
 // Monthly payroll is a company/month batch, immutable after approval except by explicit return.
@@ -181,7 +181,7 @@ const allocateEditedAdvanceTotal=(context,employeeId,month,totalCents,existing=[
 
 // The same financial, attendance, allocation and deduction checks protect both individual and selected bulk approvals.
 async function validateFinanceHandoff(row,freshBatch,attendanceRecords,shared=null){
-    if(payrollReturnHold(attendanceRecords,row.data.employee_id,freshBatch.data.month))throw Error(payrollReturnHoldMessage);
+    if(payrollReturnHold(attendanceRecords,row.data.employee_id,freshBatch.data.month))throw Error(payrollHoldReason(payrollReturnHold(attendanceRecords,row.data.employee_id,freshBatch.data.month)));
  const d=row.data;
     if(individualFinanceReserved(row))throw Error('سبق إحالة الراتب للمالية؛ أعده للمراجعة أولاً');
     if(!projectsFinanceReady(row,freshBatch))throw Error('أكمل مراجعة الراتب وتوزيعه المالي قبل الإرسال');
@@ -320,8 +320,8 @@ export async function POST(req){
    if(payrollReviewClosed(row,batch)||projectsBasketStamped(row)||Number(body.revision)!==row.revision||Number(body.batch_revision)!==batch.revision)return err('تغير الراتب أو المسير أو أُغلق؛ حدّث الصفحة',409);
    const master=byId.get(row.data.employee_id);
    if(!master||master.module!=='employees'||master.data._deleted||master.data._archived||canonicalCompany(master.data.working_company||master.company)!==canonicalCompany(batch.company))return err('سجل الموظف غير متاح أو تغيرت شركة العمل؛ راجع التخصيص',409);
-   const attendance=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions')").all()).results.map(parse);
-   if(payrollReturnHold(attendance,row.data.employee_id,batch.data.month))return err(payrollReturnHoldMessage,409);
+   const attendance=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions','employees')").all()).results.map(parse);
+   if(payrollReturnHold(attendance,row.data.employee_id,batch.data.month))return err(payrollHoldReason(payrollReturnHold(attendance,row.data.employee_id,batch.data.month)),409);
    const ctx={row,batch,master,actor:u.email,kind:previewKind};
    if(action==='review_preview_open')return response({ok:true,preview:safePayrollPreview(row,batch,master,all),receipt:await createPreviewReceipt(ctx)});
    if(managerKind)return err('استخدم تأكيد مراجعة المدير بعد المعاينة',400);
@@ -345,7 +345,7 @@ export async function POST(req){
    const all=(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers','payroll','payroll_batches')").all()).results.map(parse);
    const scope=managerPayrollScope(u,all);
    const byId=new Map(all.map(r=>[r.id,r]));
-   const attendance=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions')").all()).results.map(parse);
+   const attendance=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions','employees')").all()).results.map(parse);
    const paidByMonth=new Map(),statements=[],companiesSent=new Set();
    const handoffAction=bulk?'manager_submit_employee':action;
    for(const item of selected){
@@ -358,7 +358,7 @@ export async function POST(req){
     const master=byId.get(row.data.employee_id);
     if(!paidByMonth.has(batch.data.month))paidByMonth.set(batch.data.month,new Set(approvedPaidLeaves(attendance,batch.data.month).map(r=>r.data.employee_id)));
     const paidIds=paidByMonth.get(batch.data.month);
-    if(payrollReturnHold(attendance,row.data.employee_id,batch.data.month))return err(payrollReturnHoldMessage,409);
+    if(payrollReturnHold(attendance,row.data.employee_id,batch.data.month))return err(payrollHoldReason(payrollReturnHold(attendance,row.data.employee_id,batch.data.month)),409);
     if(!eligibleForPayroll(master,paidIds,attendance,batch.data.month))return err('لا يمكن مراجعة راتب موظف غير نشط',409);
     if(row.data.monthly_inputs_pending)return err('استحقاقات الموظف معدلة وتنتظر إعداد المسير؛ لا يمكن إرسال نسخة غير محدثة',409);
     if(!Number.isFinite(Number(row.data.net))||Number(row.data.net)<0||cents(row.data.cash_amount)+cents(row.data.bank_amount)!==cents(row.data.net))return err('راجع توزيع صافي الراتب مع إدارة المشاريع',409);
@@ -384,7 +384,7 @@ export async function POST(req){
    if(combinedReview&&(body.confirm_review!==true||!permission(u,'salary_data','view')||!permission(u,'payroll','view')||!permission(u,'payroll_batches','view')||assignedEmployeeScopeRequired(u)))return err('يلزم تأكيد مراجعة البيانات وصلاحية الاعتماد العامة',403);
    if(!validMonth(body.month)||!Array.isArray(selected)||!selected.length||selected.length>1000||selected.some(x=>!x||typeof x.batch_id!=='string'||!x.batch_id||typeof x.row_id!=='string'||!x.row_id||!Number.isSafeInteger(x.revision)||x.revision<1||!Number.isSafeInteger(x.batch_revision)||x.batch_revision<1)||new Set(selected.map(x=>x.row_id)).size!==selected.length)return err('حدد رواتب مراجعة مستقلة من الشهر الحالي',400);
    if(action==='projects_bulk_send_finance')return err('الإرسال للمالية من السلة الموحدة فقط',409);
-   const allAttendance=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions')").all()).results.map(parse);
+   const allAttendance=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions','employees')").all()).results.map(parse);
    const all=(await db.prepare("SELECT * FROM records WHERE module IN ('payroll','payroll_batches')").all()).results.map(parse);
    const byId=new Map(all.map(r=>[r.id,r])),stmts=[],companies=new Set(),staff=new Set(),blocked=[];
    const managerKey=String(body.manager_key||'').trim().toLowerCase();
@@ -502,7 +502,7 @@ export async function POST(req){
    const existing=(await db.prepare("SELECT company,data FROM records WHERE module='payroll_batches'").all()).results.map(r=>({...r,data:JSON.parse(r.data)}));
    const advanceContext=await paidLoanContext();
    const calculateScheduled=await scheduledDeductionContext(db);
-   const attendanceRecords=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions')").all()).results.map(parse);
+   const attendanceRecords=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions','employees')").all()).results.map(parse);
    if(requested.some(co=>existing.some(b=>b.company===co&&b.data.month===month)))throw Error('تم توليد مسير لهذا الشهر مسبقًا لإحدى الشركات المختارة. افتح المسير الموجود للمراجعة.');
    // For employee transfers, old company payroll may be retained as excluded.
    // Creating another active payroll for the same employment/month remains forbidden.
@@ -542,14 +542,14 @@ export async function POST(req){
    const bulkEmployees=new Map((await db.prepare("SELECT id,data FROM records WHERE module='employees'").all()).results.map(parse).map(r=>[r.id,r.data]));
    const bulkProjects=new Map((await db.prepare("SELECT id,company,data FROM records WHERE module='projects'").all()).results.map(p=>[p.id,p]));
    const bulkLoanContext=await paidLoanContext();
-   const bulkAttendance=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions')").all()).results.map(parse);
+   const bulkAttendance=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions','employees')").all()).results.map(parse);
    const calculateScheduled=await scheduledDeductionContext(db);
    for(const id of ids){
      const b=await batchOf(id);
      if(!allowed(u,b.company)||b.status!=='draft'||b.data.month!==String(body.month||''))throw Error('مسير غير صالح للإرسال: '+b.company);
      if(b.revision!==Number(revisions[id]))throw Error('تغير المسير؛ حدّث الصفحة: '+b.company);
      const details=(await db.prepare("SELECT * FROM records WHERE module='payroll' AND company=?").bind(b.company).all()).results.map(parse).filter(row=>row.data.batch_id===id).map(row=>sentSuspensionView(row,bulkAttendance));
-     if(details.some(r=>!r.data.excluded&&payrollReturnHold(bulkAttendance,r.data.employee_id,b.data.month)))throw Error(payrollReturnHoldMessage+'؛ استخدم اعتماد وإرسال الرواتب غير المحجوبة من السلة الموحدة.');
+     if(details.some(r=>!r.data.excluded&&payrollReturnHold(bulkAttendance,r.data.employee_id,b.data.month)))throw Error('توجد رواتب محجوبة مؤقتًا بسبب إيقاف الراتب أو انتظار المباشرة'+'؛ استخدم اعتماد وإرسال الرواتب غير المحجوبة من السلة الموحدة.');
      if(details.some(r=>!r.data.excluded&&!r.data._deleted&&!r.data._archived&&(projectsManagerRequest(r)||projectsBasketStamped(r))))throw Error('راجع طلبات مدراء المشاريع واعتمدها من السلة قبل أي إرسال جماعي للمسير');
      if(details.some(individualFinanceReserved))throw Error('أكمل صرف الرواتب المحالة فردياً أو أعدها للمراجعة أولاً؛ استخدم الإرسال الفردي الجماعي لبقية الموظفين');
      if(details.length!==Number(b.data.employee_count)||!details.some(row=>!row.data.excluded))throw Error('قائمة المسير غير مكتملة: '+b.company);
@@ -578,7 +578,7 @@ export async function POST(req){
   }
   const batch=await batchOf(String(body.batch_id||''));
   if(!allowed(u,batch.company)||(!restrictedSubmit&&!permission(u,'payroll','view')))return err('ليس ضمن نطاق صلاحياتك',403);
-  const attendanceRecords=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions')").all()).results.map(parse);
+  const attendanceRecords=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions','employees')").all()).results.map(parse);
   const monthly=(await db.prepare("SELECT * FROM records WHERE module='payroll' AND company=?").bind(batch.company).all()).results.map(parse).filter(r=>r.data.batch_id===batch.id).map(row=>sentSuspensionView(row,attendanceRecords));
   const paidEmployeeIds=new Set(approvedPaidLeaves(attendanceRecords,batch.data.month).map(r=>r.data.employee_id));
   if(restrictedSubmit){
@@ -620,9 +620,9 @@ export async function POST(req){
      throw Error('الراتب غير محال للمالية بهذه النسخة أو تم صرفه بالفعل');
     if(approving&&approvedRow(selected))throw Error('سبق اعتماد الصرف لهذه النسخة');
     if(!approving&&!approvedRow(selected))throw Error('يجب اعتماد الصرف أولاً لهذه النسخة من الراتب');
-    const history=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions')").all()).results.map(parse);
+    const history=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions','employees')").all()).results.map(parse);
     const d=sentSuspensionView(selected,history).data;
-    if(payrollReturnHold(history,d.employee_id,month))throw Error(payrollReturnHoldMessage);
+    if(payrollReturnHold(history,d.employee_id,month))throw Error(payrollHoldReason(payrollReturnHold(history,d.employee_id,month)));
     const active=(await db.prepare("SELECT id,data FROM records WHERE module='payroll' AND data::jsonb->>'employee_id'=? AND data::jsonb->>'month'=?").bind(d.employee_id,month).all()).results.map(parse).filter(r=>!r.data.excluded&&!r.data._deleted);
     if(active.length!==1||active[0].id!==selected.id)throw Error('راجع تكرار قيد الراتب للموظف في الشهر نفسه');
     if(!d.split_confirmed||d.needs_review&&!d.exception_note||d.monthly_inputs_pending||
@@ -729,7 +729,7 @@ export async function POST(req){
     const d=row.data;if(singleSubmittedReview&&row.id!==body.row_id)continue;if(projectsBasketStamped(row)||payrollReviewClosed(row,batch)||d.split_confirmed&&!d.needs_review)continue;
     if(await managerSalaryEditLocked(u,row)){blocked.push({id:row.id,code:d.employee_number||'',name:d.employee_name||'',reasons:['أُرسل لإدارة المشاريع؛ مراجعة المدير مغلقة']});continue;}
     const m=masters.get(d.employee_id),reasons=[];
-    if(payrollReturnHold(attendanceRecords,d.employee_id,batch.data.month))reasons.push(payrollReturnHoldMessage);
+    if(payrollReturnHold(attendanceRecords,d.employee_id,batch.data.month))reasons.push(payrollHoldReason(payrollReturnHold(attendanceRecords,d.employee_id,batch.data.month)));
     else if(!eligibleForPayroll(m,paidEmployeeIds,attendanceRecords,batch.data.month))reasons.push('سجل الموظف غير نشط أو غير موجود');
     if(m&&canonicalCompany(m.data.working_company||m.company)!==company)reasons.push('شركة العمل مختلفة');
     if(m&&['salary','basic','housing','transport'].some(k=>!Number.isFinite(Number(m.data[k]))||cents(m.data[k])!==cents(d[k])))reasons.push('اختلاف الراتب عن السجل');
@@ -864,7 +864,7 @@ export async function POST(req){
    const original=parse(employee),d=original.data;
    if(canonicalCompany(d.working_company||original.company)!==batch.company)throw Error('الموظف يتبع شركة عمل مختلفة عن شركة المسير؛ عدّل الشركة التي يعمل بها في سجل الموظفين أولًا');
    const status=String(d.employment_status||d.employee_status||'').trim();
-   if(payrollReturnHold(attendanceRecords,employeeId,batch.data.month))throw Error(payrollReturnHoldMessage);
+   if(payrollReturnHold(attendanceRecords,employeeId,batch.data.month))throw Error(payrollHoldReason(payrollReturnHold(attendanceRecords,employeeId,batch.data.month)));
    if(!eligibleForPayroll(original,paidEmployeeIds,attendanceRecords,batch.data.month))throw Error('لا يمكن إدراج موظف غير نشط في المسير دون مراجعة حالته بسجل الموظفين');
    if(monthly.some(r=>r.data.employee_id===employeeId))throw Error('الموظف مدرج بالفعل في هذا المسير، يمكنك إعادته إذا كان مستبعدًا');
    // The same employment record may have an excluded old-company payroll
@@ -910,7 +910,7 @@ export async function POST(req){
    if(await managerSalaryEditLocked(u,employee))return err('تم إرسال راتب الموظف لإدارة المشاريع؛ لا يمكن تعديله أو مراجعته',403);
    if(employee.revision!==body.revision)throw Error('تغير سجل الموظف، حدّث الصفحة');
    const excluding=action==='exclude';
-   if(!excluding&&payrollReturnHold(attendanceRecords,employee.data.employee_id,batch.data.month))throw Error(payrollReturnHoldMessage);
+   if(!excluding&&payrollReturnHold(attendanceRecords,employee.data.employee_id,batch.data.month))throw Error(payrollHoldReason(payrollReturnHold(attendanceRecords,employee.data.employee_id,batch.data.month)));
    if(!excluding){const paid=await db.prepare("SELECT id FROM records WHERE module='payroll' AND data::jsonb->>'employee_id'=? AND data::jsonb->>'month'=? AND id<>? AND COALESCE(data::jsonb->>'excluded','false')<>'true' LIMIT 1").bind(employee.data.employee_id,batch.data.month,employee.id).first();if(paid)throw Error('الموظف مسجل في مسير آخر أو تم صرف راتبه لهذا الشهر');}
    if(!excluding){const master=await db.prepare("SELECT data FROM records WHERE module='employees' AND id=?").bind(employee.data.employee_id).first();const d=master?JSON.parse(master.data):null;if(!eligibleForPayroll({id:employee.data.employee_id,data:d},paidEmployeeIds,attendanceRecords,batch.data.month))throw Error('لا يمكن إعادة موظف غير نشط إلى المسير');}
    const reason=String(body.reason||'').trim().slice(0,1000);
@@ -1008,7 +1008,7 @@ export async function POST(req){
    const cash_amount=rounded(Math.max(0,net-bank_amount));
    if(cents(cash_amount)+cents(bank_amount)!==cents(net))throw Error('صافي الراتب بعد الغياب والخصومات أقل من التحويل البنكي المعتمد؛ راجع سجل الموظف والخصومات قبل الحفظ');
    const exception_note=String(input.exception_note||'').trim().slice(0,1000);
-   if(payrollReturnHold(attendanceRecords,old.employee_id,batch.data.month))throw Error(payrollReturnHoldMessage);
+   if(payrollReturnHold(attendanceRecords,old.employee_id,batch.data.month))throw Error(payrollHoldReason(payrollReturnHold(attendanceRecords,old.employee_id,batch.data.month)));
    const activeEmployee=eligibleForPayroll({id:old.employee_id,data:employeeMaster},paidEmployeeIds,attendanceRecords,batch.data.month);
    if(!activeEmployee)throw Error('لا يمكن مراجعة راتب موظف غير نشط؛ يجب استبعاده');
    const requiresException=['salary','basic','housing','transport'].some(k=>!Number.isFinite(Number(employeeMaster[k]))||cents(employeeMaster[k])!==cents(({salary,basic,housing,transport})[k]));
@@ -1028,7 +1028,7 @@ export async function POST(req){
   // Enforce employment status at every approval/payment boundary, including
   // batches created before the employee became inactive.
   const financeAllocations=[];
-  if(['submit','managers_approve','projects_approve','finance_pay','admin_approve','finance_approve'].includes(action)&&monthly.some(r=>!r.data.excluded&&payrollReturnHold(attendanceRecords,r.data.employee_id,batch.data.month)))throw Error(payrollReturnHoldMessage+'؛ أرسل الرواتب غير المحجوبة من السلة الموحدة.');
+  if(['submit','managers_approve','projects_approve','finance_pay','admin_approve','finance_approve'].includes(action)&&monthly.some(r=>!r.data.excluded&&payrollReturnHold(attendanceRecords,r.data.employee_id,batch.data.month)))throw Error('توجد رواتب محجوبة مؤقتًا بسبب إيقاف الراتب أو انتظار المباشرة'+'؛ أرسل الرواتب غير المحجوبة من السلة الموحدة.');
   // A loan that becomes payable after the monthly payroll was reviewed cannot
   // silently disappear from payroll. Require a fresh sync and renewed approvals.
   if(['submit','projects_approve','finance_approve','finance_pay'].includes(action)){
@@ -1179,7 +1179,7 @@ export async function missingPaidLeavePayrollRows(leave,attendanceRecords,now,ac
  const master=await db.prepare("SELECT * FROM records WHERE module='employees' AND id=?").bind(leave.data.employee_id).first();
  if(!master)return [];
  const employee=parse(master);
- if(employee.data._deleted||employee.data._archived||!employeeOnLeave(employee))return [];
+ if(employee.data._deleted||employee.data._archived||manualSalaryHold(employee)||!employeeOnLeave(employee))return [];
  const company=canonicalCompany(employee.data.working_company||employee.company);
  const batches=(await db.prepare(`SELECT b.id,b.data FROM records b WHERE b.module='payroll_batches' AND b.company=?
   AND b.status IN ('draft','manager_review') AND COALESCE(b.data::jsonb->>'_deleted','false') NOT IN ('true','1')
@@ -1212,7 +1212,7 @@ export async function syncSuspensionPayroll(employeeId,now,actor,mutation){
  return await db.transaction(async()=>{
  const master=await db.prepare("SELECT * FROM records WHERE id=? AND module='employees'").bind(employeeId).first();
  if(!master)return 0;
- const records=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions') AND json_extract(data,'$.employee_id')=?").bind(employeeId).all()).results.map(parse);
+ const records=(await db.prepare("SELECT * FROM records WHERE (module IN ('leave','returns','work_suspensions') AND json_extract(data,'$.employee_id')=?) OR (module='employees' AND id=?)").bind(employeeId,employeeId).all()).results.map(parse);
  const original=parse(master),effective=effectiveSuspensionEmployee(original,records,new Date(Date.parse(now)+10800000).toISOString().slice(0,10));
  const employee=effective.data;
  if(effective.status!==original.status||JSON.stringify(employee)!==JSON.stringify(original.data)){
