@@ -4802,3 +4802,13 @@ test('GM can amend approved leave, as a separate audited action, with a protecte
  assert.ok(ui.includes('تعديل الإجازة المعتمدة'));
  assert.ok(ui.includes("action:'amend_approved_leave'"));
 });
+
+test('integrity report validates actual working company instead of sponsorship registration company', async()=>{
+ const {employeeProjectCompanyMatches}=await import('../lib/employee-project-company.mjs');
+ assert.equal(employeeProjectCompanyMatches('شركة البلد المتحدة',[],'شركة احواض الطاقة','شركة البلد المتحدة'),true);
+ assert.equal(employeeProjectCompanyMatches('شركة البلد المتحدة',[],'شركة البلد المتحدة','شركة احواض الطاقة'),false);
+ assert.equal(employeeProjectCompanyMatches('شركة البلد المتحدة',['مسكن الكيان'],'شركة احواض الطاقة','مسكن الكيان'),true);
+ const {readFileSync}=await import('node:fs');
+ const source=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ assert.ok(source.includes("if(!employeeProjectCompanyMatches(p.company,p.data._shared_companies,e.company,e.data.working_company))add('company_mismatch'"));
+});

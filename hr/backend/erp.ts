@@ -205,7 +205,7 @@ if(mod==='integrity_report'){
   if(!e.data.project_id)continue;
   const p=projects.find((x:any)=>x.id===e.data.project_id);
   if(!p){add('missing_project',e,'الموظف مرتبط بمشروع غير موجود');continue}
-  if(p.company!==e.company&&!(Array.isArray(p.data._shared_companies)&&p.data._shared_companies.includes(e.company)))add('company_mismatch',e,'شركة الموظف غير مرتبطة بشركة المشروع');
+  if(!employeeProjectCompanyMatches(p.company,p.data._shared_companies,e.company,e.data.working_company))add('company_mismatch',e,'شركة عمل الموظف غير مرتبطة بشركة المشروع');
   const manager=String(p.data.manager_email||'').trim().toLowerCase();
   if(!manager)add('unassigned_manager',e,'لا يوجد مدير معتمد للمشروع');
   else if(!e.data._direct_manager_manual&&String(e.data.manager_email||'').trim().toLowerCase()!==manager)add('manager_mismatch',e,'التعيين التلقائي للمدير المباشر لا يطابق مدير المشروع');
