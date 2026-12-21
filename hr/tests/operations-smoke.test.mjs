@@ -1958,7 +1958,7 @@ test('payroll approval no longer depends on project managers and retains directo
  assert.match(cycle,/!e.data.split_confirmed/);
  assert.match(cycle,/const approvalProjects=new Map/);
  assert.match(cycle,/const chargedProject=approvalProjects\.get\(chargedProjectId\)/);
- assert.match(cycle,/await validatedProjectAllocation\(db,e.data.cost_allocations,chargedProjectId,chargedCompany,approvalProjects,master\)/);
+ assert.match(cycle,/await validatedProjectAllocation\(db,e.data.cost_allocations,chargedProjectId,chargedCompany,approvalProjects,payrollAllocationEmployee\(e.data,master\)\)/);
  assert.match(ui,/فتح مراجعة المسير للاعتماد/);assert.ok(cycle.includes('راجع الموظفين واعتمدهم في السلة الموحدة ثم أرسلهم للمالية'));
 });
 
@@ -4630,7 +4630,7 @@ test('return to last approver preserves earlier approvals and blocks closed requ
 
 test('project manager uses the shared employee modal and only saves delegated profile fields',async()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- assert.ok(ui.includes('edit&&!edit.amendingSuspension&&!edit.assignmentOnly&&spec'));
+ assert.ok(ui.includes('edit&&!edit.amendingSuspension&&!edit.amendingApprovedLeave&&!edit.assignmentOnly&&spec'));
  assert.ok(!ui.includes('{edit?.profileOnly&&<div className="modal-backdrop">'));
  assert.ok(ui.includes("if(module==='employees'&&edit?.profileOnly){if(employeeReadOnly||!edit.can_edit_employee_profile)"));
  assert.ok(ui.includes('restrictedEmployeeForm&&!restrictedEmployeeEditable(f.key)'));
