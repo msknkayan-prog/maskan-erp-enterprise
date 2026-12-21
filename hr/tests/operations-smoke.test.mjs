@@ -2368,7 +2368,7 @@ test('advance repayment ledger is embedded and sidebar hides redundant repayment
  assert.match(ui,/onClick=\{printRepayments\}>طباعة سجل السداد المعروض/);
  assert.match(ui,/module==='advances'&&permittedRead\(user\|\|\{\},'repayments'\)/);
  assert.match(ui,/r\.module==='repayments'&&!r\.data\?\._deleted/);
- assert.match(ui,/!\['project_managers','repayments','leave_dues','returns'\]\.includes\(k\)/);
+ assert.match(ui,/!\['project_managers','repayments','leave_dues','returns','appointments','leave'\]\.includes\(k\)/);
  assert.match(ui,/setLinkedFinance\(\{kind:'repayments',parentId:row.id/);
  assert.match(ui,/سداد افتتاحي/);
  assert.match(modules,/repayments:\{label:'سداد السلف'/);
