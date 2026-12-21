@@ -296,7 +296,7 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
  const managerReviewDirectory=all.filter((r:any)=>r.module==='projects'||r.module==='project_managers');
  const canReviewUnassigned=!assignedEmployeeScopeRequired(u)&&!['project_manager','employee'].includes(u.role)&&permittedRead(u,'employees')&&permittedRead(u,'payroll')&&permittedRead(u,'payroll_batches')&&permission(u,'salary_data','view');
  const payrollPaidIdsByMonth=new Map();
- const payrollAttendanceRows=all.filter((row:any)=>['leave','returns','work_suspensions'].includes(row.module));
+ const payrollAttendanceRows=all.filter((row:any)=>['leave','returns','work_suspensions','employees'].includes(row.module));
  const returnHoldIndex=payrollReturnHoldIndex(payrollAttendanceRows,dashboardDate);
  const currentRows=rows.map(withProjectNames).map((r:any)=>{
   const raw:any=rawById.get(r.id),d=raw?.data||{};
@@ -408,6 +408,40 @@ export async function POST(req:Request){try{// Same-origin CSRF checks occur at 
 // Supabase edge routing rewrites req.url, so its origin is not the browser origin.
 // JWT, active session, and module/role permission checks remain mandatory.
 const u=operationalActor(await identity());const db=env.DB!;const raw=await req.text();if(raw.length>1000000)throw Error('الطلب كبير');const body=JSON.parse(raw);const now=new Date().toISOString();const mutation=crypto.randomUUID();
+// Explicit action: payroll suspension never changes employment or salary amounts.
+if(body.action==='set_employee_salary_hold'){
+ if(!['admin','hr'].includes(u.role)||!permittedWrite(u,'employees')||!permission(u,'employee_status','edit'))throw Error('403');
+ if(typeof body.held!=='boolean'||typeof body.id!=='string'||!Number.isInteger(body.revision))throw Error('بيانات إيقاف الراتب غير صالحة');
+ return await db.transaction(async()=>{
+  const directory=(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse);
+  const employee=directory.find(r=>r.module==='employees'&&r.id===body.id);
+  if(!employee||employee.data._archived||employee.data._deleted||!visible(u,employee,directory))throw Error('403');
+  if(employee.revision!==body.revision)throw Error('تغير سجل الموظف؛ أعد فتحه قبل التعديل');
+  if((employee.data.salary_hold_active===true)===body.held)return json({ok:true,revision:employee.revision});
+  const next={...employee.data,salary_hold_active:body.held,salary_hold_at:body.held?now:employee.data.salary_hold_at||null,salary_hold_changed_at:now,salary_hold_changed_by:u.email};
+  const label=body.held?'إيقاف الراتب':'رفع إيقاف الراتب';
+  const commands=[db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='employees' AND revision=?").bind(JSON.stringify(next),now,mutation,employee.id,employee.revision)];
+  // Invalidate existing unpaid review/finance stamps, never modify amounts or paid history.
+  const payroll=(await db.prepare("SELECT * FROM records WHERE module IN ('payroll','payroll_batches')").all()).results.map(parse);
+  const batches=new Map(payroll.filter(r=>r.module==='payroll_batches').map(r=>[r.id,r]));
+  for(const row of payroll){
+   const d=row.data,batch=batches.get(d.batch_id);
+   if(row.module!=='payroll'||d.employee_id!==employee.id||row.status==='paid'||d.paid_at||d._deleted||d._archived||d.excluded||!batch||batch.status==='paid')continue;
+   const changed={...d,split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_by:null,reviewed_at:null,
+    manager_payroll_review_at:null,manager_payroll_review_by:null,manager_payroll_review_revision:null,
+    projects_basket_approved_at:null,projects_basket_approved_by:null,projects_basket_revision:null,
+    projects_preview_reviewed_at:null,projects_preview_reviewed_by:null,projects_preview_reviewed_revision:null,projects_preview_batch_revision:null,projects_preview_employee_revision:null,
+    individual_finance_sent_at:null,individual_finance_sent_by:null,individual_finance_revision:null,individual_finance_approved_at:null,individual_finance_approved_by:null,individual_finance_approved_revision:null,
+    ...(d.manager_projects_sent_at?{manager_projects_sent_at:null,manager_projects_sent_by:null,manager_projects_sent_revision:null,manager_projects_returned_at:now,manager_projects_returned_by:u.email,manager_projects_return_note:label+'؛ يلزم المراجعة من جديد'}:{}),
+    needs_review:true,review_reason:label+'؛ يلزم مراجعة الراتب قبل الإرسال'};
+   commands.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll' AND revision=? AND status<>'paid' AND EXISTS(SELECT 1 FROM records WHERE id=? AND module='payroll_batches' AND revision=? AND status=?)").bind(JSON.stringify(changed),now,mutation,row.id,row.revision,batch.id,batch.revision,batch.status));
+  }
+  commands.push(db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,employee.id,body.held?'employee_salary_hold':'employee_salary_hold_released',now,JSON.stringify({held:body.held,payroll_amounts_unchanged:true}),employee.id,mutation));
+  const result=await db.batch(commands);
+  if(result.some(r=>r?.meta?.changes!==1))throw Error('تغير سجل الموظف أو المسير؛ حدّث القائمة ثم أعد المحاولة');
+  return json({ok:true,revision:employee.revision+1,held_at:next.salary_hold_at});
+ });
+}
 if(body.action==='save_job_classification'){
  if(u.role!=='admin'||!permittedWrite(u,'employees'))throw Error('403');
  const rules=body.rules;
@@ -1826,7 +1860,7 @@ const coveredApproval=mod==='leave'&&next==='approved'&&isFullyPaidLeave(details
 const saveTransition=async()=>{
 const paidLeaveUpdates=[];
 if(coveredApproval){
- const attendanceRows=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions') AND json_extract(data,'$.employee_id')=?").bind(details.employee_id).all()).results.map(parse);
+ const attendanceRows=(await db.prepare("SELECT * FROM records WHERE (module IN ('leave','returns','work_suspensions') AND json_extract(data,'$.employee_id')=?) OR (module='employees' AND id=?)").bind(details.employee_id,details.employee_id).all()).results.map(parse);
  const afterApproval=attendanceRows.map(row=>row.id===old.id?{...row,status:next,data:details}:row);
  paidLeaveUpdates.push(...await missingPaidLeavePayrollRows({id:old.id,data:details},afterApproval,now,u.email,mutation));
  const openRows=(await db.prepare(`SELECT p.id,p.data,p.revision FROM records p JOIN records b ON b.id=p.data::jsonb->>'batch_id'
@@ -2211,7 +2245,7 @@ if(mod==='returns'){
  // Approved, paid, and prior-month batches remain untouched.
  const month=String(data.actual_return).slice(0,7);
  const attendance=returnAttendance;
- const returnHistory=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions') AND json_extract(data,'$.employee_id')=?").bind(data.employee_id).all()).results.map(parse);
+ const returnHistory=(await db.prepare("SELECT * FROM records WHERE (module IN ('leave','returns','work_suspensions') AND json_extract(data,'$.employee_id')=?) OR (module='employees' AND id=?)").bind(data.employee_id,data.employee_id).all()).results.map(parse);
  const afterReturnHistory=[...returnHistory.filter(r=>r.id!==id&&r.id!==returnLeaveRecord.id),
   {id:returnLeaveRecord.id,module:'leave',status:returnLeaveRecord.status,data:updatedLeave},
   {id,module:'returns',status:'completed',data:{...data,leave_id:returnLeaveRecord.id}}];
@@ -2245,7 +2279,7 @@ if(mod==='returns'){
    let payrollDays=attendance.absence_days;
    let automaticDays=payrollDays;
    if(isFullyPaidLeave(leaveData.leave_type)){
-    const history=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions') AND json_extract(data,'$.employee_id')=?").bind(data.employee_id).all()).results.map(parse);
+    const history=(await db.prepare("SELECT * FROM records WHERE (module IN ('leave','returns','work_suspensions') AND json_extract(data,'$.employee_id')=?) OR (module='employees' AND id=?)").bind(data.employee_id,data.employee_id).all()).results.map(parse);
     const otherHistory=history.filter(r=>r.id!==id&&r.id!==returnLeaveRecord.id);
     automaticDays=payrollAttendanceFromRecords([...otherHistory,{id:returnLeaveRecord.id,module:'leave',status:returnLeaveRecord.status,data:updatedLeave}],data.employee_id,month).absence_days;
     const tracked=Number(prior.return_absence_days??(prior.return_to_work_at?prior.absence_days:0));
