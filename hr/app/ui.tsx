@@ -8,6 +8,8 @@ import {managerPayrollHandoffState,managerPayrollHandoffAccess,managerPayrollHan
 import {managerPayrollMonthlyEditKeys,managerPayrollMonthlyViewAccess} from '../lib/manager-payroll-inputs.mjs';
 import {ManagerEmployeeProfileEditor,ManagerBulkSelectionPanel,UnifiedPayrollBasket,ManagerGroupReviewPanel} from './manager-actions';
 import {PayrollSubmissionNotices} from './payroll-submission-notices';
+import FinanceDisbursementWorkspace from './finance-disbursement';
+import {financeWorkspaceAccess,financeDisbursementPrintHtml} from '../lib/finance-disbursement.mjs';
 import {payrollSubmissionNotices} from '../lib/payroll-submission-notices.mjs';
 import {payrollManagerOverview} from '../lib/manager-approval-groups.mjs';
 import {payrollWorkspaceTabs,payrollActiveTab,filterPayrollRegister,ownManagerPayrollWorkspace,ownManagerPayrollRows} from '../lib/payroll-workspace.mjs';
@@ -637,6 +639,7 @@ const [payrollReviewSelections,setPayrollReviewSelections]=useState({}),[payroll
 const payrollPreviewGeneration=useRef(0),payrollPreviewChanged=useRef(false);
 const [payrollWorkspacePane,setPayrollWorkspacePane]=useState(''),[payrollOwnManagerSearch,setPayrollOwnManagerSearch]=useState(''),[payrollRegisterSearch,setPayrollRegisterSearch]=useState(''),[payrollRegisterDetailed,setPayrollRegisterDetailed]=useState(false),[payrollManagerSearch,setPayrollManagerSearch]=useState('');
 const [payrollShare,setPayrollShare]=useState(null),[payrollSharePhone,setPayrollSharePhone]=useState('');
+const [financeBulkProgress,setFinanceBulkProgress]=useState(null);
 const [financeNoticeScope,setFinanceNoticeScope]=useState(null),[financeNoticePhone,setFinanceNoticePhone]=useState(''),[financeSendDraft,setFinanceSendDraft]=useState(null);
 const [payrollDraftShare,setPayrollDraftShare]=useState(null),[draftShareRecipient,setDraftShareRecipient]=useState(''),[draftSharePhone,setDraftSharePhone]=useState('');
 const payrollDeepLinkHandled=useRef(false),payrollManageCloseGeneration=useRef(0);
@@ -2147,6 +2150,36 @@ function canRecordSalaryPayment(row){
   cycleIndividualOpen(row)&&cycleIndividualSent(row)&&
   !row.data.excluded&&!row.data._deleted&&!row.data._archived&&!row.data.paid_at&&row.data.split_confirmed&&Number(row.data.net)>0;
 }
+function financeWorkspaceAllowed(){return financeWorkspaceAccess(user,permission);}
+function financePaymentEmployee(row){return financeWorkspaceAllowed()&&permittedRead(user,'employees')?employeeById.get(row.data.employee_id):null;}
+function printFinanceDisbursement(group,mode,execution){
+ if(!financeWorkspaceAllowed()||!canPrintPayroll()||saving)return;
+ const html=financeDisbursementPrintHtml(group,mode,payrollMonth,{execution,date:saudiDate(),officialName:companyOfficialName(group.company,rows)});
+ if(!html)return notify('لا توجد رواتب جاهزة لهذا الكشف');
+ const w=window.open('','_blank');if(!w)return notify('اسمح بفتح نافذة الطباعة في المتصفح');
+ w.opener=null;w.document.write(html);w.document.close();
+}
+async function approveFinanceCompanyGroup(items){
+ if(!financeWorkspaceAllowed()||saving||!items.length)return;
+ const selected=items.filter(row=>financeBasketVisible.some(r=>r.id===row.id&&r.revision===row.revision)&&canRecordSalaryPayment(row)&&!cycleIndividualFinanceApproved(row));
+ if(selected.length!==items.length)return notify('تغيرت حالة بعض الرواتب؛ حدّث المسير قبل الاعتماد');
+ if(!window.confirm('اعتماد الصرف الكامل لعدد '+selected.length+' راتبًا محددًا؟ يشمل الاعتماد جزأي التحويل والكاش لكل موظف، دون تسجيل أي دفع فعلي.'))return;
+ setSaving(true);setFinanceBulkProgress({done:0,total:selected.length,failed:0});
+ let done=0,failed=0;
+ try{
+  for(const row of selected){
+   const b=cycleBatchFor(row),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
+   try{const result=await cyclePost({action:'approve_employee_finance',batch_id:b.id,batch_revision:b.revision,row_id:row.id,revision:row.revision,confirmed_net_cents:Math.round(Number(row.data.net)*100),confirm_approval:true},controller.signal);if(result.status!=='finance_approved')throw Error('لم يتأكد الاعتماد');done++;}
+   catch(e){failed++;if(e.name==='AbortError'||e instanceof TypeError){setFinanceBulkProgress({done,total:selected.length,failed});break;}}
+   finally{clearTimeout(timer);}
+   setFinanceBulkProgress({done,total:selected.length,failed});
+  }
+  const latest=await refresh(false,true);
+  if(!latest)return notify('تعذر التحقق؛ حدّث المسير قبل إعادة الاعتماد.');
+  const confirmed=selected.filter(row=>latest.some(r=>r.id===row.id&&r.data?.individual_finance_approved_at&&Number(r.data.individual_finance_approved_revision)===Number(r.revision))).length;
+  notify('تم التحقق من اعتماد '+confirmed+' من '+selected.length+' راتبًا. المتبقي يحتاج مراجعة. لم يسجل أي صرف فعلي.');
+ }finally{setFinanceBulkProgress(null);setSaving(false);}
+}
 async function approveSalaryPayment(row){
  if(saving||!canRecordSalaryPayment(row)||cycleIndividualFinanceApproved(row))return;
  const b=cycleBatchFor(row),d=row.data;
@@ -2974,7 +3007,7 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
  {user&&(user.role==='admin'||["monthly_overtime:edit","monthly_absence:edit","monthly_bonus:edit","monthly_allowance:edit","monthly_deductions:edit","monthly_submit:approve"].some(k=>permissionMap(user.permissions)[k]===true))&&<MonthlyInputsDisclosure initialOpen syncVersion={payrollSyncVersion} onSaved={refresh} post={post} notify={notify} cyclePost={cyclePost} company={payrollCompany==='__all__'?'':payrollCompany} payrollMonth={payrollMonth} setPayrollMonth={setPayrollMonth}/>}
  </section>}
  {activePayrollPane==='basket'&&showPayrollBasket&&<section className="payroll-pane-body"><div className="payroll-pane-heading"><div><h3>السلة الموحدة للرواتب المعتمدة ({basketVisible.length})</h3><small>إرسال الرواتب المحددة إلى المالية ثم إشعار المدير التنفيذي، دون توثيق الصرف.</small></div></div>{renderUnifiedBasket(basketVisible,'global|'+payrollMonth+'|'+payrollCompany+'|'+payrollStage)}</section>}
- {activePayrollPane==='finance'&&showPayrollFinance&&<section className="payroll-pane-body"><div className="payroll-pane-heading"><h3>الرواتب المحالة للمالية ({financeBasketVisible.length})</h3></div><small>اعتماد مستقل عن بقية موظفي المسير. أي تعديل لاحق يلغي الإحالة القديمة ويستلزم إعادة الاعتماد. لا يُعد الإرسال إثباتًا للصرف. اختر «اعتماد الصرف» أولًا، ثم «تم الصرف» بعد دفع الراتب فعليًا لتسجيل المرجع وإتاحة سند الاستلام.</small>{financeBasketVisible.length?<div className="table-wrap"><table><thead><tr><th>الموظف</th><th>الشركة</th><th>صافي الراتب</th><th>كاش</th><th>تحويل</th><th>تاريخ الاعتماد</th><th>الإجراء</th></tr></thead><tbody>{financeBasketVisible.map(row=><tr key={row.id}><td>{row.data.employee_name}</td><td>{row.company}</td><td>{payrollWholeMoney(row.data.net)}</td><td>{payrollWholeMoney(row.data.cash_amount)}</td><td>{payrollWholeMoney(row.data.bank_amount)}</td><td>{String(row.data.individual_finance_sent_at||row.data.individual_finance_approved_at||'').slice(0,10)}</td><td>{salaryPrintAction(row)}{individualFinanceAction(row)}</td></tr>)}</tbody></table></div>:<p>لا توجد رواتب محالة فرديًا ضمن نطاق الشهر والشركة المختارين.</p>}</section>}
+ {activePayrollPane==='finance'&&showPayrollFinance&&<section className="payroll-pane-body"><div className="payroll-pane-heading"><h3>الرواتب المحالة للمالية ({financeBasketVisible.length})</h3></div><small>اعتماد مستقل عن بقية موظفي المسير. أي تعديل لاحق يلغي الإحالة القديمة ويستلزم إعادة الاعتماد. لا يُعد الإرسال إثباتًا للصرف. اختر «اعتماد الصرف» أولًا، ثم «تم الصرف» بعد دفع الراتب فعليًا لتسجيل المرجع وإتاحة سند الاستلام.</small>{financeWorkspaceAllowed()?<FinanceDisbursementWorkspace rows={financeBasketVisible} identity={registerIdentity} employeeFor={financePaymentEmployee} approved={cycleIndividualFinanceApproved} eligible={canRecordSalaryPayment} saving={saving} progress={financeBulkProgress} canPrint={canPrintPayroll()} onApprove={approveSalaryPayment} onApproveGroup={approveFinanceCompanyGroup} onPrint={printFinanceDisbursement} onRecord={recordSalaryPayment} onReturn={row=>cycleIndividualFinance(row,true)}/>:financeBasketVisible.length?<div className="table-wrap"><table><thead><tr><th>الموظف</th><th>الشركة</th><th>صافي الراتب</th><th>كاش</th><th>تحويل</th><th>تاريخ الاعتماد</th><th>الإجراء</th></tr></thead><tbody>{financeBasketVisible.map(row=><tr key={row.id}><td>{row.data.employee_name}</td><td>{row.company}</td><td>{payrollWholeMoney(row.data.net)}</td><td>{payrollWholeMoney(row.data.cash_amount)}</td><td>{payrollWholeMoney(row.data.bank_amount)}</td><td>{String(row.data.individual_finance_sent_at||row.data.individual_finance_approved_at||'').slice(0,10)}</td><td>{salaryPrintAction(row)}{individualFinanceAction(row)}</td></tr>)}</tbody></table></div>:<p>لا توجد رواتب محالة فرديًا ضمن نطاق الشهر والشركة المختارين.</p>}</section>}
  {activePayrollPane==='managers'&&<div className="payroll-pane-body">  {showPayrollManagers&&<section className="payroll-pane-body payroll-manager-list"><div className="payroll-pane-heading"><div><h3>متابعة مسيرات جميع المدراء ({managerOverview.length})</h3><small>اعتماد كل مدير على حدة ثم الإرسال من السلة الموحدة.</small></div><label className="payroll-search"><Search size={15}/><input type="search" value={payrollManagerSearch} onChange={e=>setPayrollManagerSearch(e.target.value)} placeholder="بحث باسم المدير" aria-label="بحث باسم المدير"/></label></div>{!filteredPayrollManagerOverview.length&&<p role="status">لا توجد نتائج مطابقة للبحث.</p>}{filteredPayrollManagerOverview.map(group=>{const name=group.name||(group.sender?managerDisplayLabel(group.sender,rows,'',payrollCompany,members):'غير مخصص لمدير');const magdi=group.sender===magdiGeneralManagerEmail,groupItems=[...group.pending,...(magdi?group.waiting:[])];return <details key={group.key} className="payroll-manager-card"><summary style={{cursor:'pointer'}}><strong>{name}</strong><span style={{display:'inline-flex',gap:8,flexWrap:'wrap',marginInlineStart:10,fontSize:12}}><span className="payroll-status-chip">يحتاج مراجعة: {group.pending.length+(magdi?group.waiting.length:0)}</span><span style={{color:'#236240'}}>في السلة: {group.basket.length}</span>{!magdi&&<span>بانتظار الإرسال: {group.waiting.length}</span>}</span></summary>{group.basket.length>0&&<p style={{color:'#376a4e'}}>الرواتب الجاهزة والمعتمدة ({group.basket.length}) داخل تبويب سلة الاعتماد. استخدم فلتر المدير لإرسالها منفردة أو جماعيًا.</p>}<ManagerGroupReviewPanel key={group.key} items={groupItems} identity={registerIdentity} saving={saving} canApprove={Boolean(generalProjectsPayrollApproval&&group.sender)} selection={reviewKeys('manager|'+group.key)} onSelectionChange={keys=>setReviewKeys('manager|'+group.key,keys)} isReviewed={projectReviewReady} onPreviewSelection={keys=>openPayrollReview(selectedReviewedPayroll(groupItems,keys),{managerKey:group.sender})} onReject={selection=>managerGroupDecision(group,groupItems,selection,true)} onReview={row=>generalProjectsPayrollApproval?<button className="primary" type="button" disabled={saving} onClick={()=>openPayrollReview([row],{managerKey:group.sender})}>مراجعة واعتماد للسلة</button>:null}/>{!magdi&&group.waiting.length>0&&<small style={{display:'block'}}>عدد الرواتب التي لم تُرسل بعد من هذا المدير: {group.waiting.length}.</small>}</details>})}</section>}</div>}
  {activePayrollPane==='own-manager'&&showOwnManagerPayroll&&<section className="payroll-pane-body payroll-own-manager" dir="rtl">
   <div className="payroll-pane-heading"><div><h3>مسير موظفيني — مراجعة وإرسال لإدارة المشاريع</h3><small>الموظفون المخصصون لك مباشرةً فقط حسب الشهر والشركة المختارين. الصلاحيات المالية والصرف في النوافذ الأخرى.</small></div><label className="payroll-search"><Search size={15}/><input type="search" aria-label="بحث في مسير موظفيني" placeholder="بحث بالموظف أو الرقم أو الشركة" value={payrollOwnManagerSearch} onChange={e=>setPayrollOwnManagerSearch(e.target.value)}/></label></div>
