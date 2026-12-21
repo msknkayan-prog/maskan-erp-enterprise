@@ -1094,3 +1094,47 @@ test('real monthly update saves a one-off advance without creating repayment, pr
  assert.equal((await h.request('manager_submit_employee')).status,200);
  assert.equal(h.db.records().filter(r=>r.module==='repayments').length,0);
 });
+
+test('manual salary hold blocks every month and keeps unrelated leave holds after release',()=>{
+ const e={id:'employee',module:'employees',status:'active',data:{employment_status:'active',salary_hold_active:true,salary_hold_at:'2026-12-21T08:00:00Z'}};
+ const l={id:'leave',module:'leave',status:'approved',data:{employee_id:e.id,start:'2026-12-01',end:'2026-12-02'}};
+ assert.equal(returnToWork.payrollReturnHold([e,l],e.id,'2026-11','2026-12-21').kind,'salary_stop');
+ assert.equal(paidLeave.eligibleForPayroll(e,new Set(),[],'2026-12'),false);
+ e.data.salary_hold_active=false;
+ assert.equal(returnToWork.payrollReturnHold([e,l],e.id,'2026-12','2026-12-21').leave_id,l.id);
+ assert.equal(returnToWork.payrollReturnHold([e],e.id,'2026-12','2026-12-21'),null);
+ assert.equal(paidLeave.eligibleForPayroll(e,new Set(),[],'2026-12'),true);
+});
+test('salary hold action preserves employment and amounts, blocks managers, releases only explicitly',async()=>{
+ const {records}=preparedBulk(generalActor);
+ const row=records.find(r=>r.id==='salary'),employee=records.find(r=>r.id===row.data.employee_id);
+ const held=harness(generalActor,records);
+ const action={action:'set_employee_salary_hold',id:employee.id,revision:employee.revision,held:true};
+ const source=between(erpSource,"if(body.action==='set_employee_salary_hold'){","if(body.action==='save_job_classification')");
+ const invoke=(actor,db,body)=>compileBranch(source,{...erpContext(actor,db),body});
+ const denied=harness(baseActor,records);
+ await assert.rejects(invoke(baseActor,denied.db,action),/403/);assert.equal(denied.db.writes.length,0);
+ const result=await invoke(generalActor,held.db,action);
+ assert.equal(result.ok,true);
+ const updated=held.db.record(employee.id);
+ assert.equal(updated.data.salary_hold_active,true);
+ assert.equal(updated.data.employment_status,employee.data.employment_status);
+ assert.equal(updated.data.salary,employee.data.salary);
+ assert.equal(held.db.record('salary').data.net,row.data.net);
+ assert.equal(held.db.record('salary').data.projects_basket_approved_at,null);
+ assert.equal(held.db.record('salary').data.needs_review,true);
+ const release=await invoke(generalActor,held.db,{...action,revision:updated.revision,held:false});
+ assert.equal(release.ok,true);assert.equal(held.db.record(employee.id).data.salary_hold_active,false);
+ assert.equal(held.db.record(employee.id).data.employment_status,employee.data.employment_status);
+});
+test('manual salary hold blocks project approval and allows another employee',async()=>{
+ const {records,items}=preparedBulk(generalActor);
+ const row=records.find(r=>r.id==='salary'),employee=records.find(r=>r.id===row.data.employee_id);
+ employee.data.salary_hold_active=true;
+ const h=harness(generalActor,records);
+ const blocked=await h.request('projects_stage_selected',{month,items:[items[0]]});
+ assert.ok([400,409].includes(blocked.status),JSON.stringify(blocked));assert.match(blocked.body.error,/إيقاف الراتب/);
+ assert.deepEqual(h.db.record('salary'),row);
+ const other=await h.request('projects_stage_selected',{month,items:[items[1]]});
+ assert.equal(other.status,200,JSON.stringify(other));
+});
