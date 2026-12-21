@@ -53,7 +53,7 @@ export function suspensionPayrollInfo(employee,records=[],month=''){
 }
 export function eligibleForPayroll(employee,paidEmployeeIds,records=[],month='') {
  const data=employee?.data;
- if(!data||data._deleted||data._archived||manualSalaryHold(employee))return false;
+ if(!data||data._deleted||data._archived||data.manager_profile_pending_finance===true||manualSalaryHold(employee))return false;
  const returnHold=Object.prototype.hasOwnProperty.call(employee,'payroll_return_hold')?payrollReturnHoldForMonth(employee.payroll_return_hold,month):payrollReturnHold(records,employee.id,month);
  if(returnHold)return false;
  const status=String(data.employment_status||data.employee_status||'').trim();

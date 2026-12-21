@@ -12,6 +12,7 @@ import * as paidLeave from '../lib/paid-leave.mjs';
 import * as returnToWork from '../lib/return-to-work.mjs';
 import * as monthBridges from '../lib/payroll-month-bridges.mjs';
 import * as employeeAssignment from '../lib/employee-manager-scope.mjs';
+import {employeeProjectCompanyMatches} from '../lib/employee-project-company.mjs';
 import * as managerEmployeeStatus from '../lib/manager-employee-status.mjs';
 import {operationalActor} from '../backend/gm-execution.mjs';
 import {calculateScheduledAdvances,calculatePayrollAdvances,bankAfterAdvance} from '../lib/payroll-advance-schedule.mjs';
@@ -97,12 +98,18 @@ function database(records,{conflict='',auditFailure=false}={}){
    db.transactions++;db.transactionDepth++;
    try{return await fn();}catch(error){stored=before;audit.length=auditCount;writes.length=writeCount;db.rollbacks++;throw error;}finally{db.transactionDepth--;}
   },
-  prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this;},async first(){return select(sql,this.args)[0]||null;},async all(){return {results:select(sql,this.args)};}};},
+  prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this;},async first(){if(sql.startsWith("SELECT nextval('hr.project_code_seq')"))return {serial:'987654'};return select(sql,this.args)[0]||null;},async all(){return {results:select(sql,this.args)};}};},
   async batch(statements){
    const results=[];
    for(const statement of statements){
     const {sql,args}=statement;
-    if(sql.startsWith('UPDATE records SET data=?,revision=revision+1')&&sql.includes("module='employees'")){
+    if(sql.startsWith('INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation)')&&sql.includes("SELECT ?, 'employees'")){
+     const [id,company,data,created_by,created_at,updated_at,mutation,projectId,projectRevision]=args;
+     assert.match(sql,/WHERE EXISTS\(SELECT 1 FROM records p WHERE p.id=\? AND p.module='projects' AND p.revision=\?\)/);
+     const allowed=stored.some(r=>r.id===projectId&&r.module==='projects'&&r.revision===projectRevision);
+     if(allowed)stored.push({id,module:'employees',company,code:'70001',data:{...JSON.parse(data),code:'70001'},status:'draft',revision:1,created_by,created_at,updated_at,mutation});
+     results.push({meta:{changes:allowed?1:0},results:allowed?[{code:'70001'}]:[]});
+    }else if(sql.startsWith('UPDATE records SET data=?,revision=revision+1')&&sql.includes("module='employees'")){
      const hasStatus=sql.includes('mutation=?,status=?');
      const [data,updated_at,mutation]=args;
      const [id,revision,projectId,projectRevision]=args.slice(hasStatus?4:3);
@@ -302,7 +309,7 @@ const monthlySource=between(erpSource,"if(body.action==='monthly_inputs_list'||b
 const registerSource=between(erpSource,"const sourceRows=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMIT 10000')",'const rawById=new Map(all.map(');
 const compileBranch=(source,context)=>new Function(...Object.keys(context),stripTypeScriptTypes('async function run(){\n'+source+'\n}',{mode:'strip'})+'\nreturn run();')(...Object.values(context));
 const profileSource=between(erpSource,'const managerProfileFields=','export async function GET');
-const profileHelpers=new Function('permittedRead','permittedWrite','permission','managerRegisterIncludes','employeeManagerAssignment','isAuthorizedProjectManagerAccount','magdiProjectManagerName',profileSource+'\nreturn {managerProfileFields,assignedEmployeeProfileActor,canEditAssignedEmployeeProfile};')(modules.permittedRead,modules.permittedWrite,modules.permission,employeeAssignment.managerRegisterIncludes,employeeAssignment.employeeManagerAssignment,roster.isAuthorizedProjectManagerAccount,roster.magdiProjectManagerName);
+const profileHelpers=new Function('permittedRead','permittedWrite','permission','managerRegisterIncludes','employeeManagerAssignment','isAuthorizedProjectManagerAccount','magdiProjectManagerName',profileSource+'\nreturn {managerProfileFields,assignedEmployeeProfileActor,canCreateManagerEmployeeProfile,canEditAssignedEmployeeProfile};')(modules.permittedRead,modules.permittedWrite,modules.permission,employeeAssignment.managerRegisterIncludes,employeeAssignment.employeeManagerAssignment,roster.isAuthorizedProjectManagerAccount,roster.magdiProjectManagerName);
 const erpContext=(u,db)=>({...dependencies,...employeeAssignment,...managerEmployeeStatus,...profileHelpers,u,db,mayAssignEmployee,payrollMonthDays,parse:row=>({...row,data:JSON.parse(row.data)}),json:value=>value,now:'2026-12-20T00:00:00Z',mutation:'test-mutation'});
 
 test('real ERP monthly inputs: every assigned manager role sees and enforces the post-send lock',async()=>{
@@ -1178,4 +1185,33 @@ for(const role of ['project_manager','projects_director'])for(const salaryView o
  await assert.rejects(invoke({id:'other-worker',revision:6,changes:{phone:'555'}}),/403/);
  for(const key of ['employees:edit','manager_employee_profile:edit'])await assert.rejects(invoke({id:'worker',revision:6,changes:{phone:'555'}},{...actor,permissions:JSON.stringify({...JSON.parse(actor.permissions),[key]:false})}),/403/);
  assert.equal(db.record('worker').revision,6);
+});
+
+test('manager create and edit administrative employee: limited to assigned projects; pending finance blocks payroll',async()=>{
+ for(const role of ['project_manager','projects_director']){
+  const actor={...baseActor,role},records=fixture(actor),db=database(records);
+  const createSource=between(erpSource,"if(body.action==='create_manager_employee_profile'){","if(body.action==='save_manager_employee_profile')");
+  const editSource=between(erpSource,"if(body.action==='save_manager_employee_profile'){","if(body.action==='save_manager_assignment')");
+  const body={action:'create_manager_employee_profile',company,project_id:'project',profile:{name:'موظف اختبار',job:'مهندس',identity:'111222333',email:'test@example.invalid',phone:'123'}};
+  const invoke=(change={},u=actor)=>compileBranch(createSource,{...erpContext(u,db),employeeProjectCompanyMatches,body:{...body,...change}});
+  await assert.rejects(invoke({profile:{...body.profile,salary:'5000'}}),/البيانات الإدارية فقط/);
+  await assert.rejects(invoke({profile:{...body.profile,employment_status:'active'}}),/البيانات الإدارية فقط/);
+  await assert.rejects(invoke({company:otherCompany}),/403/);
+  await assert.rejects(invoke({project_id:'other-project'}),/المشاريع المخصصة/);
+  await assert.rejects(invoke({}, {...actor,permissions:{...actor.permissions,'manager_employee_profile:create':false}}),/403/);
+  await assert.rejects(invoke({}, {...actor,role:'employee'}),/403/);
+  const result=await invoke(),employee=db.record(result.id);
+  assert.equal(result.code,'70001');assert.equal(result.financial_review_pending,true);
+  assert.equal(employee.data.employment_status,'needs_review');assert.equal(employee.data.manager_email,actor.email);
+  assert.equal(employee.data.manager_profile_pending_finance,true);
+  for(const key of ['salary','basic','housing','transport','bank_amount','cash_amount','iban'])assert.ok(!(key in employee.data),key);
+  assert.equal(paidLeave.eligibleForPayroll({...employee,data:{...employee.data,employment_status:'active'}},new Set()),false);
+  assert.equal(db.audit.at(-1).action,'manager_employee_profile_created');
+  await assert.rejects(invoke(),/بنفس الهوية/);
+  const edit=(changes)=>compileBranch(editSource,{...erpContext(actor,db),body:{action:'save_manager_employee_profile',id:result.id,revision:1,changes}});
+  await assert.rejects(edit({employment_status:'active'}),/استكمال البيانات المالية/);
+  await assert.rejects(edit({salary:'1000'}),/حقول تعديل الموظف غير صالحة/);
+  assert.deepEqual(await edit({phone:'456'}),{ok:true});
+  assert.equal(db.record(result.id).data.phone,'456');
+ }
 });
