@@ -1847,7 +1847,7 @@ test('open payroll can re-sync loan installments and return attendance without r
  assert.match(backend,/const absence_days=Math.min\(payrollMonthDays\(batch\.data\.month\),manualAbsence\+attendance.absence_days\)/);
  assert.match(backend,/return_absence_days:attendance.absence_days/);
  assert.match(backend,/أقساط السلف تغيرت لدى الموظف/);
- assert.match(ui,/readOnly=\{key==='absence_deduction'\|\|key==='advance_deduction'\|\|/);
+ assert.match(ui,/readOnly=\{cycleEdit.readOnly\|\|key==='absence_deduction'\|\|key==='scheduled_advance_deduction_display'\|\|/);
 });
 
 test('GM approves advance directly, records employee ledger and issues printable receipt',()=>{
