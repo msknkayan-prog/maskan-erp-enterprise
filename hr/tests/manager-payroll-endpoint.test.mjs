@@ -9,6 +9,7 @@ import * as handoff from '../lib/manager-payroll-handoff.mjs';
 import * as monthlyInputs from '../lib/manager-payroll-inputs.mjs';
 import * as scope from '../lib/manager-payroll-scope.mjs';
 import * as paidLeave from '../lib/paid-leave.mjs';
+import * as returnToWork from '../lib/return-to-work.mjs';
 import * as monthBridges from '../lib/payroll-month-bridges.mjs';
 import * as employeeAssignment from '../lib/employee-manager-scope.mjs';
 import * as managerEmployeeStatus from '../lib/manager-employee-status.mjs';
@@ -26,7 +27,7 @@ import {calendarPatch} from '../lib/payroll-calendar.mjs';
 const source=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
 const erpSource=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
 const executable=stripTypeScriptTypes(source.replace(/^import\b[^;\n]*;\r?\n/gm,'').replace(/^export /gm,''),{mode:'strip'});
-const dependencies={...modules,...roster,...handoff,...monthlyInputs,...scope,...employeeAssignment,...paidLeave,...monthBridges,operationalActor,calculateScheduledAdvances,bankAfterAdvance,payrollMonthDays,salaryAbsenceDeduction,scheduledDeductionContext,validatedProjectAllocation,calendarPatch,crypto:webcrypto};
+const dependencies={...modules,...roster,...handoff,...monthlyInputs,...scope,...employeeAssignment,...paidLeave,...returnToWork,...monthBridges,operationalActor,calculateScheduledAdvances,bankAfterAdvance,payrollMonthDays,salaryAbsenceDeduction,scheduledDeductionContext,validatedProjectAllocation,calendarPatch,crypto:webcrypto};
 const handlerFactory=new Function(...Object.keys(dependencies),'env','identity',executable+'\nreturn POST;');
 const clone=value=>structuredClone(value);
 const company='مسكن الكيان',otherCompany='بيت الكيان',month='2026-12';
@@ -987,4 +988,57 @@ test('dual-role finance manager: enabling only monthly submission opens own revi
  assert.deepEqual(withoutHandoff(saved.data),before.find(r=>r.id==='salary').data);
  assert.deepEqual(h.db.record('other-salary'),before.find(r=>r.id==='other-salary'));
  await expectDenied(h,'projects_stage_selected',{month,items:[{batch_id:'batch',row_id:'salary',revision:saved.revision,batch_revision:7}]},403);
+});
+
+test('ended approved leave holds even active bank-only employee; a real completed return releases it',()=>{
+ const {payrollReturnHold,payrollReturnHoldIndex,payrollRowReturnHold}=returnToWork;
+ const e={id:'e',module:'employees',data:{employment_status:'active'}};
+ const leave={id:'l',module:'leave',status:'approved',data:{employee_id:'e',start:'2026-12-05',end:'2026-12-10',expected_return:'2026-12-11',leave_type:'sick'}};
+ const records=[leave]; const today='2026-12-21';
+ assert.equal(payrollReturnHold(records,'e','2026-12',today)?.leave_id,'l');
+ assert.equal(payrollReturnHold(records,'e','2026-11',today),null);
+ assert.equal(payrollReturnHold(records,'e','2026-12','2026-12-10'),null);
+ for(const status of ['draft','project_manager','projects_director','hr','rejected','cancelled']){
+  assert.equal(payrollReturnHold([{...leave,status}],'e','2026-12',today),null);
+ }
+ for(const type of ['annual','unpaid','sick','annual_personal_day','umrah','other']){
+  assert.ok(payrollReturnHold([{...leave,data:{...leave.data,leave_type:type}}],'e','2026-12',today));
+ }
+ const ret={id:'r',module:'returns',status:'completed',data:{leave_id:'l',employee_id:'e',actual_return:'2026-12-11'}};
+ assert.equal(payrollReturnHold([...records,{...ret,status:'draft'}],'e','2026-12',today)?.leave_id,'l');
+ assert.equal(payrollReturnHold([...records,{...ret,data:{...ret.data,employee_id:'different'}}],'e','2026-12',today)?.leave_id,'l');
+ assert.equal(payrollReturnHold([...records,{...ret,data:{...ret.data,_deleted:true}}],'e','2026-12',today)?.leave_id,'l');
+ assert.equal(payrollReturnHold([...records,ret],'e','2026-12',today),null);
+ const row={status:'draft',data:{employee_id:e.id,month:'2026-12',net:9000}};
+ const holds=payrollReturnHoldIndex(records,today);
+ assert.ok(payrollRowReturnHold(row,{status:'draft'},holds));
+ assert.equal(payrollRowReturnHold(row,{status:'paid'},holds),null);
+ assert.equal(payrollRowReturnHold({...row,status:'paid'},{status:'draft'},holds),null);
+ assert.equal(paidLeave.eligibleForPayroll({...e,payroll_return_hold:holds.get('e')},new Set(),[],'2026-12'),false);
+ assert.equal(paidLeave.eligibleForPayroll({...e,payroll_return_hold:null},new Set(),[],'2026-12'),true);
+});
+test('a held salary cannot be previewed, staged or sent to finance even with a stale basket; other selected salaries remain available',async()=>{
+ const {records,items}=preparedBulk(generalActor,true);
+ const row=records.find(r=>r.id==='salary');
+ const ended={id:'pending-return',module:'leave',company,status:'approved',revision:1,data:{employee_id:row.data.employee_id,leave_type:'sick',start:'2026-12-01',end:'2026-12-02',expected_return:'2026-12-03'}};
+ const h=harness(generalActor,[...records,ended]);
+ const blocked=await h.request('review_preview_open',{...items[0],kind:'projects',review_kind:'projects'});
+ assert.equal(blocked.status,409,JSON.stringify(blocked));assert.match(blocked.body.error,/المباشرة/);
+ const stage=await h.request('projects_stage_selected',{month,items:[items[0]]});
+ assert.ok([400,409].includes(stage.status),JSON.stringify(stage));assert.match(stage.body.error,/المباشرة/);
+ const other=await h.request('projects_stage_selected',{month,items:[items[1]]});
+ assert.equal(other.status,200,JSON.stringify(other));
+ assert.deepEqual(h.db.record('salary'),row);
+ const completed={id:'recorded-return',module:'returns',company,status:'completed',revision:1,data:{employee_id:row.data.employee_id,leave_id:ended.id,actual_return:'2026-12-03'}};
+ const released=harness(generalActor,[...records,ended,completed]);
+ const allowed=await released.request('projects_stage_selected',{month,items:[items[0]]});
+ assert.equal(allowed.status,200,JSON.stringify(allowed));
+ const beforeHold=harness(generalActor,records);
+ const approved=await beforeHold.request('projects_stage_selected',{month,items:[items[0]]});
+ assert.equal(approved.status,200,JSON.stringify(approved));
+ const stagedRow=beforeHold.db.record('salary');
+ const stale=harness(generalActor,[...beforeHold.db.records(),ended]);
+ const dispatch=await stale.request('projects_basket_send_finance',{month,items:[{...items[0],revision:stagedRow.revision}]});
+ assert.ok([400,409].includes(dispatch.status),JSON.stringify(dispatch));assert.match(dispatch.body.error,/المباشرة/);
+ assert.deepEqual(stale.db.record('salary'),stagedRow);
 });
