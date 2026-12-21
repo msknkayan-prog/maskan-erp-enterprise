@@ -10,7 +10,7 @@ import {managerPayrollScope,payrollManagerReviewStatus} from '../lib/manager-pay
 import {managerPayrollHandoffLocked,payrollReviewClosed,individualFinanceReserved} from '../lib/manager-payroll-handoff.mjs';
 // @ts-nocheck
 import {saveEmployeeDelegations} from './employee-delegations.mjs';
-import {employeeProjectCompanyMatches,allocationRequiredCompanies,sameEmployeeProjectAllocation} from '../lib/employee-project-company.mjs';
+import {employeeProjectCompanyMatches,allocationRequiredCompanies,allocationEmployeeCompany,sameEmployeeProjectAllocation} from '../lib/employee-project-company.mjs';
 import {mayAssignEmployee,saveManagerAssignment} from './manager-project-assignment.mjs';
 import {scheduledDeductionContext} from './scheduled-deductions.mjs';
 import {leaveEntitlement,leaveBalanceCharge} from '../lib/modules.mjs';
@@ -993,7 +993,7 @@ if(body.action==='onboard_project_manager'){
   const project=selected.find((p:any)=>p.id===d.project_id);
   const projectData=JSON.parse(project.data||'{}');
   if(!employeeProjectCompanyMatches(project.company,projectData._shared_companies,employee.company,d.working_company))continue;
-  const employeeWorkCompany=allowedCompanies.find(co=>canonicalCompany(co)===canonicalCompany(d.working_company||employee.company));
+  const employeeWorkCompany=allocationEmployeeCompany(allowedCompanies,employee.company,d.working_company);
   const updated={...d,manager:name,manager_email:email,manager_phone:phone,supervisor_account:email,direct_manager_id:directoryIds.get(project.company)||'',_direct_manager_manual:false};
   if(directoryIds.has(employeeWorkCompany))updated.direct_manager_id=directoryIds.get(employeeWorkCompany);
   delete updated.delegated_manager_email;
