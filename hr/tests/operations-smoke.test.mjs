@@ -2163,7 +2163,7 @@ test('project manager directory records remain internal and assignment lives in 
  assert.doesNotMatch(erp,/SELECT [^\n]*display_name[^\n]* FROM members/);
  assert.match(erp,/SELECT email,role,is_active,companies,username,employee_id FROM members WHERE lower\(email\)=\?/);
  assert.match(erp,/member\.username\|\|data\.email/);
- assert.match(ui,/allowed\.filter\(k=>modules\[k\]\.group===g&&\(!\['project_managers','repayments','leave_dues','returns'\]\.includes\(k\)/);
+ assert.match(ui,/allowed\.filter\(k=>modules\[k\]\.group===g&&!\['project_managers','repayments','leave_dues','returns','appointments','leave'\]\.includes\(k\)/);
  assert.match(ui,/k==='projects'&&module==='project_customers'/);
  assert.match(ui,/aria-label="تبويبات المشاريع"/);
  assert.doesNotMatch(ui,/setModule\('project_managers'\)/); assert.doesNotMatch(ui,/مدراء المشاريع وربط الموظفين/); assert.ok(ui.includes("module==='members'&&user?.role==='admin'&&managerSetup"));
@@ -2554,22 +2554,24 @@ test('Musab finance controller may approve advance amount with single ledger pos
 });
 
 
-test('post-leave return is accessible directly in leave workspace while retaining appointment shortcut and permissions',()=>{
+test('appointments, leave requests, return-to-work and leave dues share one HR workspace without expanding permissions',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const modules=readFileSync(new URL('../lib/modules.mjs',import.meta.url),'utf8');
  const tabSource=ui.split('\n').find(line=>line.trim().startsWith('const leaveWorkspaceTabs='));
  const tabs=new Function(tabSource+'return leaveWorkspaceTabs;')();
  const all=['leave','leave_dues','returns','appointments'];
- assert.deepEqual(tabs('leave',all).map(([k])=>k),['leave','leave_dues','returns']);
- assert.deepEqual(tabs('leave_dues',all).map(([k])=>k),['leave','leave_dues','returns']);
- assert.deepEqual(tabs('returns',all).map(([k])=>k),['leave','leave_dues','returns']);
- assert.deepEqual(tabs('appointments',all).map(([k])=>k),['appointments','returns']);
- assert.deepEqual(tabs('leave',['leave']).map(([k])=>k),['leave']);
- assert.deepEqual(tabs('returns',['returns']).map(([k])=>k),['returns']);
- assert.deepEqual(tabs('appointments',['appointments']).map(([k])=>k),['appointments']);
- assert.ok(ui.includes("leaveWorkspaceTabs(module,allowed).map("));
- assert.ok(ui.includes("k==='returns'&&!allowed.includes('leave')&&!allowed.includes('appointments')"));
- assert.ok(ui.includes("aria-label={module==='appointments'?'تبويبات التعيين والمباشرة':'تبويبات الإجازات'}"));
+ assert.deepEqual(tabs(all).map(([k])=>k),['appointments','leave','returns','leave_dues']);
+ for(const key of all)assert.deepEqual(tabs([key]).map(([k])=>k),[key],key);
+ assert.deepEqual(tabs(['leave','returns']).map(([k])=>k),['leave','returns']);
+ assert.deepEqual(tabs(['leave_dues','payroll']).map(([k])=>k),['leave_dues']);
+ assert.deepEqual(tabs([]),[]);
+ assert.ok(ui.includes("const hrLeaveTabs=leaveWorkspaceTabs(allowed);"));
+ assert.ok(ui.includes("const leaveWorkspaceEntry=hrLeaveTabs.length?{key:'leave_workspace'"));
+ assert.ok(ui.includes("g==='شؤون الموظفين'&&leaveWorkspaceEntry?[leaveWorkspaceEntry]:[]"));
+ assert.ok(ui.includes("if(!hrLeaveTabs.some(([allowedKey])=>allowedKey===key))return;"));
+ assert.ok(ui.includes("aria-label=\"تبويبات التعيين والمباشرة والإجازات\""));
+ assert.ok(ui.includes("hrLeaveTabs.map(([key,label])=>"));
+ assert.ok(ui.includes("leaveWorkspaceActive?leaveWorkspaceTitle:"));
  assert.ok(modules.includes("returns:{label:'المباشرة بعد الإجازة'"));
  assert.ok(modules.includes("leave_dues:{label:'مستحقات الإجازة'"));
 });
