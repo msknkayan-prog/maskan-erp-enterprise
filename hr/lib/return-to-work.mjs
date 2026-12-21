@@ -21,3 +21,40 @@ export const returnToWorkRegister=(records,company='')=>{
   return {leave,returnRecord,actualReturn,completed,status:completed?'تمت المباشرة':'بانتظار تسجيل المباشرة'};
  });
 };
+
+// A completed, actually recorded return releases the administrative payroll hold.
+// An unapproved request never creates a hold and no entitlement is deleted.
+const validReturnDay=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
+const returnToday=()=>new Date(Date.now()+3*3600000).toISOString().slice(0,10);
+export const payrollReturnHoldMessage='الراتب محجوب مؤقتًا حتى تسجيل المباشرة بعد الإجازة المعتمدة';
+export function payrollReturnHoldIndex(records=[],today=returnToday()){
+ const completed=new Map();
+ for(const r of records){
+  const d=r?.data||{};
+  if(r?.module!=='returns'||r.status!=='completed'||d._deleted||d._archived||!d.leave_id||!validReturnDay(d.actual_return)||d.actual_return>today)continue;
+  const key=String(d.leave_id);
+  if(!completed.has(key))completed.set(key,[]);
+  completed.get(key).push(d);
+ }
+ const holds=new Map();
+ for(const leave of records){
+  const d=leave?.data||{};
+  if(leave?.module!=='leave'||!isReturnEligibleLeave(leave)||d._archived||!validReturnDay(d.start)||!validReturnDay(d.end)||d.end<d.start||d.end>=today)continue;
+  if(validReturnDay(d.expected_return)&&d.expected_return>d.end&&d.expected_return>today)continue;
+  if((completed.get(String(leave.id))||[]).some(r=>r.employee_id===d.employee_id&&r.actual_return>=d.start))continue;
+  // Keep the earliest unresolved leave: it gates this payroll month and later months.
+  const previous=holds.get(d.employee_id);
+  if(!previous||d.start<previous.start){
+   holds.set(d.employee_id,{leave_id:leave.id,start:d.start,end:d.end,expected_return:validReturnDay(d.expected_return)?d.expected_return:null});
+  }
+ }
+ return holds;
+}
+export const payrollReturnHoldForMonth=(hold,month)=>hold&&/^\d{4}-(0[1-9]|1[0-2])$/.test(String(month||''))&&hold.start.slice(0,7)<=month?hold:null;
+export const payrollReturnHold=(records,employeeId,month,today)=>payrollReturnHoldForMonth(payrollReturnHoldIndex(records,today).get(employeeId),month);
+// Existing paid payroll remains historical, never retroactively held.
+export function payrollRowReturnHold(row,batch,holds){
+ const d=row?.data||{};
+ if(!row||row.status==='paid'||batch?.status==='paid'||d.paid_at||d.excluded||d._deleted||d._archived)return null;
+ return payrollReturnHoldForMonth(holds.get(d.employee_id),d.month||batch?.data?.month);
+}
