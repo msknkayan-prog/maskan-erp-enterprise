@@ -58,3 +58,14 @@ test('executive finance notice aggregates only the actual newly handed-off rows 
  const one=financeHandoffNotice([a,b,c],{...scope,items:[scope.items[0]]});
  assert.match(one,/1,000\.25 ريال/);assert.doesNotMatch(one,/رياح/);
 });
+
+test('executive notice uses one verified handoff for all 198 selections and rejects missing confirmations',async()=>{
+ const {financeHandoffNotice}=await import('../lib/finance-handoff-notice.mjs');
+ const actor='director@example.invalid',month='2026-12';
+ const records=Array.from({length:198},(_,i)=>({id:'row'+i,module:'payroll',company:'مسكن الكيان',revision:8,status:'draft',data:{month,batch_id:'b',net:5000,bank_amount:3000,cash_amount:2000,individual_finance_sent_at:'2026-12-22',individual_finance_sent_by:actor,individual_finance_revision:8}}));
+ const scope={month,actor,items:records.map(r=>({id:r.id,company:r.company,batchId:'b',revision:7}))};
+ assert.match(financeHandoffNotice(records,scope),/990,000 ريال/);
+ assert.match(financeHandoffNotice(records,scope),/594,000 ريال/);
+ assert.match(financeHandoffNotice(records,scope),/396,000 ريال/);
+ assert.equal(financeHandoffNotice(records.slice(1),scope),'');
+});
