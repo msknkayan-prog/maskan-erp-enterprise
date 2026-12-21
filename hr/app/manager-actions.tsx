@@ -43,7 +43,7 @@ export function ManagerBulkSelectionPanel({ready,pending,saving,identity,onSubmi
 
 // One visible, revision-bound work queue: no salary appears twice between
 // direct review, manager review and approved handoffs.
-export function UnifiedPayrollBasket({items,stateOf,identity,managerName,saving,canApprove,onSend,onReturn,onShare}){
+export function UnifiedPayrollBasket({items,stateOf,identity,managerName,saving,canApprove,onSend,onReturn,canNotifyExecutive=false}){
  const [selection,setSelection]=useState([]);
  const [query,setQuery]=useState('');
  const [manager,setManager]=useState('');
@@ -76,9 +76,8 @@ export function UnifiedPayrollBasket({items,stateOf,identity,managerName,saving,
   {canApprove&&<div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',padding:10,border:'1px solid #dfd4b7',background:'#faf8f0',borderRadius:9,marginBottom:10}}>
    <button type="button" disabled={saving||!ready.length||allSelected} onClick={()=>setSelection(selectAllReviewedPayroll(ready))}>تحديد الكل ({ready.length})</button>
    <button type="button" disabled={saving||!selected.length} onClick={()=>setSelection([])}>إلغاء التحديد</button>
-   <button className="primary" type="button" disabled={saving||!selected.length} onClick={()=>onSend(selected.map(payrollSelectionKey))}>إرسال المحدد للمالية ({selected.length})</button>
-   <button className="primary" type="button" disabled={saving||!ready.length} onClick={()=>onSend(ready.map(payrollSelectionKey))}>إرسال الكل حسب الفلتر ({ready.length})</button>
-   {onShare&&<button type="button" disabled={saving||!ready.length} onClick={()=>onShare((selected.length?selected:ready).map(payrollSelectionKey))} style={{color:'#166b43',borderColor:'#86b69d'}}>مشاركة المسير عبر واتساب ({selected.length||ready.length})</button>}
+   <button className="primary" type="button" disabled={saving||!selected.length} onClick={()=>onSend(selected.map(payrollSelectionKey))} style={{flex:'1 1 100%',minHeight:44}}>{saving?'جارٍ الإرسال والتحقق…':(canNotifyExecutive?'إرسال المحدد للمالية وإشعار المدير التنفيذي':'إرسال المحدد للمالية')+' ('+selected.length+')'}</button>
+   {canNotifyExecutive&&<small style={{flex:'1 1 100%',color:'#617367'}}>بعد نجاح الإحالة للمالية يظهر ملخص الشركات لإرساله للمدير التنفيذي عبر واتساب.</small>}
    <small role="status" style={{marginInlineStart:'auto',fontWeight:700}}>المحدد: {selected.length} · {fmt(total(selected))} ر.س</small>
   </div>}
   <div className="table-wrap" style={{maxHeight:560,overflow:'auto',border:'1px solid #d6ddd7',borderRadius:10}}>
@@ -93,7 +92,7 @@ export function UnifiedPayrollBasket({items,stateOf,identity,managerName,saving,
      <td>{row.company}</td><td>{managerName(row)}</td>
      <td style={{textAlign:'end',fontWeight:700,fontVariantNumeric:'tabular-nums'}}>{fmt(row.data.net)}</td><td style={{textAlign:'end',fontVariantNumeric:'tabular-nums'}}>{fmt(row.data.cash_amount)}</td><td style={{textAlign:'end',fontVariantNumeric:'tabular-nums'}}>{fmt(row.data.bank_amount)}</td>
      <td><span style={{...badge,background:state==='approved'?'#e3f2e7':state==='reviewed'?'#f8edcf':'#fce4d9',color:state==='approved'?'#22623b':state==='reviewed'?'#82601a':'#a44925'}}>{state==='approved'?'معتمد · جاهز للإرسال':state==='reviewed'?'تمت المراجعة · جاهز للاعتماد':'يتطلب مراجعة'}</span></td>
-     {canApprove&&<td><div style={{display:'flex',gap:5,flexWrap:'wrap'}}><button type="button" className="primary" disabled={saving||!readyRow} onClick={()=>onSend([key])}>إرسال للمالية</button><button type="button" disabled={saving} onClick={()=>onReturn(row)}>إعادة للمراجعة</button></div></td>}
+     {canApprove&&<td><div style={{display:'flex',gap:5,flexWrap:'wrap'}}><button type="button" disabled={saving} onClick={()=>onReturn(row)}>إعادة للمراجعة</button></div></td>}
     </tr>})}{!visible.length&&<tr><td colSpan={canApprove?9:7} style={{padding:24,textAlign:'center',color:'#637269'}}>لا توجد رواتب مطابقة ضمن السلة.</td></tr>}</tbody>
    </table>
   </div>
