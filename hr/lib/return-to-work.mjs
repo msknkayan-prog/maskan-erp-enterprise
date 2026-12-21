@@ -27,6 +27,10 @@ export const returnToWorkRegister=(records,company='')=>{
 const validReturnDay=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
 const returnToday=()=>new Date(Date.now()+3*3600000).toISOString().slice(0,10);
 export const payrollReturnHoldMessage='الراتب محجوب مؤقتًا حتى تسجيل المباشرة بعد الإجازة المعتمدة';
+// Salary suspension is independent of employment and leave status.
+export const manualSalaryHold=employee=>employee?.data?.salary_hold_active===true&&!employee.data._deleted&&!employee.data._archived
+ ?{kind:'salary_stop',held_at:employee.data.salary_hold_at||null}:null;
+export const payrollHoldReason=hold=>hold?.kind==='salary_stop'?'الراتب محجوب مؤقتًا بسبب إيقاف الراتب؛ ارفع الإيقاف من سجل الموظف':payrollReturnHoldMessage;
 export function payrollReturnHoldIndex(records=[],today=returnToday()){
  const completed=new Map();
  for(const r of records){
@@ -48,9 +52,14 @@ export function payrollReturnHoldIndex(records=[],today=returnToday()){
    holds.set(d.employee_id,{leave_id:leave.id,start:d.start,end:d.end,expected_return:validReturnDay(d.expected_return)?d.expected_return:null});
   }
  }
+ // Manual holds take precedence but never erase an unresolved leave.
+ for(const employee of records)if(employee?.module==='employees'){
+  const hold=manualSalaryHold(employee);
+  if(hold)holds.set(employee.id,hold);
+ }
  return holds;
 }
-export const payrollReturnHoldForMonth=(hold,month)=>hold&&/^\d{4}-(0[1-9]|1[0-2])$/.test(String(month||''))&&hold.start.slice(0,7)<=month?hold:null;
+export const payrollReturnHoldForMonth=(hold,month)=>hold&&/^\d{4}-(0[1-9]|1[0-2])$/.test(String(month||''))&&(hold.kind==='salary_stop'||hold.start.slice(0,7)<=month)?hold:null;
 export const payrollReturnHold=(records,employeeId,month,today)=>payrollReturnHoldForMonth(payrollReturnHoldIndex(records,today).get(employeeId),month);
 // Existing paid payroll remains historical, never retroactively held.
 export function payrollRowReturnHold(row,batch,holds){
