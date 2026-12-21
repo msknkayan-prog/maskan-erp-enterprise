@@ -39,3 +39,22 @@ test('organization print uses linked full employee name without changing staff o
   assert.deepEqual(organizationGroups(rows,[worker],view[0].key),organizationGroups(rows,[worker],oldView[0].key));
  }
 });
+
+test('executive finance notice aggregates only the actual newly handed-off rows per company and transfer type',async()=>{
+ const {financeHandoffNotice}=await import('../lib/finance-handoff-notice.mjs');
+ const actor='director@example.invalid',month='2026-12';
+ const make=(id,company,bank,cash)=>({id,module:'payroll',company,revision:8,status:'draft',data:{month,batch_id:'batch-'+company,net:bank+cash,bank_amount:bank,cash_amount:cash,individual_finance_sent_at:'2026-12-21',individual_finance_sent_by:actor,individual_finance_revision:8,employee_name:'PRIVATE',iban:'SECRET'}});
+ const a=make('one','مسكن الكيان',1000.25,200),b=make('two','مسكن الكيان',50.75,30),c=make('three','رياح الاعمار',400,500),unselected=make('four','أخرى',90000,90000);
+ const scope={month,actor,items:[a,b,c].map(r=>({id:r.id,company:r.company,batchId:r.data.batch_id,revision:7}))};
+ const msg=financeHandoffNotice([a,b,c,unselected],scope);
+ assert.match(msg,/مسكن الكيان\*\n• بنكي: 1,051 ريال\n• نقدي: 230 ريال\n• الإجمالي: 1,281 ريال/);
+ assert.match(msg,/الإجمالي العام\*\n• بنكي: 1,451 ريال\n• نقدي: 730 ريال\n• الإجمالي: 2,181 ريال/);
+ assert.doesNotMatch(msg,/PRIVATE|SECRET|أخرى|90,000|طلب مراجعة|تم الصرف/);
+ for(const patch of [{individual_finance_sent_at:null},{individual_finance_revision:7},{individual_finance_sent_by:'other'},{excluded:true},{bank_amount:999},{paid_at:'date'},{individual_finance_approved_at:'date'},{cash_amount:null}]){
+  assert.equal(financeHandoffNotice([{...a,data:{...a.data,...patch}},b,c],scope),'');
+ }
+ assert.equal(financeHandoffNotice([a,b],scope),'');
+ assert.equal(financeHandoffNotice([a,b,c],{...scope,items:[scope.items[0],scope.items[0]]}),'');
+ const one=financeHandoffNotice([a,b,c],{...scope,items:[scope.items[0]]});
+ assert.match(one,/1,000\.25 ريال/);assert.doesNotMatch(one,/رياح/);
+});
