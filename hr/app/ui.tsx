@@ -24,7 +24,7 @@ import {employeeRegisterFields,employeeRegisterValue,employeeHasProject,employee
 import {projectRegisterFields as projectRegisterBaseFields,projectRegisterValue} from '../lib/project-register.mjs';
 import {requestApprovalStages,advanceFinanceStage,advanceDisbursementStage,requestStageView,requestStageTimestamp,leaveAdministrativeActions,directManagerReturnReview,canReviewReturnedRequest,returnedReviewReady,canReopenRejectedLeave} from '../lib/request-approval.mjs';
 import {approvedPaidLeaves,eligibleForPayroll,isFullyPaidLeave} from '../lib/paid-leave.mjs';
-import {availableReturnLeaves,employeeOnLeave,isReturnEligibleLeave,returnToWorkRegister} from '../lib/return-to-work.mjs';
+import {availableReturnLeaves,employeeOnLeave,isReturnEligibleLeave,returnToWorkRegister,payrollReturnHoldForMonth} from '../lib/return-to-work.mjs';
 import {sentSuspensionView} from '../lib/payroll-month-bridges.mjs';
 import {bankAfterAdvance} from '../lib/payroll-advance-schedule.mjs';
 import {calendarBatches} from '../lib/payroll-calendar.mjs';
@@ -1571,7 +1571,8 @@ const visibleCycleBatches=cycleBatches.filter(b=>payrollStage==='__all__'||b.sta
 const visibleCycleIds=new Set(visibleCycleBatches.map(b=>b.id));
 const cycleBatchIds=useMemo(()=>new Set(cycleBatches.map(r=>r.id)),[cycleBatches]);
 const scopedManagerPayroll=Boolean(user&&(user.role==='project_manager'||restrictedDirectorPayroll(user)));
-const cyclePayroll=useMemo(()=>rows.filter(r=>r.module==='payroll'&&(user?.role!=='project_manager'&&!restrictedDirectorPayroll(user)||r.assigned_for_review===true)&&cycleBatchIds.has(r.data?.batch_id)).sort((a,b)=>a.company.localeCompare(b.company,'ar')||String(a.data?.employee_name||'').localeCompare(String(b.data?.employee_name||''),'ar')),[rows,user,cycleBatchIds]);
+const cyclePayroll=useMemo(()=>rows.filter(r=>r.module==='payroll'&&!r.payroll_return_hold&&(user?.role!=='project_manager'&&!restrictedDirectorPayroll(user)||r.assigned_for_review===true)&&cycleBatchIds.has(r.data?.batch_id)).sort((a,b)=>a.company.localeCompare(b.company,'ar')||String(a.data?.employee_name||'').localeCompare(String(b.data?.employee_name||''),'ar')),[rows,user,cycleBatchIds]);
+const heldPayrollEmployees=rows.filter(r=>r.module==='employees'&&!r.data?._deleted&&!r.data?._archived&&r.in_manager_register!==false&&r.assigned_payroll_visible!==false&&(payrollCompany==='__all__'||canonicalCompany(r.data?.working_company||r.company)===payrollCompany)&&payrollReturnHoldForMonth(r.payroll_return_hold,payrollMonth)&&!cyclePayroll.some(p=>p.data?.employee_id===r.id&&(p.status==='paid'||p.data?.paid_at||cycleBatches.some(b=>b.id===p.data?.batch_id&&b.status==='paid'))));
 const payrollEligibilityByEmployee=new Map(cyclePayroll.filter(r=>typeof r.payroll_employee_eligible==='boolean').map(r=>[r.data.employee_id,r.payroll_employee_eligible]));
 const payrollEmployeeIsActive=id=>payrollEligibilityByEmployee.has(id)?payrollEligibilityByEmployee.get(id):eligibleForPayroll(employeeById.get(id),paidEmployeeIds,rows,payrollMonth);
 const cycleRowShouldShow=row=>{const batch=cycleBatches.find(b=>b.id===row.data?.batch_id);return !row.data?._deleted&&(batch?.status==='draft'||!row.data?.excluded)&&(batch?.status==='paid'||payrollEmployeeIsActive(row.data?.employee_id))};
@@ -2803,6 +2804,7 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
   <div className="payroll-kpi"><small>تم صرفه</small><strong>{payrollWholeMoney(registerTotals.paidAmount)}</strong><span>{registerTotals.paidCount} موظف</span></div>
   <div className="payroll-kpi payroll-kpi-remaining"><small>المتبقي للصرف</small><strong>{payrollWholeMoney(registerTotals.remaining)}</strong><span>لا يُسجل الصرف إلا بعد التوثيق</span></div>
  </div>
+ {heldPayrollEmployees.length>0&&<details className="payroll-modal-disclosure" style={{margin:'10px 0',padding:10,border:'1px solid #d9c6a0',borderRadius:10}}><summary><strong>رواتب محجوبة مؤقتًا بانتظار المباشرة ({heldPayrollEmployees.length})</strong></summary><small>تعود لقائمة المراجعة بعد تسجيل المباشرة المعتمدة؛ لا تُحذف مستحقات الموظف.</small><div className="table-wrap"><table><thead><tr><th>الموظف / الرقم الوظيفي</th><th>الشركة</th><th>انتهاء الإجازة</th><th>الحالة</th></tr></thead><tbody>{heldPayrollEmployees.map(e=><tr key={e.id}><td>{e.data.name||e.data.employee_name} · {e.data.code||e.code||'—'}</td><td>{companyDisplayName(e.data.working_company||e.company)}</td><td>{e.payroll_return_hold.end}</td><td>بانتظار تسجيل المباشرة</td></tr>)}</tbody></table></div></details>}
  <nav className="payroll-workspace-tabs" aria-label="أقسام الرواتب">{payrollTabs.map(tab=><button type="button" key={tab.id} aria-pressed={activePayrollPane===tab.id} onClick={()=>setPayrollWorkspacePane(tab.id)}><span>{tab.label}</span>{tab.count!==undefined&&<span className="payroll-tab-count">{tab.count}</span>}</button>)}</nav>
  {activePayrollPane==='reports'&&<section className="payroll-pane-body"><div className="payroll-pane-heading"><h3>تقارير الرواتب ومراكز التكلفة</h3></div>
  <div className="payroll-approval-flow payroll-mini-flow" aria-label="تسلسل اعتماد مسير الرواتب">{payrollStageLabels.map((stage,i)=><div key={stage} className="payroll-flow-step"><span>{stage}</span></div>)}</div>
