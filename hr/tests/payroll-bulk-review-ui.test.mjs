@@ -14,7 +14,7 @@ function loadComponent(path){
  new Function('require','module','exports',code)(createRequire(url),module,module.exports);
  return module.exports;
 }
-const {ManagerGroupReviewPanel}=loadComponent('../app/manager-actions.tsx');
+const {ManagerGroupReviewPanel,UnifiedPayrollBasket}=loadComponent('../app/manager-actions.tsx');
 const {PayrollSelectionBar,PayrollPreviewDialog}=loadComponent('../app/payroll-preview-review.tsx');
 const rows=['a','b'].map(id=>({id,revision:3,company:'A',data:{batch_id:'b',net:1000,employee_name:id,manager_projects_sent_at:'2026-12-20'}}));
 const selection=rows.map(payrollSelectionKey),none=()=>false,all=()=>true,noop=()=>{};
@@ -50,4 +50,16 @@ test('actual preview shows error recovery and prevents confirming an unfetched o
  const preview={employee_name:'موظف اختباري',employee:{basic:3000},salary:{net:1000},month:'2026-12',company:'A'};
  const ready=renderToStaticMarkup(React.createElement(PayrollPreviewDialog,{...base,preview,error:''}));
  assert.match(ready,/موظف اختباري/);assert.doesNotMatch(buttons(ready).find(b=>b.includes('تمت المراجعة · التالي')),/disabled/);
+});
+
+test('unified basket exposes a single combined send action and retains select-all and clear controls',()=>{
+ const html=renderToStaticMarkup(React.createElement(UnifiedPayrollBasket,{items:rows,stateOf:()=> 'approved',identity:r=>({name:r.id,number:r.id}),managerName:()=> 'مدير',saving:false,canApprove:true,canNotifyExecutive:true,onSend:noop,onReturn:noop}));
+ const actions=buttons(html).filter(b=>b.includes('إرسال المحدد للمالية'));
+ assert.equal(actions.length,1);
+ assert.match(actions[0],/إشعار المدير التنفيذي/);
+ assert.match(actions[0],/disabled/);
+ assert.match(html,/تحديد الكل \(2\)/);
+ assert.doesNotMatch(html,/إرسال الكل حسب الفلتر|مشاركة المسير عبر واتساب|>إرسال للمالية<\/button>/);
+ const restricted=renderToStaticMarkup(React.createElement(UnifiedPayrollBasket,{items:rows,stateOf:()=> 'approved',identity:r=>({name:r.id,number:r.id}),managerName:()=> 'مدير',saving:false,canApprove:true,canNotifyExecutive:false,onSend:noop,onReturn:noop}));
+ assert.doesNotMatch(restricted,/إشعار المدير التنفيذي/);
 });
