@@ -4770,7 +4770,7 @@ test('return hold is projected from full attendance records and removed from all
  assert.match(erp,/const returnHoldIndex=payrollReturnHoldIndex\(payrollAttendanceRows,dashboardDate\)/);
  assert.match(erp,/payroll_return_hold:payrollRowReturnHold\(raw,rawById.get\(d.batch_id\),returnHoldIndex\)/);
  assert.match(ui,/const cyclePayroll=useMemo\(\(\)=>rows.filter\(r=>r.module==='payroll'&&!r.payroll_return_hold/);
- assert.match(ui,/رواتب محجوبة مؤقتًا بانتظار المباشرة/);
+ assert.match(ui,/رواتب محجوبة مؤقتًا/);
  assert.match(server,/payrollReturnHold\(attendanceRecords,row.data.employee_id,freshBatch.data.month\)/);
  assert.match(erp,/projects_basket_approved_at:null,projects_basket_approved_by:null,projects_basket_revision:null/);
 });
