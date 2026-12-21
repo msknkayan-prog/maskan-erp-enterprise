@@ -1,4 +1,4 @@
-import {employeeOnLeave,isReturnEligibleLeave,payrollReturnHold,payrollReturnHoldForMonth} from './return-to-work.mjs';
+import {employeeOnLeave,isReturnEligibleLeave,payrollReturnHold,payrollReturnHoldForMonth,manualSalaryHold} from './return-to-work.mjs';
 
 export const isFullyPaidLeave=type=>type==='sick'||type==='annual_personal_day'||type==='umrah';
 
@@ -53,7 +53,7 @@ export function suspensionPayrollInfo(employee,records=[],month=''){
 }
 export function eligibleForPayroll(employee,paidEmployeeIds,records=[],month='') {
  const data=employee?.data;
- if(!data||data._deleted||data._archived)return false;
+ if(!data||data._deleted||data._archived||manualSalaryHold(employee))return false;
  const returnHold=Object.prototype.hasOwnProperty.call(employee,'payroll_return_hold')?payrollReturnHoldForMonth(employee.payroll_return_hold,month):payrollReturnHold(records,employee.id,month);
  if(returnHold)return false;
  const status=String(data.employment_status||data.employee_status||'').trim();
