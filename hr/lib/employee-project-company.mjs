@@ -12,8 +12,14 @@ export function employeeProjectCompanyMatches(projectCompany,sharedCompanies,reg
  * Shared-company metadata alone neither grants nor requires company access. */
 export function allocationRequiredCompanies(projects,transferredProjectIds,employees){
  const transferred=new Set(transferredProjectIds);
- const required=[...projects.filter(p=>transferred.has(p.id)).map(p=>p.company),...employees.map(e=>e.data?.working_company||e.company)];
+ const required=[...projects.filter(p=>transferred.has(p.id)).map(p=>p.company),...employees.map(e=>canonicalCompany(e.data?.working_company)||canonicalCompany(e.company))];
  return [...new Set(required.map(canonicalCompany).filter(Boolean))];
+}
+
+/** Select only a directory company already in the authorized allocation scope. */
+export function allocationEmployeeCompany(allowedCompanies,registrationCompany,workingCompany){
+ const company=canonicalCompany(workingCompany)||canonicalCompany(registrationCompany);
+ return company?allowedCompanies.find(co=>canonicalCompany(co)===company):undefined;
 }
 
 /** Existing inconsistent assignments may be preserved on unrelated employee edits,

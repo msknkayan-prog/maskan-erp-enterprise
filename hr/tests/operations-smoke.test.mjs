@@ -679,9 +679,9 @@ test('air conditioning department is selectable for employees and project manage
 test('payroll generation and manual enrollment use actual work company while preserving legal company',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const backend=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
- assert.match(backend,/all\.filter\(e=>canonicalCompany\(e\.data\.working_company\|\|e\.company\)===co&&eligibleForPayroll\(e,paidEmployeeIds,attendanceRecords,month\)/);
+ assert.match(backend,/all\.filter\(e=>\(canonicalCompany\(e\.data\.working_company\)\|\|canonicalCompany\(e\.company\)\)===co&&eligibleForPayroll\(e,paidEmployeeIds,attendanceRecords,month\)/);
  assert.match(backend,/source_company:e\.company,working_company:co/);
- assert.match(backend,/canonicalCompany\(d\.working_company\|\|original\.company\)!==batch\.company/);
+ assert.match(backend,/\(canonicalCompany\(d\.working_company\)\|\|canonicalCompany\(original\.company\)\)!==batch\.company/);
  assert.match(backend,/source_company:original\.company,working_company:batch\.company/);
  assert.match(ui,/canonicalCompany\(row\.data\?\.working_company\|\|row\.company\)===payrollManagedBatch\.company/);
  assert.match(ui,/شركة السجل\/الكفالة/);
