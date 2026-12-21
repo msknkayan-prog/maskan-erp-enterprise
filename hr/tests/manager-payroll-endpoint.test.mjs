@@ -872,11 +872,11 @@ test('project assignment synchronization notices matching the reported 3700 bank
  for(const item of items){const row=h.db.record(item.row_id);assert.equal(row.data.net,3700);assert.ok(handoff.projectsBasketApproved(row,h.db.record(item.batch_id)));assert.equal(row.data.individual_finance_sent_at,undefined);}
  assert.deepEqual(h.db.record('other-salary'),records.find(r=>r.id==='other-salary'));
 });
-test('project synchronization notices do not bypass real exceptions, stale assignment, financial mismatch or pending inputs',async()=>{
+test('project synchronization notices do not bypass real exceptions, invalid historical assignment, financial mismatch or pending inputs',async()=>{
  for(const [mutate,expected] of [
   [(row)=>row.data.review_reason+='؛ خصم غير موثق',/خصم غير موثق/],
-  [(row)=>row.data.project_id='old-project',/تخصيص مشروع الموظف/],
-  [(row,master)=>{row.data.employee_allocation_inherited=true;master.data.cost_allocations=[{project_id:master.data.project_id,percent:50},{project_id:'other-project',percent:50}]},/توزيع تكلفة الراتب/],
+  [(row)=>row.data.project_id='old-project',/راجع المشروع الأساسي للموظف/],
+  [(row,master)=>{row.data.employee_allocation_inherited=true;row.data.cost_allocations=[{project_id:master.data.project_id,percent:50}]},/100%/],
   [(row)=>{row.data.bank_amount=3600;row.data.cash_amount=100},/توزيع الصرف مختلف/],
   [(row)=>{row.data.net=3600;row.data.cash_amount=0;row.data.bank_amount=3600},/توزيع الصرف مختلف|صافي الراتب/],
   [(row)=>row.data.monthly_inputs_pending=true,/مزامنة/],
@@ -1139,13 +1139,20 @@ test('manual salary hold blocks project approval and allows another employee',as
  assert.equal(other.status,200,JSON.stringify(other));
 });
 
-test('site change: an approved or reviewed payroll cannot be staged or sent against an outdated employee project',async()=>{
+test('site change: an existing monthly payroll retains the historical project when staged and sent',async()=>{
  const {records,items}=preparedBulk(generalActor,true);
  const salary=records.find(r=>r.id==='salary');
  salary.data.project_id='other-project';salary.data.cost_project_id='other-project';
  salary.data.cost_allocations=[{project_id:'other-project',percent:100}];
  const h=harness(generalActor,records);
- const result=await expectDenied(h,'projects_stage_selected',{month,items:[items[0]]});
- assert.match(result.body.error,/تخصيص مشروع الموظف في المسير غير مطابق للسجل/);
+ const result=await h.request('projects_stage_selected',{month,items:[items[0]]});
+ assert.equal(result.status,200,JSON.stringify(result));
+ assert.equal(h.db.record('salary').data.project_id,'other-project');
+ assert.equal(h.db.record('salary').data.cost_project_id,'other-project');
+ assert.equal(h.db.record('salary').data.net,4000);
+ const staged=h.db.record('salary');
+ const send=await h.request('projects_basket_send_finance',{month,items:[{...items[0],revision:staged.revision}]});
+ assert.equal(send.status,200,JSON.stringify(send));
+ assert.equal(h.db.record('salary').data.project_id,'other-project');
  assert.equal(h.db.record('salary').data.net,4000);
 });

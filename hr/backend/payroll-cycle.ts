@@ -192,8 +192,7 @@ async function validateFinanceHandoff(row,freshBatch,attendanceRecords,shared=nu
     const paidIds=shared?.paidIds??new Set(approvedPaidLeaves(allAttendance,freshBatch.data.month).map(r=>r.data.employee_id));
     if(!eligibleForPayroll(master,paidIds,allAttendance,freshBatch.data.month)||canonicalCompany(master.data.working_company||master.company)!==canonicalCompany(freshBatch.company))throw Error('راجع حالة الموظف وشركة العمل قبل الإرسال');
     if(canonicalCompany(d.cost_company||freshBatch.company)!==canonicalCompany(freshBatch.company))throw Error('راجع شركة تحميل الراتب');
-    assertCurrentSyncProject(d,master.data,['تغير مشروع الموظف']);
-    await validatedProjectAllocation(db,d.cost_allocations,d.cost_project_id||master.data.project_id,canonicalCompany(freshBatch.company),null,master.data);
+    await validatedProjectAllocation(db,d.cost_allocations,payrollAllocationPrimary(d,master.data),canonicalCompany(freshBatch.company),null,payrollAllocationEmployee(d,master.data));
     const calculateScheduled=shared?.calculateScheduled??await scheduledDeductionContext(db);
     assertScheduledDeduction(calculateScheduled,d,freshBatch.data.month);
     const gross=Number(d.salary??(Number(d.basic||0)+Number(d.housing||0)+Number(d.transport||0)));
@@ -213,20 +212,13 @@ const projectSyncNotices=new Set(['تغير مشروع الموظف','تغير �
 const groupSyncNotices=new Set([...projectSyncNotices,'استحقاق الأجر حتى آخر يوم عمل','يلزم المراجعة','تحديث تلقائي لقسط السلفة بعد توثيق صرفها','مزامنة قسط السلفة من الكاش أولًا ثم التحويل عند عدم كفايته','تجب مراجعة توزيع الراتب','مزامنة توزيع الكاش والتحويل من سجل الموظفين','تغير الراتب أو توزيع الصرف من سجل الموظفين','يلزم إعادة المراجعة','مزامنة آلية لخصم السلف والغياب بعد المباشرة','يلزم إعادة مراجعة توزيع الراتب','اعتماد مباشرة الموظف','يلزم مراجعة حضور الشهر وتوزيع الراتب','مطابقة الراتب مع سجل الموظف','مطابقة الراتب وتوزيع الصرف مع سجل الموظف','استكمال مركز التكلفة من سجل الموظف','نقل المسير لشركة العمل حسب سجل الموظف']);
 const payrollReviewNotices=d=>[...new Set(String(d.review_reason||'').split('؛').map(x=>x.trim()).filter(Boolean))];
 const knownSyncReview=(notices,allowEmpty=false)=>notices.length?notices.every(x=>groupSyncNotices.has(x)):allowEmpty;
-function assertCurrentSyncProject(d,md,notices){
- if(!notices.some(n=>projectSyncNotices.has(n)))return;
- if(!md.project_id||d.project_id!==md.project_id)throw Error('تخصيص مشروع الموظف في المسير غير مطابق للسجل؛ حدّث المشروع قبل المراجعة');
- const parts=Array.isArray(d.cost_allocations)?d.cost_allocations:[];
- const explicitManual=Boolean(d.cost_project_override)||(!d.employee_allocation_inherited&&(parts.length>1||parts.some(p=>String(p.project_id||'')!==String(d.cost_project_id||d.project_id)||cents(p.percent)!==10000)));
- // Keep authorized manual allocations; the existing financial validation still checks
- // their manager, company, percentages and existence. Inherited allocations must match.
- if(!explicitManual){
-  const expected=Array.isArray(md.cost_allocations)&&md.cost_allocations.length?md.cost_allocations:[{project_id:md.project_id,percent:100}];
-  const actual=parts.length?parts:[{project_id:d.cost_project_id||d.project_id,percent:100}];
-  const key=ps=>ps.map(p=>[String(p.project_id||''),cents(p.percent)]).sort((a,b)=>a[0].localeCompare(b[0]));
-  if(String(d.cost_project_id||d.project_id)!==String(md.project_id)||JSON.stringify(key(expected))!==JSON.stringify(key(actual)))throw Error('توزيع تكلفة الراتب لا يطابق تخصيص الموظف الحالي؛ راجع مركز التكلفة والنسب قبل الاعتماد');
- }
+function payrollAllocationEmployee(d,master){
+ const recorded=String(d.project_id||'');
+ // Use the recorded assignment for this month's financial validation. Access to
+ // the row still uses the employee's current manager and existing role checks.
+ return recorded?{...master,project_id:recorded,delegated_manager_email:d.payroll_assignment_manager_email??(recorded===master.project_id?master.delegated_manager_email:'')}:master;
 }
+function payrollAllocationPrimary(d,master){return d.cost_project_id||d.project_id||master.project_id;}
 function groupReviewedSnapshot(row,batch,master,actor,now){
  const d=row.data;
  if(!master||master.data._deleted||master.data._archived)throw Error('سجل الموظف غير موجود');
@@ -241,7 +233,6 @@ function groupReviewedSnapshot(row,batch,master,actor,now){
   const unknown=notices.filter(x=>!groupSyncNotices.has(x)).join('؛ ');
   throw Error('استثناء يحتاج مراجعة فردية: '+(unknown||'سبب المراجعة غير محدد')+' — افتح تعديل البيانات أو أعد الراتب للمدير لتصحيحه، ثم أعد المعاينة');
  }
- if(syncOnly)assertCurrentSyncProject(d,md,notices);
  if(!['net','cash_amount','bank_amount'].every(k=>d[k]!=null&&Number.isFinite(Number(d[k]))&&Number(d[k])>=0))throw Error('بيانات الصرف غير مكتملة');
  const split=payrollPaymentDefaults(md,d.net,d.advance_deduction);
  if(Number(d.suspension_unpaid_days||0)>0){split.bank_amount=Math.min(split.bank_amount,Number(d.net||0));split.cash_amount=rounded(Math.max(0,Number(d.net||0)-split.bank_amount));}
@@ -272,7 +263,7 @@ function safePayrollPreview(row,batch,master,directory){
  const d=row.data,m=master.data,projectName=id=>{const p=directory.find(x=>x.module==='projects'&&x.id===id);return p?.data?.name||'غير محدد'};
  const fields=['basic','housing','transport','salary','overtime_hours','overtime','bonus','extra_allowance','absence_days','absence_deduction','advance_deduction','unscheduled_advance_deduction','scheduled_deduction','deductions','net','cash_amount','bank_amount','suspension_days','suspension_unpaid_days','monthly_inputs_pending','review_reason','exception_note'];
  const masterFields=['name','code','employee_number','job','employment_status','basic','housing','transport','salary','bank_amount','payment_method','working_company'];
- return {employee:Object.fromEntries(masterFields.map(k=>[k,m[k]??null])),employee_name:m.name||d.employee_name||'',employee_number:m.code||m.employee_number||d.employee_number||'',company:batch.company,source_company:master.company,month:batch.data.month,project:projectName(m.project_id),payroll_project:projectName(d.project_id),payroll_project_stale:String(d.project_id||'')!==String(m.project_id||''),cost_company:d.cost_company||batch.company,allocations:(Array.isArray(d.cost_allocations)?d.cost_allocations:[]).map(a=>({project:projectName(a.project_id),percent:a.percent})),cost_project:projectName(d.cost_project_id||d.project_id),manager_name:d.manager_name||m.manager||m.direct_manager||'',salary:Object.fromEntries(fields.map(k=>[k,d[k]??null])),revision:row.revision,batch_revision:batch.revision,employee_revision:master.revision};
+ return {employee:Object.fromEntries(masterFields.map(k=>[k,m[k]??null])),employee_name:m.name||d.employee_name||'',employee_number:m.code||m.employee_number||d.employee_number||'',company:batch.company,source_company:master.company,month:batch.data.month,project:projectName(m.project_id),payroll_project:d.project_name||projectName(d.project_id),payroll_project_stale:String(d.project_id||'')!==String(m.project_id||''),cost_company:d.cost_company||batch.company,allocations:(Array.isArray(d.cost_allocations)?d.cost_allocations:[]).map(a=>({project:projectName(a.project_id),percent:a.percent})),cost_project:d.cost_project_name||projectName(d.cost_project_id||d.project_id),manager_name:d.manager_name||m.manager||m.direct_manager||'',salary:Object.fromEntries(fields.map(k=>[k,d[k]??null])),revision:row.revision,batch_revision:batch.revision,employee_revision:master.revision};
 }
 export async function POST(req){
  try{
@@ -568,7 +559,7 @@ export async function POST(req){
       if(!row.data.split_confirmed||!Number.isFinite(Number(row.data.net))||cents(row.data.cash_amount)+cents(row.data.bank_amount)!==cents(row.data.net)||row.data.needs_review&&!row.data.exception_note)throw Error('مراجعة الأجور غير مكتملة: '+b.company);
       const master=bulkEmployees.get(d.employee_id);
       if(!master)throw Error('سجل الموظف غير موجود');
-      await validatedProjectAllocation(db,d.cost_allocations,d.cost_project_id||master.project_id,canonicalCompany(b.company),bulkProjects,master);
+      await validatedProjectAllocation(db,d.cost_allocations,payrollAllocationPrimary(d,master),canonicalCompany(b.company),bulkProjects,payrollAllocationEmployee(d,master));
      }
      stmts.push(db.prepare("UPDATE records SET status='projects_review',revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll_batches' AND revision=? AND status='draft'").bind(now,mutation,id,b.revision));
      stmts.push(db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND module='payroll_batches' AND mutation=? AND status='projects_review')").bind(crypto.randomUUID(),u.email,id,'payroll_batch_bulk_submit',now,JSON.stringify({company:b.company,month:b.data.month}),id,mutation));
@@ -637,7 +628,7 @@ export async function POST(req){
     if(!master||!eligibleForPayroll(master,new Set(approvedPaidLeaves(history,month).map(r=>r.data.employee_id)),history,month)||
        canonicalCompany(master.data.working_company||master.company)!==company||canonicalCompany(d.cost_company||source.company)!==company)
      throw Error('راجع حالة الموظف وشركة تحميل الراتب');
-    await validatedProjectAllocation(db,d.cost_allocations,d.cost_project_id||master.data.project_id,company,null,master.data);
+    await validatedProjectAllocation(db,d.cost_allocations,payrollAllocationPrimary(d,master.data),company,null,payrollAllocationEmployee(d,master.data));
     assertScheduledDeduction(await scheduledDeductionContext(db),d,month);
     const loans=await paidLoanContext();
     const cap=Math.max(0,cents(d.salary)+cents(d.bonus)+cents(d.extra_allowance)+cents(d.overtime)-cents(d.absence_deduction)-cents(d.deductions));
@@ -738,13 +729,12 @@ export async function POST(req){
     const notices=payrollReviewNotices(d);
     const syncOnly=knownSyncReview(notices,singleSubmittedReview);
     if(d.needs_review&&!d.exception_note&&!syncOnly)reasons.push('استثناء يحتاج مراجعة فردية: '+(notices.filter(x=>!groupSyncNotices.has(x)).join('؛ ')||'سبب المراجعة غير محدد'));
-    if(m&&syncOnly)try{assertCurrentSyncProject(d,m.data,notices)}catch(error){reasons.push(error.message);}
     const gross=cents(d.salary),net=cents(d.net),addition=cents(d.bonus)+cents(d.extra_allowance)+cents(d.overtime),deduction=cents(d.absence_deduction)+cents(d.advance_deduction)+cents(d.deductions)+cents(d.scheduled_deduction);
     if(!['salary','net','bank_amount','cash_amount'].every(k=>Number.isFinite(Number(d[k]))&&Number(d[k])>=0)||gross!==cents(d.basic)+cents(d.housing)+cents(d.transport)||net!==gross+addition-deduction||net!==cents(d.bank_amount)+cents(d.cash_amount))reasons.push('عدم تطابق الحساب');
     if(m){const split=payrollPaymentDefaults(m.data,d.net,d.advance_deduction);if(Number(d.suspension_unpaid_days||0)>0){split.bank_amount=Math.min(split.bank_amount,Number(d.net||0));split.cash_amount=rounded(Math.max(0,Number(d.net||0)-split.bank_amount));}if(cents(split.bank_amount)!==cents(d.bank_amount)||cents(split.cash_amount)!==cents(d.cash_amount))reasons.push('توزيع الصرف مختلف عن السجل');}
-    const primary=String(d.cost_project_id||m?.data.project_id||'');
+    const primary=String(d.cost_project_id||d.project_id||m?.data.project_id||'');
     const parts=d.cost_allocations?.length?d.cost_allocations:[{project_id:primary,percent:100}];
-    if(m)try{await validatedProjectAllocation(db,parts,primary,company,projects,m.data)}catch(error){reasons.push(error.message)}
+    if(m)try{await validatedProjectAllocation(db,parts,primary,company,projects,payrollAllocationEmployee(d,m.data))}catch(error){reasons.push(error.message)}
     if(!validProject(primary)||!Array.isArray(parts)||new Set(parts.map(a=>a.project_id)).size!==parts.length||parts.some(a=>!validProject(a.project_id)||!Number.isFinite(Number(a.percent))||Number(a.percent)<=0)||parts.reduce((n,a)=>n+cents(a.percent),0)!==10000)reasons.push('مركز التكلفة أو توزيع المشاريع غير صالح');
     if(canonicalCompany(d.cost_company||batch.company)!==company)reasons.push('شركة تحميل التكلفة مختلفة');
     let expected=[];try{expected=autoAdvanceAllocations(loans,d.employee_id,batch.data.month,Math.max(0,gross+addition-cents(d.absence_deduction)-cents(d.deductions)),d.unscheduled_advance_deduction);}catch(error){reasons.push(error.message);}
@@ -773,8 +763,8 @@ export async function POST(req){
     if(await managerSalaryEditLocked(u,row))return err('المسير يشمل راتبًا أرسله المدير؛ المزامنة من صلاحية الإدارة المخولة',403);
     const d=row.data;
     const employeeProject=employeeProjectById.get(String(d.employee_id));
-    const employeeProjectId=employeeProject!==undefined?employeeProject:String(d.project_id||'');
-    const costProjectId=d.cost_project_override?String(d.cost_project_id||employeeProjectId):employeeProjectId;
+    const employeeProjectId=String(d.project_id||employeeProject||'');
+    const costProjectId=String(d.cost_project_id||employeeProjectId);
     const wage=rounded(Number(d.basic||0)+Number(d.housing||0)+Number(d.transport||0));
     const attendance=payrollAttendanceForSalary(attendanceRecords,d.employee_id,batch.data.month,wage);
     const oldReturnDays=Number.isFinite(Number(d.return_absence_days))?Number(d.return_absence_days):d.return_to_work_at?Number(d.absence_days||0):0;
@@ -890,7 +880,7 @@ export async function POST(req){
  const limitedBank=bankAfterAdvance(suspensionBank(payment.bank_amount,beforeScheduled,attendance),beforeScheduled,advanceAllocations.reduce((sum,a)=>sum+Number(a.amount),0));payment.bank_amount=limitedBank;payment.cash_amount=rounded(Math.max(0,beforeScheduled-limitedBank));payment.method=limitedBank===0&&beforeScheduled>0?'cash':limitedBank<beforeScheduled?'mixed':'bank';
    const approved=calculateScheduled(employeeId,batch.data.month,beforeScheduled,payment.bank_amount);
    const rowId=crypto.randomUUID();
-   const data={batch_id:batch.id,employee_id:employeeId,source_company:original.company,working_company:batch.company,month:batch.data.month,employee_name:d.name||d.employee_name||'',employee_number:d.code||d.employee_number||original.code||'',employment_status:status,project_id:d.project_id||'',cost_company:batch.company,cost_project_id:d.project_id||'',...(d.cost_allocations?.length?{cost_allocations:d.cost_allocations,employee_allocation_inherited:true}:{}),manager_reviewed:false,manager_notes:'',
+   const data={batch_id:batch.id,employee_id:employeeId,source_company:original.company,working_company:batch.company,month:batch.data.month,employee_name:d.name||d.employee_name||'',employee_number:d.code||d.employee_number||original.code||'',employment_status:status,project_id:d.project_id||'',project_name:d.project_name||'',project_number:d.project_number||'',payroll_assignment_manager_email:d.delegated_manager_email||'',cost_project_name:d.project_name||'',cost_company:batch.company,cost_project_id:d.project_id||'',...(d.cost_allocations?.length?{cost_allocations:d.cost_allocations,employee_allocation_inherited:true}:{}),manager_reviewed:false,manager_notes:'',
     basic,housing,transport,salary,bonus:0,extra_allowance:0,overtime_hours:0,overtime:0,absence_days:attendance.absence_days,absence_deduction:attendance.absence_deduction,...suspensionFields(attendance),return_absence_days:attendance.absence_days,return_payable_days:attendance.payable_days,return_to_work_at:attendance.return_to_work_at,return_parts:attendance.return_parts,advance_deduction:advanceAllocations.reduce((sum,a)=>sum+cents(a.amount),0)/100,advance_allocations:advanceAllocations,deductions:0,
     ...approved,net:rounded(beforeScheduled-approved.scheduled_deduction),...payment,cash_amount:rounded(Math.max(0,beforeScheduled-payment.bank_amount-approved.scheduled_deduction)),split_confirmed:false,excluded:false,
     exception_note:'',needs_review:mismatch,review_reason:mismatch?'اختلاف إجمالي الراتب عن مكوناته':'',
@@ -963,7 +953,7 @@ export async function POST(req){
    const linkedEmployee=await db.prepare("SELECT company,data FROM records WHERE id=? AND module='employees'").bind(old.employee_id).first();
    const employeeMaster=linkedEmployee?JSON.parse(linkedEmployee.data||'{}'):null;
    if(!employeeMaster||canonicalCompany(employeeMaster.working_company||linkedEmployee.company)!==cost_company)throw Error('راجع شركة العمل الحالية في سجل الموظف قبل مراجعة المسير');
-   const assignedProjectId=String(employeeMaster.project_id||'').trim();
+   const assignedProjectId=String(old.project_id||employeeMaster.project_id||'').trim();
    const cost_project_id=String(input.cost_project_id||old.cost_project_id||assignedProjectId).trim();
    if(cost_project_id!==String(old.cost_project_id||assignedProjectId)&&(!prepAllowed||managerEditing||costRestricted))return err('تغيير مركز التكلفة من صلاحيات إعداد المسير فقط',403);
    if(!cost_project_id)throw Error('حدد مركز تكلفة المشروع الذي سيتحمل الراتب');
@@ -972,7 +962,7 @@ export async function POST(req){
    const costProjectData=JSON.parse(costProject.data||'{}');
    if(costProjectData._deleted||costProjectData._archived||canonicalCompany(costProject.company)!==cost_company&&!(Array.isArray(costProjectData._shared_companies)&&costProjectData._shared_companies.some(c=>canonicalCompany(c)===cost_company)))throw Error('المشروع لا يتبع شركة العمل؛ اختر مشروعاً صحيحاً في سجل الموظف');
    if(managerEditing&&cost_project_id!==String(old.cost_project_id||old.project_id||''))return err('تغيير مركز تكلفة المشروع من صلاحية إعداد المسير؛ يمكن لمدير المشروع مراجعة تكليف موظفيه فقط',403);
-   const cost_allocations=await validatedProjectAllocation(db,input.cost_allocations??old.cost_allocations,cost_project_id,cost_company,null,employeeMaster);
+   const cost_allocations=await validatedProjectAllocation(db,input.cost_allocations??old.cost_allocations,cost_project_id,cost_company,null,payrollAllocationEmployee(old,employeeMaster));
    const priorParts=old.cost_allocations?.length?old.cost_allocations:[{project_id:old.cost_project_id||assignedProjectId,percent:100}];
    const allocationEdited=!managerEditing&&JSON.stringify(cost_allocations)!==JSON.stringify(priorParts);
    if(allocationEdited&&(!prepAllowed||managerEditing||!permission(u,'cost_changes','edit')))return err('تغيير نسب التكلفة يتطلب صلاحية إعداد المسير وتعديل التكاليف',403);
@@ -1015,7 +1005,7 @@ export async function POST(req){
    const requiresException=['salary','basic','housing','transport'].some(k=>!Number.isFinite(Number(employeeMaster[k]))||cents(employeeMaster[k])!==cents(({salary,basic,housing,transport})[k]));
    if(managerEditing&&requiresException)throw Error('الأجر الأساسي لا يطابق سجل الموظف؛ يلزم تصحيحه من مخول إعداد المسير قبل حفظ المدخلات الشهرية');
    if(requiresException&&!exception_note)throw Error('اختلاف الأجر عن سجل الموظف يتطلب مبرراً');
-   const data={...old,employee_allocation_inherited:old.employee_allocation_inherited&&!allocationEdited,cost_company,cost_project_id,cost_allocations,cost_project_override:cost_project_id!==assignedProjectId,basic,housing,transport,...(managerEditing?{}:{project_id:assignedProjectId,project_name:employeeMaster.project_name||'',project_number:employeeMaster.project_number||''}),salary,bonus,extra_allowance,overtime_hours,absence_days,...(automatic.suspension_days||Number(old.suspension_days||0)?{...suspensionFields(automatic),return_absence_days:automatic.absence_days,return_parts:automatic.return_parts,return_payable_days:payrollMonthDays(batch.data.month)-absence_days}:{}),overtime,absence_deduction,advance_deduction,unscheduled_advance_deduction,advance_allocations,deductions,...approved,net,cash_amount,bank_amount,split_confirmed:true,monthly_inputs_pending:false,needs_review:requiresException,exception_note,notes:String(input.notes||'').slice(0,2000),method:cash_amount&&bank_amount?'mixed':cash_amount?'cash':'bank',reviewed_by:u.email,reviewed_at:now,manager_reviewed:managerEditing?true:false,manager_notes:managerEditing?String(input.manager_notes||'').trim().slice(0,2000):old.manager_notes||'',manager_reviewed_by:managerEditing?u.email:null,manager_reviewed_at:managerEditing?now:null};
+   const data={...old,employee_allocation_inherited:old.employee_allocation_inherited&&!allocationEdited,cost_company,cost_project_id,cost_allocations,cost_project_override:cost_project_id!==assignedProjectId,basic,housing,transport,...(!old.project_id&&!managerEditing?{project_id:assignedProjectId,project_name:employeeMaster.project_name||'',project_number:employeeMaster.project_number||''}:{}),salary,bonus,extra_allowance,overtime_hours,absence_days,...(automatic.suspension_days||Number(old.suspension_days||0)?{...suspensionFields(automatic),return_absence_days:automatic.absence_days,return_parts:automatic.return_parts,return_payable_days:payrollMonthDays(batch.data.month)-absence_days}:{}),overtime,absence_deduction,advance_deduction,unscheduled_advance_deduction,advance_allocations,deductions,...approved,net,cash_amount,bank_amount,split_confirmed:true,monthly_inputs_pending:false,needs_review:requiresException,exception_note,notes:String(input.notes||'').slice(0,2000),method:cash_amount&&bank_amount?'mixed':cash_amount?'cash':'bank',reviewed_by:u.email,reviewed_at:now,manager_reviewed:managerEditing?true:false,manager_notes:managerEditing?String(input.manager_notes||'').trim().slice(0,2000):old.manager_notes||'',manager_reviewed_by:managerEditing?u.email:null,manager_reviewed_at:managerEditing?now:null};
    if(managerEditing){
     for(const key of ['cost_company','cost_project_id','cost_allocations','cost_project_override','employee_allocation_inherited','notes','manager_notes','exception_note']){if(Object.prototype.hasOwnProperty.call(old,key))data[key]=old[key];else delete data[key];}
     Object.assign(data,{split_confirmed:false,reviewed_by:null,reviewed_at:null,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,monthly_inputs_pending:false,monthly_inputs_updated_at:now,monthly_inputs_updated_by:u.email,needs_review:true});
@@ -1059,8 +1049,8 @@ export async function POST(req){
     for(const e of included){
      const master=masters.get(e.data.employee_id);
      if(!master)throw Error('سجل الموظف غير موجود');
-     const chargedProjectId=e.data.cost_project_id||master.project_id,chargedCompany=canonicalCompany(batch.company);
-     await validatedProjectAllocation(db,e.data.cost_allocations,chargedProjectId,chargedCompany,approvalProjects,master);
+     const chargedProjectId=payrollAllocationPrimary(e.data,master),chargedCompany=canonicalCompany(batch.company);
+     await validatedProjectAllocation(db,e.data.cost_allocations,chargedProjectId,chargedCompany,approvalProjects,payrollAllocationEmployee(e.data,master));
     }
     const activeIds=new Set(employeeRows.filter(r=>eligibleForPayroll(r,paidEmployeeIds,attendanceRecords,batch.data.month)).map(r=>r.id));
     const invalid=employeeIds.find(id=>!activeIds.has(id));
@@ -1167,7 +1157,7 @@ function initialPayrollRow(e,id,co,month,attendanceRecords,advanceContext,calcul
  const payment=payrollPaymentDefaults(d,salary);
  const limitedBank=bankAfterAdvance(suspensionBank(payment.bank_amount,beforeScheduled,attendance),beforeScheduled,advanceAllocations.reduce((sum,a)=>sum+Number(a.amount),0));payment.bank_amount=limitedBank;payment.cash_amount=rounded(Math.max(0,beforeScheduled-limitedBank));payment.method=limitedBank===0&&beforeScheduled>0?'cash':limitedBank<beforeScheduled?'mixed':'bank';
  const approved=calculateScheduled(e.id,month,beforeScheduled,payment.bank_amount);
- const row={batch_id:id,employee_id:e.id,source_company:e.company,working_company:co,month,employee_name:d.name||d.employee_name||'',employee_number:d.code||d.employee_number||e.code||'',employment_status:status,project_id:d.project_id||'',cost_company:co,cost_project_id:d.project_id||'',...(d.cost_allocations?.length?{cost_allocations:d.cost_allocations,employee_allocation_inherited:true}:{}),manager_reviewed:false,manager_notes:'',
+ const row={batch_id:id,employee_id:e.id,source_company:e.company,working_company:co,month,employee_name:d.name||d.employee_name||'',employee_number:d.code||d.employee_number||e.code||'',employment_status:status,project_id:d.project_id||'',project_name:d.project_name||'',project_number:d.project_number||'',payroll_assignment_manager_email:d.delegated_manager_email||'',cost_project_name:d.project_name||'',cost_company:co,cost_project_id:d.project_id||'',...(d.cost_allocations?.length?{cost_allocations:d.cost_allocations,employee_allocation_inherited:true}:{}),manager_reviewed:false,manager_notes:'',
    basic,housing,transport,salary,bonus:0,extra_allowance:0,overtime_hours:0,overtime:0,
    absence_days:attendance.absence_days,absence_deduction:attendance.absence_deduction,...suspensionFields(attendance),return_absence_days:attendance.absence_days,return_payable_days:attendance.payable_days,return_to_work_at:attendance.return_to_work_at,return_parts:attendance.return_parts,advance_deduction:advanceAllocations.reduce((sum,a)=>sum+cents(a.amount),0)/100,advance_allocations:advanceAllocations,deductions:0,
    ...approved,net:rounded(beforeScheduled-approved.scheduled_deduction),...payment,cash_amount:rounded(Math.max(0,beforeScheduled-payment.bank_amount-approved.scheduled_deduction)),split_confirmed:false,

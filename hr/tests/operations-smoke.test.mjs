@@ -1864,10 +1864,12 @@ test('GM approves advance directly, records employee ledger and issues printable
  assert.match(ui,/function advanceReceipt/);
  assert.match(ui,/سند تسليم عهدة \/ سلفة موظف/);
 });
-test('payroll cost center follows employee project on synchronizing existing payroll',()=>{
+test('payroll sync retains each existing monthly project and fills missing links only',()=>{
  const api=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.match(api,/employeeProjectById=new Map/);
+ assert.ok(api.includes("const employeeProjectId=String(d.project_id||employeeProject||'');"));
+ assert.ok(api.includes("const costProjectId=String(d.cost_project_id||employeeProjectId);"));
  assert.match(api,/cost_project_id:costProjectId,project_id:employeeProjectId/);
  assert.match(ui,/const cycleCostProjectName=\(id,fallback=''/);
  assert.match(ui,/row.data.cost_project_id\|\|row.data.project_id/);
@@ -4773,4 +4775,19 @@ test('return hold is projected from full attendance records and removed from all
  assert.match(ui,/رواتب محجوبة مؤقتًا/);
  assert.match(server,/payrollReturnHold\(attendanceRecords,row.data.employee_id,freshBatch.data.month\)/);
  assert.match(erp,/projects_basket_approved_at:null,projects_basket_approved_by:null,projects_basket_revision:null/);
+});
+
+test('GM can amend approved leave, as a separate audited action, with a protected paid ledger',()=>{
+ const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const handler=erp.slice(erp.indexOf("if(body.action==='amend_approved_leave')"),erp.indexOf("if(body.action==='amend_suspension')"));
+ assert.ok(handler.includes("u.role!=='admin'"));
+ assert.ok(handler.includes("status='approved' AND revision=?"));
+ assert.ok(handler.includes("approved_leave_amended"));
+ assert.ok(handler.includes("if(paidDues)throw Error"));
+ assert.ok(handler.includes("fresh.id);"));
+ assert.ok(handler.includes("UPDATE records SET status='draft'"));
+ assert.ok(handler.includes("leave_dues_recalculated_after_amendment"));
+ assert.ok(ui.includes('تعديل الإجازة المعتمدة'));
+ assert.ok(ui.includes("action:'amend_approved_leave'"));
 });
