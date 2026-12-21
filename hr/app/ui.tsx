@@ -664,7 +664,8 @@ const lastCalendarSync=useRef(0),lastMemberSync=useRef(0);
 const memberDirectoryRequest=useMemo(()=>createInFlightRequestGroup(),[]);
 const readDirectory=(actor,resource)=>memberDirectoryRequest(JSON.stringify([actor?.email,actor?.role,actor?.companies,actor?.projects,actor?.permissions,resource]),async()=>{
  const response=await fetch('/api/erp?module='+resource,{cache:'no-store'});const data=await response.json();
- if(!response.ok||!Array.isArray(data.rows))throw Error(data.error||'تعذر قراءة قائمة المستخدمين');
+ if(!response.ok)throw Error(data.error||'تعذر قراءة صلاحيات المستخدمين');
+ if(!Array.isArray(data.rows))throw Error('تعذر قراءة قائمة المستخدمين');
  return data.rows;
 });
 assignmentModalOpen.current=Boolean(memberEdit);
