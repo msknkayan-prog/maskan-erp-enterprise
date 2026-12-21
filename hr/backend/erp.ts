@@ -315,9 +315,9 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
    const employeeName=[current,historical].find(v=>typeof v==='string'&&v.trim());
    if(employeeName)r={...r,data:{...r.data,employee_name:employeeName}};
   }
+  if(r.module==='employees'&&raw?.module==='employees'&&!d._deleted&&!d._archived&&r.in_manager_register!==false)r={...r,payroll_return_hold:returnHoldIndex.get(raw.id)||null};
   // Only return salary amounts for individually assigned employees with an existing financial view grant.
   if(r.module==='employees'&&raw?.module==='employees'&&!d._deleted&&!d._archived&&r.in_manager_register!==false){
-   r={...r,payroll_return_hold:returnHoldIndex.get(raw.id)||null};
    const isManager=['project_manager','projects_director'].includes(u.role);
    const assigned=managerRegisterIncludes(u,raw,employeeManagerAssignment(raw,all));
    const assignedHr=assignedPayrollOnly&&r.assigned_payroll_visible===true&&permittedRead(u,'payroll');
