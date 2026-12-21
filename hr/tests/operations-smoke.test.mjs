@@ -1761,10 +1761,10 @@ test('return-to-work approval updates employee and open payroll atomically witho
  assert.match(erp,/isReturnEligibleLeave\(\{\.\.\.linked,data:leave\}\)/);
  assert.match(erp,/employment_status:employeeData\.employment_status==='terminated'/);
  assert.match(erp,/module='payroll_batches' AND company=\?/);
- assert.match(erp,/monthlyBatch&&\['draft','manager_review'\]\.includes\(monthlyBatch.status\)&&current/);
+ assert.match(erp,/monthlyBatch&&\['draft','manager_review','projects_review'\]\.includes\(monthlyBatch.status\)&&current&&current.status!=='paid'/);
  assert.match(erp,/return_to_work_at:data\.actual_return/);
  assert.match(erp,/split_confirmed:false,manager_reviewed:false/);
- assert.match(erp,/monthlyBatch\.status==='draft'&&!matched\.some/);
+ assert.match(erp,/monthlyBatch\.status==='draft'&&!payrollReturnHold\(afterReturnHistory,data.employee_id,month\)&&!matched\.some/);
  assert.match(erp,/added_reason:'approved_return_to_work'/);
  assert.match(erp,/advance_allocations:allocations/);
  assert.match(erp,/return_payroll_sync:mod==='returns'\?returnPayrollSync/);
@@ -4760,4 +4760,17 @@ test('Othman aliases collapse to the linked employee name without granting login
  const options=employeeDirectManagerOptions(rows,[],'مسكن الكيان').filter(o=>o.name.includes('عثمان محمد'));
  assert.equal(options.length,1);assert.equal(options[0].name,name);assert.equal(options[0].email,'');assert.equal(options[0].hasLogin,false);
  rows[0].data.name=name+' الجديد';assert.equal(employeeDirectManagerOptions(rows,[],'مسكن الكيان').find(o=>o.key==='roster:othman').name,rows[0].data.name);
+});
+
+
+test('return hold is projected from full attendance records and removed from all active payroll views, not paid history',()=>{
+ const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const server=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
+ assert.match(erp,/const returnHoldIndex=payrollReturnHoldIndex\(payrollAttendanceRows,dashboardDate\)/);
+ assert.match(erp,/payroll_return_hold:payrollRowReturnHold\(raw,rawById.get\(d.batch_id\),returnHoldIndex\)/);
+ assert.match(ui,/const cyclePayroll=useMemo\(\(\)=>rows.filter\(r=>r.module==='payroll'&&!r.payroll_return_hold/);
+ assert.match(ui,/رواتب محجوبة مؤقتًا بانتظار المباشرة/);
+ assert.match(server,/payrollReturnHold\(attendanceRecords,row.data.employee_id,freshBatch.data.month\)/);
+ assert.match(erp,/projects_basket_approved_at:null,projects_basket_approved_by:null,projects_basket_revision:null/);
 });
