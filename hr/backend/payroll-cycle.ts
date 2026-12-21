@@ -266,6 +266,57 @@ function safePayrollPreview(row,batch,master,directory){
  const masterFields=['name','code','employee_number','job','employment_status','basic','housing','transport','salary','bank_amount','payment_method','working_company'];
  return {employee:Object.fromEntries(masterFields.map(k=>[k,m[k]??null])),employee_name:m.name||d.employee_name||'',employee_number:m.code||m.employee_number||d.employee_number||'',company:batch.company,source_company:master.company,month:batch.data.month,project:projectName(m.project_id),payroll_project:d.project_name||projectName(d.project_id),payroll_project_stale:String(d.project_id||'')!==String(m.project_id||''),cost_company:d.cost_company||batch.company,allocations:(Array.isArray(d.cost_allocations)?d.cost_allocations:[]).map(a=>({project:projectName(a.project_id),percent:a.percent})),cost_project:d.cost_project_name||projectName(d.cost_project_id||d.project_id),manager_name:d.manager_name||m.manager||m.direct_manager||'',salary:Object.fromEntries(fields.map(k=>[k,d[k]??null])),revision:row.revision,batch_revision:batch.revision,employee_revision:master.revision};
 }
+// Missing enrollments are determined from the whole payroll period, not the currently visible queue.
+function missingPayrollEnrollmentCandidates(staff,batches,periodRows,month,currentMonth,requestedCompanies,mayCreateBatch){
+ const paid=new Set(approvedPaidLeaves(staff,month).map(r=>r.data.employee_id));
+ const holds=payrollReturnHoldIndex(staff);
+ const byEmployee=new Map();
+ for(const row of periodRows){
+  if(row.data.month!==month)continue;
+  const id=row.data.employee_id;
+  if(!byEmployee.has(id))byEmployee.set(id,[]);
+  byEmployee.get(id).push(row);
+ }
+ const activeBatches=batches.filter(b=>!b.data._deleted&&!b.data._archived);
+ const result=[];
+ for(const employee of staff){
+  if(employee.module!=='employees'||employee.data._deleted||employee.data._archived)continue;
+  const d=employee.data,company=canonicalCompany(d.working_company||employee.company);
+  if(!requestedCompanies.includes(company))continue;
+  if(d.hire_date&&String(d.hire_date).slice(0,7)>month)continue;
+  const history=byEmployee.get(employee.id)||[];
+  // An explicit same-company exclusion requires the separate restore workflow.
+  // A paid or non-excluded record at another company also prevents duplicate pay.
+  if(history.some(r=>r.company===company||!r.data.excluded||r.status==='paid'||r.data.paid_at||individualFinanceReserved(r)))continue;
+  const status=String(d.employment_status||d.employee_status||'').trim();
+  const hold=payrollReturnHoldForMonth(holds.get(employee.id),month);
+  const eligible=eligibleForPayroll({...employee,payroll_return_hold:hold},paid,staff,month);
+  const active=['active','نشط','على رأس العمل','علي راس العمل'].includes(status);
+  if(!eligible&&!active&&!d.manager_profile_pending_finance&&!hold)continue;
+  const companyBatches=activeBatches.filter(b=>b.company===company&&b.data.month===month);
+  const batch=companyBatches.length===1?companyBatches[0]:null;
+  let reason='';
+  const salary=Number(d.salary??d.total_monthly_salary??(Number(d.basic||0)+Number(d.housing||0)+Number(d.transport||0)));
+  const components=[d.basic??d.basic_salary??0,d.housing??d.housing_allowance??0,d.transport??d.transport_allowance??0].map(Number);
+  if(hold)reason=payrollHoldReason(hold);
+  else if(d.manager_profile_pending_finance===true)reason='بانتظار استكمال البيانات المالية';
+  else if(!eligible)reason='الحالة الوظيفية غير مؤهلة للمسير';
+  else if(!Number.isFinite(salary)||salary<=0||salary>10000000||components.some(n=>!Number.isFinite(n)||n<0||n>10000000))reason='يرجى استكمال ومراجعة الراتب في سجل الموظف';
+  else if(companyBatches.length>1)reason='توجد مسيرات متكررة للشركة؛ يلزم مراجعتها';
+  else if(activeBatches.some(b=>b.company===company&&b.data.month>month))reason='تم توليد مسير أحدث للشركة';
+  else if(batch&&(batch.status!=='draft'||batch.data.paid_at))reason='المسير غير متاح للإضافة إلا بعد إعادته للتجهيز';
+  else if(!batch&&(month!==currentMonth||!mayCreateBatch))reason='لا يوجد مسير مفتوح للشركة لهذا الشهر';
+  else if(!batch&&batches.some(b=>b.company===company&&b.data.month===month))reason='يوجد مسير مؤرشف أو محذوف؛ يلزم مراجعته';
+  result.push({employee_id:employee.id,employee_revision:employee.revision,company,source_company:employee.company,employee_name:String(d.name||d.employee_name||''),employee_number:String(d.code||d.employee_number||employee.code||''),job:String(d.job||''),project:String(d.project_name||''),manager:String(d.manager||''),hire_date:String(d.hire_date||''),batch_id:batch?.id||null,batch_revision:batch?.revision??null,can_add:!reason,reason:reason||(!batch?'إنشاء مسير الشركة':'جاهز للإضافة')});
+ }
+ return result.sort((a,b)=>a.company.localeCompare(b.company,'ar')||a.employee_name.localeCompare(b.employee_name,'ar'));
+}
+async function missingPayrollSnapshot(month){
+ const staff=(await db.prepare("SELECT * FROM records WHERE module IN ('employees','leave','returns','work_suspensions')").all()).results.map(parse);
+ const batches=(await db.prepare("SELECT * FROM records WHERE module='payroll_batches'").all()).results.map(parse);
+ const periodRows=(await db.prepare("SELECT * FROM records WHERE module='payroll' AND data::jsonb->>'month'=?").bind(month).all()).results.map(parse);
+ return {staff,batches,periodRows};
+}
 export async function POST(req){
  try{
   // The Next.js proxy validates the browser Origin against the site Origin.
@@ -483,6 +534,58 @@ export async function POST(req){
     ) SELECT count(*) AS changed FROM logged`).bind(JSON.stringify(updates),now,mutation,batch.id,batch.id,batch.revision,u.email,now).first();
     if(Number(result?.changed)!==updates.length)throw Error('تغيرت الرواتب أثناء المزامنة، حدّث البيانات');
     return response({ok:true,updated:updates.length});
+   });
+  }
+  if(action==='missing_employees_list'||action==='add_missing_employees'){
+   if(!prepAllowed||!permission(u,'payroll','edit')||!permission(u,'payroll','create')||!permission(u,'payroll_batches','view')||!permission(u,'payroll_batches','edit')||!permission(u,'employees','view')||!permission(u,'cost_changes','edit')||assignedEmployeeScopeRequired(u))return err('صلاحية إعداد المسير مطلوبة',403);
+   const month=String(body.month||''),currentMonth=monthKsa();
+   if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||month>currentMonth)return err('اختر شهرًا صحيحًا غير لاحق',400);
+   const requested=body.company==='__all__'?companies.filter(co=>allowed(u,co)):[String(body.company||'')];
+   if(!requested.length||requested.some(co=>!companies.includes(co)||!allowed(u,co)))return err('الشركة خارج نطاق الصلاحيات',403);
+   const mayCreateBatch=permission(u,'payroll_batches','create')&&permission(u,'payroll_batches','edit');
+   if(action==='missing_employees_list'){
+    const snapshot=await missingPayrollSnapshot(month);
+    return response({ok:true,month,employees:missingPayrollEnrollmentCandidates(snapshot.staff,snapshot.batches,snapshot.periodRows,month,currentMonth,requested,mayCreateBatch)});
+   }
+   const items=body.items;
+   if(body.confirm!==true||!Array.isArray(items)||!items.length||items.length>500||items.some(x=>!x||typeof x.employee_id!=='string'||!x.employee_id||!Number.isSafeInteger(x.employee_revision)||x.employee_revision<1||x.batch_id!==null&&(typeof x.batch_id!=='string'||!Number.isSafeInteger(x.batch_revision)||x.batch_revision<1))||new Set(items.map(x=>x.employee_id)).size!==items.length)return err('حدد الموظفين للمراجعة والإضافة مرة واحدة',400);
+   return await db.transaction(async()=>{
+    // Serialize against other additions and employee/company changes. Check again after locking.
+    await db.prepare("SELECT id FROM records WHERE module='employees' AND id IN ("+items.map(()=>'?').join(',')+") ORDER BY id FOR UPDATE").bind(...items.map(x=>x.employee_id)).all();
+    await db.prepare("SELECT id FROM records WHERE module='payroll_batches' AND company IN ("+requested.map(()=>'?').join(',')+") AND data::jsonb->>'month'=? ORDER BY id FOR UPDATE").bind(...requested,month).all();
+    const snapshot=await missingPayrollSnapshot(month);
+    const candidates=new Map(missingPayrollEnrollmentCandidates(snapshot.staff,snapshot.batches,snapshot.periodRows,month,currentMonth,requested,mayCreateBatch).map(x=>[x.employee_id,x]));
+    const groups=new Map(),employees=new Map(snapshot.staff.filter(r=>r.module==='employees').map(r=>[r.id,r]));
+    for(const item of items){
+     const candidate=candidates.get(item.employee_id);
+     if(!candidate||!candidate.can_add||candidate.employee_revision!==item.employee_revision||candidate.batch_id!==item.batch_id||candidate.batch_revision!==item.batch_revision)return err('تغيرت حالة أحد الموظفين أو المسير؛ حدّث قائمة غير المدرجين قبل الإضافة',409);
+     if(!groups.has(candidate.company))groups.set(candidate.company,[]);
+     groups.get(candidate.company).push(candidate);
+    }
+    const advanceContext=await paidLoanContext(),calculateScheduled=await scheduledDeductionContext(db);
+    const statements=[],batchResults=[];
+    for(const [co,selected] of groups){
+     const batch=snapshot.batches.find(b=>b.id===selected[0].batch_id);
+     const id=batch?.id||crypto.randomUUID();
+     if(batch){
+      const newData={...batch.data,employee_count:Number(batch.data.employee_count||0)+selected.length};
+      statements.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll_batches' AND status='draft' AND revision=?").bind(JSON.stringify(newData),now,mutation,batch.id,batch.revision));
+     }else{
+      const data={month,employee_count:selected.length,generated_at:now,generated_by:u.email,source:'missing_employees',version:1};
+      statements.push(db.prepare("INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation) VALUES(?,?,?,?,?,'draft',1,?,?,?,?)").bind(id,'payroll_batches',co,co+':'+month,JSON.stringify(data),u.email,now,now,mutation));
+     }
+     for(const candidate of selected){
+      const employee=employees.get(candidate.employee_id),rowId=crypto.randomUUID();
+      const row={...initialPayrollRow(employee,id,co,month,snapshot.staff,advanceContext,calculateScheduled),excluded:false,added_to_batch_at:now,added_to_batch_by:u.email};
+      const revision=batch?batch.revision+1:1;
+      statements.push(db.prepare("INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation) SELECT ?, 'payroll', ?, ?, ?, 'draft',1,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND module='payroll_batches' AND status='draft' AND revision=? AND mutation=?) AND NOT EXISTS(SELECT 1 FROM records p WHERE p.module='payroll' AND p.data::jsonb->>'employee_id'=? AND p.data::jsonb->>'month'=? AND (p.company=? OR COALESCE(p.data::jsonb->>'excluded','false') NOT IN ('true','1') OR p.status='paid' OR NULLIF(p.data::jsonb->>'paid_at','') IS NOT NULL))").bind(rowId,co,employee.id+':'+month+':'+id,JSON.stringify(row),u.email,now,now,mutation,id,revision,mutation,employee.id,month,co));
+      statements.push(db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND module='payroll' AND mutation=?)").bind(crypto.randomUUID(),u.email,rowId,'payroll_employee_add_missing',now,JSON.stringify({batch_id:id,month,employee_id:employee.id}),rowId,mutation));
+     }
+     batchResults.push({company:co,count:selected.length,batch_id:id});
+    }
+    const result=await db.batch(statements);
+    if(result.length!==statements.length||result.some(r=>Number(r?.meta?.changes)!==1))throw Error('تعارض أثناء إضافة الموظفين؛ لم يتم اعتماد الدفعة، حدّث القائمة');
+    return response({ok:true,added:items.length,batches:batchResults});
    });
   }
   if(action==='generate')return await db.transaction(async()=>{

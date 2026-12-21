@@ -86,6 +86,9 @@ function database(records,{conflict='',auditFailure=false}={}){
    const [key,value]=[match[1],args[bound++]];
    selected=selected.filter(row=>row[key]===value);
   }
+  if(sql==="SELECT * FROM records WHERE module='payroll' AND data::jsonb->>'month'=?")selected=selected.filter(row=>row.data.month===args[0]);
+  if(sql.includes("id IN (")&&sql.includes('ORDER BY id FOR UPDATE'))selected=selected.filter(row=>args.includes(row.id));
+  if(sql.includes("company IN (")&&sql.includes('ORDER BY id FOR UPDATE'))selected=selected.filter(row=>args.slice(0,-1).includes(row.company)&&row.data.month===args.at(-1));
   return selected.map(packed);
  };
  const db={
@@ -103,7 +106,25 @@ function database(records,{conflict='',auditFailure=false}={}){
    const results=[];
    for(const statement of statements){
     const {sql,args}=statement;
-    if(sql.startsWith('INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation)')&&sql.includes("SELECT ?, 'employees'")){
+    if(sql.startsWith('UPDATE records SET data=?,revision=revision+1')&&sql.includes("module='payroll_batches' AND status='draft'")){
+     const [data,updated_at,mutation,id,revision]=args;
+     const batch=stored.find(row=>row.id===id&&row.module==='payroll_batches');
+     const allowed=!!batch&&batch.status==='draft'&&batch.revision===revision&&conflict!=='missing batch revision';
+     if(allowed){batch.data=JSON.parse(data);batch.revision++;batch.updated_at=updated_at;batch.mutation=mutation;writes.push({sql,args:clone(args),transactionDepth:db.transactionDepth});}
+     results.push({meta:{changes:allowed?1:0}});
+    }else if(sql.startsWith('INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation) VALUES')&&args[1]==='payroll_batches'){
+     const [id,module,company,code,data,created_by,created_at,updated_at,mutation]=args;
+     const allowed=!stored.some(r=>r.module===module&&r.company===company&&r.data.month===JSON.parse(data).month);
+     if(allowed){stored.push({id,module,company,code,data:JSON.parse(data),status:'draft',revision:1,created_by,created_at,updated_at,mutation});writes.push({sql,args:clone(args),transactionDepth:db.transactionDepth});}
+     results.push({meta:{changes:allowed?1:0}});
+    }else if(sql.startsWith('INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation)')&&sql.includes("SELECT ?, 'payroll'")&&sql.includes('AND NOT EXISTS(SELECT 1 FROM records p')){
+     const [id,company,code,data,created_by,created_at,updated_at,mutation,batchId,revision,batchMutation,employeeId,month,companyGuard]=args;
+     assert.equal(companyGuard,company);
+     const batch=stored.find(row=>row.id===batchId&&row.module==='payroll_batches');
+     const allowed=!!batch&&batch.status==='draft'&&batch.revision===revision&&batch.mutation===batchMutation&&!stored.some(p=>p.module==='payroll'&&p.data.employee_id===employeeId&&p.data.month===month&&(p.company===company||!p.data.excluded||p.status==='paid'||p.data.paid_at));
+     if(allowed){stored.push({id,module:'payroll',company,code,data:JSON.parse(data),status:'draft',revision:1,created_by,created_at,updated_at,mutation});writes.push({sql,args:clone(args),transactionDepth:db.transactionDepth});}
+     results.push({meta:{changes:allowed?1:0}});
+    }else if(sql.startsWith('INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation)')&&sql.includes("SELECT ?, 'employees'")){
      const [id,company,data,created_by,created_at,updated_at,mutation,projectId,projectRevision]=args;
      assert.match(sql,/WHERE EXISTS\(SELECT 1 FROM records p WHERE p.id=\? AND p.module='projects' AND p.revision=\?\)/);
      const allowed=stored.some(r=>r.id===projectId&&r.module==='projects'&&r.revision===projectRevision);
@@ -1214,4 +1235,43 @@ test('manager create and edit administrative employee: limited to assigned proje
   assert.deepEqual(await edit({phone:'456'}),{ok:true});
   assert.equal(db.record(result.id).data.phone,'456');
  }
+});
+
+test('missing payroll enrollment lists only unregistered employees; batch add is atomic, scoped and leaves existing payroll intact',async()=>{
+ const m=new Date(Date.now()+3*3600000).toISOString().slice(0,7);
+ const records=fixture(generalActor).map(r=>({...r,data:{...r.data,...(r.data.month?{month:m}:{})}}));
+ const make=(id,co=company,extra={})=>({id,module:'employees',company:co,status:'draft',revision:1,data:{name:id,code:id,working_company:co,employment_status:'active',salary:4000,basic:2600,housing:1000,transport:400,bank_amount:4000,...extra}});
+ records.push(make('new-worker'),make('second-worker'),make('new-company-worker',otherCompany),make('held-worker',company,{salary_hold_active:true}),make('incomplete-worker',company,{manager_profile_pending_finance:true,employment_status:'needs_review'}),make('excluded-worker'),make('foreign-payroll'),make('zero-worker',company,{salary:0,basic:0,housing:0,transport:0}));
+ records.push({id:'excluded-pay',module:'payroll',company,status:'draft',revision:1,data:{month:m,batch_id:'batch',employee_id:'excluded-worker',excluded:true}},{id:'foreign-pay',module:'payroll',company:otherCompany,status:'paid',revision:1,data:{month:m,batch_id:'foreign',employee_id:'foreign-payroll',paid_at:'2026-12-20'}});
+ const h=harness(generalActor,records);
+ const request={month:m,company:'__all__'};
+ const list=await h.request('missing_employees_list',request);
+ assert.equal(list.status,200,JSON.stringify(list));
+ const rows=list.body.employees;
+ assert.deepEqual(new Set(rows.filter(r=>r.can_add).map(r=>r.employee_id)),new Set(['new-worker','second-worker','new-company-worker']));
+ assert.ok(rows.find(r=>r.employee_id==='held-worker')&&!rows.find(r=>r.employee_id==='held-worker').can_add);
+ assert.ok(rows.find(r=>r.employee_id==='incomplete-worker')&&!rows.find(r=>r.employee_id==='incomplete-worker').can_add);
+ assert.ok(!rows.some(r=>['excluded-worker','foreign-payroll','worker','other-worker'].includes(r.employee_id)));
+ const items=rows.filter(r=>r.can_add).map(({employee_id,employee_revision,batch_id,batch_revision})=>({employee_id,employee_revision,batch_id,batch_revision}));
+ const before=h.db.record('salary');
+ const stale=await h.request('add_missing_employees',{...request,confirm:true,items:[{...items[0],employee_revision:99},...items.slice(1)]});
+ assert.equal(stale.status,409);assert.deepEqual(h.db.record('salary'),before);
+ const result=await h.request('add_missing_employees',{...request,confirm:true,items});
+ assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.body.added,3);
+ assert.deepEqual(h.db.record('salary'),before);
+ assert.equal(h.db.record('batch').data.employee_count,4);
+ const added=h.db.records().filter(r=>r.module==='payroll'&&items.some(x=>x.employee_id===r.data.employee_id));
+ assert.equal(added.length,3);
+ for(const r of added){assert.equal(r.status,'draft');assert.equal(r.data.split_confirmed,false);assert.equal(r.data.net,4000);assert.equal(r.data.manager_reviewed,false);}
+ assert.equal(h.db.audit.filter(a=>a.action==='payroll_employee_add_missing').length,3);
+ assert.equal((await h.request('add_missing_employees',{...request,confirm:true,items})).status,409);
+ assert.equal((await h.request('missing_employees_list',request)).body.employees.filter(r=>r.can_add).length,0);
+ const restricted=harness(baseActor,records);
+ assert.equal((await restricted.request('missing_employees_list',request)).status,403);
+ const rollback=harness(generalActor,records,{auditFailure:true});
+ assert.equal((await rollback.request('add_missing_employees',{...request,confirm:true,items})).status,400);
+ assert.equal(rollback.db.rollbacks,1);assert.deepEqual(rollback.db.records(),records);
+ const closed=harness(generalActor,records.map(r=>r.id==='batch'?{...r,status:'paid'}:r));
+ const blocked=await closed.request('missing_employees_list',request);
+ assert.equal(blocked.body.employees.find(r=>r.employee_id==='new-worker').can_add,false);
 });
