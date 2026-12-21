@@ -62,7 +62,7 @@ test('every company and manager review table selects visible revision-bound rows
  assert.ok(api.includes('checkPreviewReceipt(body.preview_receipt,ctx)'));assert.ok(api.includes('projectsPreviewReviewed(raw,freshBatch'));assert.ok(ui.includes('const basketIncludes=row=>approvedBasketIds.has(row.id)'));
 });
 
-test('detailed finance payment lists restricted to named finance account, split without duplicate amounts and print approved only',async()=>{
+test('detailed finance payment lists restricted to named finance account, split without duplicate amounts and print all approved including missing IBAN',async()=>{
  const {financeWorkspaceAccess,financeDisbursementGroups,financeDisbursementPrintHtml}=await import('../lib/finance-disbursement.mjs');
  const yes=()=>true,actor={email:'altoom1900@gmail.com',role:'finance',is_active:true};
  assert.equal(financeWorkspaceAccess(actor,yes),true);
@@ -78,7 +78,7 @@ test('detailed finance payment lists restricted to named finance account, split 
  const company=bank.find(g=>g.company==='مسكن الكيان');
  assert.equal(company.executableTotal,300000);assert.equal(company.items.filter(i=>i.executable).length,1);
  const print=financeDisbursementPrintHtml(company,'bank','2026-12',{execution:true});
- assert.match(print,/3,000.00/);assert.doesNotMatch(print,/2,000.00|invalid/);
+ assert.match(print,/3,000.00/);assert.match(print,/2,000.00/);assert.match(print,/5,000.00/);assert.match(print,/يستكمل الحساب قبل التحويل/);assert.match(print,/يتطلب استكمال بيانات الحساب/);assert.doesNotMatch(print,/invalid/);
  assert.match(financeDisbursementPrintHtml(cash[0],'cash','2026-12',{execution:true}),/توقيع المستلم بعد الدفع/);
  assert.match(financeDisbursementPrintHtml(company,'bank','2026-12'),/لا يستخدم لتنفيذ الصرف/);
  assert.ok(source('app/ui.tsx').includes('financeWorkspaceAllowed()?<FinanceDisbursementWorkspace'));
