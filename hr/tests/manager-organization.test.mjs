@@ -69,3 +69,20 @@ test('executive notice uses one verified handoff for all 198 selections and reje
  assert.match(financeHandoffNotice(records,scope),/396,000 ريال/);
  assert.equal(financeHandoffNotice(records.slice(1),scope),'');
 });
+
+test('preflight prepares the 198 selected salaries but never claims they were sent before the actual handoff',async()=>{
+ const {financeHandoffDraft,financeHandoffNotice,executiveWhatsAppPhone}=await import('../lib/finance-handoff-notice.mjs');
+ const month='2026-12',actor='director@example.invalid';
+ const records=Array.from({length:198},(_,i)=>({id:'pre'+i,module:'payroll',company:'مسكن الكيان',revision:7,status:'draft',data:{month,batch_id:'b',net:5000,bank_amount:3000,cash_amount:2000,projects_basket_approved_at:'date',projects_basket_revision:7}}));
+ const scope={month,actor,items:records.map(r=>({id:r.id,company:r.company,batchId:'b',revision:7}))};
+ const draft=financeHandoffDraft(records,scope);
+ assert.match(draft,/990,000 ريال/);assert.match(draft,/لم تتم الإحالة للمالية بعد/);assert.doesNotMatch(draft,/✅ تم الاعتماد/);
+ assert.equal(financeHandoffNotice(records,scope),'');
+ assert.equal(financeHandoffDraft(records.slice(1),scope),'');
+ const handed=records.map(r=>({...r,revision:8,data:{...r.data,individual_finance_sent_at:'date',individual_finance_sent_by:actor,individual_finance_revision:8}}));
+ assert.equal(financeHandoffDraft(handed,scope),'');
+ assert.match(financeHandoffNotice(handed,scope),/✅ تم الاعتماد والإحالة للمالية/);
+ assert.equal(executiveWhatsAppPhone('0501234567'),'966501234567');
+ assert.equal(executiveWhatsAppPhone('+966 50 123 4567'),'966501234567');
+ assert.equal(executiveWhatsAppPhone('123'),'');
+});
