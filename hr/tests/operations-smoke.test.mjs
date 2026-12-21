@@ -2552,16 +2552,24 @@ test('Musab finance controller may approve advance amount with single ledger pos
 });
 
 
-test('leave dues and post-leave return are nested under their parent HR navigation while preserving permissions',()=>{
+test('post-leave return is accessible directly in leave workspace while retaining appointment shortcut and permissions',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const modules=readFileSync(new URL('../lib/modules.mjs',import.meta.url),'utf8');
- assert.match(ui,/!\['project_managers','repayments','leave_dues','returns'\]\.includes\(k\)/);
- assert.match(ui,/aria-label=\{\['leave','leave_dues'\]\.includes\(module\)\?'تبويبات الإجازات':'تبويبات التعيين والمباشرة'\}/);
- assert.match(ui,/\['leave','leave_dues'\]\.includes\(module\)\?\[\['leave','طلبات الإجازات'\],\['leave_dues','مستحقات الإجازة'\]\]/);
- assert.match(ui,/\['appointments','التعيين والمباشرة'\],\['returns','المباشرة بعد الإجازة'\]/);
- assert.match(ui,/\.filter\(\(\[key\]\)=>allowed\.includes\(key\)\)/);
- assert.match(modules,/returns:\{label:'المباشرة بعد الإجازة'/);
- assert.match(modules,/leave_dues:\{label:'مستحقات الإجازة'/);
+ const tabSource=ui.split('\n').find(line=>line.trim().startsWith('const leaveWorkspaceTabs='));
+ const tabs=new Function(tabSource+'return leaveWorkspaceTabs;')();
+ const all=['leave','leave_dues','returns','appointments'];
+ assert.deepEqual(tabs('leave',all).map(([k])=>k),['leave','leave_dues','returns']);
+ assert.deepEqual(tabs('leave_dues',all).map(([k])=>k),['leave','leave_dues','returns']);
+ assert.deepEqual(tabs('returns',all).map(([k])=>k),['leave','leave_dues','returns']);
+ assert.deepEqual(tabs('appointments',all).map(([k])=>k),['appointments','returns']);
+ assert.deepEqual(tabs('leave',['leave']).map(([k])=>k),['leave']);
+ assert.deepEqual(tabs('returns',['returns']).map(([k])=>k),['returns']);
+ assert.deepEqual(tabs('appointments',['appointments']).map(([k])=>k),['appointments']);
+ assert.ok(ui.includes("leaveWorkspaceTabs(module,allowed).map("));
+ assert.ok(ui.includes("k==='returns'&&!allowed.includes('leave')&&!allowed.includes('appointments')"));
+ assert.ok(ui.includes("aria-label={module==='appointments'?'تبويبات التعيين والمباشرة':'تبويبات الإجازات'}"));
+ assert.ok(modules.includes("returns:{label:'المباشرة بعد الإجازة'"));
+ assert.ok(modules.includes("leave_dues:{label:'مستحقات الإجازة'"));
 });
 
 
