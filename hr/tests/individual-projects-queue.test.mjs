@@ -19,12 +19,12 @@ test('overview lists zero-submission managers and direct general-manager reviews
  assert.equal(g.find(x=>x.sender==='gm@test').basket[0].id,'d');assert.equal(g.find(x=>x.sender==='gm@test').waiting[0].id,'w');
  assert.equal(g.find(x=>x.sender==='empty@test').pending.length,0);assert.equal(g.find(x=>!x.sender).name,'No login');
 });
-test('WhatsApp review opens authenticated links only, with no financial mutation or message values',()=>{
+test('basket has a single finance-and-executive action; legacy draft link helper remains non-mutating',()=>{
  const ui=source('app/ui.tsx'),panel=source('app/manager-actions.tsx');
  const block=ui.slice(ui.indexOf('function openDraftPayrollShare'),ui.indexOf('function printModuleRegister'));
  assert.ok(block.includes('generalProjectsPayrollApproval'));assert.ok(block.includes('canPrintPayroll()'));assert.ok(block.includes('payrollDraftRecipients.find'));
  assert.ok(block.includes("window.location.origin+'/?payroll_batch='"));assert.ok(block.includes('https://wa.me/'));assert.ok(!block.includes('cyclePost('));assert.ok(!block.includes('row.data.net'));
- assert.ok(panel.includes('مشاركة المسير عبر واتساب'));assert.ok(ui.includes("permission(m,'salary_data','view')"));
+ assert.ok(panel.includes('إرسال المحدد للمالية وإشعار المدير التنفيذي'));assert.ok(!panel.includes('مشاركة المسير عبر واتساب'));assert.ok(!panel.includes('إرسال الكل حسب الفلتر'));assert.ok(ui.includes('canNotifyExecutive={canPrintPayroll()}'));assert.ok(ui.includes("result.status==='finance_sent'&&result.submitted===selected.length"));assert.ok(ui.includes("permission(m,'salary_data','view')"));
 });
 
 import {payrollWorkspaceTabs,payrollActiveTab,filterPayrollRegister} from '../lib/payroll-workspace.mjs';
