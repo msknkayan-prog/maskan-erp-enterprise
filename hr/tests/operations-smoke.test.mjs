@@ -2798,7 +2798,8 @@ test('new hire searchable registered master data and authorized manager linking'
 test('appointment direct manager search is populated and supports registered pending-login supervisors',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const api=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
- assert.match(ui,/\['members','audit','projects','project_managers','employees','appointments'\]\.includes\(module\)/);
+ assert.match(ui,/\['members','audit','payroll'\]\.includes\(module\)&&admin/);
+ assert.match(ui,/\['projects','project_managers','employees','appointments'\]\.includes\(module\)/);
  assert.match(ui,/id="new-hire-manager-search" type="text" role="combobox"/);
  assert.match(ui,/id="new-hire-manager-list" role="listbox"/);
  assert.match(ui,/setNewHireManagerOpen\(true\)/);
@@ -4509,7 +4510,7 @@ test('employee financial summary follows assignment and financial view permissio
  const start=backend.indexOf("  // Only return salary amounts for individually assigned employees");
  const end=backend.indexOf('  const project:any=rawById.get(employee?.data?.project_id',start);
  assert.ok(start>0&&end>start);
- const apply=new Function('r','u','raw','d','all','employeeManagerAssignment','managerRegisterIncludes','permission','assignedPayrollOnly','permittedRead',backend.slice(start,end)+'return r;');
+ const apply=new Function('r','u','raw','d','all','assignmentFor','managerRegisterIncludes','permission','assignedPayrollOnly','permittedRead',backend.slice(start,end)+'return r;');
  const d={job:'عامل',salary:5000,basic:3000,iban:'private',identity:'private'};
  const raw={id:'emp-1',module:'employees',data:d};const row={module:'employees',data:{name:'Test'}};
  const user={role:'project_manager',email:'manager@example.test',companies:'*'};
@@ -4528,7 +4529,7 @@ test('employee financial summary follows assignment and financial view permissio
 
 test('projects director register uses individual assignment scope instead of broad department visibility',()=>{
  const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
- assert.ok(backend.includes('const inRegister=managerRegisterIncludes(u,r,employeeManagerAssignment(r,all));'));
+ assert.ok(backend.includes('const inRegister=managerRegisterIncludes(u,r,assignmentFor(r));'));
  assert.ok(!backend.includes('in_manager_register:false,data:{name:r.data.name,code:r.data.code}'));
  assert.ok(backend.includes('if(!inRegister)throw'))
 });
