@@ -970,3 +970,21 @@ test('scheduled advance uses cash first then bank, and bank-only salary is revie
  assert.equal(h.db.record('salary').data.advance_deduction,500);
  assert.equal(h.db.record('salary').data.paid_at,undefined);
 });
+
+test('dual-role finance manager: enabling only monthly submission opens own review/send across the same scoped API, not projects approval',async()=>{
+ const old={...actors.find(([label])=>label==='linked finance manager')[1],companies:'*',projects:'*',permissions:{...permissions,'monthly_submit:approve':false,'payroll:pay':true,'payroll_batches:pay':true}};
+ const enabled={...old,permissions:{...old.permissions,'monthly_submit:approve':true}};
+ const denied=harness(old);
+ await expectDenied(denied,'review_preview_open',{batch_revision:7,kind:'manager'},403);
+ const h=harness(enabled),before=h.db.records();
+ assert.equal(modules.permission(enabled,'payroll','pay'),modules.permission(old,'payroll','pay'));
+ assert.equal(modules.permission(enabled,'payroll_batches','pay'),modules.permission(old,'payroll_batches','pay'));
+ await expectDenied(h,'review_preview_open',{batch_revision:7,kind:'manager',row_id:'other-salary',revision:13},403);
+ const open=await h.request('review_preview_open',{batch_revision:7,kind:'manager'});assert.equal(open.status,200,JSON.stringify(open));
+ const review=await h.request('manager_review_employee',{batch_revision:7,preview_receipt:open.body.receipt});assert.equal(review.status,200,JSON.stringify(review));
+ const send=await h.request('manager_bulk_submit',{month,items:[{batch_id:'batch',row_id:'salary',revision:12}],confirm:true});assert.equal(send.status,200,JSON.stringify(send));assert.equal(send.body.submitted,1);
+ const saved=h.db.record('salary');assert.equal(saved.data.manager_projects_sent_by,enabled.email);assert.equal(saved.data.individual_finance_sent_at,undefined);assert.equal(saved.data.paid_at,undefined);
+ assert.deepEqual(withoutHandoff(saved.data),before.find(r=>r.id==='salary').data);
+ assert.deepEqual(h.db.record('other-salary'),before.find(r=>r.id==='other-salary'));
+ await expectDenied(h,'projects_stage_selected',{month,items:[{batch_id:'batch',row_id:'salary',revision:saved.revision,batch_revision:7}]},403);
+});

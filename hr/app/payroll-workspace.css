@@ -200,3 +200,12 @@
 .payroll-group-detail>td{background:#fff!important;padding:0!important}
 .payroll-group-detail .payroll-preview-content{overflow:visible;padding:12px;border:1px solid #dce6dc;border-radius:7px;margin:6px}
 @media(max-width:600px){.payroll-group-preview-toolbar{padding:8px;gap:6px}.payroll-group-preview-stat{min-width:68px}.payroll-group-preview-body{padding:0 5px 6px}.payroll-group-preview-tools{margin-inline-start:0}}
+
+/* The finance manager's assigned review lane never includes other managers' staff. */
+.payroll-own-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0}
+.payroll-own-summary>div{background:#edf4ef;border:1px solid #d0ded3;border-radius:9px;padding:10px 13px;display:grid;gap:5px}
+.payroll-own-summary small{color:#5e7466;font-size:12px}
+.payroll-own-summary strong{color:#244535;font-size:20px;font-variant-numeric:tabular-nums}
+.payroll-own-register-link{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:#edf4ef;border:1px solid #d0ded3;border-radius:9px;padding:10px 14px;margin:0 0 12px}
+.payroll-own-manager .payroll-register-table table{min-width:850px}
+@media(max-width:760px){.payroll-own-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}}
