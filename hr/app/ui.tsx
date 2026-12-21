@@ -944,15 +944,15 @@ async function deleteSuspensionRequest(row){
 async function saveApprovedLeaveAmendment(event){
  event.preventDefault();if(saving)return;
  const reason=String(edit.amendReason||'').trim();
- if(!reason)return notify('سبب التعديل مطلوب');
- setSaving(true);try{
+ if(!reason){setEdit(p=>({...p,amendError:'اكتب سبب التعديل أولًا ثم اضغط حفظ.'}));document.getElementById('approved-leave-amend-reason')?.focus();return;}
+ setEdit(p=>({...p,amendError:''}));setSaving(true);try{
  const original=rows.find(r=>r.id===edit.id&&r.module==='leave');
  if(!original)throw Error('حدّث سجل الإجازة قبل التعديل');
  const fields=['leave_type','leave_payment','start','end','holiday_policy','holiday_dates','ticket','ticket_due_date','last_work_day','contact_phone','replacement','request_date','last_return','conduct','other_reason','notes'];
  const changes=Object.fromEntries(fields.filter(k=>String(edit.data[k]??'')!==String(original.data[k]??'')).map(k=>[k,String(edit.data[k]??'')]));
  const result=await post({action:'amend_approved_leave',module:'leave',id:edit.id,revision:edit.revision,changes,reason,medical_verified:edit.medicalVerified===true});
  setEdit(null);await refresh();notify('تم حفظ تعديل الإجازة المعتمدة'+(result.dues_reset?' وإعادة إعداد المستحقات غير المصروفة':'')+(result.payroll_review?'؛ راجع المسير المتأثر قبل إرساله':''));
- }catch(error){notify(error.message||'تعذر حفظ التعديل')}finally{setSaving(false)}
+ }catch(error){setEdit(p=>p?{...p,amendError:error.message||'تعذر حفظ التعديل'}:p);notify(error.message||'تعذر حفظ التعديل')}finally{setSaving(false)}
 }
 async function saveSuspensionAmendment(event){
  event.preventDefault();if(saving)return;setSaving(true);
@@ -3514,8 +3514,8 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
 {module==='leave'&&leaveAttachmentRow&&permittedRead(user||{},'leave')&&<LeaveAttachments key={leaveAttachmentRow.id} row={leaveAttachmentRow} onClose={()=>setLeaveAttachmentRow(null)} employeeName={employeeById.get(leaveAttachmentRow.data?.employee_id)?.data?.name||leaveAttachmentRow.data?.employee_snapshot?.name||leaveAttachmentRow.data?.employee_name||''}/>}
 {contractEmployee&&<div className="modal-backdrop"><section className="modal" role="dialog" aria-label="عقود الموظف" dir="rtl"><div className="modal-head"><div><h2>عقود الموظف</h2><small>{contractEmployee.data.name} · {contractEmployee.data.code||contractEmployee.code}</small></div><button type="button" onClick={()=>setContractEmployee(null)} aria-label="إغلاق"><X/></button></div><Attachments record={contractEmployee.id} notify={notify} contractOnly={true} readOnly={!permittedWrite(user||{},'employees')}/><small>يُحفظ كل عقد جديد كمرفق مستقل، وتظل العقود السابقة متاحة.</small></section></div>}
  {edit?.assignmentOnly&&<div className="modal-backdrop"><section className="modal" dir="rtl"><div className="modal-head"><h2>تخصيص مشاريع {edit.data.name}</h2><button disabled={saving} onClick={()=>setEdit(edit.employeeDraft||null)} aria-label="إغلاق"><X/></button></div><fieldset disabled={saving}>{renderProjectAssignment()}</fieldset><button className="primary" disabled={saving} onClick={saveManagerProjects}>حفظ التخصيص</button></section></div>}
-{edit?.amendingApprovedLeave&&<div className="modal-backdrop"><form className="modal" onSubmit={saveApprovedLeaveAmendment}><div className="modal-head"><div><h2>تعديل الإجازة المعتمدة</h2><small>{rows.find(r=>r.id===edit.data.employee_id)?.data?.name||edit.data.employee_snapshot?.name} · {edit.code}</small></div><button type="button" disabled={saving} onClick={()=>setEdit(null)}>إغلاق</button></div>
- <div className="review-warning-box">تبقى الإجازة معتمدة. تُراجع المستحقات غير المصروفة عند تغيير المدة أو النوع، ولا تتغير المدفوعات السابقة. التغييرات المؤثرة في مسير مغلق أو مباشرة مسجلة تتطلب تسوية مستقلة.</div>
+{edit?.amendingApprovedLeave&&<div className="modal-backdrop"><form className="modal" noValidate onSubmit={saveApprovedLeaveAmendment}><div className="modal-head"><div><h2>تعديل الإجازة المعتمدة</h2><small>{rows.find(r=>r.id===edit.data.employee_id)?.data?.name||edit.data.employee_snapshot?.name} · {edit.code}</small></div><button type="button" disabled={saving} onClick={()=>setEdit(null)}>إغلاق</button></div>
+ <div className="review-warning-box">تبقى الإجازة معتمدة. تُراجع المستحقات غير المصروفة عند تغيير المدة أو النوع، ولا تتغير المدفوعات السابقة. يمكن تصحيح نوع الإجازة مع إبقاء المباشرة والتواريخ المسجلة. يتطلب تغيير تواريخ إجازة لها مباشرة تصحيح محضر المباشرة أولًا.</div>
  <div className="form-grid">
  <label>نوع الإجازة<select value={edit.data.leave_type||'annual'} onChange={e=>applyLeaveField('leave_type',e.target.value)}>{enumOptions.leave_type.map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
  {edit.data.leave_type==='annual'&&<label>تصنيف الإجازة<select required value={edit.data.leave_payment||'paid'} onChange={e=>applyLeaveField('leave_payment',e.target.value)}><option value="paid">مدفوعة</option><option value="unpaid">مخصومة من الراتب</option></select></label>}
@@ -3529,8 +3529,8 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
  </div>
  {edit.data.leave_type==='sick'&&<label><input type="checkbox" checked={!!edit.medicalVerified} onChange={e=>setEdit(p=>({...p,medicalVerified:e.target.checked}))}/>أؤكد مراجعة المرفق الطبي</label>}
  <label>الملاحظات<textarea rows={3} value={edit.data.notes||''} onChange={e=>setEdit(p=>({...p,data:{...p.data,notes:e.target.value}}))}/></label>
- <label>سبب التعديل (إلزامي)<textarea rows={3} required maxLength={1000} value={edit.amendReason||''} onChange={e=>setEdit(p=>({...p,amendReason:e.target.value}))}/></label>
- <button type="submit" className="primary" disabled={saving||!String(edit.amendReason||'').trim()}>حفظ تعديل الإجازة</button></form></div>}
+ <label htmlFor="approved-leave-amend-reason">سبب التعديل (إلزامي)<textarea id="approved-leave-amend-reason" rows={3} required maxLength={1000} placeholder="مثال: تصحيح نوع الإجازة إلى عمرة مدفوعة" value={edit.amendReason||''} onChange={e=>setEdit(p=>({...p,amendReason:e.target.value,amendError:''}))}/><small>يُسجل السبب في سجل التدقيق دون تغيير الاعتمادات السابقة.</small></label>
+ <div style={{position:'sticky',bottom:0,background:'white',padding:'12px 0',borderTop:'1px solid #e4dfd3'}}>{edit.amendError&&<div role="alert" className="review-warning-box" style={{color:'#9a3412',marginBottom:8}}>{edit.amendError}</div>}<button type="submit" className="primary" disabled={saving}>{saving?'جارٍ الحفظ…':'حفظ تعديل الإجازة'}</button></div></form></div>}
 {edit?.amendingSuspension&&<div className="modal-backdrop"><form className="modal" onSubmit={saveSuspensionAmendment}><div className="modal-head"><h2>تعديل قرار الإيقاف المعتمد</h2><button type="button" disabled={saving} onClick={()=>setEdit(null)}>إغلاق</button></div>
  <p>{edit.data.document_no||edit.code} · {rows.find(r=>r.id===edit.data.employee_id)?.data.name||edit.data.employee_name}</p>
  <div className="form-grid">{[['date','تاريخ القرار'],['last_work_day','تاريخ آخر يوم عمل'],['start_date','بداية الإيقاف']].map(([key,label])=><label key={key}>{label}<input type="date" required value={edit.data[key]||''} onChange={e=>setEdit({...edit,data:{...edit.data,[key]:e.target.value}})}/></label>)}

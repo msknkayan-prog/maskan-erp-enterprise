@@ -1624,17 +1624,22 @@ if(body.action==='amend_approved_leave'){
   const employee=JSON.parse(employeeRecord.data||'{}');
   const paidDues=dues.some(r=>r.status==='paid'||r.data.paid_at||r.data.payment_reference)||Boolean((Array.isArray(employee.leave_payment_ledger)?employee.leave_payment_ledger:[]).some(x=>x.leave_id===fresh.id));
   const commands=[];
-  let duesReset=0,payrollReview=0;
+  let duesReset=0,payrollReview=0,payrollRecalculated=0;
   if(material){
    if(paidDues)throw Error('تم صرف مستحقات الإجازة؛ يسمح بتعديل الملاحظات والبيانات الإدارية فقط. التصحيح المالي يتطلب تسوية مستقلة');
-   if(previous.return_record_id||previous.actual_return||await db.prepare("SELECT id FROM records WHERE module='returns' AND data::jsonb->>'leave_id'=? AND COALESCE(data::jsonb->>'_deleted','false')<>'true' LIMIT 1").bind(fresh.id).first())throw Error('توجد مباشرة مرتبطة بالإجازة؛ يلزم تصحيح المباشرة قبل تغيير فترة الإجازة أو نوعها');
+   const datesChanged=String(next.start||'')!==String(previous.start||'')||String(next.end||'')!==String(previous.end||'');
+   const linkedReturn=previous.return_record_id||previous.actual_return||await db.prepare("SELECT id FROM records WHERE module='returns' AND data::jsonb->>'leave_id'=? AND COALESCE(data::jsonb->>'_deleted','false')<>'true' LIMIT 1").bind(fresh.id).first();
+   // Reclassify the same leave period without changing the recorded actual return.
+   // A change to the approved dates, however, requires the return to be corrected explicitly.
+   if(linkedReturn&&datesChanged)throw Error('توجد مباشرة مسجلة؛ لا يمكن تغيير تاريخ بداية أو نهاية الإجازة قبل تصحيح المباشرة. يمكن تعديل نوع الإجازة مع إبقاء التاريخين.');
+
    next.holiday_policy=next.holiday_policy||'include';
    if(next.leave_type==='annual'&&!['paid','unpaid'].includes(next.leave_payment))throw Error('اختر إجازة سنوية مدفوعة أو غير مدفوعة');
    const charged=leaveChargedDays(next.start,next.end,next.holiday_dates||'',next.holiday_policy);
    if(charged===null||charged<1)throw Error('راجع فترة الإجازة والعطلات');
    const normalized=normalize('leave',{company:fresh.company,data:{...next,days:charged}});
    next={...previous,...Object.fromEntries([...materialFields,...administrativeFields,'days','unpaid_days','paid_days','balance_deducted','expected_return'].map(k=>[k,normalized[k]]))};
-   if(next.last_work_day&&next.last_work_day>=next.start)throw Error('آخر يوم عمل يجب أن يسبق بداية الإجازة');
+   if(next.last_work_day&&next.last_work_day>=next.start&&(datesChanged||Object.hasOwn(patch,'last_work_day')))throw Error('آخر يوم عمل يجب أن يسبق بداية الإجازة؛ صحح التاريخ ثم احفظ');
    if(next.leave_type==='annual'&&next.leave_payment==='paid'){
     const entitlement=leaveEntitlement(employee);
     const used=await usedAnnualLeave(db,previous.employee_id,fresh.company,employee.leave_restart_date||'',fresh.id);
@@ -1663,10 +1668,32 @@ if(body.action==='amend_approved_leave'){
     commands.push(db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,r.id,'leave_dues_recalculated_after_amendment',now,JSON.stringify({leave_id:fresh.id,old_days:d.days,new_days:paidDays,old_net:d.net,new_net:net,previous_status:r.status,previous_approval:d.dues_approval||null,reason}),r.id,mutation));
     duesReset++;
    }
+   const attendance=(await db.prepare("SELECT * FROM records WHERE (module IN ('leave','returns','work_suspensions') AND json_extract(data,'$.employee_id')=?) OR (module='employees' AND id=?)").bind(previous.employee_id,previous.employee_id).all()).results.map(parse);
+   const corrected=attendance.map(r=>r.id===fresh.id?{...r,data:next}:r);
    for(const r of payroll){
-    const d=r.data,revised={...d,split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_at:null,reviewed_by:null,needs_review:true,review_reason:[d.review_reason,'تغير طلب إجازة معتمد؛ يلزم مزامنة الغياب وإعادة المراجعة'].filter(Boolean).join('؛ '),leave_amendment_review_at:now};
+    const d=r.data;
+    const beforeAttendance=payrollAttendanceFromRecords(attendance,previous.employee_id,d.month);
+    const afterAttendance=payrollAttendanceFromRecords(corrected,previous.employee_id,d.month);
+    const recorded=Number(d.return_absence_days??(d.return_to_work_at?d.absence_days:0));
+    const absence=Number(d.absence_days||0),wage=Number(d.salary||0),oldDeduction=Number(d.absence_deduction||0),delta=afterAttendance.absence_days-beforeAttendance.absence_days;
+    let payrollPatch:any={},adjusted=false;
+    // Only change a deduction when the old automatically recorded days and wage formula agree exactly.
+    // Keep other manual days, loans, scheduled deductions and the historical project intact.
+    // Allocation-heavy payrolls must be explicitly synchronized before final approval.
+    const hasFinancialAllocations=Number(d.advance_deduction||0)!==0||Number(d.scheduled_deduction||0)!==0||(d.advance_allocations||[]).length>0||(d.scheduled_deduction_allocations||[]).length>0;
+    if(delta!==0&&Number.isFinite(recorded)&&recorded===beforeAttendance.absence_days&&absence>=recorded&&Number.isFinite(wage)&&wage>=0&&Math.round(oldDeduction*100)===Math.round(salaryAbsenceDeduction(wage,absence,d.month)*100)&&!hasFinancialAllocations){
+     const newDays=Math.min(payrollMonthDays(d.month),Math.max(0,absence+delta));
+     const deduction=salaryAbsenceDeduction(wage,newDays,d.month),net=Math.round((Number(d.net)+oldDeduction-deduction)*100)/100;
+     const bank=Math.min(net,Math.max(0,Number(d.bank_amount||0)));
+     if(Number.isFinite(net)&&net>=0&&Number.isFinite(bank)){
+      payrollPatch={absence_days:newDays,absence_deduction:deduction,return_absence_days:afterAttendance.absence_days,return_payable_days:payrollMonthDays(d.month)-newDays,return_parts:afterAttendance.return_parts,return_unpaid_leave_days:afterAttendance.return_parts.reduce((n,x)=>n+Number(x.unpaid_leave_days||0),0),return_late_days:afterAttendance.return_parts.reduce((n,x)=>n+Number(x.late_days||0),0),net,bank_amount:bank,cash_amount:Math.round((net-bank)*100)/100,method:bank===0&&net>0?'cash':bank<net?'mixed':'bank'};
+      adjusted=true;payrollRecalculated++;
+     }
+    }
+    const oldReason=adjusted?String(d.review_reason||'').split('؛').map(x=>x.trim()).filter(x=>x&&!['الكاش غير كافٍ أو الصافي سالب','يجب تصحيح توزيع الصرف قبل الاعتماد'].includes(x)).join('؛ '):d.review_reason;
+    const revised={...d,...payrollPatch,split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_at:null,reviewed_by:null,needs_review:true,review_reason:[oldReason,adjusted?'تصحيح خصم الإجازة المعتمدة؛ يلزم إعادة المراجعة':'تغير طلب إجازة معتمد؛ يلزم مزامنة الغياب وإعادة المراجعة'].filter(Boolean).join('؛ '),leave_amendment_review_at:now};
     commands.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=?").bind(JSON.stringify(revised),now,mutation,r.id,r.revision));
-    commands.push(db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,r.id,'payroll_review_after_leave_amendment',now,JSON.stringify({leave_id:fresh.id,month:d.month,amounts_preserved:true}),r.id,mutation));
+    commands.push(db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,r.id,'payroll_review_after_leave_amendment',now,JSON.stringify({leave_id:fresh.id,month:d.month,amounts_preserved:!adjusted,previous_absence:absence,current_absence:revised.absence_days,previous_deduction:oldDeduction,current_deduction:revised.absence_deduction,previous_net:d.net,current_net:revised.net}),r.id,mutation));
     payrollReview++;
    }
   }
@@ -1675,9 +1702,9 @@ if(body.action==='amend_approved_leave'){
   const before=Object.fromEntries(changed.map(k=>[k,previous[k]??null])),after=Object.fromEntries(changed.map(k=>[k,next[k]??null]));
   next._last_approved_amendment={at:now,by:u.email,reason,fields:changed};
   const result=await db.batch([db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='leave' AND revision=? AND status='approved'").bind(JSON.stringify(next),now,mutation,fresh.id,fresh.revision),
-   db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,fresh.id,'approved_leave_amended',now,JSON.stringify({reason,before,after,dues_reset:duesReset,payroll_review:payrollReview,paid_amounts_preserved:true}),fresh.id,mutation),...commands]);
+   db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,fresh.id,'approved_leave_amended',now,JSON.stringify({reason,before,after,dues_reset:duesReset,payroll_review:payrollReview,payroll_recalculated:payrollRecalculated,paid_amounts_preserved:true}),fresh.id,mutation),...commands]);
   if(result.some(r=>r.meta?.changes!==1))throw Error('تغيرت السجلات المرتبطة؛ أعد فتح الطلب قبل الحفظ');
-  return json({ok:true,dues_reset:duesReset,payroll_review:payrollReview});
+  return json({ok:true,dues_reset:duesReset,payroll_review:payrollReview,payroll_recalculated:payrollRecalculated});
  });
 }
 if(body.action==='amend_suspension'){

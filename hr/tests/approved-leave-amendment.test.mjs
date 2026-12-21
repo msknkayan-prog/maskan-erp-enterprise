@@ -4,33 +4,38 @@ import {readFileSync} from 'node:fs';
 import {stripTypeScriptTypes} from 'node:module';
 import {webcrypto} from 'node:crypto';
 import * as modules from '../backend/modules.mjs';
+import {payrollAttendanceFromRecords} from '../lib/payroll-month-bridges.mjs';
+import {payrollMonthDays,salaryAbsenceDeduction} from '../lib/payroll-attendance.mjs';
 import {individualFinanceReserved} from '../lib/manager-payroll-handoff.mjs';
 const source=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
 const section=source.slice(source.indexOf("if(body.action==='amend_approved_leave')"),source.indexOf("if(body.action==='amend_suspension')"));
 const executable=stripTypeScriptTypes('async function action(){'+section+'}',{mode:'strip'});
 const now='2026-12-21T10:00:00Z',mutation='test-amendment',company='مسكن الكيان';
-const deps={...modules,individualFinanceReserved,crypto:webcrypto,now,mutation,mod:'leave',json:v=>v,parse:r=>({...r,data:JSON.parse(r.data)}),usedAnnualLeave:async()=>3,assertUmrahAvailable:async()=>{}};
+const deps={...modules,individualFinanceReserved,payrollAttendanceFromRecords,payrollMonthDays,salaryAbsenceDeduction,crypto:webcrypto,now,mutation,mod:'leave',json:v=>v,parse:r=>({...r,data:JSON.parse(r.data)}),usedAnnualLeave:async()=>3,assertUmrahAvailable:async()=>{}};
 const run=new Function(...Object.keys(deps),'db','old','body','u',executable+';return action()');
-function harness({paid=false,closed=false,role='admin',changes={start:'2026-12-24',end:'2026-12-26'},reason='تصحيح التاريخ',dues=true}={}){
+function harness({paid=false,closed=false,role='admin',changes={start:'2026-12-24',end:'2026-12-26'},reason='تصحيح التاريخ',dues=true,returned=false}={}){
  const data={employee_id:'e',leave_type:'annual',leave_payment:'paid',start:'2026-12-24',end:'2026-12-25',days:2,paid_days:2,unpaid_days:0,balance_deducted:true,ticket:'no',holiday_policy:'include',notes:'قديم',manager_approved_at:'before',hr_approved_at:'before'};
  const e={id:'e',module:'employees',company,data:{name:'موظف',hire_date:'2020-01-01',opening_leave_confirmed:'yes',opening_leave:20,leave_payment_ledger:paid?[{leave_id:'l',amount:200}]:[]}};
  const l={id:'l',module:'leave',company,status:'approved',revision:2,data};
  const d={id:'d',module:'leave_dues',company,status:paid?'paid':'finance',revision:1,data:{leave_id:'l',days:2,salary_basis:3000,travel_amount:0,other_amount:0,deductions:0,net:200,paid_at:paid?'before':null,dues_approval:{director_at:'prior'}}};
  const p={id:'p',module:'payroll',company,status:closed?'paid':'draft',batch_status:closed?'paid':'draft',revision:1,data:{employee_id:'e',month:'2026-12',net:3000}};
- const stored=[e,l,p,...(dues?[d]:[])];const writes=[];
+ const returnedRecord=returned?{module:'returns',id:'return',status:'completed',company,revision:1,data:{employee_id:'e',leave_id:'l',leave_start:'2026-12-24',leave_end:'2026-12-24',actual_return:'2026-12-25',expected_return:'2026-12-25'}}:null;
+ if(returned){Object.assign(l.data,{leave_type:'annual',leave_payment:'unpaid',paid_days:0,unpaid_days:1,balance_deducted:false,days:1,end:'2026-12-24',expected_return:'2026-12-25',actual_return:'2026-12-25',return_record_id:'return',last_work_day:'2026-12-25'});Object.assign(p.data,{salary:3100,net:3000,bank_amount:3100,cash_amount:0,absence_days:1,absence_deduction:100,return_absence_days:1,return_unpaid_leave_days:1,return_late_days:0,return_to_work_at:'2026-12-25',return_record_id:'return',return_parts:[]});}
+ const stored=[e,l,p,...(dues?[d]:[]),...(returnedRecord?[returnedRecord]:[])];const writes=[];
  const pack=r=>r?{...r,data:JSON.stringify(r.data)}:null;
  const select=(sql,args)=>{
   if(sql.includes("FROM records p JOIN"))return [pack(p)];
+  if(sql.includes("module IN ('leave','returns','work_suspensions')"))return [pack(e),pack(l),...(returnedRecord?[pack(returnedRecord)]:[])];
   if(sql.includes("module='leave_dues'"))return dues?[pack(d)]:[];
   if(sql.includes("module='employees'"))return [pack(e)];
-  if(sql.includes("module='returns'"))return [];
+  if(sql.includes("module='returns'"))return returnedRecord?[pack(returnedRecord)]:[];
   if(sql.includes("module='leave'"))return [pack(l)];
   throw Error('unexpected select: '+sql);
  };
  const db={transaction:async fn=>fn(),prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this},async first(){return select(sql,this.args)[0]||null},async all(){return {results:select(sql,this.args)}}}},async batch(statements){for(const s of statements){writes.push(s);if(s.sql.startsWith('UPDATE records SET data=?')){const r=stored.find(r=>r.id===s.args[3]);if(r){r.data=JSON.parse(s.args[0]);r.revision++;}}else if(s.sql.startsWith("UPDATE records SET status='draft'")){const r=stored.find(r=>r.id===s.args[3]);r.data=JSON.parse(s.args[0]);r.status='draft';r.revision++;}}return statements.map(()=>({meta:{changes:1}}));}};
  const u={role,email:'test@invalid.example',companies:'*',projects:'*',permissions:{'leave:edit':true}};
  const call=()=>run(...Object.values(deps),db,pack(l),{action:'amend_approved_leave',changes,reason},u);
- return {call,writes,l,d,p,e};
+ return {call,writes,l,d,p,e,returnedRecord};
 }
 test('approved leave amendment recalculates an unpaid statement and preserves approved status, audit and payroll money',async()=>{
  const h=harness();const r=await h.call();assert.equal(r.ok,true);assert.equal(h.l.status,'approved');assert.equal(h.l.data.days,3);assert.equal(h.l.data.paid_days,3);assert.equal(h.l.data.manager_approved_at,'before');assert.equal(h.d.status,'draft');assert.equal(h.d.data.net,300);assert.deepEqual(h.d.data.dues_approval,{});assert.equal(h.p.data.net,3000);assert.equal(h.p.data.needs_review,true);assert.ok(h.writes.some(s=>s.args.includes('approved_leave_amended')));
@@ -40,3 +45,12 @@ test('paid amounts and closed payroll block material amendment, with administrat
  for(const opts of [{paid:true},{closed:true}]){const h=harness(opts);await assert.rejects(h.call,/صرف|رواتب معتمدة/);assert.equal(h.writes.length,0);const m=harness({...opts,changes:{notes:'توثيق إضافي'}});await m.call();assert.equal(m.l.data.notes,'توثيق إضافي');assert.equal(m.d.data.net,200);assert.equal(m.p.data.net,3000)}
 });
 test('an amendment reason is required',async()=>{const h=harness({reason:''});await assert.rejects(h.call,/سبب التعديل/);assert.equal(h.writes.length,0)});
+
+test('completed return: GM can correct annual unpaid to paid Umrah on the same dates, reverse the proven deduction, and preserve the return',async()=>{
+ const h=harness({returned:true,dues:false,changes:{leave_type:'umrah',leave_payment:'paid'}});
+ const before=structuredClone(h.returnedRecord);const result=await h.call();
+ assert.equal(result.payroll_recalculated,1);assert.equal(h.l.data.leave_type,'umrah');assert.equal(h.l.data.leave_payment,'paid');assert.equal(h.l.data.unpaid_days,0);assert.equal(h.l.data.balance_deducted,false);assert.equal(h.l.data.actual_return,'2026-12-25');assert.deepEqual(h.returnedRecord,before);assert.equal(h.p.data.absence_days,0);assert.equal(h.p.data.absence_deduction,0);assert.equal(h.p.data.net,3100);assert.equal(h.p.data.bank_amount,3100);assert.equal(h.p.data.cash_amount,0);
+});
+test('completed return: changing approved dates remains blocked without changing the return or payroll',async()=>{
+ const h=harness({returned:true,dues:false,changes:{end:'2026-12-25'}});await assert.rejects(h.call,/مباشرة مسجلة/);assert.equal(h.writes.length,0);
+});
