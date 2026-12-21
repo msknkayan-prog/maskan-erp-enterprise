@@ -61,3 +61,25 @@ test('every company and manager review table selects visible revision-bound rows
  for(const label of ['بيانات الموظف والتخصيص','مكونات الأجر مقارنة بسجل الموظف','الاستحقاقات والخصومات','توزيع الصرف','تمت المراجعة'])assert.ok(modal.includes(label));
  assert.ok(api.includes('checkPreviewReceipt(body.preview_receipt,ctx)'));assert.ok(api.includes('projectsPreviewReviewed(raw,freshBatch'));assert.ok(ui.includes('const basketIncludes=row=>approvedBasketIds.has(row.id)'));
 });
+
+test('detailed finance payment lists restricted to named finance account, split without duplicate amounts and print approved only',async()=>{
+ const {financeWorkspaceAccess,financeDisbursementGroups,financeDisbursementPrintHtml}=await import('../lib/finance-disbursement.mjs');
+ const yes=()=>true,actor={email:'altoom1900@gmail.com',role:'finance',is_active:true};
+ assert.equal(financeWorkspaceAccess(actor,yes),true);
+ assert.equal(financeWorkspaceAccess({email:'other@example.invalid',role:'admin'},yes),false);
+ assert.equal(financeWorkspaceAccess({...actor,is_active:false},yes),false);
+ assert.equal(financeWorkspaceAccess(actor,()=>false),false);
+ const row=(id,company,bank,cash,approved)=>({id,company,status:'draft',data:{employee_id:id,net:bank+cash,bank_amount:bank,cash_amount:cash,individual_finance_sent_at:'date',approved}});
+ const a=row('a','مسكن الكيان',3000,5000,true),b=row('b','رياح الاعمار',1000,0,false),c=row('c','مسكن الكيان',2000,0,true);
+ const employees={a:{company:'مسكن الكيان',data:{iban:'SA0380000000608010167519',bank:'Bank'}},b:{company:'رياح الاعمار',data:{}},c:{company:'مسكن الكيان',data:{iban:'invalid'}}};
+ const options={identity:r=>({name:r.id,number:r.id}),employeeFor:r=>employees[r.id],approved:r=>r.data.approved,eligible:yes};
+ const bank=financeDisbursementGroups([a,b,c,a],'bank',options),cash=financeDisbursementGroups([a,b,c],'cash',options);
+ assert.equal(bank.reduce((sum,g)=>sum+g.total,0),600000);assert.equal(cash.reduce((sum,g)=>sum+g.total,0),500000);
+ const company=bank.find(g=>g.company==='مسكن الكيان');
+ assert.equal(company.executableTotal,300000);assert.equal(company.items.filter(i=>i.executable).length,1);
+ const print=financeDisbursementPrintHtml(company,'bank','2026-12',{execution:true});
+ assert.match(print,/3,000.00/);assert.doesNotMatch(print,/2,000.00|invalid/);
+ assert.match(financeDisbursementPrintHtml(cash[0],'cash','2026-12',{execution:true}),/توقيع المستلم بعد الدفع/);
+ assert.match(financeDisbursementPrintHtml(company,'bank','2026-12'),/لا يستخدم لتنفيذ الصرف/);
+ assert.ok(source('app/ui.tsx').includes('financeWorkspaceAllowed()?<FinanceDisbursementWorkspace'));
+});
