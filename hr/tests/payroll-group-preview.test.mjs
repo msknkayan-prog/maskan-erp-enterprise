@@ -5,7 +5,7 @@ import {createRequire} from 'node:module';
 import ts from 'typescript';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {groupReviewCandidates,loadPayrollPreviewPool,reviewItemPayload,confirmedBasketSelection,reconcileBasketSubmission} from '../lib/payroll-group-preview.mjs';
+import {groupReviewCandidates,loadPayrollPreviewPool,fetchPayrollPreviewWithRetry,reviewItemPayload,confirmedBasketSelection,reconcileBasketSubmission} from '../lib/payroll-group-preview.mjs';
 function loadComponent(path){
  const url=new URL(path,import.meta.url);
  const code=ts.transpileModule(readFileSync(url,'utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
@@ -99,4 +99,26 @@ test('unverified outcome locks retry, blocked atomic approval never claims compl
  const html=render({queue:{...queue,stage:true,reconcileRequired:true},error:'لم تصل نتيجة مؤكدة من الخادم'});
  assert.match(html,/إغلاق وتحديث المسير/);
  assert.match(html,/<button[^>]*disabled=""[^>]*>تأكيد المراجعة والاعتماد للسلة \(4\)<\/button>/);
+});
+
+test('59 selected salaries stay selected and confirmation shows the actual count until every receipt is available',()=>{
+ const list=Array.from({length:59},(_,i)=>({...items[0],row_id:'bulk'+i,employee_name:'اختبار '+i,employee_number:'N'+i}));
+ const q={...queue,stage:true,items:list};
+ const ready=Object.fromEntries(list.slice(0,40).map(item=>[item.row_id,result(item)]));
+ const failed={...ready,...Object.fromEntries(list.slice(40).map(item=>[item.row_id,{error:'تعذر التحميل مؤقتًا'}]))};
+ const blocked=render({queue:q,entries:failed,onRetry:()=>{}});
+ assert.match(blocked,/تأكيد المراجعة والاعتماد للسلة \(59\)/);
+ assert.match(blocked,/<button[^>]*disabled=""[^>]*>تأكيد المراجعة والاعتماد للسلة \(59\)<\/button>/);
+ assert.match(blocked,/إعادة تحميل المتعذر \(19\)/);
+ assert.match(blocked,/جاهز 40 من 59/);
+ const all=Object.fromEntries(list.map(item=>[item.row_id,result(item)]));
+ assert.equal(groupReviewCandidates(q,all,list.map(i=>i.row_id)).length,59);
+ assert.doesNotMatch(render({queue:q,entries:all}).match(/<button[^>]*>تأكيد المراجعة والاعتماد للسلة \(59\)<\/button>/)[0],/disabled/);
+});
+test('preview retry handles a transient failure without dropping the row or retrying a business rejection',async()=>{
+ let calls=0;
+ const value=await fetchPayrollPreviewWithRetry(async()=>{if(++calls===1)throw Object.assign(Error('busy'),{status:503});return result(items[0]);},{delay:async()=>{}});
+ assert.equal(calls,2);assert.ok(value.receipt);
+ calls=0;await assert.rejects(fetchPayrollPreviewWithRetry(async()=>{calls++;throw Object.assign(Error('changed'),{status:409});},{delay:async()=>{}}),/changed/);assert.equal(calls,1);
+ await assert.rejects(fetchPayrollPreviewWithRetry(()=>new Promise(()=>{}),{attempts:1,timeoutMs:5}),/مهلة/);
 });
