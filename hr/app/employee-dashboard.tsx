@@ -48,7 +48,7 @@ export default function EmployeeReportsDashboard({rows=[],user,company='',onOpen
  const projects=useMemo(()=>rows.filter(r=>r.module==='projects'&&!r.data?._deleted),[rows]);
  const projectName=row=>{
   const p=projects.find(p=>p.id===row.data?.project_id);
-  return String(p?.data?.name||row.data?.project_name||row.data?.['اسم المشروع']||'غير محدد');
+  return String(p?.data?.name||row.current_employee_project_name||row.data?.project_name||row.data?.['اسم المشروع']||'غير محدد');
  };
  const companies=distinct(employees.map(r=>r.company));
  const departments=distinct(employees.map(r=>r.data?.department));

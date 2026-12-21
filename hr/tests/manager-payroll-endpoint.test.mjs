@@ -1138,3 +1138,14 @@ test('manual salary hold blocks project approval and allows another employee',as
  const other=await h.request('projects_stage_selected',{month,items:[items[1]]});
  assert.equal(other.status,200,JSON.stringify(other));
 });
+
+test('site change: an approved or reviewed payroll cannot be staged or sent against an outdated employee project',async()=>{
+ const {records,items}=preparedBulk(generalActor,true);
+ const salary=records.find(r=>r.id==='salary');
+ salary.data.project_id='other-project';salary.data.cost_project_id='other-project';
+ salary.data.cost_allocations=[{project_id:'other-project',percent:100}];
+ const h=harness(generalActor,records);
+ const result=await expectDenied(h,'projects_stage_selected',{month,items:[items[0]]});
+ assert.match(result.body.error,/تخصيص مشروع الموظف في المسير غير مطابق للسجل/);
+ assert.equal(h.db.record('salary').data.net,4000);
+});

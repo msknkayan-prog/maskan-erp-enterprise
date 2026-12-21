@@ -70,7 +70,7 @@ export function employeeRegisterValue(row,key,rows,members=[]){
  if(key==='project_manager_name')return employeeRegisterValue(row,'manager',rows,members)||'';
  if(key==='project_id'){
   const legacy=String(data.project_name||data['اسم المشروع']||'').trim();
-  const primary=project?.data.name||(legacy?'غير مرتبط — '+legacy:data.project_id?'مرجع مشروع يحتاج مراجعة':'');
+  const primary=project?.data.name||row.current_employee_project_name||(legacy?'غير مرتبط — '+legacy:data.project_id?'مرجع مشروع يحتاج مراجعة':'');
   const allocated=(Array.isArray(data.cost_allocations)?data.cost_allocations:[]).map(part=>{
    const record=rows.find(item=>item.module==='projects'&&item.id===part?.project_id&&!item.data?._deleted);
    const name=record?.data?.name||part?.project_name;

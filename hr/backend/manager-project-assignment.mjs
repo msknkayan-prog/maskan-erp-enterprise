@@ -26,13 +26,13 @@ export async function saveManagerAssignment(db,u,body,now,mutation){
  if(!Array.isArray(parts)||parts.length>100)throw Error('توزيع التكلفة غير صالح');
  const projects=new Map(records.filter(r=>r.module==='projects').map(r=>[r.id,r]));
  if(parts.some(p=>!eligible(projects.get(p?.project_id))))throw Error('مشروع التكلفة خارج نطاقك');
- const next={...d,project_id:project.id,project_name:project.data.name||''};
+ const next={...d,project_id:project.id,project_name:project.data.name||'',project_number:String(project.data.project_number||'')};
  if(changed&&!d._direct_manager_manual&&!d.delegated_manager_email){
   next.manager=project.data.manager_name||'';next.manager_email=email(project.data.manager_email);
   next.supervisor_account=next.manager_email;next.manager_phone=project.data.manager_phone||'';next.direct_manager_id='';
  }
  next.cost_allocations=parts.length?await validatedProjectAllocation(db,parts,project.id,canonicalCompany(d.working_company||employee.company),projects,next):[];
- if(!changed&&d.project_name===next.project_name&&JSON.stringify(d.cost_allocations||[])===JSON.stringify(next.cost_allocations))return;
+ if(!changed&&d.project_name===next.project_name&&String(d.project_number||'')===next.project_number&&JSON.stringify(d.cost_allocations||[])===JSON.stringify(next.cost_allocations))return;
  const inherited=next.cost_allocations.length?next.cost_allocations:[{project_id:project.id,percent:100}];
  // One statement updates the employee, open payroll and audit only if the revision matches.
  const result=await db.prepare(`WITH saved AS (
@@ -41,7 +41,10 @@ export async function saveManagerAssignment(db,u,body,now,mutation){
  SELECT p.id,p.data::jsonb AS d FROM records p JOIN records b ON b.id=p.data::jsonb->>'batch_id'
  JOIN saved s ON s.id=p.data::jsonb->>'employee_id'
  WHERE p.module='payroll' AND b.module='payroll_batches' AND b.status IN ('draft','manager_review')
- AND COALESCE(p.data::jsonb->>'excluded','false')<>'true'
+ AND COALESCE(p.data::jsonb->>'excluded','false')<>'true' AND p.status<>'paid'
+ AND NULLIF(p.data::jsonb->>'paid_at','') IS NULL
+ AND NULLIF(p.data::jsonb->>'individual_finance_sent_at','') IS NULL AND NULLIF(p.data::jsonb->>'individual_finance_approved_at','') IS NULL
+ AND NULLIF(p.data::jsonb->>'manager_projects_sent_at','') IS NULL AND NULLIF(p.data::jsonb->>'projects_basket_approved_at','') IS NULL
  ), splits AS (
  SELECT id,d,COALESCE(d->>'cost_project_override','false')='true' OR
  (COALESCE(d->>'employee_allocation_inherited','false')<>'true' AND EXISTS(
@@ -53,7 +56,7 @@ export async function saveManagerAssignment(db,u,body,now,mutation){
  ), logged AS (
  INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,id,'manager_employee_project_assignment',?,? FROM saved
  ) SELECT id FROM saved`).bind(JSON.stringify(next),now,mutation,employee.id,employee.revision,
- JSON.stringify({project_id:project.id,project_name:project.data.name||'',employee_project_synced_at:now,manager_reviewed:false,split_confirmed:false,reviewed_by:null,reviewed_at:null,manager_reviewed_by:null,manager_reviewed_at:null,needs_review:true}),
+ JSON.stringify({project_id:project.id,project_name:project.data.name||'',project_number:next.project_number,employee_project_synced_at:now,manager_reviewed:false,split_confirmed:false,reviewed_by:null,reviewed_at:null,manager_reviewed_by:null,manager_reviewed_at:null,needs_review:true}),
  JSON.stringify({cost_project_id:project.id,cost_project_name:project.data.name||'',cost_allocations:inherited,employee_allocation_inherited:Boolean(next.cost_allocations.length)}),
  now,mutation,project.id,crypto.randomUUID(),u.email,now,JSON.stringify({from_project:d.project_id,to_project:project.id,cost_allocations:next.cost_allocations})).first();
  if(!result)throw Error('تغير سجل الموظف؛ حدّث الصفحة وأعد المحاولة');

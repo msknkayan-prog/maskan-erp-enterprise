@@ -281,7 +281,7 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
   if(r.module==='projects'&&d.manager_email&&managerLabel(d.manager_email))next.manager_name=managerLabel(d.manager_email);
   if(r.module==='employees'&&Object.prototype.hasOwnProperty.call(d,'project_id')){const raw:any=rawById.get(r.id);const assignment=employeeManagerAssignment(raw,all);const name=managerLabel(assignment.email);if(name)next.manager=name;}
   if(d.direct_manager&&typeof d.direct_manager==='object'&&managerLabel(d.direct_manager.email))next.direct_manager={...d.direct_manager,name:managerLabel(d.direct_manager.email)};
-  if(projectName){if(r.module==='employees'&&d.project_name&&d.project_name!==projectName)next._project_name_review=d.project_name;next.project_name=projectName;}
+  if(projectName){if(r.module==='employees'&&d.project_name&&d.project_name!==projectName)next._project_name_review=d.project_name;next.project_name=projectName;if(r.module==='employees')next.project_number=String(visibleProjects.get(String(d.project_id))?.data?.project_number||'');}
   if(costName)next.cost_project_name=costName;
   if(projectName&&d.project_manager&&typeof d.project_manager==='object')next.project_manager={...d.project_manager,project_name:projectName};
   if(projectName&&d.direct_manager&&typeof d.direct_manager==='object')next.direct_manager={...next.direct_manager,project_name:projectName};
@@ -334,8 +334,10 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
    const assignment=employeeManagerAssignment(employee,all);
    const name=effectiveEmployeeManagerDisplay(assignment,all,managerLabel);
    const registerProjection=r.module==='employees'&&u.role!=='employee'&&(u.role==='admin'||scopeIncludes(u.companies,assignment.company,canonicalCompany))?{current_employee_manager_email:assignment.email,current_employee_manager_source:assignment.source}:{};
+   const currentProject=visibleProjects.get(String(employee.data?.project_id||''));
+   const siteProjection=currentProject?{current_employee_project_id:currentProject.id,current_employee_project_name:String(currentProject.data?.name||''),current_employee_project_code:String(currentProject.data?.code||currentProject.code||''),...(r.module==='payroll'?{payroll_project_stale:String(d.project_id||'')!==String(currentProject.id)}:{})}:{};
    const reviewProjection=directManagerReturnReview(raw)?{can_review_returned_request:!employee.data?._deleted&&!employee.data?._archived&&managerRegisterIncludes(u,employee,assignment)&&canReviewReturnedRequest(u,raw,assignment.email),returned_review_ready:Boolean(assignment.email)&&returnedReviewReady(raw,assignment.email)}:{};
-   return {...r,current_employee_manager_name:name,current_project_manager_name:name,...registerProjection,...reviewProjection};
+   return {...r,current_employee_manager_name:name,current_project_manager_name:name,...registerProjection,...reviewProjection,...siteProjection};
   }
   if(!project||project.module!=='projects'||project.data?._deleted||project.data?._archived||!project.data?.manager_email)return r;
   const key=String(project.data.manager_email).trim().toLowerCase();
@@ -1977,7 +1979,8 @@ if(mod==='leave'&&body.data?.leave_type==='annual'&&!['paid','unpaid'].includes(
    if(!projectData||projectData._deleted||projectData._archived)throw Error('اختر مشروعًا موجودًا ونشطًا من السجل المركزي');
    data.project_id=projectId;
    data.project_name=String(projectData.name||'');
-  }else delete data.project_name;
+   data.project_number=String(projectData.project_number||'');
+  }else{delete data.project_name;delete data.project_number;}
  }
 
 if(mod==='leave'&&data.leave_type==='umrah'){await assertUmrahAvailable(db,data.employee_id,data.start,old?.id||'');data.leave_payment='paid';data.unpaid_days=0;data.balance_deducted=false;data.paid_days=0;data.ticket='no';data.ticket_due_date='';}
@@ -2371,11 +2374,13 @@ if(mod==='employees'&&old&&!changingWorkingCompany){
   const identityChanged=Object.entries(identityPatch).some(([key,value])=>String(d[key]??'')!==String(value??''));
   const masterProject=String(data.project_id||'');
   const oldProject=String(d.project_id||'');
-  const projectChanged=String(previous?.project_id||'')!==masterProject&&oldProject!==masterProject;
+  const projectChanged=oldProject!==masterProject;
   const allocations=Array.isArray(d.cost_allocations)?d.cost_allocations:[];
   const manualCost=Boolean(d.cost_project_override)||(!d.employee_allocation_inherited&&(allocations.length>1||allocations.some((part:any)=>String(part.project_id||'')!==String(d.cost_project_id||oldProject))));
-  const distributionChanged=!manualCost&&JSON.stringify(previous?.cost_allocations||[])!==JSON.stringify(data.cost_allocations||[]);
-  const projectPatch=(projectChanged||distributionChanged)?{project_id:masterProject,...(manualCost?{}:{cost_project_id:masterProject,employee_allocation_inherited:Boolean(data.cost_allocations?.length),cost_allocations:data.cost_allocations?.length?data.cost_allocations:masterProject?[{project_id:masterProject,percent:100}]:[]}),employee_project_synced_at:now}: {};
+  const distributionChanged=!manualCost&&(String(d.cost_project_id||oldProject)!==masterProject||JSON.stringify(previous?.cost_allocations||[])!==JSON.stringify(data.cost_allocations||[]));
+  // A submitted/basket/finance payroll must be returned explicitly before changing its cost allocation.
+  if(!salaryFieldsChanged&&(projectChanged||distributionChanged)&&(d.manager_projects_sent_at||d.projects_basket_approved_at||individualFinanceReserved({data:d})))continue;
+  const projectPatch=(projectChanged||distributionChanged)?{project_id:masterProject,project_name:data.project_name||'',project_number:data.project_number||'',...(manualCost?{}:{cost_project_id:masterProject,cost_project_name:data.project_name||'',employee_allocation_inherited:Boolean(data.cost_allocations?.length),cost_allocations:data.cost_allocations?.length?data.cost_allocations:masterProject?[{project_id:masterProject,percent:100}]:[]}),employee_project_synced_at:now}: {};
   if((projectChanged||distributionChanged)&&!salaryFieldsChanged){
    const revised={...d,...projectPatch,...identityPatch,split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_by:null,reviewed_at:null,needs_review:true,review_reason:[d.review_reason,'تغير مشروع الموظف؛ يلزم إعادة المراجعة'].filter(Boolean).join('؛ ')};
    linkedPayrollUpdates.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll' AND revision=? AND EXISTS(SELECT 1 FROM records b WHERE b.id=? AND b.status IN ('draft','manager_review'))").bind(JSON.stringify(revised),now,mutation,r.id,r.revision,batch.id));
@@ -2462,9 +2467,9 @@ const result=await db.transaction(async()=>{
  if(changingWorkingCompany)synchronizedMonths.push(...await syncWorkingCompanyDrafts(db,old,previous,data,body.company,u.email,now,mutation,salaryFieldsChanged));
  // Renaming a contract cost center updates only that record's employee labels.
  // Other contracts and their cost centers remain independent, even in a legacy group.
- if(mod==='projects'&&old&&String(previous?.name)!==String(data.name)){
-  if(previous?._project_group_id&&u.role!=='admin')throw Error('تعديل اسم المشروع من صلاحيات المدير العام؛ يمكن تعديل بيانات مركز التكلفة الأخرى دون تغيير الاسم');
-  await db.prepare("UPDATE records SET data=jsonb_set(data::jsonb,'{project_name}',to_jsonb(?::text),true)::text,revision=revision+1,updated_at=?,mutation=? WHERE module='employees' AND json_extract(data,'$.project_id')=? AND json_extract(data,'$.project_name')=?").bind(data.name,now,mutation,old.id,previous.name).run();
+ if(mod==='projects'&&old&&(String(previous?.name)!==String(data.name)||String(previous?.project_number||'')!==String(data.project_number||''))){
+  if(previous?._project_group_id&&u.role!=='admin'&&String(previous?.name)!==String(data.name))throw Error('تعديل اسم المشروع من صلاحيات المدير العام؛ يمكن تعديل بيانات مركز التكلفة الأخرى دون تغيير الاسم');
+  await db.prepare("UPDATE records SET data=(data::jsonb || jsonb_build_object('project_name',?::text,'project_number',?::text))::text,revision=revision+1,updated_at=?,mutation=? WHERE module='employees' AND json_extract(data,'$.project_id')=? AND COALESCE(data::jsonb->>'_deleted','false')<>'true' AND COALESCE(data::jsonb->>'_archived','false')<>'true' AND (data::jsonb->>'project_name' IS DISTINCT FROM ?::text OR data::jsonb->>'project_number' IS DISTINCT FROM ?::text)").bind(String(data.name||''),String(data.project_number||''),now,mutation,old.id,String(data.name||''),String(data.project_number||'')).run();
  }
  const managerFieldsChanged=mod==='employees'&&old&&['manager','manager_email','manager_phone','direct_manager_id','delegated_manager_email','_manager_assignment_excluded'].some(k=>String(previous?.[k]??'')!==String(data[k]??''));
  const managerUpdates=managerFieldsChanged?await pendingManagerUpdates(db,[{record:old,data}],now,mutation):[];
