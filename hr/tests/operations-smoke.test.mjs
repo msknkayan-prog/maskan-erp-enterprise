@@ -615,7 +615,7 @@ test('payroll card metadata, four approval stages and action buttons stay in one
 
 test('payroll Excel bank-transfer column is explicit and remaining cash is calculated automatically',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- assert.match(ui,/const requestedBank=n\('bank_amount'\),bank=bankAfterAdvance\(requestedBank,net,n\('advance_deduction'\)\)/);
+ assert.match(ui,/const requestedBank=n\('bank_amount'\),bank=bankAfterAdvance\(requestedBank,net,advance\)/);
  assert.match(ui,/cash=round\(Math.max\(0,net-bank\)\)/);
  assert.match(ui,/cash_amount:summary.cash,bank_amount:summary.bank/);
  assert.match(ui,/الكاش المستحق/);
@@ -1730,7 +1730,7 @@ test('loan disbursement automatically recalculates draft payroll, preserves appr
  const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.match(erp,/action==='disburse'/);
- assert.match(erp,/calculateScheduledAdvances\(context,data.payroll_deduction_employee_id\|\|data.employee_id,month,beforeLoan\)/);
+ assert.match(erp,/calculatePayrollAdvances\(context,data.payroll_deduction_employee_id\|\|data.employee_id,month,beforeLoan,current.unscheduled_advance_deduction\)/);
  assert.match(erp,/drafts\.has\(current.batch_id\)/);
  assert.match(erp,/\['draft','manager_review'\]\.includes\(b.status\)/);
  assert.match(erp,/split_confirmed:false/);
@@ -2286,8 +2286,8 @@ test('automatic advance installments skip deferred months and stop at actual rem
  const source=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
  const first=source.indexOf('const validMonth='),last=source.indexOf('export async function POST(req)');
  assert.ok(first>0&&last>first);
- const {calculateScheduledAdvances}=await import('../lib/payroll-advance-schedule.mjs');
- const schedule=runInNewContext(source.slice(first,last)+';({autoAdvanceAllocations,allocateEditedAdvanceTotal})',{cents:x=>Math.round(Number(x||0)*100),calculateScheduledAdvances});
+ const {calculatePayrollAdvances}=await import('../lib/payroll-advance-schedule.mjs');
+ const schedule=runInNewContext(source.slice(first,last)+';({autoAdvanceAllocations,allocateEditedAdvanceTotal})',{cents:x=>Math.round(Number(x||0)*100),calculatePayrollAdvances});
  const loan={id:'loan-a',status:'paid',data:{employee_id:'employee-a',amount:1200,installments:3,installment_amount:400,final_installment:400,first_month:'2026-11',date:'2026-11-01',paid_at:'2026-11-01T12:00:00Z',schedule_mode:'auto',deferred_months:['2026-12']}};
  const context={loans:[loan],sums:new Map()};
  const alloc=(month,cap=Infinity)=>schedule.autoAdvanceAllocations(context,'employee-a',month,cap);
@@ -2686,7 +2686,7 @@ test('employee advance ledger distinguishes approved unpaid loans from disbursed
  assert.match(schedule,/loan\?\.status==='paid'&&loan.data\?\.paid_at/);
  const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  assert.match(backend,/advance_disbursement_ledger/);
- assert.match(backend,/const allocations=calculateScheduledAdvances\(context,data.payroll_deduction_employee_id\|\|data.employee_id,month,beforeLoan\)/);
+ assert.match(backend,/const allocations=calculatePayrollAdvances\(context,data.payroll_deduction_employee_id\|\|data.employee_id,month,beforeLoan,current.unscheduled_advance_deduction\)/);
  assert.match(backend,/status='paid'/);
 });
 
@@ -2891,9 +2891,9 @@ test('payroll hides excluded and inactive rows while preserving paid history',()
  assert.equal(draft(row({employee_id:'inactive'})),false);
 });
 
-test('payroll deductions preserve configured bank for other deductions and settle an uncovered advance from bank',async()=>{const {bankAfterAdvance}=await import('../lib/payroll-advance-schedule.mjs');const server=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');const start=server.indexOf('function payrollPaymentDefaults('),end=server.indexOf('const monthKsa=',start);assert.ok(start>=0&&end>start);const fn=new Function('cents','bankAfterAdvance',server.slice(start,end)+'return payrollPaymentDefaults;')(x=>Math.round(Number(x||0)*100),bankAfterAdvance);const enough=fn({bank_amount:8200},9000);assert.equal(enough.bank_amount,8200);assert.equal(enough.cash_amount,800);const short=fn({bank_amount:8200},7000);assert.equal(short.bank_amount,8200);assert.equal(short.cash_amount,0);assert.notEqual(short.bank_amount+short.cash_amount,7000);assert.equal(fn({bank_amount:9000},8500,500).bank_amount,8500);assert.match(ui,/bank=bankAfterAdvance\(requestedBank,net,n\('advance_deduction'\)\)/);assert.match(ui,/الكاش غير كافٍ/);});
+test('payroll deductions preserve configured bank for other deductions and settle an uncovered advance from bank',async()=>{const {bankAfterAdvance}=await import('../lib/payroll-advance-schedule.mjs');const server=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');const start=server.indexOf('function payrollPaymentDefaults('),end=server.indexOf('const monthKsa=',start);assert.ok(start>=0&&end>start);const fn=new Function('cents','bankAfterAdvance',server.slice(start,end)+'return payrollPaymentDefaults;')(x=>Math.round(Number(x||0)*100),bankAfterAdvance);const enough=fn({bank_amount:8200},9000);assert.equal(enough.bank_amount,8200);assert.equal(enough.cash_amount,800);const short=fn({bank_amount:8200},7000);assert.equal(short.bank_amount,8200);assert.equal(short.cash_amount,0);assert.notEqual(short.bank_amount+short.cash_amount,7000);assert.equal(fn({bank_amount:9000},8500,500).bank_amount,8500);assert.match(ui,/bank=bankAfterAdvance\(requestedBank,net,advance\)/);assert.match(ui,/الكاش غير كافٍ/);});
 
-test('management roster displays recorded overtime amount',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('<th>خصم السلف المجدولة</th><th>خصم إدارة المشاريع</th><th>خصومات أخرى</th><th>قيمة الساعات الإضافية</th><th>الصافي المستحق بعد الخصومات المجدولة</th>'));assert.match(ui, /<td>\{payrollWholeMoney\(row\.data\.advance_deduction\|\|0\)\}<\/td><td style=\{\{[^\n]*?\}\}>\{payrollWholeMoney\(row\.data\.scheduled_deduction\|\|0\)\}<\/td><td>\{payrollWholeMoney\(row\.data\.deductions\|\|0\)\}<\/td><td>\{payrollWholeMoney\(row\.data\.overtime\|\|0\)\}<\/td><td>\{payrollWholeMoney\(registerAmounts\(row\)\.net\)\}<\/td>/);});
+test('management roster displays recorded overtime amount',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('<th>خصم السلف المجدولة</th><th>سلف غير مجدولة</th><th>خصم إدارة المشاريع</th><th>خصومات أخرى</th><th>قيمة الساعات الإضافية</th><th>الصافي المستحق بعد الخصومات المجدولة</th>'));assert.match(ui, /<td>\{payrollWholeMoney\(Math.max\(0,Number\(row.data.advance_deduction\|\|0\)-Number\(row.data.unscheduled_advance_deduction\|\|0\)\)\)\}<\/td><td>\{payrollWholeMoney\(row.data.unscheduled_advance_deduction\|\|0\)\}<\/td><td style=\{\{[^\n]*?\}\}>\{payrollWholeMoney\(row\.data\.scheduled_deduction\|\|0\)\}<\/td><td>\{payrollWholeMoney\(row\.data\.deductions\|\|0\)\}<\/td><td>\{payrollWholeMoney\(row\.data\.overtime\|\|0\)\}<\/td><td>\{payrollWholeMoney\(registerAmounts\(row\)\.net\)\}<\/td>/);});
 
  test('salary receipt uses compact A4 and keeps signature grid together',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
