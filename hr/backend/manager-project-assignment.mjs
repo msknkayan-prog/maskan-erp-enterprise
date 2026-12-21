@@ -31,7 +31,7 @@ export async function saveManagerAssignment(db,u,body,now,mutation){
   next.manager=project.data.manager_name||'';next.manager_email=email(project.data.manager_email);
   next.supervisor_account=next.manager_email;next.manager_phone=project.data.manager_phone||'';next.direct_manager_id='';
  }
- next.cost_allocations=parts.length?await validatedProjectAllocation(db,parts,project.id,canonicalCompany(d.working_company||employee.company),projects,next):[];
+ next.cost_allocations=parts.length?await validatedProjectAllocation(db,parts,project.id,(canonicalCompany(d.working_company)||canonicalCompany(employee.company)),projects,next):[];
  if(!changed&&d.project_name===next.project_name&&String(d.project_number||'')===next.project_number&&JSON.stringify(d.cost_allocations||[])===JSON.stringify(next.cost_allocations))return;
  // Existing payroll rows are snapshots of their own month. A new assignment
  // becomes the default only for new payroll rows; never rewrite existing costs.
