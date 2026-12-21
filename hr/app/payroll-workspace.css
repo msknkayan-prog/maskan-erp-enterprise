@@ -209,3 +209,11 @@
 .payroll-own-register-link{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:#edf4ef;border:1px solid #d0ded3;border-radius:9px;padding:10px 14px;margin:0 0 12px}
 .payroll-own-manager .payroll-register-table table{min-width:850px}
 @media(max-width:760px){.payroll-own-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}}
+
+/* Group review must stay inside the currently visible mobile browser viewport. */
+.payroll-preview-backdrop{padding:8px!important;align-items:center!important;overflow:hidden!important;overscroll-behavior:contain}
+.payroll-preview-dialog{max-height:calc(100dvh - 16px)!important;min-height:0!important}
+.payroll-preview-head{height:auto!important;min-height:0;flex-shrink:0}
+.payroll-group-preview-dialog .payroll-group-preview-body{flex:1 1 auto;min-height:100px;overscroll-behavior:contain}
+.payroll-group-confirm-status{margin:0;width:100%;font-size:13px;color:#8b4b1e;background:#fff7e6;padding:5px 8px;border-radius:6px}
+@media(max-width:760px),(max-height:540px){.payroll-group-preview-dialog{height:calc(100dvh - 16px)!important;overflow:auto!important}.payroll-group-preview-dialog .payroll-group-preview-toolbar{gap:5px;padding:6px}.payroll-group-preview-dialog .payroll-preview-footer{position:sticky;bottom:0;z-index:2;padding:6px;background:white}.payroll-group-preview-dialog .payroll-preview-head h2{font-size:16px!important}.payroll-group-preview-dialog .payroll-preview-footer small{font-size:11px}.payroll-group-preview-dialog .payroll-group-preview-stat{min-width:60px;gap:0}.payroll-group-preview-dialog .payroll-group-preview-stat strong{font-size:15px}}
