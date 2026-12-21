@@ -191,7 +191,7 @@ async function validateFinanceHandoff(row,freshBatch,attendanceRecords,shared=nu
     const masterRow=await db.prepare("SELECT * FROM records WHERE id=? AND module='employees'").bind(d.employee_id).first();
     const master=masterRow?parse(masterRow):null;
     const paidIds=shared?.paidIds??new Set(approvedPaidLeaves(allAttendance,freshBatch.data.month).map(r=>r.data.employee_id));
-    if(!eligibleForPayroll(master,paidIds,allAttendance,freshBatch.data.month)||canonicalCompany(master.data.working_company||master.company)!==canonicalCompany(freshBatch.company))throw Error('راجع حالة الموظف وشركة العمل قبل الإرسال');
+    if(!eligibleForPayroll(master,paidIds,allAttendance,freshBatch.data.month)||(canonicalCompany(master.data.working_company)||canonicalCompany(master.company))!==canonicalCompany(freshBatch.company))throw Error('راجع حالة الموظف وشركة العمل قبل الإرسال');
     if(canonicalCompany(d.cost_company||freshBatch.company)!==canonicalCompany(freshBatch.company))throw Error('راجع شركة تحميل الراتب');
     await validatedProjectAllocation(db,d.cost_allocations,payrollAllocationPrimary(d,master.data),canonicalCompany(freshBatch.company),null,payrollAllocationEmployee(d,master.data));
     const calculateScheduled=shared?.calculateScheduled??await scheduledDeductionContext(db);
@@ -281,7 +281,7 @@ function missingPayrollEnrollmentCandidates(staff,batches,periodRows,month,curre
  const result=[];
  for(const employee of staff){
   if(employee.module!=='employees'||employee.data._deleted||employee.data._archived)continue;
-  const d=employee.data,company=canonicalCompany(d.working_company||employee.company);
+  const d=employee.data,company=(canonicalCompany(d.working_company)||canonicalCompany(employee.company));
   if(!requestedCompanies.includes(company))continue;
   if(d.hire_date&&String(d.hire_date).slice(0,7)>month)continue;
   const history=byEmployee.get(employee.id)||[];
@@ -363,7 +363,7 @@ export async function POST(req){
    if(prepKind&&row.data.manager_projects_sent_at||projectsKind&&projectsManagerRequest(row)&&!row.data.manager_projects_sent_at)return err('الطلب أعيد للمدير أو تجاوز مرحلة إعداد المسير',409);
    if(payrollReviewClosed(row,batch)||projectsBasketStamped(row)||Number(body.revision)!==row.revision||Number(body.batch_revision)!==batch.revision)return err('تغير الراتب أو المسير أو أُغلق؛ حدّث الصفحة',409);
    const master=byId.get(row.data.employee_id);
-   if(!master||master.module!=='employees'||master.data._deleted||master.data._archived||canonicalCompany(master.data.working_company||master.company)!==canonicalCompany(batch.company))return err('سجل الموظف غير متاح أو تغيرت شركة العمل؛ راجع التخصيص',409);
+   if(!master||master.module!=='employees'||master.data._deleted||master.data._archived||(canonicalCompany(master.data.working_company)||canonicalCompany(master.company))!==canonicalCompany(batch.company))return err('سجل الموظف غير متاح أو تغيرت شركة العمل؛ راجع التخصيص',409);
    const attendance=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions','employees')").all()).results.map(parse);
    if(payrollReturnHold(attendance,row.data.employee_id,batch.data.month))return err(payrollHoldReason(payrollReturnHold(attendance,row.data.employee_id,batch.data.month)),409);
    const ctx={row,batch,master,actor:u.email,kind:previewKind};
@@ -470,7 +470,7 @@ export async function POST(req){
     if(combinedReview){
      const master=masterById.get(raw.data.employee_id);
      try{
-      if(!master||master.data._deleted||master.data._archived||canonicalCompany(master.data.working_company||master.company)!==canonicalCompany(freshBatch.company))throw Error('سجل الموظف غير متاح أو تغيرت شركة العمل');
+      if(!master||master.data._deleted||master.data._archived||(canonicalCompany(master.data.working_company)||canonicalCompany(master.company))!==canonicalCompany(freshBatch.company))throw Error('سجل الموظف غير متاح أو تغيرت شركة العمل');
       if(!await checkPreviewReceipt(item.preview_receipt,{row:raw,batch:freshBatch,master,actor:u.email,kind:'projects'}))throw Error('المعاينة غير صالحة أو تغير السجل؛ افتح النسخة الحالية وأعد المراجعة');
       row=groupReviewedSnapshot(row,freshBatch,master,u.email,now);
      }catch(error){blocked.push({id:raw.id,name:raw.data.employee_name||raw.data.employee_number||'',reasons:[String(error.message||'تحتاج مراجعة')]});continue;}
@@ -606,7 +606,7 @@ export async function POST(req){
    const statements=[],results=[],batchIds=[];
    const paidEmployeeIds=new Set(approvedPaidLeaves(attendanceRecords,month).map(r=>r.data.employee_id));
    for(const co of requested){
-    const employees=all.filter(e=>canonicalCompany(e.data.working_company||e.company)===co&&eligibleForPayroll(e,paidEmployeeIds,attendanceRecords,month));
+    const employees=all.filter(e=>(canonicalCompany(e.data.working_company)||canonicalCompany(e.company))===co&&eligibleForPayroll(e,paidEmployeeIds,attendanceRecords,month));
     if(!employees.length)continue;
     const activeConflict=employees.map(e=>({employee:e,existing:periodRows.find(p=>p.data.employee_id===e.id&&p.data.month===month&&!p.data.excluded)})).find(x=>x.existing);
     if(activeConflict)throw Error('يوجد قيد رواتب سابق غير مستبعد للموظف رقم '+(activeConflict.employee.data.code||activeConflict.employee.code||'')+' لدى شركة '+activeConflict.existing.company+' للشهر نفسه؛ راجع المسير السابق قبل التوليد.');
@@ -730,7 +730,7 @@ export async function POST(req){
     const rawMaster=await db.prepare("SELECT * FROM records WHERE module='employees' AND id=?").bind(d.employee_id).first();
     const master=rawMaster?parse(rawMaster):null,company=canonicalCompany(source.company);
     if(!master||!eligibleForPayroll(master,new Set(approvedPaidLeaves(history,month).map(r=>r.data.employee_id)),history,month)||
-       canonicalCompany(master.data.working_company||master.company)!==company||canonicalCompany(d.cost_company||source.company)!==company)
+       (canonicalCompany(master.data.working_company)||canonicalCompany(master.company))!==company||canonicalCompany(d.cost_company||source.company)!==company)
      throw Error('راجع حالة الموظف وشركة تحميل الراتب');
     await validatedProjectAllocation(db,d.cost_allocations,payrollAllocationPrimary(d,master.data),company,null,payrollAllocationEmployee(d,master.data));
     assertScheduledDeduction(await scheduledDeductionContext(db),d,month);
@@ -827,7 +827,7 @@ export async function POST(req){
     const m=masters.get(d.employee_id),reasons=[];
     if(payrollReturnHold(attendanceRecords,d.employee_id,batch.data.month))reasons.push(payrollHoldReason(payrollReturnHold(attendanceRecords,d.employee_id,batch.data.month)));
     else if(!eligibleForPayroll(m,paidEmployeeIds,attendanceRecords,batch.data.month))reasons.push('سجل الموظف غير نشط أو غير موجود');
-    if(m&&canonicalCompany(m.data.working_company||m.company)!==company)reasons.push('شركة العمل مختلفة');
+    if(m&&(canonicalCompany(m.data.working_company)||canonicalCompany(m.company))!==company)reasons.push('شركة العمل مختلفة');
     if(m&&['salary','basic','housing','transport'].some(k=>!Number.isFinite(Number(m.data[k]))||cents(m.data[k])!==cents(d[k])))reasons.push('اختلاف الراتب عن السجل');
     // Only known synchronization notices can be resolved by the full matching checks below.
     const notices=payrollReviewNotices(d);
@@ -957,7 +957,7 @@ export async function POST(req){
    const employee=await db.prepare("SELECT * FROM records WHERE module='employees' AND id=?").bind(employeeId).first();
    if(!employee)throw Error('الموظف غير موجود في سجل الموظفين');
    const original=parse(employee),d=original.data;
-   if(canonicalCompany(d.working_company||original.company)!==batch.company)throw Error('الموظف يتبع شركة عمل مختلفة عن شركة المسير؛ عدّل الشركة التي يعمل بها في سجل الموظفين أولًا');
+   if((canonicalCompany(d.working_company)||canonicalCompany(original.company))!==batch.company)throw Error('الموظف يتبع شركة عمل مختلفة عن شركة المسير؛ عدّل الشركة التي يعمل بها في سجل الموظفين أولًا');
    const status=String(d.employment_status||d.employee_status||'').trim();
    if(payrollReturnHold(attendanceRecords,employeeId,batch.data.month))throw Error(payrollHoldReason(payrollReturnHold(attendanceRecords,employeeId,batch.data.month)));
    if(!eligibleForPayroll(original,paidEmployeeIds,attendanceRecords,batch.data.month))throw Error('لا يمكن إدراج موظف غير نشط في المسير دون مراجعة حالته بسجل الموظفين');
@@ -1056,7 +1056,7 @@ export async function POST(req){
    if(managerEditing&&cost_company!==canonicalCompany(old.cost_company||batch.company))return err('تغيير شركة تحميل الراتب من صلاحية إعداد المسير فقط',403);
    const linkedEmployee=await db.prepare("SELECT company,data FROM records WHERE id=? AND module='employees'").bind(old.employee_id).first();
    const employeeMaster=linkedEmployee?JSON.parse(linkedEmployee.data||'{}'):null;
-   if(!employeeMaster||canonicalCompany(employeeMaster.working_company||linkedEmployee.company)!==cost_company)throw Error('راجع شركة العمل الحالية في سجل الموظف قبل مراجعة المسير');
+   if(!employeeMaster||(canonicalCompany(employeeMaster.working_company)||canonicalCompany(linkedEmployee.company))!==cost_company)throw Error('راجع شركة العمل الحالية في سجل الموظف قبل مراجعة المسير');
    const assignedProjectId=String(old.project_id||employeeMaster.project_id||'').trim();
    const cost_project_id=String(input.cost_project_id||old.cost_project_id||assignedProjectId).trim();
    if(cost_project_id!==String(old.cost_project_id||assignedProjectId)&&(!prepAllowed||managerEditing||costRestricted))return err('تغيير مركز التكلفة من صلاحيات إعداد المسير فقط',403);
@@ -1275,7 +1275,7 @@ export async function missingPaidLeavePayrollRows(leave,attendanceRecords,now,ac
  if(!master)return [];
  const employee=parse(master);
  if(employee.data._deleted||employee.data._archived||manualSalaryHold(employee)||!employeeOnLeave(employee))return [];
- const company=canonicalCompany(employee.data.working_company||employee.company);
+ const company=(canonicalCompany(employee.data.working_company)||canonicalCompany(employee.company));
  const batches=(await db.prepare(`SELECT b.id,b.data FROM records b WHERE b.module='payroll_batches' AND b.company=?
   AND b.status IN ('draft','manager_review') AND COALESCE(b.data::jsonb->>'_deleted','false') NOT IN ('true','1')
   AND b.data::jsonb->>'month' BETWEEN ? AND ?
