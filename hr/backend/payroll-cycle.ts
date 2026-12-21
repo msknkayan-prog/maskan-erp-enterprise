@@ -8,7 +8,7 @@ import {env} from './runtime.ts';
 import {identity} from './erp.ts';
 import {companies,canonicalCompany,permission,isRequestFinanceActor,payrollCompanyScopeAllows,restrictedDirectorPayroll,assignedEmployeeScopeRequired} from './modules.mjs';
 import {isAuthorizedProjectManagerAccount,magdiProjectManagerName,magdiGeneralManagerEmail} from './project-manager-roster.mjs';
-import {calculateScheduledAdvances,bankAfterAdvance} from '../lib/payroll-advance-schedule.mjs';
+import {calculatePayrollAdvances,bankAfterAdvance} from '../lib/payroll-advance-schedule.mjs';
 import {scheduledDeductionContext} from './scheduled-deductions.mjs';
 import {calendarPatch} from '../lib/payroll-calendar.mjs';
 import {salaryAbsenceDeduction,payrollMonthDays} from '../lib/payroll-attendance.mjs';
@@ -121,7 +121,7 @@ const assertScheduledDeduction=(calculate,row,month)=>{
  if(!scheduledMatches(expected,row))throw Error('تغيرت الخصومات المعتمدة للموظف '+(row.employee_name||'')+'؛ زامن الخصومات في المسير وراجع توزيع الراتب.');
 };
 const loanBalanceCents=(loan,context)=>Math.max(0,cents(loan.data.amount)-(context.sums.get(loan.id)||0));
-const autoAdvanceAllocations=calculateScheduledAdvances;
+const autoAdvanceAllocations=calculatePayrollAdvances;
 // When a previously paid suspension is reclassified, the same interval may already
 // have been entered as the entire absence. Never charge those same days twice.
 // Preserve unrelated absences and manual days added on top of previous automatic days.
@@ -197,7 +197,7 @@ async function validateFinanceHandoff(row,freshBatch,attendanceRecords,shared=nu
     assertScheduledDeduction(calculateScheduled,d,freshBatch.data.month);
     const gross=Number(d.salary??(Number(d.basic||0)+Number(d.housing||0)+Number(d.transport||0)));
     const cap=Math.max(0,cents(gross)+cents(d.bonus)+cents(d.extra_allowance)+cents(d.overtime)-cents(d.absence_deduction)-cents(d.deductions));
-    const expected=autoAdvanceAllocations(shared?.loans??await paidLoanContext(),d.employee_id,freshBatch.data.month,cap);
+    const expected=autoAdvanceAllocations(shared?.loans??await paidLoanContext(),d.employee_id,freshBatch.data.month,cap,d.unscheduled_advance_deduction);
     const key=a=>JSON.stringify(a.map(x=>[String(x.advance_id),cents(x.amount)]));
     if(key(expected)!==key(Array.isArray(d.advance_allocations)?d.advance_allocations:[])||cents(d.advance_deduction)!==expected.reduce((n,x)=>n+cents(x.amount),0))throw Error('زامن أقساط السلف قبل اعتماد الراتب');
     const attendance=payrollAttendanceForSalary(allAttendance,d.employee_id,freshBatch.data.month,gross);
@@ -269,7 +269,7 @@ async function checkPreviewReceipt(receipt,context){
 }
 function safePayrollPreview(row,batch,master,directory){
  const d=row.data,m=master.data,projectName=id=>{const p=directory.find(x=>x.module==='projects'&&x.id===id);return p?.data?.name||'غير محدد'};
- const fields=['basic','housing','transport','salary','overtime_hours','overtime','bonus','extra_allowance','absence_days','absence_deduction','advance_deduction','scheduled_deduction','deductions','net','cash_amount','bank_amount','suspension_days','suspension_unpaid_days','monthly_inputs_pending','review_reason','exception_note'];
+ const fields=['basic','housing','transport','salary','overtime_hours','overtime','bonus','extra_allowance','absence_days','absence_deduction','advance_deduction','unscheduled_advance_deduction','scheduled_deduction','deductions','net','cash_amount','bank_amount','suspension_days','suspension_unpaid_days','monthly_inputs_pending','review_reason','exception_note'];
  const masterFields=['name','code','employee_number','job','employment_status','basic','housing','transport','salary','bank_amount','payment_method','working_company'];
  return {employee:Object.fromEntries(masterFields.map(k=>[k,m[k]??null])),employee_name:m.name||d.employee_name||'',employee_number:m.code||m.employee_number||d.employee_number||'',company:batch.company,source_company:master.company,month:batch.data.month,project:projectName(m.project_id),cost_company:d.cost_company||batch.company,allocations:(Array.isArray(d.cost_allocations)?d.cost_allocations:[]).map(a=>({project:projectName(a.project_id),percent:a.percent})),cost_project:projectName(d.cost_project_id||d.project_id),manager_name:d.manager_name||m.manager||m.direct_manager||'',salary:Object.fromEntries(fields.map(k=>[k,d[k]??null])),revision:row.revision,batch_revision:batch.revision,employee_revision:master.revision};
 }
@@ -300,7 +300,7 @@ export async function POST(req){
   const financeDecision=isFinance(u)&&permission(u,'payroll','pay')&&permission(u,'payroll_batches','pay')&&['finance_approve','approve_employee_finance','finance_pay','return','return_employee_finance','pay_employee_finance'].includes(action);
   const singleSubmittedReview=action==='review_matching'&&typeof body.row_id==='string'&&Boolean(body.row_id);
   const directorDecision=isProjectsDirector(u)&&permission(u,'payroll','approve')&&(['review_preview_open','review_preview_confirm','projects_approve','send_employee_finance','projects_bulk_send_finance','projects_stage_approve','projects_stage_selected','projects_review_stage_selected','projects_return_manager','projects_unstage','projects_basket_send_finance','projects_basket_approve_send','projects_manager_group_approve','projects_manager_group_reject','return'].includes(action)||singleSubmittedReview&&permission(u,'payroll_batches','approve'));
-  const monthlyFields={overtime_hours:'monthly_overtime:edit',absence_days:'monthly_absence:edit',bonus:'monthly_bonus:edit',extra_allowance:'monthly_allowance:edit',deductions:'monthly_deductions:edit'};
+  const monthlyFields={overtime_hours:'monthly_overtime:edit',absence_days:'monthly_absence:edit',bonus:'monthly_bonus:edit',extra_allowance:'monthly_allowance:edit',deductions:'monthly_deductions:edit',unscheduled_advance_deduction:'monthly_deductions:edit'};
   const limitedUpdate=!managerInputs&&action==='update'&&isPrep(u)&&permission(u,'payroll','edit')&&Object.values(monthlyFields).some(k=>perms[k]===true);
   if(!restrictedSubmit&&!managerHandoff&&!managerInputs&&costRestricted&&!financeDecision&&!directorDecision&&!limitedUpdate)return err('تعديل المسير مقيد بصلاحيات التكاليف',403);
   const modern=true; // Enforce the current workflow for all clients.
@@ -559,7 +559,7 @@ export async function POST(req){
       assertScheduledDeduction(calculateScheduled,d,b.data.month);
       const gross=Number(d.salary??Number(d.basic||0)+Number(d.housing||0)+Number(d.transport||0));
       const cap=Math.max(0,cents(gross)+cents(d.bonus)+cents(d.extra_allowance)+cents(d.overtime)-cents(d.absence_deduction)-cents(d.deductions));
-      const auto=autoAdvanceAllocations(bulkLoanContext,d.employee_id,b.data.month,cap);
+      const auto=autoAdvanceAllocations(bulkLoanContext,d.employee_id,b.data.month,cap,d.unscheduled_advance_deduction);
       const current=Array.isArray(d.advance_allocations)?d.advance_allocations:[];
       const keyed=a=>JSON.stringify(a.map(x=>[String(x.advance_id),cents(x.amount)]));
       if(keyed(auto)!==keyed(current)||cents(d.advance_deduction)!==auto.reduce((n,x)=>n+cents(x.amount),0))
@@ -640,7 +640,7 @@ export async function POST(req){
     assertScheduledDeduction(await scheduledDeductionContext(db),d,month);
     const loans=await paidLoanContext();
     const cap=Math.max(0,cents(d.salary)+cents(d.bonus)+cents(d.extra_allowance)+cents(d.overtime)-cents(d.absence_deduction)-cents(d.deductions));
-    const due=autoAdvanceAllocations(loans,d.employee_id,month,cap);
+    const due=autoAdvanceAllocations(loans,d.employee_id,month,cap,d.unscheduled_advance_deduction);
     if(!samePayrollParts(d.advance_allocations||[],due)||cents(d.advance_deduction)!==due.reduce((s,a)=>s+cents(a.amount),0)||
        loans.payments.some(p=>p.data._payroll_row_id===selected.id))throw Error('تغيرت أقساط السلف أو سبق تسجيلها؛ راجع الراتب');
     if(approving){
@@ -746,7 +746,7 @@ export async function POST(req){
     if(m)try{await validatedProjectAllocation(db,parts,primary,company,projects,m.data)}catch(error){reasons.push(error.message)}
     if(!validProject(primary)||!Array.isArray(parts)||new Set(parts.map(a=>a.project_id)).size!==parts.length||parts.some(a=>!validProject(a.project_id)||!Number.isFinite(Number(a.percent))||Number(a.percent)<=0)||parts.reduce((n,a)=>n+cents(a.percent),0)!==10000)reasons.push('مركز التكلفة أو توزيع المشاريع غير صالح');
     if(canonicalCompany(d.cost_company||batch.company)!==company)reasons.push('شركة تحميل التكلفة مختلفة');
-    const expected=autoAdvanceAllocations(loans,d.employee_id,batch.data.month,Math.max(0,gross+addition-cents(d.absence_deduction)-cents(d.deductions)));
+    let expected=[];try{expected=autoAdvanceAllocations(loans,d.employee_id,batch.data.month,Math.max(0,gross+addition-cents(d.absence_deduction)-cents(d.deductions)),d.unscheduled_advance_deduction);}catch(error){reasons.push(error.message);}
     const compare=a=>JSON.stringify(a.map(x=>[String(x.advance_id),cents(x.amount)]).sort((x,y)=>x[0].localeCompare(y[0])));
     if(compare(expected)!==compare(Array.isArray(d.advance_allocations)?d.advance_allocations:[])||cents(d.advance_deduction)!==expected.reduce((n,x)=>n+cents(x.amount),0))reasons.push('أقساط السلف تحتاج مزامنة');
     const attendance=payrollAttendanceForSalary(attendanceRecords,d.employee_id,batch.data.month,Number(d.salary||0));
@@ -784,7 +784,7 @@ export async function POST(req){
     const master=employeeMasterById.get(String(d.employee_id));
     const defaults=master?payrollPaymentDefaults(master,wage):null;
     let bank=suspensionBank(defaults?defaults.bank_amount:Math.max(0,Number(d.bank_amount||0)),rounded(wage+overtime+Number(d.bonus||0)+Number(d.extra_allowance||0)-absence_deduction-Number(d.deductions||0)),attendance);
-    const scheduled=autoAdvanceAllocations(loans,d.employee_id,batch.data.month,Math.max(0,cents(wage)+cents(overtime)+cents(d.bonus)+cents(d.extra_allowance)-cents(absence_deduction)-cents(d.deductions)));
+    const scheduled=autoAdvanceAllocations(loans,d.employee_id,batch.data.month,Math.max(0,cents(wage)+cents(overtime)+cents(d.bonus)+cents(d.extra_allowance)-cents(absence_deduction)-cents(d.deductions)),d.unscheduled_advance_deduction);
     const advance_deduction=rounded(scheduled.reduce((n,x)=>n+Number(x.amount),0));
     const bonus=Number(d.bonus||0),allowance=Number(d.extra_allowance||0),other=Number(d.deductions||0);
     const beforeScheduled=rounded(wage+overtime+bonus+allowance-absence_deduction-advance_deduction-other);
@@ -993,11 +993,12 @@ export async function POST(req){
    const advanceContext=await paidLoanContext();
    let bank_amount=amount(suspensionBank(payrollPaymentDefaults(employeeMaster,salary).bank_amount,rounded(salary+bonus+extra_allowance+overtime-absence_deduction-deductions),automatic),'التحويل البنكي من سجل الموظف');
    const scheduledCap=Math.max(0,cents(salary+bonus+extra_allowance+overtime-absence_deduction-deductions));
-   const advance_allocations=autoAdvanceAllocations(advanceContext,old.employee_id,batch.data.month,scheduledCap);
+   const unscheduled_advance_deduction=amount(input.unscheduled_advance_deduction??old.unscheduled_advance_deduction??0,'خصم السلف غير المجدولة');
+   const advance_allocations=autoAdvanceAllocations(advanceContext,old.employee_id,batch.data.month,scheduledCap,unscheduled_advance_deduction);
    const advance_deduction=rounded(advance_allocations.reduce((total,a)=>total+Number(a.amount),0));
    const beforeScheduled=rounded(salary+bonus+extra_allowance+overtime-absence_deduction-advance_deduction-deductions);
    bank_amount=bankAfterAdvance(bank_amount,beforeScheduled,advance_deduction);
-   if(costRestricted&&cents(bank_amount)!==cents(old.bank_amount))return err('تغير التحويل البنكي؛ راجع المخول بتعديل التكاليف',403);
+   if(costRestricted&&cents(bank_amount)!==cents(old.bank_amount)&&!(managerEditing&&Object.prototype.hasOwnProperty.call(monthlyPatch,'unscheduled_advance_deduction')&&cents(unscheduled_advance_deduction)!==cents(old.unscheduled_advance_deduction)))return err('تغير التحويل البنكي؛ راجع المخول بتعديل التكاليف',403);
    if(beforeScheduled<0)throw Error('الصافي سالب');
    
    const calculateScheduled=await scheduledDeductionContext(db);
@@ -1013,7 +1014,7 @@ export async function POST(req){
    const requiresException=['salary','basic','housing','transport'].some(k=>!Number.isFinite(Number(employeeMaster[k]))||cents(employeeMaster[k])!==cents(({salary,basic,housing,transport})[k]));
    if(managerEditing&&requiresException)throw Error('الأجر الأساسي لا يطابق سجل الموظف؛ يلزم تصحيحه من مخول إعداد المسير قبل حفظ المدخلات الشهرية');
    if(requiresException&&!exception_note)throw Error('اختلاف الأجر عن سجل الموظف يتطلب مبرراً');
-   const data={...old,employee_allocation_inherited:old.employee_allocation_inherited&&!allocationEdited,cost_company,cost_project_id,cost_allocations,cost_project_override:cost_project_id!==assignedProjectId,basic,housing,transport,salary,bonus,extra_allowance,overtime_hours,absence_days,...(automatic.suspension_days||Number(old.suspension_days||0)?{...suspensionFields(automatic),return_absence_days:automatic.absence_days,return_parts:automatic.return_parts,return_payable_days:payrollMonthDays(batch.data.month)-absence_days}:{}),overtime,absence_deduction,advance_deduction,advance_allocations,deductions,...approved,net,cash_amount,bank_amount,split_confirmed:true,monthly_inputs_pending:false,needs_review:requiresException,exception_note,notes:String(input.notes||'').slice(0,2000),method:cash_amount&&bank_amount?'mixed':cash_amount?'cash':'bank',reviewed_by:u.email,reviewed_at:now,manager_reviewed:managerEditing?true:false,manager_notes:managerEditing?String(input.manager_notes||'').trim().slice(0,2000):old.manager_notes||'',manager_reviewed_by:managerEditing?u.email:null,manager_reviewed_at:managerEditing?now:null};
+   const data={...old,employee_allocation_inherited:old.employee_allocation_inherited&&!allocationEdited,cost_company,cost_project_id,cost_allocations,cost_project_override:cost_project_id!==assignedProjectId,basic,housing,transport,salary,bonus,extra_allowance,overtime_hours,absence_days,...(automatic.suspension_days||Number(old.suspension_days||0)?{...suspensionFields(automatic),return_absence_days:automatic.absence_days,return_parts:automatic.return_parts,return_payable_days:payrollMonthDays(batch.data.month)-absence_days}:{}),overtime,absence_deduction,advance_deduction,unscheduled_advance_deduction,advance_allocations,deductions,...approved,net,cash_amount,bank_amount,split_confirmed:true,monthly_inputs_pending:false,needs_review:requiresException,exception_note,notes:String(input.notes||'').slice(0,2000),method:cash_amount&&bank_amount?'mixed':cash_amount?'cash':'bank',reviewed_by:u.email,reviewed_at:now,manager_reviewed:managerEditing?true:false,manager_notes:managerEditing?String(input.manager_notes||'').trim().slice(0,2000):old.manager_notes||'',manager_reviewed_by:managerEditing?u.email:null,manager_reviewed_at:managerEditing?now:null};
    if(managerEditing){
     for(const key of ['cost_company','cost_project_id','cost_allocations','cost_project_override','employee_allocation_inherited','notes','manager_notes','exception_note']){if(Object.prototype.hasOwnProperty.call(old,key))data[key]=old[key];else delete data[key];}
     Object.assign(data,{split_confirmed:false,reviewed_by:null,reviewed_at:null,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,monthly_inputs_pending:false,monthly_inputs_updated_at:now,monthly_inputs_updated_by:u.email,needs_review:true});
@@ -1038,7 +1039,7 @@ export async function POST(req){
     assertScheduledDeduction(calculateScheduled,d,batch.data.month);
     const gross=Number(d.salary??Number(d.basic||0)+Number(d.housing||0)+Number(d.transport||0));
     const cap=Math.max(0,cents(gross)+cents(d.bonus)+cents(d.extra_allowance)+cents(d.overtime)-cents(d.absence_deduction)-cents(d.deductions));
-    const expected=autoAdvanceAllocations(context,d.employee_id,batch.data.month,cap);
+    const expected=autoAdvanceAllocations(context,d.employee_id,batch.data.month,cap,d.unscheduled_advance_deduction);
     const current=Array.isArray(d.advance_allocations)?d.advance_allocations:[];
     const comparable=a=>a.map(x=>({advance_id:String(x.advance_id),amount:cents(x.amount)}));
     if(JSON.stringify(comparable(expected))!==JSON.stringify(comparable(current))||
@@ -1241,7 +1242,7 @@ export async function syncSuspensionPayroll(employeeId,now,actor,mutation){
  if(before>=0){
  const configured=payrollPaymentDefaults(employee,wage).bank_amount;
  let bank=suspensionBank(configured,before,a);
- const advances=autoAdvanceAllocations(loans,employeeId,d.month,Math.max(0,cents(before)));
+ const advances=autoAdvanceAllocations(loans,employeeId,d.month,Math.max(0,cents(before)),d.unscheduled_advance_deduction);
  const advance=rounded(advances.reduce((n,x)=>n+Number(x.amount),0)),beforeScheduled=rounded(before-advance);
  bank=bankAfterAdvance(bank,beforeScheduled,advance);
  const approved=calculate(employeeId,d.month,beforeScheduled,bank);

@@ -21,7 +21,7 @@ import {validatedProjectAllocation} from './project-allocation.mjs';
 import {modules,companies,canonicalCompany,normalize,workflow,canWrite,canRead,operationalModules,relationModules,visible,permission,saudiDate,permittedRead,permittedWrite,isRequestStageActor,isRequestFinanceActor,requestApprovalOwners,assignedPayrollScopeRequired,restrictedDirectorPayroll,assignedEmployeeScopeRequired} from './modules.mjs';
 import {isReturnEligibleLeave,employeeOnLeave,payrollReturnHoldIndex,payrollReturnHoldForMonth,payrollRowReturnHold,payrollReturnHold} from '../lib/return-to-work.mjs';
 import {employeeStatusLockReason,managerEmployeeStatusPatch,manualEmployeeStatusPayrollReview} from '../lib/manager-employee-status.mjs';
-import {calculateScheduledAdvances,advanceCents,bankAfterAdvance} from '../lib/payroll-advance-schedule.mjs';
+import {calculateScheduledAdvances,calculatePayrollAdvances,advanceCents,bankAfterAdvance} from '../lib/payroll-advance-schedule.mjs';
 import {returnPeriodAttendance,salaryAbsenceDeduction,payrollMonthDays} from '../lib/payroll-attendance.mjs';
 import {employeeDirectManagerOptions,managerOptionMatchesName,resolveDirectManagerChoice,normalizeManagerName,magdiGeneralManagerEmail,magdiProjectManagerName,isMagdiGeneralManagerAccount,isAuthorizedProjectManagerAccount,preferredManagerForName,managerAccountDisplayName} from './project-manager-roster.mjs';
 export const dynamic='force-dynamic';
@@ -1192,7 +1192,7 @@ if(body.action==='configure_advance_schedule'){
      if(!batch||batch.status==='paid')continue;
      if(!['draft','manager_review','projects_review','admin_review','finance_review','finance_approved','finance'].includes(batch.status)){lockedMonths.push(d.month);continue;}
      const before=Math.max(0,advanceCents(Number(d.salary||0)+Number(d.bonus||0)+Number(d.extra_allowance||0)+Number(d.overtime||0)-Number(d.absence_deduction||0)-Number(d.deductions||0)));
-     const allocations=calculateScheduledAdvances(context,data.payroll_deduction_employee_id||data.employee_id,d.month,before);
+     const allocations=calculatePayrollAdvances(context,data.payroll_deduction_employee_id||data.employee_id,d.month,before,d.unscheduled_advance_deduction);
      const discount=allocations.reduce((n:number,a:any)=>n+advanceCents(a.amount),0);
      if(discount===advanceCents(d.advance_deduction)&&JSON.stringify(allocations)===JSON.stringify(d.advance_allocations||[]))continue;
      const beforeScheduled=(before-discount)/100,bank=bankAfterAdvance(Number(configuredBank??d.bank_amount??0),beforeScheduled,discount/100);
@@ -1423,7 +1423,7 @@ if(body.action==='record_opening_advance_repayment'){
   const month=String(current.month||'');
   const gross=Number(current.salary||0)+Number(current.bonus||0)+Number(current.extra_allowance||0)+Number(current.overtime||0);
   const beforeLoan=Math.max(0,Math.round((gross-Number(current.absence_deduction||0)-Number(current.deductions||0))*100));
-  const allocations=calculateScheduledAdvances(context,data.payroll_deduction_employee_id||data.employee_id,month,beforeLoan);
+  const allocations=calculatePayrollAdvances(context,data.payroll_deduction_employee_id||data.employee_id,month,beforeLoan,current.unscheduled_advance_deduction);
   const discount=allocations.reduce((sum:number,a:any)=>sum+advanceCents(a.amount),0);
   const previousDiscount=advanceCents(current.advance_deduction);
   if(discount===previousDiscount&&JSON.stringify(allocations)===JSON.stringify(current.advance_allocations||[]))continue;
@@ -2361,7 +2361,7 @@ if(mod==='employees'&&old&&!changingWorkingCompany){
   let bank=Math.max(0,Number(data.bank_amount??d.bank_amount??0));
   // Recalculate advances against the available wage, then recover from cash and bank if needed.
   const beforeLoans=salary+bonus+additional+overtime-absence-Number(d.deductions||0);
-  const advances=salaryFieldsChanged?calculateScheduledAdvances({loans:salaryLoans,payments:salaryRepayments,sums:salaryLoanSums},old.id,d.month,Math.max(0,centsOf(beforeLoans))):d.advance_allocations||[];
+  const advances=salaryFieldsChanged?calculatePayrollAdvances({loans:salaryLoans,payments:salaryRepayments,sums:salaryLoanSums},old.id,d.month,Math.max(0,centsOf(beforeLoans)),d.unscheduled_advance_deduction):d.advance_allocations||[];
   const advanceDeduction=salaryFieldsChanged?advances.reduce((total:number,part:any)=>total+centsOf(part.amount),0)/100:Number(d.advance_deduction||0);
   const beforeScheduled=(centsOf(beforeLoans)-centsOf(advanceDeduction))/100;
   bank=bankAfterAdvance(bank,beforeScheduled,advanceDeduction);

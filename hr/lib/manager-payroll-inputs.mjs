@@ -6,17 +6,22 @@ const fields=[
  ['absence_days','monthly_absence:edit',31],
  ['bonus','monthly_bonus:edit',1000000],
  ['extra_allowance','monthly_allowance:edit',1000000],
- ['deductions','monthly_deductions:edit',1000000]
+ ['deductions','monthly_deductions:edit',1000000],
+ ['unscheduled_advance_deduction','monthly_deductions:edit',1000000]
 ];
 const grants=member=>{
  try{const p=typeof member?.permissions==='string'?JSON.parse(member.permissions||'{}'):member?.permissions||{};return p&&typeof p==='object'&&!Array.isArray(p)?p:{};}catch{return {};}
 };
 // Monthly grants permit only the selected inputs for an assigned employee.
 // Sending, cost allocation, basic wages and payment approval remain independent.
-export function managerPayrollMonthlyEditKeys(member,permission){
- if(!String(member?.email||'').trim()||!isAuthorizedProjectManagerAccount(member,magdiProjectManagerName))return [];
+export function managerPayrollMonthlyViewAccess(member,permission){
+ if(!String(member?.email||'').trim()||!isAuthorizedProjectManagerAccount(member,magdiProjectManagerName))return false;
  const p=grants(member),assignedSalary=member.role==='hr'&&p.assigned_payroll_only===true;
- if(!(permission(member,'salary_data','view')||assignedSalary)||!permission(member,'payroll','view')||!permission(member,'payroll_batches','view'))return [];
+ return Boolean((permission(member,'salary_data','view')||assignedSalary)&&permission(member,'payroll','view')&&permission(member,'payroll_batches','view'));
+}
+export function managerPayrollMonthlyEditKeys(member,permission){
+ if(!managerPayrollMonthlyViewAccess(member,permission))return [];
+ const p=grants(member);
  return fields.filter(([,grant])=>p[grant]===true).map(([key])=>key);
 }
 export function managerPayrollMonthlyInputPatch(member,permission,input,month){

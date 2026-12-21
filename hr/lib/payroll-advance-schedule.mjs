@@ -42,3 +42,26 @@ export function bankAfterAdvance(configuredBank, netAfterAdvance, advanceDeducti
  const installment=Math.max(0,advanceCents(advanceDeduction));
  return Math.max(0,bank-Math.min(installment,Math.max(0,bank-advanceCents(netAfterAdvance))))/100;
 }
+
+// One-off deductions can only repay a disbursed, unscheduled advance. Scheduled
+// installments keep priority; allocations share the same paid-payroll ledger.
+export function calculatePayrollAdvances(context,employeeId,month,capCents=Infinity,manualRequest=0){
+ const request=Number(manualRequest??0),requested=advanceCents(request);
+ if(!Number.isFinite(request)||request<0||request>10000000||Math.abs(request*100-requested)>0.000001)throw Error('مبلغ السلف غير المجدولة غير صالح');
+ const scheduled=calculateScheduledAdvances(context,employeeId,month,capCents);
+ if(!requested)return scheduled;
+ if(!validMonth(month))throw Error('شهر المسير غير صالح');
+ const manual=context.loans.filter(loan=>loan?.status==='paid'&&!loan.data?._deleted&&loan.data?.schedule_mode==='manual'&&(loan.data.payroll_deduction_employee_id||loan.data.employee_id)===employeeId&&validMonth(String(loan.data.paid_at||'').slice(0,7))&&String(loan.data.paid_at).slice(0,7)<=month)
+  .sort((a,b)=>String(a.data.paid_at).localeCompare(String(b.data.paid_at))||String(a.id).localeCompare(String(b.id)));
+ const outstanding=manual.reduce((sum,loan)=>sum+advanceOutstanding(loan,context),0);
+ if(requested>outstanding)throw Error('خصم السلف غير المجدولة يتجاوز الرصيد المتبقي للسلف المصروفة وغير المجدولة لهذا الموظف');
+ if(requested>capCents-scheduled.reduce((sum,p)=>sum+advanceCents(p.amount),0))throw Error('خصم السلف غير المجدولة يتجاوز مستحق الراتب بعد الأقساط المجدولة');
+ let remaining=requested;
+ const allocations=[...scheduled];
+ for(const loan of manual){
+  const amount=Math.min(remaining,advanceOutstanding(loan,context));
+  if(amount>0){allocations.push({advance_id:loan.id,amount:amount/100});remaining-=amount;}
+  if(!remaining)break;
+ }
+ return allocations;
+}
