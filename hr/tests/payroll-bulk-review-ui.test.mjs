@@ -7,11 +7,12 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {payrollSelectionKey,dispatchPayrollSelection} from '../lib/manager-actions.mjs';
 
-function loadComponent(path){
+function loadComponent(path,reactOverride=null){
  const url=new URL(path,import.meta.url);
  const code=ts.transpileModule(readFileSync(url,'utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const module={exports:{}};
- new Function('require','module','exports',code)(createRequire(url),module,module.exports);
+ const localRequire=createRequire(url);
+ new Function('require','module','exports',code)(name=>name==='react'&&reactOverride?reactOverride:localRequire(name),module,module.exports);
  return module.exports;
 }
 const {ManagerGroupReviewPanel,UnifiedPayrollBasket}=loadComponent('../app/manager-actions.tsx');
@@ -52,14 +53,34 @@ test('actual preview shows error recovery and prevents confirming an unfetched o
  assert.match(ready,/موظف اختباري/);assert.doesNotMatch(buttons(ready).find(b=>b.includes('تمت المراجعة · التالي')),/disabled/);
 });
 
-test('unified basket exposes a single combined send action and retains select-all and clear controls',()=>{
+test('unified basket exposes one per-row send action alongside the collective send and selection controls',()=>{
  const html=renderToStaticMarkup(React.createElement(UnifiedPayrollBasket,{items:rows,stateOf:()=> 'approved',identity:r=>({name:r.id,number:r.id}),managerName:()=> 'مدير',saving:false,canApprove:true,canNotifyExecutive:true,onSend:noop,onReturn:noop}));
  const actions=buttons(html).filter(b=>b.includes('إرسال المحدد للمالية'));
  assert.equal(actions.length,1);
  assert.match(actions[0],/إشعار المدير التنفيذي/);
  assert.match(actions[0],/disabled/);
  assert.match(html,/تحديد الكل \(2\)/);
+ const individual=buttons(html).filter(b=>b.includes('>إرسال منفردًا للمالية</button>'));
+ assert.equal(individual.length,2);individual.forEach(b=>assert.doesNotMatch(b,/disabled/));
  assert.doesNotMatch(html,/إرسال الكل حسب الفلتر|مشاركة المسير عبر واتساب|>إرسال للمالية<\/button>/);
  const restricted=renderToStaticMarkup(React.createElement(UnifiedPayrollBasket,{items:rows,stateOf:()=> 'approved',identity:r=>({name:r.id,number:r.id}),managerName:()=> 'مدير',saving:false,canApprove:true,canNotifyExecutive:false,onSend:noop,onReturn:noop}));
  assert.doesNotMatch(restricted,/إشعار المدير التنفيذي/);
+});
+
+
+test('clicking an individual basket send passes only that salary revision; other checked rows remain outside the request',()=>{
+ let first=true;
+ const hooks={useState(initial){const value=first?(first=false,[selection[1]]):initial;return [value,noop];},useEffect:noop};
+ const {UnifiedPayrollBasket:Basket}=loadComponent('../app/manager-actions.tsx',hooks);
+ const calls=[];
+ const props={items:rows,stateOf:r=>r.id==='a'?'approved':'approved',identity:r=>({name:r.id,number:r.id}),managerName:()=> 'مدير',saving:false,canApprove:true,canNotifyExecutive:true,onSend:keys=>calls.push(keys),onReturn:noop};
+ const descendants=node=>Array.isArray(node)?node.flatMap(descendants):node&&typeof node==='object'&&node.props?[node,...descendants(node.props.children)]:[];
+ const tree=Basket(props);
+ const individual=descendants(tree).find(n=>n.type==='button'&&n.props['aria-label']==='إرسال راتب a منفردًا للمالية');
+ assert.ok(individual);assert.equal(individual.props.disabled,false);individual.props.onClick();
+ assert.deepEqual(calls,[[selection[0]]]);
+ first=true;const unavailable=descendants(Basket({...props,stateOf:r=>r.id==='a'?'blocked':'approved'}));
+ assert.ok(!unavailable.some(n=>n.type==='button'&&n.props['aria-label']==='إرسال راتب a منفردًا للمالية'));
+ first=true;const busy=descendants(Basket({...props,saving:true}));assert.equal(busy.find(n=>n.type==='button'&&n.props['aria-label']==='إرسال راتب a منفردًا للمالية').props.disabled,true);
+ first=true;const limited=descendants(Basket({...props,canApprove:false}));assert.ok(!limited.some(n=>n.type==='button'&&String(n.props['aria-label']).includes('منفردًا للمالية')));
 });

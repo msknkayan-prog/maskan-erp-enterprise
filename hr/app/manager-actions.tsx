@@ -92,7 +92,7 @@ export function UnifiedPayrollBasket({items,stateOf,identity,managerName,saving,
      <td>{row.company}</td><td>{managerName(row)}</td>
      <td style={{textAlign:'end',fontWeight:700,fontVariantNumeric:'tabular-nums'}}>{fmt(row.data.net)}</td><td style={{textAlign:'end',fontVariantNumeric:'tabular-nums'}}>{fmt(row.data.cash_amount)}</td><td style={{textAlign:'end',fontVariantNumeric:'tabular-nums'}}>{fmt(row.data.bank_amount)}</td>
      <td><span style={{...badge,background:state==='approved'?'#e3f2e7':state==='reviewed'?'#f8edcf':'#fce4d9',color:state==='approved'?'#22623b':state==='reviewed'?'#82601a':'#a44925'}}>{state==='approved'?'معتمد · جاهز للإرسال':state==='reviewed'?'تمت المراجعة · جاهز للاعتماد':'يتطلب مراجعة'}</span></td>
-     {canApprove&&<td><div style={{display:'flex',gap:5,flexWrap:'wrap'}}><button type="button" disabled={saving} onClick={()=>onReturn(row)}>إعادة للمراجعة</button></div></td>}
+     {canApprove&&<td><div style={{display:'flex',gap:5,flexWrap:'wrap',minWidth:218}}>{readyRow&&<button type="button" className="primary" disabled={saving} aria-label={'إرسال راتب '+employee.name+' منفردًا للمالية'} onClick={()=>onSend([key])}>إرسال منفردًا للمالية</button>}<button type="button" disabled={saving} onClick={()=>onReturn(row)}>إعادة للمراجعة</button></div></td>}
     </tr>})}{!visible.length&&<tr><td colSpan={canApprove?9:7} style={{padding:24,textAlign:'center',color:'#637269'}}>لا توجد رواتب مطابقة ضمن السلة.</td></tr>}</tbody>
    </table>
   </div>
