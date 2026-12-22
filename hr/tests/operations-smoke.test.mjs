@@ -3915,7 +3915,7 @@ test('individual approval persists only verified attendance with the selected re
  const validation=server.slice(server.indexOf('async function validateFinanceHandoff('),server.indexOf('export async function POST'));
  assert.ok(validation.includes('attendancePatch=checkSuspensionForApproval(d,allAttendance,freshBatch.data.month,true)'));
  assert.ok(handoff.includes('اعتمد الطلب بعد المعاينة وأرسله من سلة الرواتب المعتمدة'));assert.ok(server.includes('const attendancePatch=await validateFinanceHandoff(reviewed,batch,attendance)'));
- assert.ok(server.includes('await validateFinanceHandoff(row,freshBatch,allAttendance,shared)'));
+ assert.ok(server.includes('await validateFinanceHandoff(row,freshBatch,employeeAttendance,shared)'));
  assert.ok(server.includes('const shared=reject||unstage?null:{paidIds:new Set(approvedPaidLeaves(allAttendance,body.month)'));
  assert.ok(handoff.includes('...d,...attendancePatch,individual_finance_approved_at:null,individual_finance_approved_by:null,individual_finance_approved_revision:null,individual_finance_sent_at'));
  assert.ok(handoff.includes('attendance_refreshed:'));
@@ -4071,7 +4071,7 @@ test('finance records an individual payment only against a confirmed, current ha
  const ctx={user:{role:'finance'},permission,isRequestFinanceActor,saving:false,
   cycleIndividualSent:r=>Boolean(r.data.individual_finance_sent_at)&&r.data.individual_finance_revision===r.revision,
   cycleIndividualFinanceApproved:r=>Boolean(r.data.individual_finance_approved_at)&&r.data.individual_finance_approved_revision===r.revision,money:String,
-  cycleIndividualOpen:()=>batch.status==='draft',payrollEmployeeIsActive:()=>true,cycleBatchFor:()=>batch,setSaving:()=>{},notify:()=>{},refresh:async()=>{},
+  cycleIndividualOpen:()=>batch.status==='draft',financeRowAllowed:r=>!r.payroll_return_hold&&r.payroll_employee_eligible!==false,cycleBatchFor:()=>batch,setSaving:()=>{},notify:()=>{},refresh:async()=>{},
   window:{prompt:()=>reference,confirm:s=>{prompts.push(s);return confirm}},
   cyclePost:async body=>{requests.push(body);return {paid_batch_id:'P',paid_row_id:'E1'}},setPayrollManageBatchId:id=>opened.push(id),payrollManageCloseGeneration:{current:0}};
  const run=()=>new Function(...Object.keys(ctx),source+';return recordSalaryPayment')(...Object.values(ctx));
@@ -4936,6 +4936,16 @@ test('finance review lists zero and held salaries without authorizing execution 
  assert.match(financeApprovalMessage([approved,approved],'2026-12',x=>x),/4,000/);
  assert.equal(financeApprovalMessage([{...approved,data:{...approved.data,cash_amount:1501}}],'2026-12',x=>x),'');
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- assert.ok(ui.includes('!row.payroll_return_hold&&payrollEmployeeIsActive(row.data.employee_id)'));
+ assert.ok(ui.includes('cycleIndividualOpen(row)&&cycleIndividualSent(row)&&financeRowAllowed(row)'));assert.ok(ui.includes('financeBasketVisible=individualFinanceQueue.filter(row=>visibleCycleIds.has(row.data.batch_id)&&financeRowAllowed(row))'));assert.ok(ui.includes('const financeUnifiedRows=financeBasketVisible'));
  assert.ok(ui.includes('financeUnifiedRows'));assert.ok(ui.includes('regenerateFinanceFinalNotice'));
+});
+
+test('finance handoff eligibility excludes the inactive, manually stopped, suspended and excluded records while preserving active staff',async()=>{
+ const {financeHandoffActive}=await import('../lib/paid-leave.mjs');
+ const row={id:'pay',status:'draft',data:{employee_id:'emp',net:1000}};
+ const emp={id:'emp',module:'employees',status:'active',data:{employment_status:'active'}},month='2026-12',paid=new Set();
+ assert.equal(financeHandoffActive(row,emp,paid,[emp],month),true);
+ for(const d of [{employment_status:'inactive'},{employment_status:'terminated'},{salary_hold_active:true},{suspension_status_id:'s'}]){const master={...emp,data:{...emp.data,...d}};assert.equal(financeHandoffActive(row,master,paid,[master],month),false);}
+ for(const r of [{...row,data:{...row.data,excluded:true}},{...row,payroll_return_hold:{kind:'salary_stop'}},{...row,payroll_employee_eligible:false},{...row,payroll_suspension_due:true}])assert.equal(financeHandoffActive(r,emp,paid,[emp],month),false);
+ const leave={...emp,data:{employment_status:'on_leave'}};assert.equal(financeHandoffActive(row,leave,new Set(['emp']),[leave],month),true);
 });
