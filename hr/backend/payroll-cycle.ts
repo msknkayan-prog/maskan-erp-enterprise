@@ -1124,7 +1124,18 @@ export async function POST(req){
    
    const net=rounded(beforeScheduled-approved.scheduled_deduction);
    bank_amount=bankAfterAdvance(bank_amount,net,approved.scheduled_deduction);
-   if(costRestricted&&cents(bank_amount)!==cents(old.bank_amount)&&!(managerEditing&&Object.prototype.hasOwnProperty.call(monthlyPatch,'unscheduled_advance_deduction')&&cents(unscheduled_advance_deduction)!==cents(old.unscheduled_advance_deduction)))return err('تغير التحويل البنكي؛ راجع المخول بتعديل التكاليف',403);
+   // A permitted monthly edit may change the system-derived split. First
+   // reproduce the previous split from the current master and saved inputs;
+   // if the approved bank configuration changed independently, keep the
+   // financial-preparation gate. No manager can submit bank_amount itself.
+   if(costRestricted&&cents(bank_amount)!==cents(old.bank_amount)){
+    const priorGross=rounded(salary+Number(old.bonus||0)+Number(old.extra_allowance||0)+Number(old.overtime||0)-Number(old.absence_deduction||0)-Number(old.deductions||0));
+    const priorNetBeforeScheduled=rounded(priorGross-Number(old.advance_deduction||0));
+    let priorBank=suspensionBank(payrollPaymentDefaults(employeeMaster,salary).bank_amount,priorGross,old);
+    priorBank=bankAfterAdvance(priorBank,priorNetBeforeScheduled,old.advance_deduction);
+    priorBank=bankAfterAdvance(priorBank,rounded(priorNetBeforeScheduled-Number(old.scheduled_deduction||0)),old.scheduled_deduction);
+    if(!managerEditing||cents(priorBank)!==cents(old.bank_amount))return err('تغير التحويل البنكي؛ راجع المخول بتعديل التكاليف',403);
+   }
    const cash_amount=rounded(Math.max(0,net-bank_amount));
    if(cents(cash_amount)+cents(bank_amount)!==cents(net))throw Error('صافي الراتب بعد الغياب والخصومات أقل من التحويل البنكي المعتمد؛ راجع سجل الموظف والخصومات قبل الحفظ');
    const exception_note=String(input.exception_note||'').trim().slice(0,1000);

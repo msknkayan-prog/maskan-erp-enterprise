@@ -1555,7 +1555,7 @@ test('draft leave request deletion is audited and restricted to authorized HR/ad
 });
 test('live records search matches rendered leave employee names and Arabic digits',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- for(const marker of ['companyDisplayName(r.company)','employee?.data?.name','enumOptions[f.type].find','relationModules[f.type]','searchWords.every','البحث في السجلات','مسح البحث'])assert.ok(ui.includes(marker),marker);
+ for(const marker of ['companyDisplayName(r.company)','employee?.data?.name','enumOptions[f.type].find','relationModules[f.type]','registerSearchMatch(r,searchWords)','البحث في السجلات','مسح البحث'])assert.ok(ui.includes(marker),marker);
  assert.match(ui,/\[٠-٩\]/);
  assert.match(ui,/\[۰-۹\]/);
 });
@@ -2815,7 +2815,7 @@ test('appointment direct manager search is populated and supports registered pen
 
 test('working company register displays the resolved label without a second enum lookup',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- assert.match(ui,/const value=employeeRegisterValue\(row,f.key,rows,members\);if\(f.key==='working_company'\)return value\|\|'—';/);
+ assert.match(ui,/const value=employeeRegisterRead\(row,f.key\);if\(f.key==='working_company'\)return value\|\|'—';/);
  assert.equal(employeeRegisterValue({company:'مسكن الكيان',data:{working_company:'المعايير العصرية'}},'working_company',[]),'مؤسسة المعايير العصرية لأعمال التكييف');
 });
 
@@ -4474,7 +4474,7 @@ test('background refresh is throttled and authorized signature can be renewed fr
 
 test('excluded payroll rows are hidden from main register but retained for restoration',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('const visibleCyclePayroll=cyclePayroll.filter(r=>visibleCycleIds.has(r.data?.batch_id)&&cycleRowIncluded(r));'));assert.ok(ui.includes('const payrollManagedRows=payrollManagedBatch?cyclePayroll.filter'));assert.ok(ui.includes('!row.data?.excluded'));});
 
-test('employee status toolbar filters by exact status rather than substring',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('aria-label="فلتر حالة الموظف"'));const line=ui.split('\n').find(l=>l.startsWith('const employeeStatusLabel='));const label=new Function('employeeRegisterValue','rows','enumOptions',ui.split('\n').find(l=>l.startsWith('const hasSalaryHold='))+'\n'+line+'return employeeStatusLabel;')((r)=>r.data.employment_status,[],{employment:[['active','نشط'],['inactive','غير نشط']]});assert.equal(label({data:{employment_status:'active'}}),'نشط');assert.equal(label({data:{employment_status:'inactive'}}),'غير نشط');assert.equal(label({data:{employment_status:'active',salary_hold_active:true}}),'إيقاف الراتب');assert.ok(ui.includes("if(key==='employment_status')return employeeStatusLabel(r)===expected;"));});
+test('employee status toolbar filters by exact status rather than substring',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('aria-label="فلتر حالة الموظف"'));const line=ui.split('\n').find(l=>l.startsWith('const employeeStatusLabel='));const label=new Function('employeeRegisterRead','rows','enumOptions',ui.split('\n').find(l=>l.startsWith('const hasSalaryHold='))+'\n'+line+'return employeeStatusLabel;')((r)=>r.data.employment_status,[],{employment:[['active','نشط'],['inactive','غير نشط']]});assert.equal(label({data:{employment_status:'active'}}),'نشط');assert.equal(label({data:{employment_status:'inactive'}}),'غير نشط');assert.equal(label({data:{employment_status:'active',salary_hold_active:true}}),'إيقاف الراتب');assert.ok(ui.includes("if(key==='employment_status')return employeeStatusLabel(r)===expected;"));});
 
 
 test('request register preserves the verified historical employee name when current company scope excludes employee',()=>{

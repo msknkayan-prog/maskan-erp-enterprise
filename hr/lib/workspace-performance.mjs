@@ -40,3 +40,30 @@ export function applyPayrollWorkflowPatches(rows, patches, expectedIds, actorMat
  }
  return rows.map(row=>row.module==='payroll'&&byId.has(row.id)?byId.get(row.id):row);
 }
+
+// Memoize only within one immutable, authorized workspace projection.
+// A new projection (including redactions, assignments or dates) gets a new reader.
+export function createSnapshotValueReader(read){
+ const cache=new WeakMap();
+ return (record,key)=>{
+  let values=cache.get(record);
+  if(!values){values=new Map();cache.set(record,values)}
+  if(!values.has(key))values.set(key,read(record,key));
+  return values.get(key);
+ };
+}
+
+// Normalize raw and derived values once per record, on demand. A query
+// contains individual normalized words, so spaces between chunks cannot
+// create or remove a match. The caller must filter by authorized scope first.
+export function createRegisterSearchMatcher(normalize,rawValues,derivedValues){
+ const read=createSnapshotValueReader((record,kind)=>normalize((kind==='raw'?rawValues(record):derivedValues(record)).join(' ')));
+ return (record,words)=>{
+  if(!words.length)return true;
+  const raw=read(record,'raw');
+  const missing=words.filter(word=>!raw.includes(word));
+  if(!missing.length)return true;
+  const derived=read(record,'derived');
+  return missing.every(word=>derived.includes(word));
+ };
+}
