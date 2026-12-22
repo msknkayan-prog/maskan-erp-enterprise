@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {financeWorkflowGroups,financeDisbursementPrintHtml} from '../lib/finance-disbursement.mjs';
+import {financeApprovalMessage} from '../lib/finance-review.mjs';
+const mk=(id,company,bank,cash,extra={})=>({id,revision:2,company,status:'draft',data:{individual_finance_sent_at:'2026-12-23',net:bank+cash,bank_amount:bank,cash_amount:cash,...extra}});
+const a=mk('review-mixed','مسكن الكيان',3000,2000),b=mk('approved-mixed','مسكن الكيان',4000,1000,{individual_finance_approved_at:'2026-12-23',individual_finance_approved_revision:2}),c=mk('review-cash','رياح الاعمار',0,500),d=mk('paid','مسكن الكيان',1,2,{paid_at:'2026-12-23'}),e=mk('blocked','رياح الاعمار',0,600),f=mk('excluded','مسكن الكيان',5,5,{excluded:true}),g=mk('invalid','مسكن الكيان',2,1,{net:10});
+const opts={identity:r=>({name:r.id,number:r.id}),employeeFor:()=>null,approved:r=>!!r.data.individual_finance_approved_at,eligible:r=>r.id!=='blocked'};
+const ids=groups=>groups.flatMap(g=>g.items.map(i=>i.row.id)).sort();
+const total=groups=>groups.reduce((s,g)=>s+g.total,0);
+test('received salaries, blocked salaries and approved execution are disjoint; mixed, duplicate and paid amounts cannot inflate execution',()=>{
+ const w=financeWorkflowGroups([a,b,c,d,e,f,g,a],opts);
+ assert.deepEqual(ids(w.review.review),['blocked','invalid','review-cash','review-mixed']);
+ assert.deepEqual(ids(w.execution.review),['approved-mixed']);
+ assert.equal(total(w.review.review),610000);
+ assert.equal(total(w.review.bank)+total(w.review.cash),total(w.review.review));
+ assert.equal(total(w.execution.review),500000);
+ assert.equal(total(w.execution.bank),400000);
+ assert.equal(total(w.execution.cash),100000);
+ assert.deepEqual(w.review.review.flatMap(g=>g.items.filter(i=>i.canApprove).map(i=>i.row.id)).sort(),['review-cash','review-mixed']);
+ assert.equal(w.execution.review[0].items[0].canApprove,false);
+ assert.match(financeDisbursementPrintHtml(w.execution.bank[0],'bank','2026-12',{execution:true}),/approved-mixed/);
+ assert.doesNotMatch(financeDisbursementPrintHtml(w.execution.bank[0],'bank','2026-12',{execution:true}),/review-mixed/);
+});
+test('confirmed approval moves exactly one row into individual execution, leaves other company in review, then paid row disappears',()=>{
+ const accepted={...a,revision:3,data:{...a.data,individual_finance_approved_at:'2026-12-23',individual_finance_approved_revision:3}};
+ let w=financeWorkflowGroups([accepted,c],opts);
+ assert.deepEqual(ids(w.execution.review),['review-mixed']);
+ assert.deepEqual(ids(w.review.review),['review-cash']);
+ assert.match(financeApprovalMessage([accepted,c],'2026-12',s=>s),/الإجمالي: تحويل 3,000 \| كاش 2,000 \| الكلي 5,000/);
+ w=financeWorkflowGroups([{...accepted,data:{...accepted.data,paid_at:'2026-12-23'}},c],opts);
+ assert.equal(w.execution.review.length,0);
+ assert.deepEqual(ids(w.review.review),['review-cash']);
+});
