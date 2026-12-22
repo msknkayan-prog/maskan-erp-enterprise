@@ -11,6 +11,7 @@ import {PayrollSubmissionNotices} from './payroll-submission-notices';
 import FinanceDisbursementWorkspace from './finance-disbursement';
 import {financeWorkspaceAccess,financeDisbursementPrintHtml} from '../lib/finance-disbursement.mjs';
 import {payrollSubmissionNotices} from '../lib/payroll-submission-notices.mjs';
+import {isEmployeeSave,postEmployeeSave} from '../lib/employee-save-transport.mjs';
 import {payrollManagerOverview,payrollWaitingOwner,managerWaitingPayrollIds} from '../lib/manager-approval-groups.mjs';
 import {payrollWorkspaceTabs,payrollActiveTab,filterPayrollRegister,ownManagerPayrollWorkspace,ownManagerPayrollRows} from '../lib/payroll-workspace.mjs';
 import './payroll-workspace.css';
@@ -684,6 +685,7 @@ const employeeManagerOptions=useMemo(()=>Object.fromEntries(companies.map(c=>[c,
 const notify=t=>{setToast(t);setTimeout(()=>setToast(''),4500)};
 const refreshGeneration=useRef(0),lastBackgroundRefresh=useRef(0);
 const workspaceSyncToken=useRef(null),calendarSyncPending=useRef(false);
+const pendingEmployeeSave=useRef(null);
 const syncBusy=useRef(false),syncPaused=useRef(false),foregroundBusy=useRef(false),assignmentModalOpen=useRef(false);
 const lastCalendarSync=useRef(0),lastMemberSync=useRef(0);
 const memberDirectoryRequest=useMemo(()=>createInFlightRequestGroup(),[]);
@@ -952,7 +954,7 @@ async function scanIntegrity(){
   notify(data.issue_count?'تم الفحص وتوجد '+data.issue_count+' ملاحظة تحتاج مراجعة':'نجح فحص الروابط دون ملاحظات');
  }catch(error){notify(error.message||'تعذر إجراء الفحص')}finally{setIntegrityBusy(false)}
 }
-async function post(body){const r=await fetch('/api/erp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error);if(['set_employee_direct_manager','assign_manager_employees','onboard_project_manager','assign_project_manager','rename_project_manager','update_member','register_project_manager','merge_job_titles'].includes(body.action)||body.register_project_manager===true||(body.action==='save'&&['employees','projects'].includes(body.module))){try{localStorage.setItem('maskan:employee-manager-changed',String(Date.now())+Math.random())}catch{}}return d}
+async function post(body){let d;if(isEmployeeSave(body))d=await postEmployeeSave(body,pendingEmployeeSave);else{const r=await fetch('/api/erp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});d=await r.json();if(!r.ok)throw Error(d.error);}if(['set_employee_direct_manager','assign_manager_employees','onboard_project_manager','assign_project_manager','rename_project_manager','update_member','register_project_manager','merge_job_titles'].includes(body.action)||body.register_project_manager===true||(body.action==='save'&&['employees','projects'].includes(body.module))){try{localStorage.setItem('maskan:employee-manager-changed',String(Date.now())+Math.random())}catch{}}return d}
 async function deleteLeaveRequest(row){
  const ref=row.data?.document_no||row.code||row.id.slice(0,8);
  const approved=row.status==='approved';
