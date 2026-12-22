@@ -23,6 +23,7 @@ import {validatedProjectAllocation} from '../backend/project-allocation.mjs';
 import {calendarPatch} from '../lib/payroll-calendar.mjs';
 import {financeWorkspaceAccess} from '../lib/finance-disbursement.mjs';
 import {financeNoticeConfirmed} from '../lib/finance-review.mjs';
+import * as financeWhatsApp from '../lib/finance-whatsapp.mjs';
 
 // Run the complete production handler, including its access gates and catch.
 // Only identity and persistence are replaced; role, permission and allocation
@@ -30,7 +31,7 @@ import {financeNoticeConfirmed} from '../lib/finance-review.mjs';
 const source=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
 const erpSource=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
 const executable=stripTypeScriptTypes(source.replace(/^import\b[^;\n]*;\r?\n/gm,'').replace(/^export /gm,''),{mode:'strip'});
-const dependencies={...modules,...roster,...handoff,...monthlyInputs,...scope,...employeeAssignment,...paidLeave,...returnToWork,...monthBridges,operationalActor,calculateScheduledAdvances,calculatePayrollAdvances,bankAfterAdvance,payrollMonthDays,salaryAbsenceDeduction,scheduledDeductionContext,validatedProjectAllocation,calendarPatch,financeWorkspaceAccess,financeNoticeConfirmed,crypto:webcrypto};
+const dependencies={...financeWhatsApp,...modules,...roster,...handoff,...monthlyInputs,...scope,...employeeAssignment,...paidLeave,...returnToWork,...monthBridges,operationalActor,calculateScheduledAdvances,calculatePayrollAdvances,bankAfterAdvance,payrollMonthDays,salaryAbsenceDeduction,scheduledDeductionContext,validatedProjectAllocation,calendarPatch,financeWorkspaceAccess,financeNoticeConfirmed,crypto:webcrypto};
 const handlerFactory=new Function(...Object.keys(dependencies),'env','identity',executable+'\nreturn POST;');
 const clone=value=>structuredClone(value);
 const company='مسكن الكيان',otherCompany='بيت الكيان',month='2026-12';

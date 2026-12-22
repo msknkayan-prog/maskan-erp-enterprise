@@ -2224,17 +2224,17 @@ function regenerateFinanceFinalNotice(items){
  const summary=financeApprovalMessage(current,payrollMonth,companyDisplayName);
  if(summary)setFinanceFinalNotice({month:payrollMonth,text:summary,count:current.length,approvalKeys:current.map(r=>r.id+'@'+r.revision)});else notify('لا توجد رواتب معتمدة صالحة للإشعار في النطاق المختار');
 }
-function prepareFinanceFinalNotice(latest,selected){
+async function prepareFinanceFinalNotice(latest,selected){
  if(!financeWorkspaceAllowed()||!latest)return;
  const changed=selected.map(row=>latest.find(r=>r.id===row.id&&r.module==='payroll'&&r.data?.individual_finance_approved_at&&Number(r.data.individual_finance_approved_revision)===Number(r.revision)&&Number(r.revision)===Number(row.revision)+1&&r.company===row.company&&r.data?.month===payrollMonth)).filter(Boolean);
  const summary=financeApprovalMessage(changed,payrollMonth,companyDisplayName);
- if(summary)setFinanceFinalNotice({month:payrollMonth,text:summary,count:changed.length,approvalKeys:changed.map(r=>r.id+'@'+r.revision)});
+ if(summary){const notice={month:payrollMonth,text:summary,count:changed.length,approvalKeys:changed.map(r=>r.id+'@'+r.revision)};setFinanceFinalNotice(notice);try{const payload=changed.map(row=>({row_id:row.id,revision:row.revision,batch_id:row.data.batch_id,batch_revision:latest.find(b=>b.id===row.data.batch_id&&b.module==='payroll_batches').revision}));const result=await cyclePost({action:'finance_confirm_notice',method:'automatic_whatsapp',month:payrollMonth,items:payload,confirm_notice:true});if(result.status==='finance_notice_confirmed'){await refresh(false,true);setFinanceFinalNotice(null);notify('قبل واتساب إشعار الاعتماد للمستلمين؛ الصرف الفردي متاح بعد التحقق.');}else if(!['whatsapp_disabled','whatsapp_incomplete'].includes(result.status))notify('لم يكتمل الإرسال الآلي. تحقق من واتساب قبل استخدام الإرسال اليدوي لتجنب التكرار.');}catch{notify('تعذر تأكيد الإرسال الآلي؛ راجع حالة الإشعار قبل إعادة الإرسال.');}}
 }
-async function confirmFinanceNotice(notice){
+async function confirmFinanceNotice(notice,method='manual_whatsapp_confirmation'){
  if(!financeWorkspaceAllowed()||saving||!notice?.approvalKeys?.length||notice.month!==payrollMonth)return false;
  const keys=new Set(notice.approvalKeys),items=financeBasketVisible.filter(row=>keys.has(row.id+'@'+row.revision)&&cycleIndividualFinanceApproved(row)&&canRecordSalaryPayment(row));
  if(items.length!==keys.size){notify('تغيرت نسخة بعض الرواتب؛ أعد تجهيز الإشعار');return false;}
- setSaving(true);try{const payload=items.map(row=>({row_id:row.id,revision:row.revision,batch_id:cycleBatchFor(row).id,batch_revision:cycleBatchFor(row).revision}));const result=await cyclePost({action:'finance_confirm_notice',month:payrollMonth,items:payload,confirm_notice:true});if(result.status!=='finance_notice_confirmed')throw Error('لم يتم تأكيد حفظ الإشعار');const latest=await refresh(false,true);if(!latest||!items.every(row=>latest.some(r=>r.id===row.id&&financeNoticeConfirmed(r))))throw Error('تمت محاولة الحفظ؛ حدّث المسير للتحقق من حالة الإشعار');notify('تم توثيق تأكيد الإشعار؛ الصرف الفردي متاح');return true;}catch(e){notify(e.message);return false;}finally{setSaving(false);}
+ setSaving(true);try{const payload=items.map(row=>({row_id:row.id,revision:row.revision,batch_id:cycleBatchFor(row).id,batch_revision:cycleBatchFor(row).revision}));const result=await cyclePost({action:'finance_confirm_notice',method,month:payrollMonth,items:payload,confirm_notice:true});if(['whatsapp_disabled','whatsapp_incomplete'].includes(result.status))throw Error('الإرسال الآلي غير مفعّل؛ يلزم ربط حساب Meta الرسمي وإعداد الأسرار');if(['whatsapp_previous_attempt','whatsapp_incomplete_delivery'].includes(result.status))throw Error('توجد محاولة إرسال سابقة أو غير مكتملة. تحقق من الاستلام قبل الإرسال اليدوي لتجنب التكرار');if(result.status!=='finance_notice_confirmed')throw Error('لم يتم تأكيد حفظ الإشعار');const latest=await refresh(false,true);if(!latest||!items.every(row=>latest.some(r=>r.id===row.id&&financeNoticeConfirmed(r))))throw Error('تمت محاولة الحفظ؛ حدّث المسير للتحقق من حالة الإشعار');notify('تم توثيق تأكيد الإشعار؛ الصرف الفردي متاح');return true;}catch(e){notify(e.message);return false;}finally{setSaving(false);}
 }
 async function approveFinanceCompanyGroup(items,options={}){
  if(!financeWorkspaceAllowed()||saving||!items.length)return;
@@ -2254,7 +2254,7 @@ async function approveFinanceCompanyGroup(items,options={}){
   const latest=await refresh(false,true);
   if(!latest)return notify('تعذر التحقق؛ حدّث المسير قبل إعادة الاعتماد.');
   const confirmed=selected.filter(row=>latest.some(r=>r.id===row.id&&r.data?.individual_finance_approved_at&&Number(r.data.individual_finance_approved_revision)===Number(r.revision))).length;
-  prepareFinanceFinalNotice(latest,selected);
+  await prepareFinanceFinalNotice(latest,selected);
   notify('تم التحقق من اعتماد '+confirmed+' من '+selected.length+' راتبًا. المتبقي يحتاج مراجعة. لم يسجل أي صرف فعلي.');
  }finally{setFinanceBulkProgress(null);setSaving(false);}
 }
@@ -2262,7 +2262,7 @@ async function approveSalaryPayment(row,options={}){
  if(saving||!canRecordSalaryPayment(row)||cycleIndividualFinanceApproved(row))return;
  const b=cycleBatchFor(row),d=row.data;
  if(!options.reviewConfirmed&&!window.confirm('اعتماد صرف راتب '+d.employee_name+' بقيمة '+money(d.net)+' ريال؟ هذا اعتماد فقط ولا يسجل دفعاً فعلياً.'))return;
- setSaving(true);try{await cyclePost({action:'approve_employee_finance',batch_id:b.id,batch_revision:b.revision,row_id:row.id,revision:row.revision,confirmed_net_cents:Math.round(Number(d.net)*100),confirm_approval:true});const latest=await refresh(false,true);prepareFinanceFinalNotice(latest,[row]);notify('تم اعتماد الصرف؛ بانتظار الدفع الفعلي');}catch(e){notify(e.message)}finally{setSaving(false)}
+ setSaving(true);try{await cyclePost({action:'approve_employee_finance',batch_id:b.id,batch_revision:b.revision,row_id:row.id,revision:row.revision,confirmed_net_cents:Math.round(Number(d.net)*100),confirm_approval:true});const latest=await refresh(false,true);await prepareFinanceFinalNotice(latest,[row]);notify('تم اعتماد الصرف؛ بانتظار الدفع الفعلي');}catch(e){notify(e.message)}finally{setSaving(false)}
 }
 async function recordSalaryPayment(row,options={}){
  if(saving||!canRecordSalaryPayment(row)||!cycleIndividualFinanceApproved(row))return;
