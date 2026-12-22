@@ -2890,7 +2890,7 @@ test('payroll hides excluded and inactive rows while preserving paid history',()
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const line=ui.split('\n').find(s=>s.startsWith('const cycleRowShouldShow='));
  assert.ok(line);
- const isVisible=new Function('cycleBatches','payrollEmployeeIsActive',line+'return cycleRowShouldShow;');
+ const isVisible=new Function('cycleBatches','payrollEmployeeIsActive','const cycleBatchById=new Map(cycleBatches.map(b=>[b.id,b]));'+line+'return cycleRowShouldShow;');
  const row=(overrides={})=>({data:{batch_id:'b',employee_id:'active',...overrides}});
  for(const status of ['finance_review','finance_approved','projects_review','paid']){
   const show=isVisible([{id:'b',status}],id=>id==='active');
@@ -4829,6 +4829,8 @@ test('workspace revision is bound to authenticated scope and day; unchanged read
  assert.notEqual(baseline,await token({...actor,permissions:'{"payroll:view":false}'},'fingerprint','2026-12-22'));
  assert.notEqual(baseline,await token(actor,'other','2026-12-22'));
  assert.notEqual(baseline,await token(actor,'fingerprint','2026-12-23'));
+ const entry=readFileSync(new URL('../backend/index.ts',import.meta.url),'utf8');
+ assert.ok(entry.includes(".bind(user.email.toLowerCase()).readFirst()"));
  assert.ok(erp.includes("const fingerprint=u.role==='admin'?"));assert.ok(erp.includes("if(version&&query.get('since')===version)return {unchanged:true,version}"));
  assert.ok(ui.includes('const token=background&&!calendarSyncPending.current'));assert.ok(ui.includes('if(token&&d.unchanged===true&&d.syncVersion===token)'));
 });

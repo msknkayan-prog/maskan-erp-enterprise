@@ -435,7 +435,7 @@ export async function POST(req){
    if(grouped&&(!managerKey||managerKey!==body.manager_key))return err('حدد مديرًا واحدًا للعملية',400);
    const directory=(grouped||stage||(!reject&&!unstage))?(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse):[];
    const masterById=new Map(directory.filter(r=>r.module==='employees').map(r=>[r.id,r]));
-   const shared=reject||unstage?null:{masterRows:masterById,projectMap:new Map(directory.filter(r=>r.module==='projects').map(r=>[r.id,r])),paidIds:new Set(approvedPaidLeaves(allAttendance,body.month).map(r=>r.data.employee_id)),calculateScheduled:await scheduledDeductionContext(db),loans:await paidLoanContext(),returnHolds:payrollReturnHoldIndex(allAttendance)};
+   const shared=reject||unstage?null:{paidIds:new Set(approvedPaidLeaves(allAttendance,body.month).map(r=>r.data.employee_id)),calculateScheduled:await scheduledDeductionContext(db),loans:await paidLoanContext(),returnHolds:payrollReturnHoldIndex(allAttendance),masterRows:masterById,projectMap:new Map(directory.filter(r=>r.module==='projects').map(r=>[r.id,r]))};
    let senderGroup=null;
    const employeeCounts=new Map();for(const r of all)if(r.module==='payroll'&&r.data.month===body.month&&!r.data.excluded&&!r.data._deleted&&!r.data._archived)employeeCounts.set(r.data.employee_id,(employeeCounts.get(r.data.employee_id)||0)+1);
    for(const item of selected){
