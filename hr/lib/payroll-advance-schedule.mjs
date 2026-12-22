@@ -35,11 +35,12 @@ export function calculateScheduledAdvances(context,employeeId,month,capCents=Inf
 }
 
 
-// Recover installments from cash first, then the bank portion only when needed.
-// Keep the configured bank amount when cash covers the installment.
-export function bankAfterAdvance(configuredBank, netAfterAdvance, advanceDeduction){
+// Recover eligible deductions (calculated absence, advances, and approved scheduled
+// deductions) from cash first, then the bank portion only when needed.
+// The supplied amount limits the fallback; unrelated shortfalls still need review.
+export function bankAfterAdvance(configuredBank, netAfterAdvance, eligibleDeduction){
  const bank=Math.max(0,advanceCents(configuredBank));
- const installment=Math.max(0,advanceCents(advanceDeduction));
+ const installment=Math.max(0,advanceCents(eligibleDeduction));
  return Math.max(0,bank-Math.min(installment,Math.max(0,bank-advanceCents(netAfterAdvance))))/100;
 }
 

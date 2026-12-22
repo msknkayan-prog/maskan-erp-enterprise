@@ -1338,3 +1338,39 @@ test('authorized monthly input recomputes the bank split from master and approve
   assert.equal(final.net,3875);assert.equal(final.bank_amount,3875);assert.equal(final.cash_amount,0);
  }
 });
+
+test('calculated absence exhausts cash then caps bank in the open monthly payroll, without changing employee master',async()=>{
+ for(const [label,original] of actors){
+  const actor={...monthlyActor(original),permissions:{...monthlyActor(original).permissions,'monthly_absence:edit':true}};
+  const records=monthlyFixture(actor).filter(r=>!['advances','scheduled_deductions'].includes(r.module));
+  Object.assign(records.find(r=>r.id==='worker').data,{basic:3900,housing:1500,transport:600,salary:6000,bank_amount:5100,cash_amount:900,payment_method:'mixed'});
+  Object.assign(records.find(r=>r.id==='salary').data,{basic:3900,housing:1500,transport:600,salary:6000,bonus:0,extra_allowance:0,overtime_hours:0,overtime:0,absence_days:0,absence_deduction:0,deductions:0,advance_deduction:0,advance_allocations:[],scheduled_deduction:0,scheduled_deduction_allocations:[],net:6000,bank_amount:5100,cash_amount:900,method:'mixed'});
+  const h=monthlyHarness(actor,records),before=h.db.records();
+  await expectDenied(h,'manager_update_employee',{data:{bank_amount:4258.06,absence_days:9}});
+  const saved=await h.request('manager_update_employee',{data:{absence_days:9}});
+  assert.equal(saved.status,200,label+': '+JSON.stringify(saved));
+  const d=h.db.record('salary').data;
+  assert.equal(d.absence_deduction,1741.94);assert.equal(d.net,4258.06);assert.equal(d.bank_amount,4258.06);assert.equal(d.cash_amount,0);
+  assert.equal(d.split_confirmed,false);assert.equal(d.needs_review,true);
+  assert.deepEqual(h.db.records().filter(r=>r.id!=='salary'),before.filter(r=>r.id!=='salary'));
+  const restored=await h.request('manager_update_employee',{data:{absence_days:0}});
+  assert.equal(restored.status,200,label+': '+JSON.stringify(restored));
+  const final=h.db.record('salary').data;
+  assert.equal(final.net,6000);assert.equal(final.bank_amount,5100);assert.equal(final.cash_amount,900);
+ }
+});
+
+test('general payroll preparation saves the screenshot case with exact cents, then restores the configured split when absence is removed',async()=>{
+ const records=monthlyFixture(generalActor).filter(r=>!['advances','scheduled_deductions'].includes(r.module));
+ Object.assign(records.find(r=>r.id==='worker').data,{basic:3900,housing:1500,transport:600,salary:6000,bank_amount:5100,cash_amount:900,payment_method:'mixed'});
+ Object.assign(records.find(r=>r.id==='salary').data,{basic:3900,housing:1500,transport:600,salary:6000,bonus:0,extra_allowance:0,overtime_hours:0,overtime:0,absence_days:0,absence_deduction:0,deductions:0,advance_deduction:0,advance_allocations:[],scheduled_deduction:0,scheduled_deduction_allocations:[],net:6000,bank_amount:5100,cash_amount:900,method:'mixed'});
+ const h=harness(generalActor,records),before=h.db.records();
+ const saved=await h.request('update',{data:{...h.db.record('salary').data,absence_days:9,bank_amount:4258.06,cash_amount:0}});
+ assert.equal(saved.status,200,JSON.stringify(saved));
+ const d=h.db.record('salary').data;
+ assert.equal(d.absence_deduction,1741.94);assert.equal(d.net,4258.06);assert.equal(d.bank_amount,4258.06);assert.equal(d.cash_amount,0);assert.equal(d.split_confirmed,true);
+ assert.deepEqual(h.db.records().filter(r=>r.id!=='salary'),before.filter(r=>r.id!=='salary'));
+ const restored=await h.request('update',{data:{...d,absence_days:0,bank_amount:5100,cash_amount:900}});
+ assert.equal(restored.status,200,JSON.stringify(restored));
+ assert.equal(h.db.record('salary').data.net,6000);assert.equal(h.db.record('salary').data.bank_amount,5100);assert.equal(h.db.record('salary').data.cash_amount,900);
+});
