@@ -14,19 +14,19 @@ export function validSaudiIban(value){
 }
 // Only consume the already authorized Finance projection; no new account or bank data fetch.
 export function financeDisbursementGroups(rows,mode,{identity,employeeFor,approved,eligible}){
- if(!['bank','cash'].includes(mode))return [];
+ if(!['review','bank','cash'].includes(mode))return [];
  const result=new Map(),seen=new Set();
  for(const row of rows||[]){
   const d=row?.data||{};
   if(!row?.id||seen.has(row.id)||d.excluded||d._deleted||d._archived||d.paid_at||row.status==='paid'||!d.individual_finance_sent_at)continue;
   seen.add(row.id);
-  const bank=cents(d.bank_amount),cash=cents(d.cash_amount),net=cents(d.net),amount=mode==='bank'?bank:cash;
+  const bank=cents(d.bank_amount),cash=cents(d.cash_amount),net=cents(d.net),amount=mode==='review'?net:mode==='bank'?bank:cash;
   // Show malformed distributions visibly, but never make them executable.
   const valid=[bank,cash,net].every(c=>Number.isSafeInteger(c)&&c>=0)&&bank+cash===net;
-  if(amount===0&&valid)continue;
+  if(mode!=='review'&&amount===0&&valid)continue;
   const company=canonicalCompany(row.company)||row.company,emp=employeeFor(row),person=identity(row);
   const iban=mode==='bank'&&emp&&!emp.data?._deleted&&!emp.data?._archived&&canonicalCompany(emp.data?.working_company||emp.company)===company?validSaudiIban(emp.data?.iban):'';
-  const current=Boolean(eligible(row)),accepted=Boolean(current&&valid&&approved(row));
+  const current=Boolean(eligible(row))&&net>0,accepted=Boolean(current&&valid&&approved(row));
   const item={row,name:person.name,number:person.number,company,amount:amount??0,net:net??0,valid,iban,bankName:mode==='bank'&&iban?String(emp?.data?.bank||''):'',mixed:bank>0&&cash>0,approved:accepted,canApprove:current&&valid&&!accepted,executable:accepted&&(mode==='cash'||Boolean(iban))};
   if(!result.has(company))result.set(company,{company,name:companyDisplayName(company),items:[],total:0,approvedTotal:0,executableTotal:0});
   const group=result.get(company);group.items.push(item);if(valid)group.total+=item.amount;if(accepted)group.approvedTotal+=item.amount;if(item.executable)group.executableTotal+=item.amount;

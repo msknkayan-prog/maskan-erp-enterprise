@@ -3769,7 +3769,7 @@ test('individual salary handoff is revision bound, scoped, and never records pay
  const row={revision:5,data:{individual_finance_sent_at:'2026-12-15',individual_finance_revision:5}};
  assert.equal(fn(row),true);assert.equal(fn({...row,revision:6}),false);
  assert.ok(ui.includes('السلة الموحدة للرواتب المعتمدة'));
- assert.ok(ui.includes('المحالة للمالية ({financeBasketVisible.length})'));
+ assert.ok(ui.includes('المحالة للمالية ({financeUnifiedRows.length})'));
 });
 
 test('payroll attendance and absence deductions use actual calendar month including leap years',async()=>{
@@ -4071,7 +4071,7 @@ test('finance records an individual payment only against a confirmed, current ha
  const ctx={user:{role:'finance'},permission,isRequestFinanceActor,saving:false,
   cycleIndividualSent:r=>Boolean(r.data.individual_finance_sent_at)&&r.data.individual_finance_revision===r.revision,
   cycleIndividualFinanceApproved:r=>Boolean(r.data.individual_finance_approved_at)&&r.data.individual_finance_approved_revision===r.revision,money:String,
-  cycleIndividualOpen:()=>batch.status==='draft',cycleBatchFor:()=>batch,setSaving:()=>{},notify:()=>{},refresh:async()=>{},
+  cycleIndividualOpen:()=>batch.status==='draft',payrollEmployeeIsActive:()=>true,cycleBatchFor:()=>batch,setSaving:()=>{},notify:()=>{},refresh:async()=>{},
   window:{prompt:()=>reference,confirm:s=>{prompts.push(s);return confirm}},
   cyclePost:async body=>{requests.push(body);return {paid_batch_id:'P',paid_row_id:'E1'}},setPayrollManageBatchId:id=>opened.push(id),payrollManageCloseGeneration:{current:0}};
  const run=()=>new Function(...Object.keys(ctx),source+';return recordSalaryPayment')(...Object.values(ctx));
@@ -4911,7 +4911,7 @@ test('finance review adjusts only payment channels and prepares verified approva
  assert.deepEqual(financeSplitAmounts({net:4000},275000),{bank_amount:2750,cash_amount:1250,method:'mixed'});
  assert.deepEqual(financeSplitAmounts({net:4000},0),{bank_amount:0,cash_amount:4000,method:'cash'});
  assert.throws(()=>financeSplitAmounts({net:4000},400001));assert.throws(()=>financeSplitAmounts({net:4000},12345));assert.throws(()=>financeSplitAmounts({net:4000},-1));
- const row={id:'a',company:'A',revision:2,data:{individual_finance_approved_at:'now',individual_finance_approved_revision:2,bank_amount:2750,cash_amount:1250}};
+ const row={id:'a',company:'A',revision:2,data:{individual_finance_approved_at:'now',individual_finance_approved_revision:2,net:4000,bank_amount:2750,cash_amount:1250}};
  assert.match(financeApprovalMessage([row,row,{...row,id:'b',revision:3}],'2026-12',x=>x),/4,000/);
  assert.equal(financeApprovalMessage([{...row,revision:4}],'2026-12',x=>x),'');
  const server=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
@@ -4919,4 +4919,23 @@ test('finance review adjusts only payment channels and prepares verified approva
  assert.ok(server.includes('payroll_finance_split_adjust'));
  assert.ok(server.includes('individual_finance_revision:selected.revision+1'));
  assert.ok(server.includes('exactPayoutNet(nextData)!==exactPayoutNet(d)'));
+});
+
+test('finance review lists zero and held salaries without authorizing execution or duplicating mixed payouts',async()=>{
+ const {financeDisbursementGroups}=await import('../lib/finance-disbursement.mjs');
+ const {financeApprovalMessage}=await import('../lib/finance-review.mjs');
+ const row=(id,net,bank,cash,extra={})=>({id,company:'مسكن الكيان',revision:3,status:'draft',data:{net,bank_amount:bank,cash_amount:cash,individual_finance_sent_at:'now',...extra}});
+ const paid=row('paid',1000,1000,0,{paid_at:'now'});
+ const data=[row('mixed',4000,2500,1500),row('zero',0,0,0),row('invalid',300,400,0),row('held',500,500,0),paid];
+ const options={identity:r=>({name:r.id,number:r.id}),employeeFor:()=>null,approved:()=>false,eligible:r=>r.id!=='held'};
+ const review=financeDisbursementGroups(data,'review',options).flatMap(g=>g.items);
+ assert.equal(review.length,4);assert.deepEqual(review.filter(r=>r.canApprove).map(r=>r.row.id),['mixed']);
+ assert.equal(financeDisbursementGroups([data[0]],'bank',options)[0].total,250000);
+ assert.equal(financeDisbursementGroups([data[0]],'cash',options)[0].total,150000);
+ const approved={...data[0],data:{...data[0].data,individual_finance_approved_at:'now',individual_finance_approved_revision:3}};
+ assert.match(financeApprovalMessage([approved,approved],'2026-12',x=>x),/4,000/);
+ assert.equal(financeApprovalMessage([{...approved,data:{...approved.data,cash_amount:1501}}],'2026-12',x=>x),'');
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.ok(ui.includes('!row.payroll_return_hold&&payrollEmployeeIsActive(row.data.employee_id)'));
+ assert.ok(ui.includes('financeUnifiedRows'));assert.ok(ui.includes('regenerateFinanceFinalNotice'));
 });

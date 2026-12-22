@@ -8,7 +8,10 @@ export function financeSplitAmounts(data,bankCents){
 }
 export function financeApprovalMessage(rows,month,companyName){
  const groups=new Map(),seen=new Set();
- for(const row of rows){const d=row.data;if(seen.has(row.id)||!d.individual_finance_approved_at||Number(d.individual_finance_approved_revision)!==Number(row.revision)||d.paid_at||d.excluded)continue;seen.add(row.id);
+ for(const row of rows){const d=row.data;if(seen.has(row.id)||!d.individual_finance_approved_at||Number(d.individual_finance_approved_revision)!==Number(row.revision)||d.paid_at||row.status==='paid'||d.excluded||d._deleted||d._archived)continue;
+ const amounts=['net','bank_amount','cash_amount'].map(key=>d[key]!==null&&d[key]!==undefined&&d[key]!==''&&Number.isFinite(Number(d[key]))&&Number(d[key])>=0?Math.round(Number(d[key])*100):null);
+ if(amounts.some(n=>!Number.isSafeInteger(n))||amounts[0]<=0||amounts[0]!==amounts[1]+amounts[2])continue;
+ seen.add(row.id);
  const name=companyName(row.company),g=groups.get(name)||{bank:0,cash:0,count:0};g.bank+=Math.round(Number(d.bank_amount)*100);g.cash+=Math.round(Number(d.cash_amount)*100);g.count++;groups.set(name,g);}
  if(!seen.size)return '';
  const fmt=n=>(n/100).toLocaleString('en-US',{maximumFractionDigits:2});
