@@ -45,3 +45,7 @@ export function payrollBatchNeedsAction(batch,items,isEligible){
  const open=['draft','manager_review','projects_review'].includes(batch?.status);
  return items.some(row=>{const d=row?.data||{};return !d.excluded&&!d._deleted&&!d._archived&&!d.paid_at&&row.status!=='paid'&&isEligible(row,batch)&&(!open||!d.individual_finance_sent_at&&!d.individual_finance_approved_at);});
 }
+
+export function unpaidPayrollRows(rows,isEligible=()=>true){
+ const seen=new Set();return rows.filter(row=>{const d=row?.data||{};if(!row?.id||seen.has(row.id)||d.excluded||d._deleted||d._archived||d.paid_at||row.status==='paid'||row.payroll_return_hold||row.payroll_employee_eligible===false||!(Number(d.net)>0)||!isEligible(row))return false;seen.add(row.id);return true;});
+}
