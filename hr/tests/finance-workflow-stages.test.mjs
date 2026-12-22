@@ -54,7 +54,7 @@ test('finance company statement lists and their detailed employee tables mount o
  assert.equal((ui.match(/<CompanyDisclosure /g)||[]).length,4);
  assert.equal((ui.match(/\{expanded&&<div/g)||[]).length,2);
  assert.equal((ui.match(/onToggle=\{e=>setExpanded\(e.currentTarget.open\)\}/g)||[]).length,2);
- assert.match(ui,/onApproveGroup\(pendingRows\)/);
+ assert.match(ui,/openReview\(pendingRows\)/);
  assert.match(ui,/notifiedKeys.has\(keyFor\(i.row\)\)\?<button/);
 });
 
@@ -66,4 +66,11 @@ test('finance received totals are shown once before navigation and use the share
  assert.match(workspace,/receivedTotal=sum\(review\)\+sum\(execution\)/);
  const parent=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.ok(parent.includes("company={payrollCompany==='__all__'?'':payrollCompany}"));
+});
+
+import {financeNoticeConfirmed} from '../lib/finance-review.mjs';
+test('finance notification is valid only for the same approved revision and never counts paid or returned salaries',()=>{
+ const row={...b,data:{...b.data,individual_finance_revision:2,finance_notice_confirmed_revision:2,finance_notice_confirmed_at:'2026-12-23',finance_notice_confirmed_by:'finance',finance_notice_approval_at:b.data.individual_finance_approved_at}};
+ assert.equal(financeNoticeConfirmed(row),true);assert.equal(financeNoticeConfirmed({...row,revision:3}),false);assert.equal(financeNoticeConfirmed({...row,data:{...row.data,paid_at:'now'}}),false);
+ assert.equal(financeNoticeConfirmed({...row,data:{...row.data,individual_finance_approved_at:'later'}}),false);
 });

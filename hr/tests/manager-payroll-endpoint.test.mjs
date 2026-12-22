@@ -21,6 +21,8 @@ import {mayAssignEmployee} from '../backend/manager-project-assignment.mjs';
 import {scheduledDeductionContext} from '../backend/scheduled-deductions.mjs';
 import {validatedProjectAllocation} from '../backend/project-allocation.mjs';
 import {calendarPatch} from '../lib/payroll-calendar.mjs';
+import {financeWorkspaceAccess} from '../lib/finance-disbursement.mjs';
+import {financeNoticeConfirmed} from '../lib/finance-review.mjs';
 
 // Run the complete production handler, including its access gates and catch.
 // Only identity and persistence are replaced; role, permission and allocation
@@ -28,7 +30,7 @@ import {calendarPatch} from '../lib/payroll-calendar.mjs';
 const source=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
 const erpSource=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
 const executable=stripTypeScriptTypes(source.replace(/^import\b[^;\n]*;\r?\n/gm,'').replace(/^export /gm,''),{mode:'strip'});
-const dependencies={...modules,...roster,...handoff,...monthlyInputs,...scope,...employeeAssignment,...paidLeave,...returnToWork,...monthBridges,operationalActor,calculateScheduledAdvances,calculatePayrollAdvances,bankAfterAdvance,payrollMonthDays,salaryAbsenceDeduction,scheduledDeductionContext,validatedProjectAllocation,calendarPatch,crypto:webcrypto};
+const dependencies={...modules,...roster,...handoff,...monthlyInputs,...scope,...employeeAssignment,...paidLeave,...returnToWork,...monthBridges,operationalActor,calculateScheduledAdvances,calculatePayrollAdvances,bankAfterAdvance,payrollMonthDays,salaryAbsenceDeduction,scheduledDeductionContext,validatedProjectAllocation,calendarPatch,financeWorkspaceAccess,financeNoticeConfirmed,crypto:webcrypto};
 const handlerFactory=new Function(...Object.keys(dependencies),'env','identity',executable+'\nreturn POST;');
 const clone=value=>structuredClone(value);
 const company='مسكن الكيان',otherCompany='بيت الكيان',month='2026-12';
@@ -1468,4 +1470,14 @@ test('a documented exact earned-wage exception can dispatch an inactive employee
  const result=await h.request('projects_basket_send_finance',{month,items:[items[0]]});
  assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.body.submitted,1);
  assert.equal(h.db.record(master.id).data.employment_status,'inactive');assert.equal(h.db.record(stop.id).status,'approved');assert.equal(h.db.record(row.id).data.net,net);assert.equal(h.db.record(row.id).data.paid_at,undefined);
+});
+
+test('designated finance manager confirms exact approved salaries in one audited transaction without paying; stale or unauthorized confirmation is rejected',async()=>{
+ const actor={...generalActor,role:'finance',email:'altoom1900@gmail.com',permissions:{'salary_data:view':true,'payroll:view':true,'payroll_batches:view':true,'payroll:pay':true,'payroll_batches:pay':true}};
+ const records=fixture(actor);const row=records.find(r=>r.id==='salary');Object.assign(row.data,{individual_finance_sent_at:'2026-12-22',individual_finance_sent_by:'admin',individual_finance_revision:row.revision,individual_finance_approved_at:'2026-12-23',individual_finance_approved_revision:row.revision,individual_finance_approved_by:actor.email});
+ const payload={month,confirm_notice:true,items:[{row_id:row.id,batch_id:'batch',batch_revision:7,revision:row.revision}]};
+ const h=harness(actor,records);const result=await h.request('finance_confirm_notice',payload);assert.equal(result.status,200,JSON.stringify(result));
+ const saved=h.db.record(row.id);assert.equal(financeNoticeConfirmed(saved),true);assert.equal(saved.data.net,row.data.net);assert.equal(saved.data.paid_at,undefined);assert.equal(h.db.audit.at(-1).action,'payroll_finance_notice_confirmed');
+ await expectDenied(h,'finance_confirm_notice',payload);
+ await expectDenied(harness(generalActor,records),'finance_confirm_notice',payload,403);
 });

@@ -19,3 +19,9 @@ export function financeApprovalMessage(rows,month,companyName){
  const total=[...groups.values()].reduce((a,g)=>({bank:a.bank+g.bank,cash:a.cash+g.cash}),{bank:0,cash:0});
  return ['تم اعتماد صرف رواتب شهر '+month+' لدى المدير المالي.',...lines,'الإجمالي: تحويل '+fmt(total.bank)+' | كاش '+fmt(total.cash)+' | الكلي '+fmt(total.bank+total.cash)+' ر.س','الاعتماد لا يعني تنفيذ الدفع الفعلي.'].join('\n');
 }
+
+// Manual WhatsApp acknowledgement is tied to the exact current approved payroll revision.
+// It is not a delivery receipt and never records payment.
+export function financeNoticeConfirmed(row){
+ const d=row?.data||{};return Boolean(d.individual_finance_approved_at&&d.finance_notice_confirmed_at&&d.finance_notice_confirmed_by&&d.finance_notice_approval_at===d.individual_finance_approved_at&&Number(d.finance_notice_confirmed_revision)===Number(row.revision)&&Number(d.individual_finance_approved_revision)===Number(row.revision)&&Number(d.individual_finance_revision)===Number(row.revision)&&!d.paid_at&&row.status!=='paid'&&!d.excluded&&!d._deleted&&!d._archived);
+}

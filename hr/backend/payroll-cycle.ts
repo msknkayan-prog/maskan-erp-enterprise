@@ -4,7 +4,7 @@ import {approvedPaidLeaves,eligibleForPayroll,effectiveSuspensionEmployee,suspen
 // Monthly payroll is a company/month batch, immutable after approval except by explicit return.
 // No bank transfer or actual cash payment is performed by this service.
 import {operationalActor} from './gm-execution.mjs';
-import {financeSplitAmounts} from '../lib/finance-review.mjs';
+import {financeSplitAmounts,financeNoticeConfirmed} from '../lib/finance-review.mjs';
 import {financeWorkspaceAccess} from '../lib/finance-disbursement.mjs';
 import {env} from './runtime.ts';
 import {identity} from './erp.ts';
@@ -367,14 +367,14 @@ export async function POST(req){
    if(restrictedDirectorPayroll(u)&&!managerHandoff&&!managerInputs)return err('هذه العملية تتطلب صلاحية اعتماد إدارة المشاريع العامة؛ استخدم مدخلات الموظف المخصص ومراجعته وإرساله',403);
   // Project managers submit only explicitly granted monthly inputs through ERP.
   // A separately designated finance actor retains its existing finance actions.
-  if(u.role==='project_manager'&&!managerHandoff&&!managerInputs&&!(isFinance(u)&&['finance_approve','approve_employee_finance','finance_adjust_split','finance_pay','return','return_employee_finance','pay_employee_finance'].includes(action)))return err('هذه العملية ليست ضمن صلاحيات مدير المشروع',403);
-  if(assignedEmployeeScopeRequired(u)&&!managerHandoff&&!managerInputs&&!(isFinance(u)&&['approve_employee_finance','finance_adjust_split','return_employee_finance','pay_employee_finance'].includes(action)))return err('إجراء المسير العام ليس ضمن تخصيص مدير المشروع',403);
+  if(u.role==='project_manager'&&!managerHandoff&&!managerInputs&&!(isFinance(u)&&['finance_approve','approve_employee_finance','finance_confirm_notice','finance_adjust_split','finance_pay','return','return_employee_finance','pay_employee_finance'].includes(action)))return err('هذه العملية ليست ضمن صلاحيات مدير المشروع',403);
+  if(assignedEmployeeScopeRequired(u)&&!managerHandoff&&!managerInputs&&!(isFinance(u)&&['approve_employee_finance','finance_confirm_notice','finance_adjust_split','return_employee_finance','pay_employee_finance'].includes(action)))return err('إجراء المسير العام ليس ضمن تخصيص مدير المشروع',403);
   const perms=typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{};
   const restrictedSubmit=action==='submit'&&u.role==='administrative_assistant'&&perms['monthly_submit:approve']===true&&permission(u,'payroll_batches','view');
   if(!restrictedSubmit&&!(managerHandoff&&managerPayrollHandoffAccess(u,permission))&&!(managerInputs&&managerPayrollMonthlyEditKeys(u,permission).length)&&(!permission(u,'salary_data','view')||!permission(u,'payroll','view')))return err('غير مخول بالوصول إلى الرواتب',403);
   // Conservative restriction until non-cost payroll operations are individually classified.
   const costRestricted=!permission(u,'cost_changes','edit');
-  const financeDecision=isFinance(u)&&permission(u,'payroll','pay')&&permission(u,'payroll_batches','pay')&&['finance_approve','approve_employee_finance','finance_adjust_split','finance_pay','return','return_employee_finance','pay_employee_finance'].includes(action);
+  const financeDecision=isFinance(u)&&permission(u,'payroll','pay')&&permission(u,'payroll_batches','pay')&&['finance_approve','approve_employee_finance','finance_confirm_notice','finance_adjust_split','finance_pay','return','return_employee_finance','pay_employee_finance'].includes(action);
   const singleSubmittedReview=action==='review_matching'&&typeof body.row_id==='string'&&Boolean(body.row_id);
   const directorDecision=isProjectsDirector(u)&&permission(u,'payroll','approve')&&(['review_preview_open','review_preview_confirm','projects_approve','send_employee_finance','projects_bulk_send_finance','projects_stage_approve','projects_stage_selected','projects_review_stage_selected','projects_return_manager','projects_unstage','projects_basket_send_finance','projects_basket_approve_send','projects_manager_group_approve','projects_manager_group_reject','return'].includes(action)||singleSubmittedReview&&permission(u,'payroll_batches','approve'));
   const monthlyFields={overtime_hours:'monthly_overtime:edit',absence_days:'monthly_absence:edit',bonus:'monthly_bonus:edit',extra_allowance:'monthly_allowance:edit',deductions:'monthly_deductions:edit',unscheduled_advance_deduction:'monthly_deductions:edit'};
@@ -383,6 +383,38 @@ export async function POST(req){
   const modern=true; // Enforce the current workflow for all clients.
   const prepAllowed=isPrep(u);
   const now=nowIso(),mutation=crypto.randomUUID();
+  // A manual WhatsApp confirmation is an audited workflow step, never a payment.
+  // Validate every exact approved revision and its company before writing any marker.
+  if(action==='finance_confirm_notice')return await db.transaction(async()=>{
+   if(!financeWorkspaceAccess(u,permission))return err('تأكيد إشعار الصرف مخصص للمدير المالي',403);
+   const selected=body.items;
+   if(body.confirm_notice!==true||!validMonth(body.month)||!Array.isArray(selected)||!selected.length||selected.length>1000||selected.some(x=>!x||typeof x.row_id!=='string'||!x.row_id||typeof x.batch_id!=='string'||!x.batch_id||!Number.isSafeInteger(x.revision)||!Number.isSafeInteger(x.batch_revision))||new Set(selected.map(x=>x.row_id)).size!==selected.length)return err('حدد الرواتب المعتمدة وأكد إرسال الإشعار للمستلمين',400);
+   const ids=[...new Set(selected.flatMap(i=>[i.batch_id,i.row_id]))];
+   const all=(await db.prepare("SELECT * FROM records WHERE module IN ('payroll','payroll_batches') AND id IN (SELECT jsonb_array_elements_text(?::text::jsonb)) ORDER BY id FOR UPDATE").bind(JSON.stringify(ids)).all()).results.map(parse);
+   const byId=new Map(all.map(r=>[r.id,r])),mutations=[];
+   const directory=assignedEmployeeScopeRequired(u)?(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse):null;
+   for(const i of selected){
+    const row=byId.get(i.row_id),b=byId.get(i.batch_id),d=row?.data||{};
+    if(!b||b.module!=='payroll_batches'||!allowed(u,b.company)||!row||directory&&!managerPayrollScope(u,directory).includes(row))return err('الراتب خارج نطاق الصلاحيات',403);
+    if(row.module!=='payroll'||row.company!==b.company||d.batch_id!==b.id||d.month!==body.month||b.data.month!==body.month||b.revision!==i.batch_revision||row.revision!==i.revision||!individualPayrollOpen(b)||row.status==='paid'||d.excluded||d._deleted||d._archived||d.paid_at||!d.individual_finance_sent_at||Number(d.individual_finance_revision)!==row.revision||!d.individual_finance_approved_at||Number(d.individual_finance_approved_revision)!==row.revision||!d.split_confirmed||cents(d.net)<=0||cents(d.bank_amount)+cents(d.cash_amount)!==cents(d.net))throw Error('تغيرت حالة راتب أو اعتماده؛ حدّث كشف الإشعار');
+    const next=row.revision+1,updated={...d,individual_finance_revision:next,individual_finance_approved_revision:next,finance_notice_confirmed_at:now,finance_notice_confirmed_by:u.email,finance_notice_approval_at:d.individual_finance_approved_at,finance_notice_confirmed_revision:next};
+    mutations.push({row_id:row.id,expected_revision:row.revision,batch_id:b.id,batch_revision:b.revision,batch_status:b.status,updated_data:JSON.stringify(updated),audit_id:crypto.randomUUID(),audit_action:'payroll_finance_notice_confirmed',audit_details:JSON.stringify({batch_id:b.id,month:body.month,net:d.net,bank:d.bank_amount,cash:d.cash_amount,approval_revision:row.revision,confirmed_revision:next,recipient_roles:['executive','projects_director'],method:'manual_whatsapp_confirmation'})});
+   }
+   const result=await db.prepare(`WITH input AS (
+      SELECT * FROM jsonb_to_recordset(?::text::jsonb) AS x(row_id text,expected_revision integer,batch_id text,batch_revision integer,batch_status text,updated_data text,audit_id text,audit_action text,audit_details text)
+     ), changed AS (
+      UPDATE records p SET data=i.updated_data,revision=p.revision+1,updated_at=?,mutation=?
+      FROM input i WHERE p.id=i.row_id AND p.module='payroll' AND p.revision=i.expected_revision
+       AND EXISTS(SELECT 1 FROM records b WHERE b.id=i.batch_id AND b.module='payroll_batches' AND b.revision=i.batch_revision AND b.status=i.batch_status)
+      RETURNING p.id
+     ), logged AS (
+      INSERT INTO audit(id,actor,record_id,action,at,details)
+      SELECT i.audit_id,?,c.id,i.audit_action,?,i.audit_details FROM changed c JOIN input i ON i.row_id=c.id
+      RETURNING record_id
+     ) SELECT (SELECT count(*)::int FROM changed) AS updated,(SELECT count(*)::int FROM logged) AS audited`).bind(JSON.stringify(mutations),now,mutation,u.email,now).first();
+   if(Number(result?.updated)!==mutations.length||Number(result?.audited)!==mutations.length)throw Error('تغير المسير؛ لم يتم توثيق الإشعار');
+   return response({ok:true,status:'finance_notice_confirmed',count:mutations.length});
+  });
   // Fetch the exact current employee/payroll snapshot before confirming review.
   if(previewAction)return await (action==='review_preview_open'?db.readTransaction:db.transaction)(async()=>{
    const managerKind=previewKind==='manager',projectsKind=previewKind==='projects',prepKind=previewKind==='prep';
@@ -775,6 +807,7 @@ export async function POST(req){
      throw Error('الراتب غير محال للمالية بهذه النسخة أو تم صرفه بالفعل');
     if((approving||adjusting)&&approvedRow(selected)||adjusting&&selected.data.individual_finance_approved_at)throw Error('سبق اعتماد الصرف لهذه النسخة');
     if(!approving&&!adjusting&&!approvedRow(selected))throw Error('يجب اعتماد الصرف أولاً لهذه النسخة من الراتب');
+    if(!approving&&!adjusting&&financeWorkspaceAccess(u,permission)&&!financeNoticeConfirmed(selected))throw Error('أكد إرسال إشعار الاعتماد للمستلمين قبل توثيق الصرف');
     const history=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions','employees')").all()).results.map(parse);
     const d=sentSuspensionView(selected,history).data;
     if(payrollReturnHold(history,d.employee_id,month))throw Error(payrollHoldReason(payrollReturnHold(history,d.employee_id,month)));
@@ -818,7 +851,7 @@ export async function POST(req){
      return response({ok:true,status:'finance_split_adjusted'});
     }
     if(approving){
-     const nextData={...selected.data,individual_finance_approved_at:now,individual_finance_approved_by:u.email,individual_finance_approved_revision:selected.revision+1,individual_finance_revision:selected.revision+1};
+     const nextData={...selected.data,individual_finance_approved_at:now,individual_finance_approved_by:u.email,individual_finance_approved_revision:selected.revision+1,individual_finance_revision:selected.revision+1,finance_notice_confirmed_at:null,finance_notice_confirmed_by:null,finance_notice_approval_at:null,finance_notice_confirmed_revision:null};
      const results=await db.batch([db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll' AND revision=? AND EXISTS(SELECT 1 FROM records WHERE id=? AND module='payroll_batches' AND revision=? AND status=?)").bind(JSON.stringify(nextData),now,mutation,selected.id,selected.revision,source.id,source.revision,source.status),db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,selected.id,'payroll_employee_finance_approve',now,JSON.stringify({batch_id:source.id,net:d.net,revision:selected.revision+1}),selected.id,mutation)]);
      if(results.some(r=>Number(r.meta?.changes)!==1))throw Error('تعارض في اعتماد الصرف؛ حدّث الصفحة');
      return response({ok:true,status:'finance_approved'});
