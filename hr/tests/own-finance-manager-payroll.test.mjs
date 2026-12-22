@@ -33,5 +33,5 @@ test('live UI integrates the own review selection and manager-only send without 
  assert.match(section,/reviewSelectionBar\(ownManagerReviewFiltered,'own-manager'\)/);
  assert.match(section,/managerPayrollAction\(row\)/);
  assert.doesNotMatch(section,/individualFinanceAction|projectsBasketDecision|finance_pay/);
- assert.match(ui,/reviewRegisterRows=visibleCyclePayroll\.filter\(row=>!queuedPayrollIds\.has\(row\.id\)&&!ownManagerReviewIds\.has\(row\.id\)\)/);
+ assert.match(ui,/reviewRegisterRows=visibleCyclePayroll\.filter\(row=>!queuedPayrollIds\.has\(row\.id\)&&!ownManagerReviewIds\.has\(row\.id\)&&!managerWaitingIds\.has\(row\.id\)\)/);
 });
