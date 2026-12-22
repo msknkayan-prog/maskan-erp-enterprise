@@ -2494,7 +2494,7 @@ test('return save computes payroll attendance in its own transaction and suggest
  assert.ok(start>0&&end>start);
  const block=backend.slice(start,end);
  assert.match(block,/const currentPayrollMonth=String\(data.actual_return/);
- assert.match(block,/const returnAttendance=returnPeriodAttendance\(leaveData,data.actual_return,currentPayrollMonth,paidPeriods\)/);
+ assert.match(block,/const returnAttendance=returnPeriodAttendance\(leaveData,data.actual_return,currentPayrollMonth,paidPeriods,null,approvedPeriods\)/);
  assert.match(block,/const referenceSalary=Number\(employeeData.salary/);
  assert.match(block,/returnSyncUpdates.push\(db.prepare/);
  assert.match(ui,/actual_return:expected&&expected<=today\?expected:''/);
@@ -4857,4 +4857,16 @@ test('approved scheduled deductions use cash first, then bank; other deductions 
  }
  assert.equal(calculate('e','2026-11',9000,9000).scheduled_deduction,0);
  assert.equal(calculate('other','2026-12',9000,9000).scheduled_deduction,0);
+});
+
+
+test('consecutive approved Umrah and unpaid leave use the common actual return without duplicate late days',async()=>{
+ const {returnPeriodAttendance,salaryAbsenceDeduction}=await import('../lib/payroll-attendance.mjs');
+ const {payrollAttendanceFromRecords}=await import('../lib/payroll-month-bridges.mjs');
+ const employee_id='emp-test',umrah={employee_id,start:'2026-12-08',end:'2026-12-08',leave_type:'umrah',actual_return:'2026-12-11'},unpaid={employee_id,start:'2026-12-09',end:'2026-12-10',leave_type:'unpaid',unpaid_days:2,actual_return:'2026-12-11'};
+ const history=[{id:'u',module:'leave',status:'approved',data:umrah},{id:'n',module:'leave',status:'approved',data:unpaid}];
+ const part=returnPeriodAttendance(umrah,'2026-12-11','2026-12',[umrah],null,[umrah,unpaid]);assert.equal(part.late_days,0);assert.equal(part.absence_days,0);
+ const merged=payrollAttendanceFromRecords(history,employee_id,'2026-12');assert.equal(merged.absence_days,2);assert.equal(merged.payable_days,29);assert.equal(merged.return_parts.length,1);assert.equal(merged.return_parts[0].late_days,0);assert.equal(merged.return_parts[0].unpaid_leave_days,2);assert.equal(salaryAbsenceDeduction(7500,2,'2026-12'),483.87);
+ const rejected=payrollAttendanceFromRecords([history[0],{...history[1],status:'rejected'}],employee_id,'2026-12');assert.equal(rejected.return_parts[0].late_days,2);
+ const later=returnPeriodAttendance(umrah,'2026-12-12','2026-12',[umrah],null,[umrah,unpaid]);assert.equal(later.late_days,1);
 });

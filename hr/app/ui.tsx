@@ -3845,7 +3845,8 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
  const employee=rows.find(r=>r.module==='employees'&&r.id===edit.data.employee_id);
  const returnMonth=String(edit.data.actual_return||today).slice(0,7);
  const paidPeriods=approvedPaidLeaves(rows,returnMonth).filter(r=>r.data.employee_id===leave?.data?.employee_id).map(r=>r.data);
- const calculated=returnPeriodAttendance(leave?.data||{},edit.data.actual_return,returnMonth,paidPeriods);
+ const approvedPeriods=rows.filter(r=>r.module==='leave'&&isReturnEligibleLeave(r)&&!r.data._archived&&r.data.employee_id===leave?.data?.employee_id).map(r=>r.data);
+ const calculated=returnPeriodAttendance(leave?.data||{},edit.data.actual_return,returnMonth,paidPeriods,null,approvedPeriods);
  const salary=Number(employee?.data?.salary||0);
  return <div className="employee-payout-summary" role="status"><strong>احتساب استحقاق شهر المباشرة</strong><div>أيام الغياب غير المدفوعة: <b>{calculated.absence_days}</b> · أيام الاستحقاق: <b>{calculated.payable_days}</b> من {payrollMonthDays(returnMonth)}</div><div>خصم الغياب: <b>{money(salaryAbsenceDeduction(salary,calculated.absence_days,returnMonth))} ر.س</b> · الراتب بعد خصم الغياب: <b>{money(Math.max(0,salary-salaryAbsenceDeduction(salary,calculated.absence_days,returnMonth)))} ر.س</b></div><small>يحسب فقط الجزء غير المدفوع من الإجازة والتأخر بعد انتهائها. يحدث المسير المفتوح عند الحفظ ويعاد حساب صافي الراتب بعد السلف والإضافات.</small></div>;
  })()}

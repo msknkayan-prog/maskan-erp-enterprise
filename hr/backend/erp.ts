@@ -1685,8 +1685,9 @@ if(['reject_leave_request','delete_leave_request'].includes(body.action)&&old?.s
    for(const key of ['last_return_leave_id','last_return_date','last_return_absence_days','last_return_payable_days','last_return_absence_amount','last_return_payroll_month','return_recorded_at'])delete revised[key];
    if(last){
     const day=last.data.actual_return,month=day.slice(0,7),l=corrected.find(r=>r.id===last.data.leave_id);
-    const paidPeriods=corrected.filter(r=>r.module==='leave'&&isReturnEligibleLeave(r)&&['sick','annual_personal_day','umrah'].includes(r.data.leave_type)).map(r=>r.data);
-    const a=returnPeriodAttendance(l.data,day,month,paidPeriods),salary=Number(employee.salary||Number(employee.basic||0)+Number(employee.housing||0)+Number(employee.transport||0));
+    const approvedPeriods=corrected.filter(r=>r.module==='leave'&&isReturnEligibleLeave(r)&&!r.data._archived&&r.data.employee_id===l.data.employee_id).map(r=>r.data);
+    const paidPeriods=approvedPeriods.filter(d=>['sick','annual_personal_day','umrah'].includes(d.leave_type));
+    const a=returnPeriodAttendance(l.data,day,month,paidPeriods,null,approvedPeriods),salary=Number(employee.salary||Number(employee.basic||0)+Number(employee.housing||0)+Number(employee.transport||0));
     if(a.valid)Object.assign(revised,{last_return_leave_id:l.id,last_return_date:day,last_return_absence_days:a.absence_days,last_return_payable_days:a.payable_days,last_return_absence_amount:salaryAbsenceDeduction(salary,a.absence_days,month),last_return_payroll_month:month,return_recorded_at:last.updated_at});
    }
    change(employeeRaw,employeeRaw.status,revised,'employee_return_summary_after_leave_cancellation',{leave_id:fresh.id,reason});
@@ -2501,8 +2502,9 @@ if(mod==='returns'){
  if(!employeeRecord)throw Error('تعذر الوصول إلى سجل الموظف المرتبط بالإجازة');
  const employeeData=JSON.parse(employeeRecord.data||'{}');
  const currentPayrollMonth=String(data.actual_return||'').slice(0,7);
- const paidPeriods=(await db.prepare("SELECT data FROM records WHERE module='leave' AND status IN ('approved','finance','paid') AND json_extract(data,'$.employee_id')=? AND json_extract(data,'$.leave_type') IN ('sick','annual_personal_day','umrah')").bind(data.employee_id).all()).results.map(row=>JSON.parse(row.data)).filter(period=>!period._deleted);
- const returnAttendance=returnPeriodAttendance(leaveData,data.actual_return,currentPayrollMonth,paidPeriods);
+ const approvedPeriods=(await db.prepare("SELECT data FROM records WHERE module='leave' AND status IN ('approved','finance','paid') AND json_extract(data,'$.employee_id')=?").bind(data.employee_id).all()).results.map(row=>JSON.parse(row.data)).filter(period=>!period._deleted&&!period._archived);
+ const paidPeriods=approvedPeriods.filter(period=>['sick','annual_personal_day','umrah'].includes(period.leave_type));
+ const returnAttendance=returnPeriodAttendance(leaveData,data.actual_return,currentPayrollMonth,paidPeriods,null,approvedPeriods);
  if(!returnAttendance.valid)throw Error('لا يمكن احتساب المباشرة؛ تحقق من بداية الإجازة ونهايتها وتاريخ العودة الفعلي');
  const referenceSalary=Number(employeeData.salary||Number(employeeData.basic||0)+Number(employeeData.housing||0)+Number(employeeData.transport||0));
  const updatedLeave={...leaveData,return_record_id:id,return_status:'completed',actual_return:data.actual_return,return_recorded_at:now,return_recorded_by:u.email,return_last_updated_by:u.email,return_last_updated_at:now};
