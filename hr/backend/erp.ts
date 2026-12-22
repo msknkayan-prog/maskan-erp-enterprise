@@ -118,7 +118,7 @@ function setEmployeeDirectManager(data:any,manager:any,manual:boolean){
  delete data._manager_assignment_excluded;
  delete data._selected_project_manager;
 }
-export async function identity(){const u=currentUser();if(!u)throw Error('401');const row=await env.DB.prepare('SELECT * FROM members WHERE email=?').bind(u.email.toLowerCase()).first();if(!row||row.is_active===false)throw Error('403');return {...u,...row};}
+export async function identity(){const u=currentUser();if(!u)throw Error('401');const row=await env.DB.prepare('SELECT * FROM members WHERE email=?').bind(u.email.toLowerCase()).readFirst();if(!row||row.is_active===false)throw Error('403');return {...u,...row};}
 const parse=(r:any)=>({...r,data:JSON.parse(r.data)});
 // Move only open, unsubmitted salary drafts when the employee's actual working company changes.
 // All writes are in the employee-save transaction. Paid/archived history is immutable.
@@ -172,18 +172,26 @@ function canEditAssignedEmployeeProfile(u,employee,records){
  if(!assignedEmployeeProfileActor(u)||!permittedRead(u,'employees')||!permission(u,'manager_employee_profile','edit')||!permission(u,'employees','edit')||!employee||employee.data?._archived||employee.data?._deleted)return false;
  return managerRegisterIncludes(u,employee,employeeManagerAssignment(employee,records));
 }
+// Conditional register synchronization is restricted to the administrator. Scoped users
+// must not learn about records beyond their authorized projection through version changes.
+const workspaceVersionQuery="SELECT md5(concat_ws('|',(SELECT coalesce(md5(string_agg(md5(row_to_json(r)::text),'' ORDER BY r.id)),'') FROM records r),(SELECT coalesce(md5(string_agg(md5(row_to_json(m)::text),'' ORDER BY m.email)),'') FROM members m),(SELECT coalesce(md5(string_agg(md5(row_to_json(g)::text),'' ORDER BY g.id)),'') FROM gm_delegations g))) AS version";
+async function workspaceSyncVersion(u,version,date){
+ const input=JSON.stringify(['V201',String(version),date,u.userId,u.email,u.role,u.employee_id,u.username,u.displayName,u.companies,u.projects,u.permissions]);
+ const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(input));
+ return Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
+}
 export async function GET(req:Request){try{const u=await identity();const db=env.DB!;const query=new URL(req.url).searchParams;const mod=query.get('module');if(mod==='probation_letter'){
  if(!permittedWrite(u,'work_suspensions')||!permittedRead(u,'employees'))throw Error('403');
- const staff=(await db.prepare("SELECT id,module,company,data FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse);
+ const staff=(await db.prepare("SELECT id,module,company,data FROM records WHERE module IN ('employees','projects','project_managers')").read()).results.map(parse);
  const employee=staff.find((r:any)=>r.module==='employees'&&r.id===query.get('employee'));
  if(!employee||employee.data._deleted||employee.data._archived||!visible(u,employee,staff))throw Error('403');
  const d=employee.data;
  return json({name:d.name,code:d.code,job:d.job,department:d.department,probation_start:d.probation_start,probation_end:d.probation_end});
 }
 if(mod==='drafting_access')return json({actor:u.userId});
-if(mod==='suspension_drafting'){if(!permittedWrite(u,'work_suspensions'))throw Error('403');return json({allowed:true});}if(!permission(u,'salary_data','view')&&mod==='record_history')throw Error('403');if(mod==='audit'){if(u.role!=='admin')throw Error('403');return json({rows:(await db.prepare('SELECT * FROM audit ORDER BY at DESC LIMIT 100').all()).results});}if(mod==='record_history'){const all=(await db.prepare('SELECT * FROM records').all()).results.map(parse);const row=all.find((r:any)=>r.id===query.get('id'));if(!row||!permittedRead(u,row.module)||!visible(u,row,all)||(row.module==='payroll_batches'&&!permittedRead(u,'payroll')))throw Error('403');const current=(await db.prepare('SELECT * FROM audit WHERE record_id=? ORDER BY at').bind(row.id).all()).results.map((r:any)=>({at:r.at,actor:r.actor,action:r.action,details:assignedPayrollScopeRequired(u)&&row.module==='payroll_batches'||assignedEmployeeScopeRequired(u)&&row.module!=='employees'&&!row.data?.employee_id&&!row.data?.leave_id&&!row.data?.advance_id?'{}':r.details,source:'cloud'}));const old=row.data._legacy;if(old){const archive=(await db.prepare('SELECT table_name,payload FROM legacy WHERE source=?').bind(old.source).all()).results.map((r:any)=>({...r,payload:JSON.parse(r.payload)}));const users=Object.fromEntries(archive.filter((r:any)=>r.table_name==='users').map((r:any)=>[r.payload.id,r.payload.display_name]));for(const item of archive){const r=item.payload;let match=item.table_name==='approval_events'&&((old.table==='leave_requests'&&r.leave_request_id===old.id)||(old.table==='advance_requests'&&r.advance_request_id===old.id))||item.table_name==='resignation_events'&&old.table==='resignation_requests'&&r.resignation_id===old.id;if(match)current.push({at:r.decided_at,actor:users[r.actor_user_id]||'مستخدم مرحّل',action:r.decision,details:JSON.stringify({step:r.step,note:r.note}),source:'python'});}}return json({rows:current.sort((a:any,b:any)=>String(a.at).localeCompare(String(b.at)))});}if(mod==='project_manager_choices'){
+if(mod==='suspension_drafting'){if(!permittedWrite(u,'work_suspensions'))throw Error('403');return json({allowed:true});}if(!permission(u,'salary_data','view')&&mod==='record_history')throw Error('403');if(mod==='audit'){if(u.role!=='admin')throw Error('403');return json({rows:(await db.prepare('SELECT * FROM audit ORDER BY at DESC LIMIT 100').read()).results});}if(mod==='record_history'){const all=(await db.prepare('SELECT * FROM records').read()).results.map(parse);const row=all.find((r:any)=>r.id===query.get('id'));if(!row||!permittedRead(u,row.module)||!visible(u,row,all)||(row.module==='payroll_batches'&&!permittedRead(u,'payroll')))throw Error('403');const current=(await db.prepare('SELECT * FROM audit WHERE record_id=? ORDER BY at').bind(row.id).read()).results.map((r:any)=>({at:r.at,actor:r.actor,action:r.action,details:assignedPayrollScopeRequired(u)&&row.module==='payroll_batches'||assignedEmployeeScopeRequired(u)&&row.module!=='employees'&&!row.data?.employee_id&&!row.data?.leave_id&&!row.data?.advance_id?'{}':r.details,source:'cloud'}));const old=row.data._legacy;if(old){const archive=(await db.prepare('SELECT table_name,payload FROM legacy WHERE source=?').bind(old.source).read()).results.map((r:any)=>({...r,payload:JSON.parse(r.payload)}));const users=Object.fromEntries(archive.filter((r:any)=>r.table_name==='users').map((r:any)=>[r.payload.id,r.payload.display_name]));for(const item of archive){const r=item.payload;let match=item.table_name==='approval_events'&&((old.table==='leave_requests'&&r.leave_request_id===old.id)||(old.table==='advance_requests'&&r.advance_request_id===old.id))||item.table_name==='resignation_events'&&old.table==='resignation_requests'&&r.resignation_id===old.id;if(match)current.push({at:r.decided_at,actor:users[r.actor_user_id]||'مستخدم مرحّل',action:r.decision,details:JSON.stringify({step:r.step,note:r.note}),source:'python'});}}return json({rows:current.sort((a:any,b:any)=>String(a.at).localeCompare(String(b.at)))});}if(mod==='project_manager_choices'){
  if(!['admin','hr','projects_director'].includes(u.role))throw Error('403');
- const result=(await db.prepare("SELECT email,username,contact_email,role,is_active,companies,employee_id,(SELECT e.data::jsonb->>'name' FROM records e WHERE e.id=members.employee_id AND e.module='employees' AND coalesce(e.data::jsonb->>'_deleted','false') NOT IN ('true','1') AND coalesce(e.data::jsonb->>'_archived','false') NOT IN ('true','1')) AS employee_name FROM members WHERE is_active=true AND (role IN ('project_manager','admin','hr','projects_director') OR (role='finance' AND lower(email)='altoom1900@gmail.com' AND employee_id IS NOT NULL))").all()).results.filter((m:any)=>isAuthorizedProjectManagerAccount(m,magdiProjectManagerName));
+ const result=(await db.prepare("SELECT email,username,contact_email,role,is_active,companies,employee_id,(SELECT e.data::jsonb->>'name' FROM records e WHERE e.id=members.employee_id AND e.module='employees' AND coalesce(e.data::jsonb->>'_deleted','false') NOT IN ('true','1') AND coalesce(e.data::jsonb->>'_archived','false') NOT IN ('true','1')) AS employee_name FROM members WHERE is_active=true AND (role IN ('project_manager','admin','hr','projects_director') OR (role='finance' AND lower(email)='altoom1900@gmail.com' AND employee_id IS NOT NULL))").read()).results.filter((m:any)=>isAuthorizedProjectManagerAccount(m,magdiProjectManagerName));
  return json({rows:result.filter((m:any)=>{
   const userScope=u.companies==='*'||!u.companies?null:(()=>{try{return JSON.parse(u.companies)}catch{return []}})();
   const managerScope=m.companies==='*'||!m.companies?null:(()=>{try{return JSON.parse(m.companies)}catch{return []}})();
@@ -192,7 +200,7 @@ if(mod==='suspension_drafting'){if(!permittedWrite(u,'work_suspensions'))throw E
 }
 if(mod==='integrity_report'){
  if(u.role!=='admin')throw Error('403');
- const records=(await db.prepare("SELECT id,module,company,code,data FROM records WHERE module IN ('projects','employees','project_managers','leave','advances','payroll','payroll_batches')").all()).results.map((r:any)=>({...r,data:JSON.parse(r.data||'{}')})).filter((r:any)=>!r.data._deleted);
+ const records=(await db.prepare("SELECT id,module,company,code,data FROM records WHERE module IN ('projects','employees','project_managers','leave','advances','payroll','payroll_batches')").read()).results.map((r:any)=>({...r,data:JSON.parse(r.data||'{}')})).filter((r:any)=>!r.data._deleted);
  const projects=records.filter((r:any)=>r.module==='projects');
  const employees=records.filter((r:any)=>r.module==='employees'&&!r.data._archived);
  const directory=records.filter((r:any)=>r.module==='project_managers');
@@ -224,8 +232,21 @@ if(mod==='integrity_report'){
  }
  return json({ok:true,generated_at:new Date().toISOString(),counts:{projects:projects.length,employees:employees.length,directory:directory.length,requests:requests.length,payroll:payrolls.length,batches:batches.length},issues,issue_count:issues.length,truncated:issues.length===500});
 }
-if(mod==='members'){if(u.role!=='admin')throw Error('403');return json({rows:(await db.prepare(`SELECT m.*, (SELECT e.data::jsonb->>'name' FROM records e WHERE e.id=m.employee_id AND e.module='employees' AND coalesce(e.data::jsonb->>'_deleted','false') NOT IN ('true','1') AND coalesce(e.data::jsonb->>'_archived','false') NOT IN ('true','1')) AS employee_name, EXISTS(SELECT 1 FROM auth.users a WHERE lower(a.email)=lower(m.email)) AS auth_ready, EXISTS(SELECT 1 FROM auth.users a WHERE lower(a.email)=lower(m.email) AND a.email_confirmed_at IS NOT NULL) AS auth_confirmed FROM members m ORDER BY m.email`).all()).results});}
-const sourceRows=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMIT 10000').all()).results.map(parse);const suspensionRows=sourceRows.filter(r=>r.module==='work_suspensions');const all=sourceRows.map(r=>r.module==='employees'?effectiveSuspensionEmployee(r,suspensionRows,saudiDate()):r);
+if(mod==='members'){if(u.role!=='admin')throw Error('403');return json({rows:(await db.prepare(`SELECT m.*, (SELECT e.data::jsonb->>'name' FROM records e WHERE e.id=m.employee_id AND e.module='employees' AND coalesce(e.data::jsonb->>'_deleted','false') NOT IN ('true','1') AND coalesce(e.data::jsonb->>'_archived','false') NOT IN ('true','1')) AS employee_name, EXISTS(SELECT 1 FROM auth.users a WHERE lower(a.email)=lower(m.email)) AS auth_ready, EXISTS(SELECT 1 FROM auth.users a WHERE lower(a.email)=lower(m.email) AND a.email_confirmed_at IS NOT NULL) AS auth_confirmed FROM members m ORDER BY m.email`).read()).results});}
+const snapshot=await db.readTransaction(async()=>{
+ // Only an authenticated administrator receives a token, scoped to the account and current local day.
+ const date=saudiDate();
+ const fingerprint=u.role==='admin'?(await db.prepare(workspaceVersionQuery).first())?.version:null;
+ const version=typeof fingerprint==='string'&&/^[a-f0-9]{32}$/.test(fingerprint)?await workspaceSyncVersion(u,fingerprint,date):null;
+ if(version&&query.get('since')===version)return {unchanged:true,version};
+ const registerRead=await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMIT 10000').all();
+ const managerRead=await db.prepare("SELECT email,employee_id FROM members WHERE is_active=true AND employee_id IS NOT NULL AND role IN ('project_manager','projects_director','admin','hr','finance')").all();
+ const delegation=u.role!=='admin'&&u.userId?Boolean(await db.prepare("SELECT 1 FROM gm_delegations WHERE deputy_id=?::uuid AND revoked_at IS NULL AND ends_on>=?::date LIMIT 1").bind(u.userId,date).first()):false;
+ const classification=permittedRead(u,'employees')?await db.prepare("SELECT data,revision FROM records WHERE id='global-job-classification-v1' AND module='job_classification_settings'").first():null;
+ return {unchanged:false,version,registerRead,managerRead,delegation,classification};
+});
+if(snapshot.unchanged)return json({unchanged:true,syncVersion:snapshot.version});
+const sourceRows=snapshot.registerRead.results.map(parse);const suspensionRows=sourceRows.filter(r=>r.module==='work_suspensions');const all=sourceRows.map(r=>r.module==='employees'?effectiveSuspensionEmployee(r,suspensionRows,saudiDate()):r);
  // Reconcile newly effective or lifted approved decisions on authenticated refresh.
  // Only the status derived from the existing approved decision may change; no financial record is altered here.
  for(let i=0;i<all.length;i++){
@@ -276,7 +297,7 @@ if(!permission(u,'salary_data','view')){if(r.module==='employees'){const allowed
 } if(!['projects','project_managers','company_profiles'].includes(r.module))return {...r,data:{}};}
 if(!['project_manager','projects_director'].includes(u.role))return r;if(r.module==='employees')return {...r,data:{...(r.can_edit_employee_profile?Object.fromEntries(Object.entries(r.data||{}).filter(([key])=>managerProfileFields.includes(key)||['document_no','hire_date','contract_start','probation','probation_start','probation_end','contract_expiry_mode'].includes(key))):{}),name:r.data.name,code:r.data.code,job:r.data.job,project_id:r.data.project_id,cost_allocations:r.data.cost_allocations||[],delegated_manager_email:r.data.delegated_manager_email||'',manager:r.data.manager||'',employment_status:r.data.employment_status,employee_status:r.data.employee_status,_archived:r.data._archived,sponsorship:r.data.sponsorship,sponsor_company:r.data.sponsor_company,working_company:r.data.working_company,department:r.data.department,nationality:r.data.nationality,gender:r.data.gender,iqama_expiry:r.data.iqama_expiry,health_insurance_expiry:r.data.health_insurance_expiry,contract_expiry:r.data.contract_expiry}};if(r.data?.employee_snapshot){const {employee_snapshot,...safeData}=r.data;return {...r,data:safeData};}return r;});
 const rawById=new Map(all.map((r:any)=>[r.id,r]));
- const mgrAccounts=(await db.prepare("SELECT email,employee_id FROM members WHERE is_active=true AND employee_id IS NOT NULL AND role IN ('project_manager','projects_director','admin','hr','finance')").all()).results;
+ const mgrAccounts=snapshot.managerRead.results;
  const canonicalManagerNames=new Map(mgrAccounts.map((m:any)=>{const employee:any=rawById.get(m.employee_id);return [String(m.email||'').trim().toLowerCase(),employee?.module==='employees'&&!employee.data?._deleted&&!employee.data?._archived?String(employee.data.name||''):'' ]}).filter((pair:any)=>pair[1]));
  const managerLabel=(email:any)=>canonicalManagerNames.get(String(email||'').trim().toLowerCase())||'';
  const visibleProjects=new Map(rows.filter((p:any)=>p.module==='projects'&&!p.data?._deleted&&!p.data?._archived).map((p:any)=>[p.id,p]));
@@ -352,9 +373,9 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
   const directory=managerReviewDirectory.find((m:any)=>m.module==='project_managers'&&!m.data?._deleted&&!m.data?._archived&&canonicalCompany(m.company)===canonicalCompany(project.company)&&String(m.data?.email||'').trim().toLowerCase()===key);
   return {...r,current_project_manager_name:managerLabel(project.data.manager_email)||directory?.data?.name||project.data.manager_name||''};
  });
- const hasDelegation=u.role!=='admin'&&u.userId&&Boolean(await db.prepare("SELECT 1 FROM gm_delegations WHERE deputy_id=?::uuid AND revoked_at IS NULL AND ends_on>=?::date LIMIT 1").bind(u.userId,saudiDate()).first());
-const jobClassification=permittedRead(u,'employees')?await db.prepare("SELECT data,revision FROM records WHERE id='global-job-classification-v1' AND module='job_classification_settings'").first():null;
-return json({jobClassification:jobClassification?{...JSON.parse(jobClassification.data),revision:jobClassification.revision}:{rules:[],revision:0},user:{employee_profile_restricted:assignedEmployeeProfileActor(u),can_create_manager_employee_profile:canCreateManagerEmployeeProfile(u),has_gm_delegation:!!hasDelegation,name:u.username||u.displayName,email:u.email,role:u.role,employee_id:u.employee_id,companies:u.companies,projects:u.projects,permissions:u.permissions},rows:currentRows,companies});}catch(e:any){return json({error:e.message==='401'?'يرجى تسجيل الدخول':e.message==='403'?'الحساب غير مخوّل':'تعذر قراءة البيانات'},['401','403'].includes(e.message)?Number(e.message):500);}}
+ const hasDelegation=snapshot.delegation;
+const jobClassification=snapshot.classification;
+return json({syncVersion:snapshot.version,jobClassification:jobClassification?{...JSON.parse(jobClassification.data),revision:jobClassification.revision}:{rules:[],revision:0},user:{employee_profile_restricted:assignedEmployeeProfileActor(u),can_create_manager_employee_profile:canCreateManagerEmployeeProfile(u),has_gm_delegation:!!hasDelegation,name:u.username||u.displayName,email:u.email,role:u.role,employee_id:u.employee_id,companies:u.companies,projects:u.projects,permissions:u.permissions},rows:currentRows,companies});}catch(e:any){return json({error:e.message==='401'?'يرجى تسجيل الدخول':e.message==='403'?'الحساب غير مخوّل':'تعذر قراءة البيانات'},['401','403'].includes(e.message)?Number(e.message):500);}}
 
 async function pendingManagerUpdates(db:any,employees:any[],now:string,mutation:string){
  const byId=new Map(employees.map(e=>[e.record.id,e.data]));

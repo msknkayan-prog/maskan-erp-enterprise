@@ -188,12 +188,12 @@ async function validateFinanceHandoff(row,freshBatch,attendanceRecords,shared=nu
     if(!projectsFinanceReady(row,freshBatch))throw Error('أكمل مراجعة الراتب وتوزيعه المالي قبل الإرسال');
     const allAttendance=attendanceRecords;
     const attendancePatch=checkSuspensionForApproval(d,allAttendance,freshBatch.data.month,true);
-    const masterRow=await db.prepare("SELECT * FROM records WHERE id=? AND module='employees'").bind(d.employee_id).first();
-    const master=masterRow?parse(masterRow):null;
+    const masterRow=shared?.masterRows?null:await db.prepare("SELECT * FROM records WHERE id=? AND module='employees'").bind(d.employee_id).first();
+    const master=shared?.masterRows?shared.masterRows.get(d.employee_id):(masterRow?parse(masterRow):null);
     const paidIds=shared?.paidIds??new Set(approvedPaidLeaves(allAttendance,freshBatch.data.month).map(r=>r.data.employee_id));
     if(!eligibleForPayroll(master,paidIds,allAttendance,freshBatch.data.month)||canonicalCompany(master.data.working_company||master.company)!==canonicalCompany(freshBatch.company))throw Error('راجع حالة الموظف وشركة العمل قبل الإرسال');
     if(canonicalCompany(d.cost_company||freshBatch.company)!==canonicalCompany(freshBatch.company))throw Error('راجع شركة تحميل الراتب');
-    await validatedProjectAllocation(db,d.cost_allocations,payrollAllocationPrimary(d,master.data),canonicalCompany(freshBatch.company),null,payrollAllocationEmployee(d,master.data));
+    await validatedProjectAllocation(db,d.cost_allocations,payrollAllocationPrimary(d,master.data),canonicalCompany(freshBatch.company),shared?.projectMap??null,payrollAllocationEmployee(d,master.data));
     const calculateScheduled=shared?.calculateScheduled??await scheduledDeductionContext(db);
     assertScheduledDeduction(calculateScheduled,d,freshBatch.data.month);
     const gross=Number(d.salary??(Number(d.basic||0)+Number(d.housing||0)+Number(d.transport||0)));
@@ -351,12 +351,12 @@ export async function POST(req){
   const prepAllowed=isPrep(u);
   const now=nowIso(),mutation=crypto.randomUUID();
   // Fetch the exact current employee/payroll snapshot before confirming review.
-  if(previewAction)return await db.transaction(async()=>{
+  if(previewAction)return await (action==='review_preview_open'?db.readTransaction:db.transaction)(async()=>{
    const managerKind=previewKind==='manager',projectsKind=previewKind==='projects',prepKind=previewKind==='prep';
    const general=isProjectsDirector(u)&&!restrictedDirectorPayroll(u)&&!assignedEmployeeScopeRequired(u)&&permission(u,'payroll','approve')&&permission(u,'payroll_batches','approve')&&permission(u,'salary_data','view')&&permission(u,'payroll','view')&&permission(u,'payroll_batches','view');
    const preparer=isPrep(u)&&!restrictedDirectorPayroll(u)&&!assignedEmployeeScopeRequired(u)&&permission(u,'salary_data','view')&&permission(u,'payroll','view')&&permission(u,'payroll','edit')&&permission(u,'payroll_batches','view')&&permission(u,'cost_changes','edit');
    if(!(managerKind&&managerPayrollHandoffAccess(u,permission)||projectsKind&&general||prepKind&&preparer))return err('لا تملك صلاحية مراجعة هذا الراتب',403);
-   const all=(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers','payroll','payroll_batches')").all()).results.map(parse);
+   const all=(await db.prepare("SELECT * FROM records WHERE module IN ('projects','project_managers') OR (module IN ('payroll','payroll_batches') AND id IN (?,?)) OR (module='employees' AND id=(SELECT data::jsonb->>'employee_id' FROM records WHERE module='payroll' AND id=?))").bind(String(body.batch_id||''),String(body.row_id||''),String(body.row_id||'')).all()).results.map(parse);
    const byId=new Map(all.map(r=>[r.id,r])),batch=byId.get(String(body.batch_id||'')),row=byId.get(String(body.row_id||''));
    if(!batch||batch.module!=='payroll_batches'||!allowed(u,batch.company)||!row||row.module!=='payroll'||row.company!==batch.company||row.data.batch_id!==batch.id||row.data.month!==batch.data.month)return err('الراتب خارج نطاق المسير أو الصلاحيات',403);
    if(managerKind&&!managerPayrollScope(u,all).includes(row))return err('الموظف خارج تخصيصك',403);
@@ -364,7 +364,7 @@ export async function POST(req){
    if(payrollReviewClosed(row,batch)||projectsBasketStamped(row)||Number(body.revision)!==row.revision||Number(body.batch_revision)!==batch.revision)return err('تغير الراتب أو المسير أو أُغلق؛ حدّث الصفحة',409);
    const master=byId.get(row.data.employee_id);
    if(!master||master.module!=='employees'||master.data._deleted||master.data._archived||canonicalCompany(master.data.working_company||master.company)!==canonicalCompany(batch.company))return err('سجل الموظف غير متاح أو تغيرت شركة العمل؛ راجع التخصيص',409);
-   const attendance=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions','employees')").all()).results.map(parse);
+   const attendance=(await db.prepare("SELECT * FROM records WHERE (module IN ('leave','returns','work_suspensions') AND data::jsonb->>'employee_id'=?) OR (module='employees' AND id=?)").bind(row.data.employee_id,row.data.employee_id).all()).results.map(parse);
    if(payrollReturnHold(attendance,row.data.employee_id,batch.data.month))return err(payrollHoldReason(payrollReturnHold(attendance,row.data.employee_id,batch.data.month)),409);
    const ctx={row,batch,master,actor:u.email,kind:previewKind};
    if(action==='review_preview_open')return response({ok:true,preview:safePayrollPreview(row,batch,master,all),receipt:await createPreviewReceipt(ctx)});
@@ -433,9 +433,9 @@ export async function POST(req){
    const byId=new Map(all.map(r=>[r.id,r])),stmts=[],companies=new Set(),staff=new Set(),blocked=[];
    const managerKey=String(body.manager_key||'').trim().toLowerCase();
    if(grouped&&(!managerKey||managerKey!==body.manager_key))return err('حدد مديرًا واحدًا للعملية',400);
-   const directory=(grouped||stage)?(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse):[];
+   const directory=(grouped||stage||(!reject&&!unstage))?(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse):[];
    const masterById=new Map(directory.filter(r=>r.module==='employees').map(r=>[r.id,r]));
-   const shared=reject||unstage?null:{paidIds:new Set(approvedPaidLeaves(allAttendance,body.month).map(r=>r.data.employee_id)),calculateScheduled:await scheduledDeductionContext(db),loans:await paidLoanContext(),returnHolds:payrollReturnHoldIndex(allAttendance)};
+   const shared=reject||unstage?null:{masterRows:masterById,projectMap:new Map(directory.filter(r=>r.module==='projects').map(r=>[r.id,r])),paidIds:new Set(approvedPaidLeaves(allAttendance,body.month).map(r=>r.data.employee_id)),calculateScheduled:await scheduledDeductionContext(db),loans:await paidLoanContext(),returnHolds:payrollReturnHoldIndex(allAttendance)};
    let senderGroup=null;
    const employeeCounts=new Map();for(const r of all)if(r.module==='payroll'&&r.data.month===body.month&&!r.data.excluded&&!r.data._deleted&&!r.data._archived)employeeCounts.set(r.data.employee_id,(employeeCounts.get(r.data.employee_id)||0)+1);
    for(const item of selected){

@@ -665,6 +665,7 @@ const employeeById=useMemo(()=>firstById(rows,'employees'),[rows]);
 const employeeManagerOptions=useMemo(()=>Object.fromEntries(companies.map(c=>[c,employeeDirectManagerOptions(rows,members,c)])),[rows,members]);
 const notify=t=>{setToast(t);setTimeout(()=>setToast(''),4500)};
 const refreshGeneration=useRef(0),lastBackgroundRefresh=useRef(0);
+const workspaceSyncToken=useRef(null),calendarSyncPending=useRef(false);
 const syncBusy=useRef(false),syncPaused=useRef(false),foregroundBusy=useRef(false),assignmentModalOpen=useRef(false);
 const lastCalendarSync=useRef(0),lastMemberSync=useRef(0);
 const memberDirectoryRequest=useMemo(()=>createInFlightRequestGroup(),[]);
@@ -692,18 +693,21 @@ async function refresh(background=false,approvalOnly=false,verification=null){
  const generation=++refreshGeneration.current;
  if(background)syncBusy.current=true;else{foregroundBusy.current=true;setLoading(true);setError('');}
  try{
-  const res=await fetch('/api/erp',{cache:'no-store',...(verification?.signal?{signal:verification.signal}:{})});
+  const token=background&&!calendarSyncPending.current&&!(assignmentModule.current==='members'&&Date.now()-lastMemberSync.current>=60000)?workspaceSyncToken.current:null;
+  const url=token?'/api/erp?since='+encodeURIComponent(token):'/api/erp';
+  const res=await fetch(url,{cache:'no-store',...(verification?.signal?{signal:verification.signal}:{})});
   const d=await res.json();
   if(generation!==refreshGeneration.current)return;
   if(res.status===401){const batch=new URLSearchParams(location.search).get('payroll_batch');location.href=batch&&/^[a-zA-Z0-9_-]{1,100}$/.test(batch)?'/login?payroll_batch='+encodeURIComponent(batch):'/login';return}
   if(!res.ok)throw Error(d.error||'تعذر تحديث البيانات');
   if(background&&(syncPaused.current||document.visibilityState!=='visible'))return;
+  if(token&&d.unchanged===true&&d.syncVersion===token){setSyncWarning(false);return;}
   if(!Array.isArray(d.rows)||!d.user)throw Error('تعذر التحقق من البيانات');
   // Synchronize only calendar-derived values for editable rows, across visible companies and months.
   let payrollSyncFailed=false;
-  if(!approvalOnly&&!assignedEmployeeScopeRequired(d.user)&&['admin','administrative_assistant','projects_director'].includes(d.user.role)
-    &&['salary_data:view','payroll:view','payroll_batches:view','payroll:edit','cost_changes:edit'].every(key=>{const [m,p]=key.split(':');return permission(d.user,m,p);})
-    &&!syncPaused.current&&!assignmentModalOpen.current&&(!background||Date.now()-lastCalendarSync.current>=60000)){
+  const canSyncCalendar=!assignedEmployeeScopeRequired(d.user)&&['admin','administrative_assistant','projects_director'].includes(d.user.role)
+    &&['salary_data:view','payroll:view','payroll_batches:view','payroll:edit','cost_changes:edit'].every(key=>{const [m,p]=key.split(':');return permission(d.user,m,p);});
+  if(!approvalOnly&&canSyncCalendar&&!syncPaused.current&&!assignmentModalOpen.current&&(!background||Date.now()-lastCalendarSync.current>=60000)){
     lastCalendarSync.current=Date.now();
     let reload=false;
     for(const batch of calendarBatches(d.rows)){
@@ -718,19 +722,21 @@ async function refresh(background=false,approvalOnly=false,verification=null){
       const fresh=await fetch('/api/erp',{cache:'no-store'});const latest=await fresh.json();
       if(fresh.status===401){location.href='/login';return}
       if(!fresh.ok||!Array.isArray(latest.rows)||!latest.user)throw Error('تعذر قراءة المسيرات بعد المزامنة');
-      d.rows=latest.rows;d.user=latest.user;d.jobClassification=latest.jobClassification;
+      d.rows=latest.rows;d.user=latest.user;d.jobClassification=latest.jobClassification;d.syncVersion=latest.syncVersion;
     }
   }
   if(background&&(syncPaused.current||document.visibilityState!=='visible'))return;
   if(generation!==refreshGeneration.current)return;
   // Refresh login choices alongside the canonical employee record; never overwrite unsaved account fields.
   if(!approvalOnly&&(['employees','members'].includes(assignmentModule.current)||assignmentModule.current==='payroll'&&d.user.role==='admin')&&['admin','hr','projects_director'].includes(d.user.role)&&(!background||Date.now()-lastMemberSync.current>=60000)){
-   lastMemberSync.current=Date.now();
-   try{const latest=await readDirectory(d.user,d.user.role==='admin'?'members':'project_manager_choices');if(generation===refreshGeneration.current)setMembers(previous=>retainUnchangedProjection(previous,latest));}catch{payrollSyncFailed=true;}
+   // Directory loading is independent of the already authorized workspace projection.
+   readDirectory(d.user,d.user.role==='admin'?'members':'project_manager_choices').then(latest=>{if(generation===refreshGeneration.current){lastMemberSync.current=Date.now();setMembers(previous=>retainUnchangedProjection(previous,latest));}}).catch(()=>{if(generation===refreshGeneration.current)setSyncWarning(true);});
   }
   if(generation!==refreshGeneration.current||(background&&syncPaused.current))return;
   if(verification?.acceptRows&&!verification.acceptRows(d.rows))return d.rows;
   if(!payrollDeepLinkHandled.current){payrollDeepLinkHandled.current=true;const batchId=new URLSearchParams(window.location.search).get('payroll_batch');if(batchId){const batch=d.rows.find(r=>r.module==='payroll_batches'&&r.id===batchId&&['draft','manager_review','projects_review','finance_review','finance_approved','paid'].includes(r.status)&&!r.data?._deleted&&!r.data?._archived);if(batch&&permittedRead(d.user,'payroll')&&permittedRead(d.user,'payroll_batches')&&permission(d.user,'salary_data','view')){setPayrollMonth(batch.data.month);setPayrollCompany(batch.company);setCompany(batch.company);setPayrollStage('__all__');setPayrollManageBatchId(batch.id);setModule('payroll');}else notify('المسير غير متاح ضمن صلاحيات حسابك');}}
+  calendarSyncPending.current=Boolean(canSyncCalendar&&calendarBatches(d.rows).length);
+  workspaceSyncToken.current=typeof d.syncVersion==='string'?d.syncVersion:null;
   setRows(previous=>retainUnchangedProjection(previous,d.rows));setUser(previous=>retainUnchangedProjection(previous,d.user));setJobClassification(previous=>retainUnchangedProjection(previous,d.jobClassification||{rules:[],revision:0}));setLastSync(new Date().toISOString());setSyncWarning(payrollSyncFailed);return d.rows;
  }catch(e){if(generation===refreshGeneration.current){if(background)setSyncWarning(true);else setError(e.message)}}
  finally{if(background)syncBusy.current=false;else{foregroundBusy.current=false;if(generation===refreshGeneration.current)setLoading(false)}}
@@ -739,7 +745,7 @@ useEffect(()=>{
  refresh();
  const recheck=()=>{if(document.visibilityState!=='visible'||syncPaused.current||syncBusy.current||foregroundBusy.current)return;const now=Date.now();if(now-lastBackgroundRefresh.current<5000)return;lastBackgroundRefresh.current=now;refresh(true)};
  const syncTimer=setInterval(recheck,20000);
- const onManagerSync=e=>{if(e.key==='maskan:employee-manager-changed'||e.key==='maskan:payroll-changed'){lastBackgroundRefresh.current=0;lastCalendarSync.current=0;lastMemberSync.current=0;recheck()}};
+ const onManagerSync=e=>{if(e.key==='maskan:employee-manager-changed'||e.key==='maskan:payroll-changed'){lastBackgroundRefresh.current=0;lastCalendarSync.current=0;lastMemberSync.current=0;workspaceSyncToken.current=null;recheck()}};
  window.addEventListener('storage',onManagerSync);
  window.addEventListener('focus',recheck);
  document.addEventListener('visibilitychange',recheck);
@@ -1643,17 +1649,18 @@ const cycleBatches=useMemo(()=>rows.filter(r=>r.module==='payroll_batches'&&r.da
 const visibleCycleBatches=cycleBatches.filter(b=>payrollStage==='__all__'||b.status===payrollStage);
 const visibleCycleIds=new Set(visibleCycleBatches.map(b=>b.id));
 const cycleBatchIds=useMemo(()=>new Set(cycleBatches.map(r=>r.id)),[cycleBatches]);
+const cycleBatchById=useMemo(()=>new Map(cycleBatches.map(b=>[b.id,b])),[cycleBatches]);
 const scopedManagerPayroll=Boolean(user&&(user.role==='project_manager'||restrictedDirectorPayroll(user)));
 const cyclePayroll=useMemo(()=>rows.filter(r=>r.module==='payroll'&&!r.payroll_return_hold&&(user?.role!=='project_manager'&&!restrictedDirectorPayroll(user)||r.assigned_for_review===true)&&cycleBatchIds.has(r.data?.batch_id)).sort((a,b)=>a.company.localeCompare(b.company,'ar')||String(a.data?.employee_name||'').localeCompare(String(b.data?.employee_name||''),'ar')),[rows,user,cycleBatchIds]);
 const heldPayrollEmployees=rows.filter(r=>r.module==='employees'&&!r.data?._deleted&&!r.data?._archived&&r.in_manager_register!==false&&r.assigned_payroll_visible!==false&&(payrollCompany==='__all__'||canonicalCompany(r.data?.working_company||r.company)===payrollCompany)&&payrollReturnHoldForMonth(r.payroll_return_hold,payrollMonth)&&!cyclePayroll.some(p=>p.data?.employee_id===r.id&&(p.status==='paid'||p.data?.paid_at||cycleBatches.some(b=>b.id===p.data?.batch_id&&b.status==='paid'))));
 const payrollEligibilityByEmployee=new Map(cyclePayroll.filter(r=>typeof r.payroll_employee_eligible==='boolean').map(r=>[r.data.employee_id,r.payroll_employee_eligible]));
 const payrollEmployeeIsActive=id=>payrollEligibilityByEmployee.has(id)?payrollEligibilityByEmployee.get(id):eligibleForPayroll(employeeById.get(id),paidEmployeeIds,rows,payrollMonth);
-const cycleRowShouldShow=row=>{const batch=cycleBatches.find(b=>b.id===row.data?.batch_id);return !row.data?._deleted&&(batch?.status==='draft'||!row.data?.excluded)&&(batch?.status==='paid'||payrollEmployeeIsActive(row.data?.employee_id))};
+const cycleRowShouldShow=row=>{const batch=cycleBatchById.get(row.data?.batch_id);return !row.data?._deleted&&(batch?.status==='draft'||!row.data?.excluded)&&(batch?.status==='paid'||payrollEmployeeIsActive(row.data?.employee_id))};
 const cycleRowIncluded=row=>!row.data?.excluded&&!row.data?._deleted&&cycleRowShouldShow(row);
 const visibleCyclePayroll=cyclePayroll.filter(r=>visibleCycleIds.has(r.data?.batch_id)&&cycleRowIncluded(r));
 
 const manualStatusReviewPayroll=cyclePayroll.filter(r=>!individualFinanceReserved(r)&&r.payroll_status_review_pending===true&&r.payroll_employee_eligible!==true&&!r.data._deleted&&!r.data._archived&&!r.data.excluded&&!r.data.paid_at&&cycleBatches.some(b=>b.id===r.data.batch_id&&b.status!=='paid'));
-const cycleBatchFor=row=>cycleBatches.find(b=>b.id===row.data?.batch_id);
+const cycleBatchFor=row=>cycleBatchById.get(row.data?.batch_id);
 const cycleMonthlyEditKeys=managerPayrollMonthlyEditKeys(user,permission);
 const cycleFullPrepEdit=Boolean(user&&!restrictedDirectorPayroll(user)&&['admin','administrative_assistant','projects_director'].includes(user.role)&&permission(user,'payroll','edit')&&permission(user,'cost_changes','edit'));
 const cycleEditCurrentRow=cycleEdit&&rows.find(r=>r.module==='payroll'&&r.id===cycleEdit.row_id);

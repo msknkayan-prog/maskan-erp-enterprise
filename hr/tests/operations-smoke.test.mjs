@@ -4812,3 +4812,23 @@ test('integrity report validates actual working company instead of sponsorship r
  const source=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  assert.ok(source.includes("if(!employeeProjectCompanyMatches(p.company,p.data._shared_companies,e.company,e.data.working_company))add('company_mismatch'"));
 });
+
+
+test('workspace revision is bound to authenticated scope and day; unchanged reads never acquire the write lock',async()=>{
+ const runtime=readFileSync(new URL('../backend/runtime.ts',import.meta.url),'utf8');
+ const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const read=runtime.slice(runtime.indexOf('async function readTransaction('),runtime.indexOf('async function runStatements('));
+ assert.ok(read.includes('REPEATABLE READ, READ ONLY'));assert.ok(!read.includes('pg_advisory_xact_lock'));
+ assert.ok(runtime.slice(runtime.indexOf('async function transaction('),runtime.indexOf('async function readTransaction(')).includes('pg_advisory_xact_lock'));
+ const f=erp.slice(erp.indexOf('async function workspaceSyncVersion('),erp.indexOf('export async function GET('));
+ const token=new Function(f+';return workspaceSyncVersion')();
+ const actor={email:'test@example.invalid',role:'admin',companies:'*',permissions:'{}'};
+ const baseline=await token(actor,'fingerprint','2026-12-22');
+ assert.equal(baseline,await token({...actor},'fingerprint','2026-12-22'));
+ assert.notEqual(baseline,await token({...actor,permissions:'{"payroll:view":false}'},'fingerprint','2026-12-22'));
+ assert.notEqual(baseline,await token(actor,'other','2026-12-22'));
+ assert.notEqual(baseline,await token(actor,'fingerprint','2026-12-23'));
+ assert.ok(erp.includes("const fingerprint=u.role==='admin'?"));assert.ok(erp.includes("if(version&&query.get('since')===version)return {unchanged:true,version}"));
+ assert.ok(ui.includes('const token=background&&!calendarSyncPending.current'));assert.ok(ui.includes('if(token&&d.unchanged===true&&d.syncVersion===token)'));
+});

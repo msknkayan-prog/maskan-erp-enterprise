@@ -73,6 +73,11 @@ function database(records,{conflict='',auditFailure=false}={}){
   if(sql.startsWith('SELECT p.data FROM records p JOIN records b')){
    return stored.filter(row=>row.module==='payroll'&&Array.isArray(row.data.scheduled_deduction_allocations)&&stored.some(batch=>batch.module==='payroll_batches'&&batch.id===row.data.batch_id&&batch.status==='paid')).map(packed);
   }
+  if(sql.startsWith("SELECT * FROM records WHERE module IN ('projects','project_managers') OR (module IN ('payroll','payroll_batches') AND id IN (")){
+   const salary=stored.find(r=>r.module==='payroll'&&r.id===args[2]);
+   return stored.filter(r=>['projects','project_managers'].includes(r.module)||['payroll','payroll_batches'].includes(r.module)&&args.slice(0,2).includes(r.id)||r.module==='employees'&&r.id===salary?.data.employee_id).map(packed);
+  }
+  if(sql.startsWith("SELECT * FROM records WHERE (module IN ('leave','returns','work_suspensions') AND data::jsonb->>'employee_id'=?"))return stored.filter(r=>['leave','returns','work_suspensions'].includes(r.module)&&r.data.employee_id===args[0]||r.module==='employees'&&r.id===args[1]).map(packed);
   let selected=stored;
   const list=sql.match(/module IN \(([^)]+)\)/);
   const single=sql.match(/module='([^']+)'/);
@@ -92,7 +97,8 @@ function database(records,{conflict='',auditFailure=false}={}){
   return selected.map(packed);
  };
  const db={
-  audit,writes,queries,rollbacks:0,transactions:0,transactionDepth:0,
+  audit,writes,queries,rollbacks:0,transactions:0,readTransactions:0,transactionDepth:0,
+  readTransaction:async fn=>{const before=clone(stored),count=writes.length;db.readTransactions++;const result=await fn();assert.deepEqual(stored,before);assert.equal(writes.length,count);return result;},
   records:()=>clone(stored),
   record:id=>clone(stored.find(row=>row.id===id)),
   replace:row=>{stored=stored.map(item=>item.id===row.id?clone(row):item);},
@@ -327,7 +333,7 @@ const between=(text,start,end)=>{
  return text.slice(a,b);
 };
 const monthlySource=between(erpSource,"if(body.action==='monthly_inputs_list'||body.action==='monthly_inputs_save'){","if(!permission(u,'project_changes','edit')&&");
-const registerSource=between(erpSource,"const sourceRows=(await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMIT 10000')",'const rawById=new Map(all.map(');
+const registerSource="const snapshot={registerRead:await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMIT 10000').all()};\n"+between(erpSource,"const sourceRows=snapshot.registerRead.results.map(parse);",'const rawById=new Map(all.map(');
 const compileBranch=(source,context)=>new Function(...Object.keys(context),stripTypeScriptTypes('async function run(){\n'+source+'\n}',{mode:'strip'})+'\nreturn run();')(...Object.values(context));
 const profileSource=between(erpSource,'const managerProfileFields=','export async function GET');
 const profileHelpers=new Function('permittedRead','permittedWrite','permission','managerRegisterIncludes','employeeManagerAssignment','isAuthorizedProjectManagerAccount','magdiProjectManagerName',profileSource+'\nreturn {managerProfileFields,assignedEmployeeProfileActor,canCreateManagerEmployeeProfile,canEditAssignedEmployeeProfile};')(modules.permittedRead,modules.permittedWrite,modules.permission,employeeAssignment.managerRegisterIncludes,employeeAssignment.employeeManagerAssignment,roster.isAuthorizedProjectManagerAccount,roster.magdiProjectManagerName);
@@ -927,10 +933,13 @@ test('one explicit combined request approves all selected rows across companies;
  const {records,items}=projectSyncFixture(),h=harness(generalActor,records),before=h.db.records();
  const selected=await combinedReceipts(h,items);
  assert.deepEqual(h.db.records(),before);
- const transactions=h.db.transactions;
+ assert.equal(h.db.readTransactions,items.length);assert.equal(h.db.transactions,0);
+ assert.ok(h.db.queries.some(q=>q.sql.includes("AND id IN (?,?)")));
+ const transactions=h.db.transactions,queryStart=h.db.queries.length;
  const result=await h.request('projects_review_stage_selected',{month,manager_key:baseActor.email,items:selected,confirm_review:true});
  assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.body.submitted,2);
  assert.equal(h.db.transactions-transactions,1);assert.equal(h.db.audit.length,2);
+ assert.ok(!h.db.queries.slice(queryStart).some(q=>q.sql==="SELECT * FROM records WHERE id=? AND module='employees'"||q.sql==="SELECT company,data FROM records WHERE id=? AND module='projects'"));
  for(const item of items){
   const row=h.db.record(item.row_id),old=before.find(r=>r.id===item.row_id);
   assert.equal(row.revision,item.revision+1);
