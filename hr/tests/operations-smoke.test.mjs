@@ -4231,7 +4231,9 @@ test('central project register displays all individual project IDs and exception
 test('employee writes require a real active central project instead of a free project label',()=>{
  const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  assert.ok(erp.includes("if(!projectId&&(legacyName||previous?.project_id))"));
- assert.ok(erp.includes("SELECT id,data FROM records WHERE id=? AND module='projects'"));
+ assert.ok(erp.includes("SELECT * FROM records WHERE id=? AND module='projects'"));
+ assert.ok(erp.includes("const selectedProject=selectedEmployeeProject="));
+ assert.ok(erp.includes("const project=selectedEmployeeProject;"));
  assert.ok(erp.includes("!projectData||projectData._deleted||projectData._archived"));
  assert.ok(erp.includes("data.project_name=String(projectData.name||'')"));
 });

@@ -35,7 +35,7 @@ export async function postEmployeeSave(body,pending,fetcher=fetch,makeId=()=>cry
   let response,data;
   try{
    response=await fetcher('/api/erp',{method:'POST',headers:{'Content-Type':'application/json'},body:request,cache:'no-store'});
-   if([408,502,503,504].includes(response.status))throw Error('connection');
+   if([408,500,502,503,504].includes(response.status))throw Error('connection');
    data=await response.json();
    if(response.ok&&data?.ok!==true)throw Error('unconfirmed');
   }catch{
