@@ -615,7 +615,7 @@ test('payroll card metadata, four approval stages and action buttons stay in one
 
 test('payroll Excel bank-transfer column is explicit and remaining cash is calculated automatically',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- assert.match(ui,/const requestedBank=n\('bank_amount'\),bank=bankAfterAdvance\(requestedBank,net,advance\)/);
+ assert.match(ui,/const requestedBank=n\('bank_amount'\),bank=bankAfterAdvance\(requestedBank,net,advance\+n\('scheduled_deduction'\)\)/);
  assert.match(ui,/cash=round\(Math.max\(0,net-bank\)\)/);
  assert.match(ui,/cash_amount:summary.cash,bank_amount:summary.bank/);
  assert.match(ui,/الكاش المستحق/);
@@ -2904,7 +2904,7 @@ test('payroll hides excluded and inactive rows while preserving paid history',()
  assert.equal(draft(row({employee_id:'inactive'})),false);
 });
 
-test('payroll deductions preserve configured bank for other deductions and settle an uncovered advance from bank',async()=>{const {bankAfterAdvance}=await import('../lib/payroll-advance-schedule.mjs');const server=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');const start=server.indexOf('function payrollPaymentDefaults('),end=server.indexOf('const monthKsa=',start);assert.ok(start>=0&&end>start);const fn=new Function('cents','bankAfterAdvance',server.slice(start,end)+'return payrollPaymentDefaults;')(x=>Math.round(Number(x||0)*100),bankAfterAdvance);const enough=fn({bank_amount:8200},9000);assert.equal(enough.bank_amount,8200);assert.equal(enough.cash_amount,800);const short=fn({bank_amount:8200},7000);assert.equal(short.bank_amount,8200);assert.equal(short.cash_amount,0);assert.notEqual(short.bank_amount+short.cash_amount,7000);assert.equal(fn({bank_amount:9000},8500,500).bank_amount,8500);assert.match(ui,/bank=bankAfterAdvance\(requestedBank,net,advance\)/);assert.match(ui,/الكاش غير كافٍ/);});
+test('payroll deductions preserve configured bank for other deductions and settle an uncovered advance from bank',async()=>{const {bankAfterAdvance}=await import('../lib/payroll-advance-schedule.mjs');const server=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');const start=server.indexOf('function payrollPaymentDefaults('),end=server.indexOf('const monthKsa=',start);assert.ok(start>=0&&end>start);const fn=new Function('cents','bankAfterAdvance',server.slice(start,end)+'return payrollPaymentDefaults;')(x=>Math.round(Number(x||0)*100),bankAfterAdvance);const enough=fn({bank_amount:8200},9000);assert.equal(enough.bank_amount,8200);assert.equal(enough.cash_amount,800);const short=fn({bank_amount:8200},7000);assert.equal(short.bank_amount,8200);assert.equal(short.cash_amount,0);assert.notEqual(short.bank_amount+short.cash_amount,7000);assert.equal(fn({bank_amount:9000},8500,500).bank_amount,8500);assert.match(ui,/bank=bankAfterAdvance\(requestedBank,net,advance\+n\('scheduled_deduction'\)\)/);assert.match(ui,/الكاش غير كافٍ/);});
 
 test('management roster displays recorded overtime amount',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('<th>خصم السلف المجدولة</th><th>سلف غير مجدولة</th><th>خصم إدارة المشاريع</th><th>خصومات أخرى</th><th>قيمة الساعات الإضافية</th><th>الصافي المستحق بعد الخصومات المجدولة</th>'));assert.match(ui, /<td>\{payrollWholeMoney\(Math.max\(0,Number\(row.data.advance_deduction\|\|0\)-Number\(row.data.unscheduled_advance_deduction\|\|0\)\)\)\}<\/td><td>\{payrollWholeMoney\(row.data.unscheduled_advance_deduction\|\|0\)\}<\/td><td style=\{\{[^\n]*?\}\}>\{payrollWholeMoney\(row\.data\.scheduled_deduction\|\|0\)\}<\/td><td>\{payrollWholeMoney\(row\.data\.deductions\|\|0\)\}<\/td><td>\{payrollWholeMoney\(row\.data\.overtime\|\|0\)\}<\/td><td>\{payrollWholeMoney\(registerAmounts\(row\)\.net\)\}<\/td>/);});
 
@@ -2917,7 +2917,7 @@ test('management roster displays recorded overtime amount',()=>{const ui=readFil
  for(const label of ['الموظف المستلم','المسؤول المباشر / مدير المشروع','شؤون الموظفين','المدير المخوّل'])assert.ok(receipt.includes(label));
  });
 
-test('approved project deductions use cash and carry forward unpaid installments without charging twice', async ()=>{
+test('approved project deductions respect available wage and carry partial installments forward without charging twice', async ()=>{
  const {scheduledPayrollDeductions}=await import('../lib/payroll-scheduled-deductions.mjs');
  const request={id:'deduction',data:{employee_id:'employee',projects_approval_at:'2026-12-03T12:00:00Z',
   first_month:'2026-12',amount:100,installments:3,monthly_deduction:33.33}};
@@ -4833,4 +4833,21 @@ test('workspace revision is bound to authenticated scope and day; unchanged read
  assert.ok(entry.includes(".bind(user.email.toLowerCase()).readFirst()"));
  assert.ok(erp.includes("const fingerprint=u.role==='admin'?"));assert.ok(erp.includes("if(version&&query.get('since')===version)return {unchanged:true,version}"));
  assert.ok(ui.includes('const token=background&&!calendarSyncPending.current'));assert.ok(ui.includes('if(token&&d.unchanged===true&&d.syncVersion===token)'));
+});
+
+
+test('approved scheduled deductions use cash first, then bank; other deductions still require reviewed payout reconciliation',async()=>{
+ const {scheduledDeductionContext}=await import('../backend/scheduled-deductions.mjs');
+ const {bankAfterAdvance}=await import('../lib/payroll-advance-schedule.mjs');
+ const data={employee_id:'e',projects_approval_at:'2026-12-22T09:25:00Z',projects_approval_decision:'approve',first_month:'2026-12',amount:320,monthly_deduction:320,installments:1};
+ const db={prepare:sql=>({all:async()=>({results:sql.includes("module='scheduled_deductions'")?[{id:'d',data:JSON.stringify(data)}]:[]})})};
+ const calculate=await scheduledDeductionContext(db);
+ for(const [gross,bank,expectedBank,expectedCash,discount] of [[9000,9000,8680,0,320],[9000,8700,8680,0,320],[9000,8000,8000,680,320],[100,100,0,0,100]]){
+  const actual=calculate('e','2026-12',gross,bank),net=gross-actual.scheduled_deduction;
+  assert.equal(actual.scheduled_deduction,discount);
+  const adjusted=bankAfterAdvance(bank,net,discount);
+  assert.equal(adjusted,expectedBank);assert.equal(net-adjusted,expectedCash);
+ }
+ assert.equal(calculate('e','2026-11',9000,9000).scheduled_deduction,0);
+ assert.equal(calculate('other','2026-12',9000,9000).scheduled_deduction,0);
 });

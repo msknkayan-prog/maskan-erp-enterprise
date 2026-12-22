@@ -19,5 +19,7 @@ export async function scheduledDeductionContext(db, newlyApproved=[]){
    }
   }
  }
- return (employee,month,net,bank)=>scheduledPayrollDeductions(requests,paid,employee,month,(cents(net)-cents(bank))/100);
+ // Recover approved installments from total eligible net wages. The payout calculation
+ // uses cash first and reduces the bank only for the uncovered approved installment.
+ return (employee,month,net)=>scheduledPayrollDeductions(requests,paid,employee,month,Math.max(0,cents(net))/100);
 }

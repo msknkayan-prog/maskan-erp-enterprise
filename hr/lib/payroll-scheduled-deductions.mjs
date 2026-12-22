@@ -1,8 +1,8 @@
 import {advanceCents as cents} from './payroll-advance-schedule.mjs';
 
-export function scheduledPayrollDeductions(requests, paid, employeeId, month, cash) {
+export function scheduledPayrollDeductions(requests, paid, employeeId, month, availablePay) {
  const allocations=[];
- let available=Math.max(0,cents(cash));
+ let available=Math.max(0,cents(availablePay));
  for(const {id,data} of requests){
   if(available===0)break;
   const approvalMonth=String(data.projects_approval_at||'').slice(0,7);
@@ -17,5 +17,5 @@ export function scheduledPayrollDeductions(requests, paid, employeeId, month, ca
   allocations.push({deduction_id:id,amount:amount/100});
   available-=amount;
  }
- return {scheduled_deduction_allocations:allocations,scheduled_deduction:(Math.max(0,cents(cash))-available)/100};
+ return {scheduled_deduction_allocations:allocations,scheduled_deduction:(Math.max(0,cents(availablePay))-available)/100};
 }

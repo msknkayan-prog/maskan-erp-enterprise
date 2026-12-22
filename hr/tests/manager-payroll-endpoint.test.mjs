@@ -1284,3 +1284,16 @@ test('missing payroll enrollment lists only unregistered employees; batch add is
  const blocked=await closed.request('missing_employees_list',request);
  assert.equal(blocked.body.employees.find(r=>r.employee_id==='new-worker').can_add,false);
 });
+
+
+test('bank-only salary with approved scheduled installment is reviewed and staged with the reduced bank amount; a missing deduction is rejected',async()=>{
+ for(const omitted of [false,true]){
+  const {records,items}=projectSyncFixture(),item=items[0],row=records.find(r=>r.id===item.row_id);
+  records.push({id:'bank-installment',module:'scheduled_deductions',company:row.company,status:'approved',revision:2,data:{employee_id:row.data.employee_id,amount:320,installments:1,monthly_deduction:320,first_month:month,projects_approval_at:'2026-12-01T00:00:00Z',projects_approval_decision:'approve'}});
+  if(!omitted)Object.assign(row.data,{scheduled_deduction:320,scheduled_deduction_allocations:[{deduction_id:'bank-installment',amount:320}],net:3380,bank_amount:3380,cash_amount:0,needs_review:true,review_reason:'مزامنة الخصم المجدول من الكاش ثم التحويل البنكي'});
+  const h=harness(generalActor,records),before=h.db.records(),selected=await combinedReceipts(h,[item]);
+  const result=await h.request('projects_review_stage_selected',{month,manager_key:baseActor.email,items:selected,confirm_review:true});
+  if(omitted){assert.notEqual(result.status,200,JSON.stringify(result));assert.deepEqual(h.db.records(),before);}
+  else{assert.equal(result.status,200,JSON.stringify(result));const saved=h.db.record(row.id);assert.equal(saved.data.bank_amount,3380);assert.equal(saved.data.net,3380);assert.equal(saved.data.scheduled_deduction,320);assert.ok(handoff.projectsBasketApproved(saved,h.db.record(item.batch_id)));}
+ }
+});

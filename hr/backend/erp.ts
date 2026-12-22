@@ -176,7 +176,7 @@ function canEditAssignedEmployeeProfile(u,employee,records){
 // must not learn about records beyond their authorized projection through version changes.
 const workspaceVersionQuery="SELECT md5(concat_ws('|',(SELECT coalesce(md5(string_agg(md5(row_to_json(r)::text),'' ORDER BY r.id)),'') FROM records r),(SELECT coalesce(md5(string_agg(md5(row_to_json(m)::text),'' ORDER BY m.email)),'') FROM members m),(SELECT coalesce(md5(string_agg(md5(row_to_json(g)::text),'' ORDER BY g.id)),'') FROM gm_delegations g))) AS version";
 async function workspaceSyncVersion(u,version,date){
- const input=JSON.stringify(['V201',String(version),date,u.userId,u.email,u.role,u.employee_id,u.username,u.displayName,u.companies,u.projects,u.permissions]);
+ const input=JSON.stringify(['V202',String(version),date,u.userId,u.email,u.role,u.employee_id,u.username,u.displayName,u.companies,u.projects,u.permissions]);
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(input));
  return Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
 }
@@ -1302,9 +1302,10 @@ if(body.action==='configure_advance_schedule'){
      const allocations=calculatePayrollAdvances(context,data.payroll_deduction_employee_id||data.employee_id,d.month,before,d.unscheduled_advance_deduction);
      const discount=allocations.reduce((n:number,a:any)=>n+advanceCents(a.amount),0);
      if(discount===advanceCents(d.advance_deduction)&&JSON.stringify(allocations)===JSON.stringify(d.advance_allocations||[]))continue;
-     const beforeScheduled=(before-discount)/100,bank=bankAfterAdvance(Number(configuredBank??d.bank_amount??0),beforeScheduled,discount/100);
+     const beforeScheduled=(before-discount)/100;let bank=bankAfterAdvance(Number(configuredBank??d.bank_amount??0),beforeScheduled,discount/100);
      const scheduled=calculateScheduled(data.payroll_deduction_employee_id||data.employee_id,d.month,beforeScheduled,bank);
      const net=(before-discount-advanceCents(scheduled.scheduled_deduction))/100;
+     bank=bankAfterAdvance(bank,net,scheduled.scheduled_deduction);
      const updated={...d,...scheduled,advance_deduction:discount/100,advance_allocations:allocations,net,bank_amount:bank,cash_amount:Math.round(Math.max(0,net-bank)*100)/100,split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_by:null,reviewed_at:null,needs_review:true,review_reason:[d.review_reason,'تعديل القسط الشهري للسلفة؛ يلزم إعادة مراجعة الراتب'].filter(Boolean).join('؛ '),advance_schedule_synced_at:now};
      syncStatements.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND module='payroll' AND EXISTS(SELECT 1 FROM records WHERE id=? AND status=? AND revision=?) AND EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(JSON.stringify(updated),now,mutation,row.id,row.revision,batch.id,batch.status,batch.revision,old.id,mutation));
      if(!['draft','manager_review'].includes(batch.status)){
@@ -1535,9 +1536,10 @@ if(body.action==='record_opening_advance_repayment'){
   const previousDiscount=advanceCents(current.advance_deduction);
   if(discount===previousDiscount&&JSON.stringify(allocations)===JSON.stringify(current.advance_allocations||[]))continue;
   const beforeScheduled=(beforeLoan-discount)/100;
-  const bank=bankAfterAdvance(Number(employeeData.bank_amount??current.bank_amount??0),beforeScheduled,discount/100);
+  let bank=bankAfterAdvance(Number(employeeData.bank_amount??current.bank_amount??0),beforeScheduled,discount/100);
   const scheduled=calculateScheduled(data.payroll_deduction_employee_id||data.employee_id,month,beforeScheduled,bank);
   const net=(beforeLoan-discount-advanceCents(scheduled.scheduled_deduction))/100;
+   bank=bankAfterAdvance(bank,net,scheduled.scheduled_deduction);
   const updated={...current,...scheduled,advance_deduction:discount/100,advance_allocations:allocations,net,
     bank_amount:bank,cash_amount:Math.round(Math.max(0,net-bank)*100)/100,split_confirmed:false,
     manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,
@@ -1894,7 +1896,7 @@ if(body.action==='transition'&&mod==='work_suspensions'){
  const payroll_synced=decision==='reject'?0:await syncSuspensionPayroll(details.employee_id,now,u.email,mutation);
  return json({ok:true,status:next,payroll_synced});
 }
-if(body.action==='transition'&&mod==='scheduled_deductions'){
+if(body.action==='transition'&&mod==='scheduled_deductions')return await db.transaction(async()=>{
  if(!old||!permittedRead(u,mod)||!permission(u,mod,'approve')||!(u.role==='admin'||u.role==='projects_director'))throw Error('اعتماد الخصم من صلاحية إدارة المشاريع فقط');
  if(old.status!=='draft')throw Error('تم اتخاذ قرار بشأن هذا الخصم مسبقاً');
  const decision=String(body.decision||'approve'),note=String(body.note||'').trim();
@@ -1909,24 +1911,26 @@ if(body.action==='transition'&&mod==='scheduled_deductions'){
   const payroll=(await db.prepare("SELECT p.* FROM records p JOIN records b ON b.id=p.data::jsonb->>'batch_id' AND b.module='payroll_batches' AND b.status IN ('draft','manager_review') WHERE p.module='payroll' AND p.data::jsonb->>'employee_id'=?").bind(details.employee_id).all()).results.map(parse);
   for(const row of payroll){
    const d=row.data;
-   if(d.excluded||d._deleted)continue;
-   const bank=Number(d.bank_amount||0);
+   if(d.excluded||d._deleted||d._archived||row.status==='paid'||d.paid_at||individualFinanceReserved(row))continue;
+   const priorBank=Number(d.bank_amount||0);
    const gross=Number(d.net)+Number(d.scheduled_deduction||0);
-   if(!Number.isFinite(gross)||gross<bank)continue;
-   const approved=calculate(d.employee_id,d.month,gross,bank);
+   if(!Number.isFinite(gross)||gross<0||!Number.isFinite(priorBank)||priorBank<0)continue;
+   const approved=calculate(d.employee_id,d.month,gross,priorBank);
    if(JSON.stringify(approved.scheduled_deduction_allocations)===JSON.stringify(d.scheduled_deduction_allocations||[]))continue;
    const net=(advanceCents(gross)-advanceCents(approved.scheduled_deduction))/100;
-   const data={...d,...approved,net,cash_amount:(advanceCents(net)-advanceCents(bank))/100,
-    method:bank===0&&net>0?'cash':bank<net?'mixed':'bank',split_confirmed:false,
+   const bank=bankAfterAdvance(priorBank,net,Math.max(0,Number(approved.scheduled_deduction)-Number(d.scheduled_deduction||0)));
+   const data={...d,...approved,net,bank_amount:bank,cash_amount:Math.max(0,advanceCents(net)-advanceCents(bank))/100,
+    method:bank===0&&net>0?'cash':bank<net?'mixed':'bank',split_confirmed:false,needs_review:true,
+    review_reason:[d.review_reason,'مزامنة الخصم المجدول من الكاش ثم التحويل البنكي'].filter(Boolean).join('؛ '),
     manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_by:null,reviewed_at:null};
    payrollUpdates.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND EXISTS(SELECT 1 FROM records WHERE id=? AND status IN ('draft','manager_review')) AND EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)")
     .bind(JSON.stringify(data),now,mutation,row.id,row.revision,d.batch_id,old.id,mutation));
   }
  }
  const result=await db.batch([db.prepare("UPDATE records SET status=?,data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND status='draft'").bind(next,JSON.stringify(updated),now,mutation,old.id,old.revision),db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,old.id,'scheduled_deduction_'+decision,now,JSON.stringify({from:old.status,to:next,note,amount:details.amount}),old.id,mutation),...payrollUpdates]);
- if(!result[0]?.meta?.changes)throw Error('تغير السجل؛ حدّث الصفحة');
- return json({ok:true,status:next});
-}
+ if(result.some(r=>Number(r?.meta?.changes)!==1))throw Error('تغير سجل الخصم أو الراتب؛ حدّث الصفحة وأعد الاعتماد');
+ return json({ok:true,status:next,payroll_synced:payrollUpdates.length});
+});
 if(body.action==='transition'){if(mod==='leave_dues')throw Error('مستحقات الإجازة تعتمد حصريًا من المدير العام قبل المالية');if(['payroll','payroll_batches'].includes(mod))throw Error('اعتماد المسيرات الشهرية يتم حصريًا من نافذة المسير الشهري');const departmentDraft=old?.status==='draft'&&['leave','advances','resignations'].includes(mod)&&u.role==='project_manager'&&(body.decision||'approve')==='approve'&&permittedWrite(u,mod);
  if(!permission(u,mod,'approve')&&!departmentDraft)throw Error('403');if(!old)throw Error('السجل غير موجود');if(operationalModules.includes(mod)||['repayments'].includes(mod))throw Error('هذا السجل لا يتطلب مسار اعتماد');const current=old.status;const routedRequest=['leave','advances','resignations'].includes(mod);let next=mod==='payroll'?(current==='draft'?'hr':current==='hr'?'finance':current==='finance'?'approved':null):(routedRequest&&current==='finance'?'approved':current==='draft'?workflow[1]:workflow[workflow.indexOf(current)+1]);const decision=body.decision||'approve';if(decision==='return')next='draft';if(decision==='reject')next='rejected';if(!['approve','return','reject'].includes(decision))throw Error('قرار غير صالح');if(decision!=='approve'&&!String(body.note||'').trim())throw Error('سبب الإعادة أو الرفض مطلوب');if(!next)throw Error('السجل مغلق');if(current==='draft'&&decision!=='approve')throw Error('القرار غير متاح للمسودة');if(current==='draft'){if(!permittedWrite(u,mod))throw Error('403');}else if(current==='finance'&&routedRequest&&!['admin','hr'].includes(u.role))throw Error('هذه مرحلة قديمة؛ ترحيل الطلب متاح لشؤون الموظفين أو المدير العام فقط');else if(current==='finance'&&!routedRequest&&!isRequestFinanceActor(u))throw Error('403');else if(routedRequest&&current==='project_manager'&&u.role==='projects_director'&&u.is_active!==false){/* Direct assignment is verified below, not inferred from role. */}else if(routedRequest&&current==='projects_director'&&u.role==='projects_director'&&u.is_active!==false){/* Scoped projects approval; existing record visibility and approve permission were checked above. */}else if(routedRequest?(u.role!=='admin'&&!isRequestStageActor(u,current)):(u.role!=='admin'&&u.role!==current))throw Error('403');const details=JSON.parse(old.data);
 if(routedRequest&&!details.employee_id)throw Error('لا يمكن توجيه طلب دون موظف مرتبط بمشروع');
@@ -2508,12 +2512,14 @@ if(mod==='returns'){
   const allocations=calculateScheduledAdvances({loans,sums},data.employee_id,month,Math.max(0,advanceCents(salary)-advanceCents(salaryAbsenceDeduction(salary,attendance.absence_days,month))));
   const loanDeduction=allocations.reduce((n:number,a:any)=>n+advanceCents(a.amount),0)/100;
   const employeePayrollId=crypto.randomUUID();
+  const beforeScheduled=Math.round((salary-salaryAbsenceDeduction(salary,attendance.absence_days,month)-loanDeduction)*100)/100;
+  const scheduled=(await scheduledDeductionContext(db))(data.employee_id,month,beforeScheduled,0);
   const line={batch_id:monthlyBatch.id,employee_id:data.employee_id,source_company:body.company,working_company:workCompany,month,
    employee_name:employeeData.name||'',employee_number:employeeData.code||employeeRecord.id,
    employment_status:'active',project_id:employeeData.project_id||'',cost_company:workCompany,cost_project_id:employeeData.project_id||'',
    manager_reviewed:false,manager_notes:'',basic,housing,transport,salary,bonus:0,extra_allowance:0,overtime_hours:0,overtime:0,
    absence_days:attendance.absence_days,absence_deduction:salaryAbsenceDeduction(salary,attendance.absence_days,month),return_payable_days:attendance.payable_days,return_unpaid_leave_days:attendance.unpaid_leave_days,return_late_days:attendance.late_days,advance_deduction:loanDeduction,advance_allocations:allocations,deductions:0,
-   net:Math.round((salary-salaryAbsenceDeduction(salary,attendance.absence_days,month)-loanDeduction)*100)/100,cash_amount:0,bank_amount:0,split_confirmed:false,excluded:false,
+   ...scheduled,net:Math.round((beforeScheduled-scheduled.scheduled_deduction)*100)/100,cash_amount:0,bank_amount:0,split_confirmed:false,excluded:false,
    exception_note:'',needs_review:false,review_reason:'أضيف إلى المسير بعد تسجيل المباشرة؛ راجع استحقاق الشهر والغياب والسلف والتوزيع',
    notes:'',method:'bank',return_to_work_at:data.actual_return,return_record_id:id,
    added_to_batch_at:now,added_to_batch_by:u.email,added_reason:'approved_return_to_work'};
@@ -2581,7 +2587,7 @@ if(mod==='employees'&&old&&!changingWorkingCompany){
   }
   if(!salaryFieldsChanged){
    if(!identityChanged)continue;
-   const net=Number(d.net),bank=bankAfterAdvance(Number(data.bank_amount??d.bank_amount??0),net,d.advance_deduction);
+   const net=Number(d.net),bank=bankAfterAdvance(Number(data.bank_amount??d.bank_amount??0),net,Number(d.advance_deduction||0)+Number(d.scheduled_deduction||0));
    if(!Number.isFinite(net)||!Number.isFinite(bank))throw Error('مبالغ المسير غير صالحة');
    if(centsOf(bank)===centsOf(d.bank_amount)&&Math.max(0,centsOf(net)-centsOf(bank))===centsOf(d.cash_amount)&&!identityChanged)continue;
   }
@@ -2598,6 +2604,7 @@ if(mod==='employees'&&old&&!changingWorkingCompany){
   bank=bankAfterAdvance(bank,beforeScheduled,advanceDeduction);
   const scheduled=salaryFieldsChanged?calculateScheduled!(old.id,d.month,beforeScheduled,bank):{scheduled_deduction:d.scheduled_deduction||0,scheduled_deduction_allocations:d.scheduled_deduction_allocations||[]};
   const net=salaryFieldsChanged?(centsOf(beforeScheduled)-centsOf(scheduled.scheduled_deduction))/100:Number(d.net);
+  bank=bankAfterAdvance(bank,net,scheduled.scheduled_deduction);
   if(!Number.isFinite(net)||!Number.isFinite(bank))throw Error('مبالغ المسير غير صالحة');
   const paymentConflict=net<0||centsOf(bank)>centsOf(net);
   const cash=Math.max(0,centsOf(net)-centsOf(bank))/100;
