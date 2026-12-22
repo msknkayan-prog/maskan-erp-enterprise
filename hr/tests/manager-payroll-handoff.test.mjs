@@ -80,3 +80,19 @@ test('UI and server keep single-row handoff wiring, current revision and indepen
  assert.match(server,/!managerHandoff&&!managerInputs&&costRestricted&&!financeDecision&&!directorDecision&&!limitedUpdate/);
  assert.match(server,/perms\[permissionKey\]!==true/);
 });
+
+import {managerMonthlyReviewNotice,managerMonthlyReviewReason} from '../lib/manager-payroll-inputs.mjs';
+test('monthly input edits record a specific synchronization review reason without masking real exceptions',()=>{
+ const regular={needs_review:false,review_reason:'',net:5322.58,absence_days:9};
+ assert.equal(managerMonthlyReviewReason(regular),managerMonthlyReviewNotice);
+ assert.equal(managerMonthlyReviewReason({...regular,needs_review:true,review_reason:managerMonthlyReviewNotice}),managerMonthlyReviewNotice);
+ assert.equal(managerMonthlyReviewReason({needs_review:true,review_reason:''}),'');
+ assert.equal(managerMonthlyReviewReason({needs_review:true,review_reason:'اختلاف إجمالي الراتب عن مكوناته'}),'اختلاف إجمالي الراتب عن مكوناته؛ '+managerMonthlyReviewNotice);
+ assert.equal(regular.net,5322.58);assert.equal(regular.absence_days,9);
+ const cycle=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
+ const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ assert.ok(cycle.includes('groupSyncNotices=new Set([...projectSyncNotices,managerMonthlyReviewNotice'));
+ assert.ok(cycle.includes('review_reason:managerMonthlyReviewReason(old)'));
+ assert.ok(erp.includes('review_reason:managerMonthlyReviewReason(row.data)'));
+ assert.ok(cycle.includes('validateFinanceHandoff(row,freshBatch,allAttendance,shared)'));
+});

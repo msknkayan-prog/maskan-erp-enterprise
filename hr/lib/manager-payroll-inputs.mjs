@@ -36,3 +36,13 @@ export function managerPayrollMonthlyInputPatch(member,permission,input,month){
  }
  return patch;
 }
+
+// Monthly input edits invalidate the previous review, not necessarily the salary.
+// A system-generated marker may be cleared only by the existing full payroll
+// validation. Never relabel an unexplained or genuine financial exception.
+export const managerMonthlyReviewNotice='تحديث المدخلات الشهرية للموظف';
+export function managerMonthlyReviewReason(previous){
+ const reason=String(previous?.review_reason||'').trim();
+ if(previous?.needs_review===true&&!reason)return '';
+ return [...new Set([...reason.split('؛').map(value=>value.trim()).filter(Boolean),managerMonthlyReviewNotice])].join('؛ ');
+}

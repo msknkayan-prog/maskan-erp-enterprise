@@ -1,3 +1,4 @@
+import {managerMonthlyReviewReason} from '../lib/manager-payroll-inputs.mjs';
 import {isEmployeeSave,runEmployeeSave} from '../lib/employee-save-transport.mjs';
 import {normalizedJobTitle} from '../lib/job-titles.mjs';
 import {leaveAdministrativeActions,requestReturnToPrevious,directManagerReturnReview,canReviewReturnedRequest,returnedReviewReady,markReturnedRequestReviewed,canReopenRejectedLeave,reopenRejectedLeave} from '../lib/request-approval.mjs';
@@ -620,7 +621,7 @@ if(body.action==='monthly_inputs_list'||body.action==='monthly_inputs_save'){
  const input=body.data||{};
  if(!Object.keys(input).length||Object.keys(input).some(k=>!enabled.some(f=>f[0]===k)))throw Error('403');
  const patch:any={};for(const f of enabled){if(!Object.prototype.hasOwnProperty.call(input,f[0]))continue;const n=Number(input[f[0]]);if(!Number.isFinite(n)||n<0||n>(f[0]==='absence_days'?payrollMonthDays(requestedMonth):f[3]))throw Error('قيمة غير صالحة');patch[f[0]]=Math.round(n*100)/100;}
- const d={...row.data,...patch,split_confirmed:false,needs_review:true,reviewed_by:null,reviewed_at:null,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,monthly_inputs_pending:true,monthly_inputs_updated_at:now};
+ const d={...row.data,...patch,split_confirmed:false,needs_review:true,review_reason:managerMonthlyReviewReason(row.data),reviewed_by:null,reviewed_at:null,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,monthly_inputs_pending:true,monthly_inputs_updated_at:now};
  const master=all.find(e=>e.module==='employees'&&e.id===row.data.employee_id);
  const primary=master&&all.find(p=>p.module==='projects'&&p.id===master.data.project_id);
  const result=await db.batch([db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND EXISTS(SELECT 1 FROM records b WHERE b.id=? AND b.status IN ('draft','manager_review')) AND (?<>'project_manager' OR (EXISTS(SELECT 1 FROM records e WHERE e.module='employees' AND e.id=? AND e.revision=?) AND (?='' OR EXISTS(SELECT 1 FROM records p WHERE p.module='projects' AND p.id=? AND p.revision=?))))").bind(JSON.stringify(d),now,mutation,row.id,row.revision,row.data.batch_id,u.role,master?.id||'',master?.revision??-1,primary?.id||'',primary?.id||'',primary?.revision??-1),db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,row.id,'monthly_inputs_draft',now,JSON.stringify({fields:Object.keys(patch)}),row.id,mutation)]);
