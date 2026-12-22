@@ -2815,7 +2815,7 @@ test('appointment direct manager search is populated and supports registered pen
 
 test('working company register displays the resolved label without a second enum lookup',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- assert.match(ui,/const value=employeeRegisterValue\(row,f.key,rows,members\);if\(f.key==='working_company'\)return value\|\|'—';/);
+ assert.match(ui,/const value=employeeRegisterRead\(row,f.key\);if\(f.key==='working_company'\)return value\|\|'—';/);
  assert.equal(employeeRegisterValue({company:'مسكن الكيان',data:{working_company:'المعايير العصرية'}},'working_company',[]),'مؤسسة المعايير العصرية لأعمال التكييف');
 });
 
