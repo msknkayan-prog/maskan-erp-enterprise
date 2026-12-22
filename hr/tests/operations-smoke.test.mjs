@@ -4870,3 +4870,18 @@ test('consecutive approved Umrah and unpaid leave use the common actual return w
  const rejected=payrollAttendanceFromRecords([history[0],{...history[1],status:'rejected'}],employee_id,'2026-12');assert.equal(rejected.return_parts[0].late_days,2);
  const later=returnPeriodAttendance(umrah,'2026-12-12','2026-12',[umrah],null,[umrah,unpaid]);assert.equal(later.late_days,1);
 });
+
+test('leave register keeps complete visible rows and all actions in a horizontal scrollable layout',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const css=readFileSync(new URL('../app/globals.css',import.meta.url),'utf8');
+ assert.match(ui,/module==='leave'\?'leave-register-scroll'/);
+ assert.match(ui,/module==='leave'\?'leave-register-horizontal'/);
+ assert.match(ui,/module==='leave'\?'row-actions leave-register-row-actions'/);
+ assert.match(css,/\.leave-register-scroll\s*\{[^}]*overflow-x:\s*auto/);
+ assert.match(css,/\.leave-register-scroll > \.leave-register-horizontal\s*\{[^}]*width:\s*max-content[^}]*min-width:\s*100%/);
+ assert.match(css,/\.leave-register-horizontal :is\(th, td\)\s*\{[^}]*white-space:\s*nowrap/);
+ assert.match(css,/\.leave-register-horizontal \.leave-request-actions\s*\{[^}]*flex-flow:\s*row nowrap/);
+ assert.match(css,/\.leave-register-horizontal :is\(button, \.badge\)\s*\{[^}]*white-space:\s*nowrap/);
+ assert.match(ui,/تعديل الإجازة المعتمدة/);
+ assert.match(ui,/عرض المرفقات/);
+});
