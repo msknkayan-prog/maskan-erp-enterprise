@@ -622,7 +622,10 @@ test('payroll Excel bank-transfer column is explicit and remaining cash is calcu
  assert.match(ui,/الكاش المستحق/);
  assert.match(ui,/التحويل البنكي \(المبلغ المدخل\)/);
  assert.match(ui,/المتبقي كاش \(محسوب\)/);
- assert.match(ui,/Number\(d.net\|\|0\)-Number\(d.bank_amount\|\|0\)/);
+ assert.match(ui,/projectedPayrollPayout\(r,b\)\.bank_amount/);
+ assert.match(ui,/projectedPayrollPayout\(r,b\)\.cash_amount/);
+ const payout=readFileSync(new URL('../lib/payroll-payout-rounding.mjs',import.meta.url),'utf8');
+ assert.match(payout,/wholeCash=whole-wholeBank/);
 });
 
 test('monthly payroll stores salary-charged company and project cost center independently of legal employer',()=>{
