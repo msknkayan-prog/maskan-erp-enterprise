@@ -4087,8 +4087,8 @@ test('finance records an individual payment only against a confirmed, current ha
  // Closing while the payment refresh is pending must never reopen the paid batch.
  ctx.refresh=async()=>{ctx.payrollManageCloseGeneration.current++};await run()(sent);assert.deepEqual(opened,['P']);
  const backend=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
- const pay=backend.slice(backend.indexOf("if(['pay_employee_finance','approve_employee_finance'].includes(action))"),backend.indexOf('// Individual approval is a revision-bound handoff'));
- for(const guard of ['db.transaction','!isFinance(u)','body.confirm_payment!==true','selected.revision!==body.revision','source.revision!==body.batch_revision','Number(selected.data.individual_finance_revision)!==selected.revision','active.length!==1','checkSuspensionForApproval','validatedProjectAllocation','assertScheduledDeduction','paidLoanContext','cents(d.net)!==body.confirmed_net_cents','employee_count:items.length-1','individual_payment:true','payroll_employee_finance_pay','payroll_employee_finance_approve','!approving&&!approvedRow(selected)','results.some','FOR UPDATE'])assert.ok(pay.includes(guard),guard);
+ const pay=backend.slice(backend.indexOf("if(['pay_employee_finance','approve_employee_finance','finance_adjust_split'].includes(action))"),backend.indexOf('// Individual approval is a revision-bound handoff'));
+ for(const guard of ['db.transaction','!isFinance(u)','body.confirm_payment!==true','selected.revision!==body.revision','source.revision!==body.batch_revision','Number(selected.data.individual_finance_revision)!==selected.revision','active.length!==1','checkSuspensionForApproval','validatedProjectAllocation','assertScheduledDeduction','paidLoanContext','cents(d.net)!==body.confirmed_net_cents','employee_count:items.length-1','individual_payment:true','payroll_employee_finance_pay','payroll_employee_finance_approve','!approving&&!adjusting&&!approvedRow(selected)','results.some','FOR UPDATE'])assert.ok(pay.includes(guard),guard);
 });
 
 test('admin onboarding offers all live projects and transfers prior manual and delegated staff assignments atomically',()=>{
@@ -4904,4 +4904,19 @@ test('pending payroll display matches server approval rounding while preserving 
   assert.equal(p.net,serverP.net);assert.equal(p.bank_amount,serverP.bank_amount);assert.equal(p.cash_amount,serverP.cash_amount);assert.equal(p.net,p.bank_amount+p.cash_amount);
  }
  assert.deepEqual(row,before);assert.equal(projectedPayrollPayout(row,{status:'paid'}).net,7580.63);assert.equal(projectedPayrollPayout({...row,data:{...row.data,individual_finance_sent_at:'sent'}},batch).net,7580.63);assert.equal(projectedPayrollPayout({...row,data:{...row.data,projects_basket_approved_at:'approved'}},batch).net,7580.63);assert.equal(projectedPayrollPayout({...row,data:{...row.data,month:'2026-11'}},batch).net,7580.63);assert.equal(formatPayrollPayout(7581,'en-US'),'7,581');assert.equal(formatPayrollPayout(7580.63,'en-US'),'7,580.63');
+});
+
+test('finance review adjusts only payment channels and prepares verified approval summaries',async()=>{
+ const {financeSplitAmounts,financeApprovalMessage}=await import('../lib/finance-review.mjs');
+ assert.deepEqual(financeSplitAmounts({net:4000},275000),{bank_amount:2750,cash_amount:1250,method:'mixed'});
+ assert.deepEqual(financeSplitAmounts({net:4000},0),{bank_amount:0,cash_amount:4000,method:'cash'});
+ assert.throws(()=>financeSplitAmounts({net:4000},400001));assert.throws(()=>financeSplitAmounts({net:4000},12345));assert.throws(()=>financeSplitAmounts({net:4000},-1));
+ const row={id:'a',company:'A',revision:2,data:{individual_finance_approved_at:'now',individual_finance_approved_revision:2,bank_amount:2750,cash_amount:1250}};
+ assert.match(financeApprovalMessage([row,row,{...row,id:'b',revision:3}],'2026-12',x=>x),/4,000/);
+ assert.equal(financeApprovalMessage([{...row,revision:4}],'2026-12',x=>x),'');
+ const server=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
+ assert.ok(server.includes('adjusting&&!financeWorkspaceAccess(u,permission)'));
+ assert.ok(server.includes('payroll_finance_split_adjust'));
+ assert.ok(server.includes('individual_finance_revision:selected.revision+1'));
+ assert.ok(server.includes('exactPayoutNet(nextData)!==exactPayoutNet(d)'));
 });
