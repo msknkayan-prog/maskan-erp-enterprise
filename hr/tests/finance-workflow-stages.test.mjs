@@ -31,3 +31,13 @@ test('confirmed approval moves exactly one row into individual execution, leaves
  assert.equal(w.execution.review.length,0);
  assert.deepEqual(ids(w.review.review),['review-cash']);
 });
+
+import {payrollBatchNeedsAction} from '../lib/dashboard-follow-up.mjs';
+test('draft payroll container disappears when only sent, excluded, paid, held or inactive salaries remain; returned or eligible unsent stays visible',()=>{
+ const batch={status:'draft'};
+ const sent=mk('sent','مسكن الكيان',1,2),held=mk('held','مسكن الكيان',1,2,{individual_finance_sent_at:null}),returned=mk('returned','مسكن الكيان',1,2,{individual_finance_sent_at:null});
+ const eligible=r=>r.id!=='held';
+ assert.equal(payrollBatchNeedsAction(batch,[sent,held,d,f],eligible),false);
+ assert.equal(payrollBatchNeedsAction(batch,[sent,held,returned],eligible),true);
+ assert.equal(payrollBatchNeedsAction({status:'finance_review'},[returned],eligible),true);
+});

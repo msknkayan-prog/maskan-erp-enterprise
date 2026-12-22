@@ -39,3 +39,9 @@ export function upcomingReturns(records, today) {
     .filter(item=>item.days<=7)
     .sort((a,b)=>a.days-b.days || String(a.row.id).localeCompare(String(b.row.id)));
 }
+
+// A container can remain a draft while all payable lines have been individually handed off.
+export function payrollBatchNeedsAction(batch,items,isEligible){
+ const open=['draft','manager_review','projects_review'].includes(batch?.status);
+ return items.some(row=>{const d=row?.data||{};return !d.excluded&&!d._deleted&&!d._archived&&!d.paid_at&&row.status!=='paid'&&isEligible(row,batch)&&(!open||!d.individual_finance_sent_at&&!d.individual_finance_approved_at);});
+}
