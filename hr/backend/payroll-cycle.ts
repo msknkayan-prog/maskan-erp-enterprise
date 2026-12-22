@@ -1124,7 +1124,11 @@ export async function POST(req){
    
    const net=rounded(beforeScheduled-approved.scheduled_deduction);
    bank_amount=bankAfterAdvance(bank_amount,net,approved.scheduled_deduction);
-   if(costRestricted&&cents(bank_amount)!==cents(old.bank_amount)&&!(managerEditing&&Object.prototype.hasOwnProperty.call(monthlyPatch,'unscheduled_advance_deduction')&&cents(unscheduled_advance_deduction)!==cents(old.unscheduled_advance_deduction)))return err('تغير التحويل البنكي؛ راجع المخول بتعديل التكاليف',403);
+   // Assigned monthly-input managers cannot submit bank_amount or change costs:
+   // their patch is allowlisted above. A server-derived split may naturally
+   // change after any permitted overtime, absence, bonus or deduction edit.
+   // Keep the restriction on every other cost-restricted update path.
+   if(costRestricted&&!managerEditing&&cents(bank_amount)!==cents(old.bank_amount))return err('تغير التحويل البنكي؛ راجع المخول بتعديل التكاليف',403);
    const cash_amount=rounded(Math.max(0,net-bank_amount));
    if(cents(cash_amount)+cents(bank_amount)!==cents(net))throw Error('صافي الراتب بعد الغياب والخصومات أقل من التحويل البنكي المعتمد؛ راجع سجل الموظف والخصومات قبل الحفظ');
    const exception_note=String(input.exception_note||'').trim().slice(0,1000);

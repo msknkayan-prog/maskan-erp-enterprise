@@ -1555,7 +1555,7 @@ test('draft leave request deletion is audited and restricted to authorized HR/ad
 });
 test('live records search matches rendered leave employee names and Arabic digits',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- for(const marker of ['companyDisplayName(r.company)','employee?.data?.name','enumOptions[f.type].find','relationModules[f.type]','searchWords.every','البحث في السجلات','مسح البحث'])assert.ok(ui.includes(marker),marker);
+ for(const marker of ['companyDisplayName(r.company)','employee?.data?.name','enumOptions[f.type].find','relationModules[f.type]','registerSearchMatch(r,searchWords)','البحث في السجلات','مسح البحث'])assert.ok(ui.includes(marker),marker);
  assert.match(ui,/\[٠-٩\]/);
  assert.match(ui,/\[۰-۹\]/);
 });

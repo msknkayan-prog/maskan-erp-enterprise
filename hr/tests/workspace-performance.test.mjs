@@ -57,3 +57,67 @@ test('committed payroll patch updates only the selected revision and keeps other
  assert.equal(applyPayrollWorkflowPatches(rows,[patch],['s'],false),null);
  assert.equal(applyPayrollWorkflowPatches(rows,[patch],['s','s2']),null);
 });
+
+import {createSnapshotValueReader,createRegisterSearchMatcher} from '../lib/workspace-performance.mjs';
+import {readFileSync} from 'node:fs';
+const normalizeArabicSearch=value=>String(value??'').normalize('NFKC').toLocaleLowerCase('ar').replace(/[\u064B-\u065F\u0670]/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/ـ/g,'').replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/\s+/g,' ').trim();
+test('snapshot readers cache zero, empty and undefined; refreshed projections never reuse old data',()=>{
+ let calls=0;
+ const row={data:{zero:0,empty:''}};
+ const read=createSnapshotValueReader((r,k)=>{calls++;return r.data[k]});
+ for(let i=0;i<10;i++){assert.equal(read(row,'zero'),0);assert.equal(read(row,'empty'),'');assert.equal(read(row,'missing'),undefined)}
+ assert.equal(calls,3);
+ const updated={data:{zero:2}};
+ assert.equal(read(updated,'zero'),2);
+ const newRead=createSnapshotValueReader(()=>undefined);
+ assert.equal(newRead(row,'zero'),undefined);
+});
+test('Arabic multi-word and numeric register search matches the prior full haystack and respects refreshed scope',()=>{
+ const all=Array.from({length:175},(_,i)=>({id:i,company:i%2?'مسكن الكيان':'رياح الإعمار',data:{name:i%3===0?'عَلِي مُحَمَّد':'أحمد إسماعيل',code:String(40000+i),notes:i%7===0?'حالة نشطة':'',manager:'محمد يوسف'}}));
+ const raw=r=>[r.company,r.data.name,r.data.code,JSON.stringify(r.data)];
+ let calculations=0;
+ const derived=r=>{calculations++;return [r.id%2?'المكتب الفني':'مشروع شقق الندى',r.id%5===0?'محمد أحمد':'محمد إسماعيل',r.id===3?0:undefined]};
+ const match=createRegisterSearchMatcher(normalizeArabicSearch,raw,derived);
+ const queries=['ع','عل','على','علي محمد','٤٠٠٠٣','محمد إسماعيل','شقق الندى أحمد','نشطه','مسكن الكيان ۴۰۰۰۱','غير موجود',''];
+ for(const query of queries){
+  const words=normalizeArabicSearch(query).split(' ').filter(Boolean);
+  const expected=all.filter(r=>words.every(w=>normalizeArabicSearch([...raw(r),...(r.id%2?['المكتب الفني']:['مشروع شقق الندى']),r.id%5===0?'محمد أحمد':'محمد إسماعيل',r.id===3?0:undefined].join(' ')).includes(w)));
+  assert.deepEqual(all.filter(r=>match(r,words)),expected);
+ }
+ assert.ok(calculations<=all.length,'derived values calculated at most once per authorized row');
+ const before=calculations;
+ for(const query of queries){const words=normalizeArabicSearch(query).split(' ').filter(Boolean);all.filter(r=>match(r,words))}
+ assert.equal(calculations,before);
+ const managerScope=all.filter(r=>r.id<5);
+ assert.ok(managerScope.filter(r=>match(r,['محمد'])).every(r=>r.id<5));
+ const refreshed=createRegisterSearchMatcher(normalizeArabicSearch,raw,()=>['مدير جديد']);
+ assert.equal(refreshed(all[1],['مدير','جديد']),true);
+ assert.equal(refreshed(all[1],['المكتب','الفني']),false);
+});
+test('heavy register search fields are computed once for 175 employees across ten queries',()=>{
+ const rows=Array.from({length:175},(_,i)=>({id:i,name:'موظف '+i}));
+ const fields=Array.from({length:45},(_,i)=>'field'+i);
+ let oldReads=0,newReads=0;
+ const queries=Array.from({length:10},(_,i)=>['مدير'+i]);
+ const lookup=(row,key)=>key==='field0'?'مدير'+row.id%10:key+row.id;
+ const oldStart=performance.now();
+ const results=queries.map(words=>rows.filter(row=>words.every(word=>normalizeArabicSearch([row.name,...fields.map(key=>{oldReads++;return lookup(row,key)})].join(' ')).includes(word))).map(r=>r.id));
+ const previousMs=performance.now()-oldStart;
+ const read=createSnapshotValueReader((row,key)=>{newReads++;return lookup(row,key)});
+ const match=createRegisterSearchMatcher(normalizeArabicSearch,row=>[row.name],row=>fields.map(key=>read(row,key)));
+ const newStart=performance.now();
+ for(let i=0;i<queries.length;i++)assert.deepEqual(rows.filter(row=>match(row,queries[i])).map(r=>r.id),results[i]);
+ const cachedMs=performance.now()-newStart;
+ assert.equal(oldReads,78750);assert.equal(newReads,7875);
+ console.log('Register search synthetic benchmark: '+oldReads+' -> '+newReads+' field reads; '+previousMs.toFixed(2)+' ms -> '+cachedMs.toFixed(2)+' ms.');
+});
+test('main register searches publish local drafts and render a limited employee page without truncating exports',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.match(ui,/function RegisterSearchInput\(/);
+ assert.match(ui,/setTimeout\(\(\)=>publish\(next\),120\)/);
+ assert.match(ui,/baseList\.filter\(r=>registerSearchMatch\(r,searchWords\)\)/);
+ assert.match(ui,/const displayList=module==='employees'\?list\.slice\(0,employeeVisibleLimit\):list/);
+ assert.match(ui,/\{displayList\.map\(row=>/);
+ assert.match(ui,/function exportRows\(\).*?list\.map\(r=>/s);
+ assert.match(ui,/const tableRows=list\.map\(/);
+});

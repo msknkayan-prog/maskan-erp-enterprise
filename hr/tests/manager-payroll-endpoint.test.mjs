@@ -1316,3 +1316,25 @@ test('all JSON array expansion parameters in payroll keep the validated string-t
  assert.ok(expansions.length>=4);
  for(const match of expansions)assert.equal(match[1],'?::text::jsonb',match[0]);
 });
+
+test('authorized monthly input recomputes the bank split from master and approved deductions without granting financial edits',async()=>{
+ for(const [label,original] of actors){
+  const actor=monthlyActor(original),records=monthlyFixture(actor);
+  Object.assign(records.find(r=>r.id==='worker').data,{bank_amount:4000,cash_amount:0,payment_method:'bank'});
+  Object.assign(records.find(r=>r.id==='salary').data,{bank_amount:3875,cash_amount:0,method:'bank'});
+  const h=monthlyHarness(actor,records),before=h.db.records();
+  await expectDenied(h,'manager_update_employee',{data:{bank_amount:1,overtime_hours:8}});
+  const result=await h.request('manager_update_employee',{data:{overtime_hours:8}});
+  assert.equal(result.status,200,label+': '+JSON.stringify(result));
+  const saved=h.db.record('salary').data;
+  assert.equal(saved.net,4005);assert.equal(saved.bank_amount,4000);assert.equal(saved.cash_amount,5);
+  assert.equal(saved.split_confirmed,false);assert.equal(saved.needs_review,true);
+  assert.equal(saved.advance_deduction,200);assert.equal(saved.scheduled_deduction,50);
+  assert.deepEqual(h.db.records().filter(r=>r.id!=='salary'),before.filter(r=>r.id!=='salary'));
+  // The decrease is also automatic when reversing the newly edited overtime.
+  const restored=await h.request('manager_update_employee',{data:{overtime_hours:0}});
+  assert.equal(restored.status,200,JSON.stringify(restored));
+  const final=h.db.record('salary').data;
+  assert.equal(final.net,3875);assert.equal(final.bank_amount,3875);assert.equal(final.cash_amount,0);
+ }
+});
