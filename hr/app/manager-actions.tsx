@@ -89,7 +89,7 @@ export function UnifiedPayrollBasket({items,stateOf,identity,managerName,saving,
     </tr></thead>
     <tbody>{visible.map(row=>{const employee=identity(row),state=stateOf(row),readyRow=isReady(row),key=payrollSelectionKey(row);return <tr key={row.id} style={selection.includes(key)?{background:'#f0f5e9'}:undefined}>
      {canApprove&&<td><input type="checkbox" aria-label={'اختيار '+employee.name} disabled={saving||!readyRow} checked={selection.includes(key)} onChange={e=>setSelection(old=>togglePayrollSelection(old,row,e.target.checked))}/></td>}
-     <td><strong>{employee.name}</strong><small style={{display:'block',fontVariantNumeric:'tabular-nums',color:'#617367'}}>{employee.number||'—'}</small></td>
+     <td><strong>{employee.name}</strong>{row.data.finance_earned_due_authorization&&<small style={{display:'block',color:'#875b19'}}>مستحقات حتى آخر يوم عمل · غير نشط</small>}<small style={{display:'block',fontVariantNumeric:'tabular-nums',color:'#617367'}}>{employee.number||'—'}</small></td>
      <td>{row.company}</td><td>{managerName(row)}</td>
      <td style={{textAlign:'end',fontWeight:700,fontVariantNumeric:'tabular-nums'}}>{fmt(row.data.net)}</td><td style={{textAlign:'end',fontVariantNumeric:'tabular-nums'}}>{fmt(row.data.cash_amount)}</td><td style={{textAlign:'end',fontVariantNumeric:'tabular-nums'}}>{fmt(row.data.bank_amount)}</td>
      <td><span style={{...badge,background:state==='approved'?'#e3f2e7':state==='reviewed'?'#f8edcf':'#fce4d9',color:state==='approved'?'#22623b':state==='reviewed'?'#82601a':'#a44925'}}>{state==='approved'?'معتمد · جاهز للإرسال':state==='reviewed'?'تمت المراجعة · جاهز للاعتماد':'يتطلب مراجعة'}</span></td>

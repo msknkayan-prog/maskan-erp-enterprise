@@ -65,12 +65,34 @@ export function eligibleForPayroll(employee,paidEmployeeIds,records=[],month='')
   ||(employeeOnLeave(employee)&&paidEmployeeIds.has(employee.id));
 }
 
-// Finance dispatch is stricter than monthly accrual: an open stop or inactive
-// employment must remain with Projects, even when earned wages are still due.
-// Approved fully paid leave remains eligible under the existing leave policy.
-export function financeHandoffActive(row,employee,paidEmployeeIds,records=[],month=''){
+// An explicit, row-specific exception authorizes only a verified earned wage
+// through the last day worked. It neither reactivates employment nor lifts a suspension.
+export function earnedSuspensionAuthorization(row,employee,paidEmployeeIds,records=[],month='',allowProjection=false){
+ const d=row?.data||{},a=d.finance_earned_due_authorization;
+ if(!a||typeof a.audit_id!=='string'||!a.audit_id||a.payroll_id!==row.id||a.employee_id!==d.employee_id||a.month!==month||d.month!==month||
+    !Number.isSafeInteger(a.net_cents)||a.net_cents<=0||a.net_cents!==Math.round(Number(d.net)*100)||
+    a.absence_days!==Number(d.absence_days)||a.absence_deduction_cents!==Math.round(Number(d.absence_deduction)*100)||
+    !d.split_confirmed||!Array.isArray(d.suspension_parts)||d.suspension_parts.length!==1||Number(d.suspension_pending_days)!==0)return false;
+ const part=d.suspension_parts[0];
+ if(part.suspension_id!==a.suspension_id||part.last_work_day!==a.last_work_day||part.salary_treatment!=='through_last_work_day'||part.resume_date!==null||Number(part.days)!==Number(d.suspension_unpaid_days))return false;
+ if(!employee?.data)return allowProjection&&row.payroll_suspension_due===true&&row.payroll_employee_eligible===true;
+ const ed=employee.data,status=String(ed.employment_status||ed.employee_status||employee.status||'').trim();
+ if(!['inactive','غير نشط','موقوف','suspended'].includes(status)||ed._deleted||ed._archived||manualSalaryHold(employee)||ed.manager_profile_pending_finance===true||
+    ed.suspension_status_id!==a.suspension_id)return false;
+ const decision=records.find(r=>r.module==='work_suspensions'&&r.id===a.suspension_id);
+ if(!decision)return allowProjection&&row.payroll_suspension_due===true&&row.payroll_employee_eligible===true;
+ return decision.status==='approved'&&!decision.data?._deleted&&!decision.data?._archived&&decision.revision===a.suspension_revision&&
+   decision.data.employee_id===d.employee_id&&decision.data.last_work_day===a.last_work_day&&decision.data.start_date===part.start_date&&
+   decision.data.salary_treatment==='through_last_work_day'&&suspensionPayrollInfo(employee,records,month).due&&
+   eligibleForPayroll(employee,paidEmployeeIds,records,month);
+}
+// Stop and inactive employment stay outside Finance except a recorded earned-wage
+// exception on the exact payroll line and amount. Fully paid leave policy is unchanged.
+export function financeHandoffActive(row,employee,paidEmployeeIds,records=[],month='',allowProjection=false){
  const d=row?.data||{};
- if(!row?.id||d.excluded||d._deleted||d._archived||d.paid_at||row.status==='paid'||row.payroll_return_hold||row.payroll_suspension_due||row.payroll_employee_eligible===false||d.salary_hold_active===true)return false;
+ if(!row?.id||d.excluded||d._deleted||d._archived||d.paid_at||row.status==='paid'||row.payroll_return_hold||row.payroll_employee_eligible===false||d.salary_hold_active===true)return false;
+ if(d.finance_earned_due_authorization&&earnedSuspensionAuthorization(row,employee,paidEmployeeIds,records,month,allowProjection))return true;
+ if(row.payroll_suspension_due)return false;
  if(!employee?.data)return row.payroll_employee_eligible===true;
  if(employee.data._deleted||employee.data._archived||manualSalaryHold(employee)||activeSuspension(records,employee.id)||employee.data.suspension_status_id)return false;
  const status=String(employee.data.employment_status||employee.data.employee_status||employee.status||'').trim();

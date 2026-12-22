@@ -111,7 +111,7 @@ function database(records,{conflict='',auditFailure=false}={}){
    db.transactions++;db.transactionDepth++;
    try{return await fn();}catch(error){stored=before;audit.length=auditCount;writes.length=writeCount;db.rollbacks++;throw error;}finally{db.transactionDepth--;}
   },
-  prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this;},async first(){if(sql.startsWith("SELECT nextval('hr.project_code_seq')"))return {serial:'987654'};if(sql.startsWith('WITH input AS (')){
+  prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this;},async first(){if(sql.startsWith("SELECT nextval('hr.project_code_seq')"))return {serial:'987654'};if(sql==='SELECT details FROM audit WHERE id=? AND record_id=? AND action=?'){const [id,record_id,action]=this.args;const entry=audit.find(x=>x.id===id&&x.record_id===record_id&&x.action===action);return entry?{details:JSON.stringify(entry.details)}:null;}if(sql.startsWith('WITH input AS (')){
     assert.match(sql,/p\.revision=i\.expected_revision/);assert.match(sql,/b\.revision=i\.batch_revision AND b\.status=i\.batch_status/);assert.match(sql,/FROM changed c JOIN input i/);
     assert.match(sql,/jsonb_to_recordset\(\?::text::jsonb\)/,'postgres.js must bind a JSON.stringify payload as text to prevent a JSON scalar');
     const [payload,updated_at,mutation,actor,at]=this.args;assert.equal(typeof payload,'string');const decoded=JSON.parse(payload);assert.ok(Array.isArray(decoded));let updated=0,audited=0;
@@ -1447,4 +1447,25 @@ test('finance dispatch blocks a newly inactive, stopped or excluded employee eve
   assert.ok([400,409].includes(result.status),kind+' '+JSON.stringify(result));assert.equal(blocked.db.record(row.id).data.individual_finance_sent_at,undefined);assert.equal(blocked.db.record(staged[1].row_id).data.individual_finance_sent_at,undefined);
  }
  const dispatched=await h.request('projects_basket_send_finance',{month,items:staged});assert.equal(dispatched.status,200);assert.equal(dispatched.body.submitted,2);assert.equal(h.db.record(staged[0].row_id).data.paid_at,undefined);
+});
+
+test('a documented exact earned-wage exception can dispatch an inactive employee without changing employment or paying salary; forged or changed amounts are blocked',async()=>{
+ const {records,items}=preparedBulk(generalActor),row=records.find(r=>r.id===items[0].row_id),master=records.find(r=>r.id===row.data.employee_id);
+ const stop={id:'stop-due',module:'work_suspensions',company:row.company,status:'approved',revision:7,data:{employee_id:master.id,start_date:'2026-12-16',last_work_day:'2026-12-15',salary_treatment:'through_last_work_day'}};
+ records.push(stop);master.status='inactive';Object.assign(master.data,{employment_status:'inactive',employee_status:'inactive',suspension_status_id:stop.id});
+ const deduction=salaryAbsenceDeduction(4000,16,month),net=Math.round((4000-deduction)*100)/100;
+ const part={suspension_id:stop.id,start_date:'2026-12-16',last_work_day:'2026-12-15',resume_date:null,from:'2026-12-16',through:'2026-12-31',days:16,salary_treatment:'through_last_work_day'};
+ Object.assign(row.data,{absence_days:16,absence_deduction:deduction,return_absence_days:16,return_payable_days:15,return_parts:[],suspension_days:16,suspension_unpaid_days:16,suspension_pending_days:0,suspension_parts:[part],net,bank_amount:0,cash_amount:net,projects_basket_approved_at:'2026-12-20',projects_basket_approved_by:generalActor.email,projects_basket_revision:row.revision});
+ const auth={audit_id:'approval-audit',payroll_id:row.id,employee_id:master.id,month,net_cents:Math.round(net*100),absence_days:16,absence_deduction_cents:Math.round(deduction*100),suspension_id:stop.id,suspension_revision:7,last_work_day:'2026-12-15'};
+ row.data.finance_earned_due_authorization=auth;
+ assert.equal(paidLeave.financeHandoffActive(row,master,new Set(),[master,stop],month),true);
+ assert.equal(paidLeave.financeHandoffActive({...row,data:{...row.data,finance_earned_due_authorization:null}},master,new Set(),[master,stop],month),false);
+ assert.equal(paidLeave.financeHandoffActive({...row,data:{...row.data,net:net+1}},master,new Set(),[master,stop],month),false);
+ assert.equal(paidLeave.financeHandoffActive({...row,data:{...row.data,excluded:true}},master,new Set(),[master,stop],month),false);
+ const h=harness(generalActor,records);
+ await expectDenied(h,'projects_basket_send_finance',{month,items:[items[0]]});
+ h.db.audit.push({id:auth.audit_id,record_id:row.id,action:'finance_earned_due_authorized',details:auth});
+ const result=await h.request('projects_basket_send_finance',{month,items:[items[0]]});
+ assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.body.submitted,1);
+ assert.equal(h.db.record(master.id).data.employment_status,'inactive');assert.equal(h.db.record(stop.id).status,'approved');assert.equal(h.db.record(row.id).data.net,net);assert.equal(h.db.record(row.id).data.paid_at,undefined);
 });

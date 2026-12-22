@@ -1,5 +1,5 @@
 import {employeeOnLeave,payrollReturnHold,payrollReturnHoldIndex,payrollReturnHoldForMonth,payrollHoldReason,manualSalaryHold} from '../lib/return-to-work.mjs';
-import {approvedPaidLeaves,eligibleForPayroll,effectiveSuspensionEmployee,suspensionPayrollInfo,financeHandoffActive} from '../lib/paid-leave.mjs';
+import {approvedPaidLeaves,eligibleForPayroll,effectiveSuspensionEmployee,suspensionPayrollInfo,financeHandoffActive,earnedSuspensionAuthorization} from '../lib/paid-leave.mjs';
 // @ts-nocheck
 // Monthly payroll is a company/month batch, immutable after approval except by explicit return.
 // No bank transfer or actual cash payment is performed by this service.
@@ -200,6 +200,17 @@ const allocateEditedAdvanceTotal=(context,employeeId,month,totalCents,existing=[
  return allocations;
 };
 
+
+// Only a privileged, independently recorded audit authorization can enable the
+// specific inactive earned-wage line. Client-supplied fields cannot grant this exception.
+async function verifyEarnedDueAudit(row,employee,paidIds,records,month){
+ const a=row.data?.finance_earned_due_authorization;
+ if(!a)return;
+ if(!earnedSuspensionAuthorization(row,employee,paidIds,records,month))throw Error('تغيرت بيانات مستحقات الإيقاف المعتمدة؛ راجع التفويض');
+ const audit=await db.prepare("SELECT details FROM audit WHERE id=? AND record_id=? AND action=?").bind(a.audit_id,row.id,'finance_earned_due_authorized').first();
+ let details;try{details=JSON.parse(audit?.details||'null');}catch{}
+ if(!details||Object.keys(a).some(key=>details[key]!==a[key]))throw Error('تفويض صرف مستحقات الإيقاف غير موثق');
+}
 
 // The same financial, attendance, allocation and deduction checks protect both individual and selected bulk approvals.
 async function validateFinanceHandoff(row,freshBatch,attendanceRecords,shared=null){
@@ -510,7 +521,7 @@ export async function POST(req){
     }
     const d=row.data;
     let attendancePatch={};
-    try{attendancePatch=reject||unstage?{}:await validateFinanceHandoff(row,freshBatch,employeeAttendance,shared);if(basketSend&&!financeHandoffActive(row,masterById.get(d.employee_id),shared.paidIds,employeeAttendance,body.month))throw Error('موظف غير نشط أو موقوف؛ لا يمكن إرسال راتبه للمالية');}catch(error){if(!groupApprove&&!combinedReview)throw error;blocked.push({id:raw.id,name:raw.data.employee_name||raw.data.employee_number||'',reasons:[String(error.message||'تحتاج مراجعة')]});continue;}
+    try{attendancePatch=reject||unstage?{}:await validateFinanceHandoff(row,freshBatch,employeeAttendance,shared);if(basketSend){if(!financeHandoffActive(row,masterById.get(d.employee_id),shared.paidIds,employeeAttendance,body.month))throw Error('موظف غير نشط أو موقوف؛ لا يمكن إرسال راتبه للمالية');await verifyEarnedDueAudit(row,masterById.get(d.employee_id),shared.paidIds,employeeAttendance,body.month);}}catch(error){if(!groupApprove&&!combinedReview)throw error;blocked.push({id:raw.id,name:raw.data.employee_name||raw.data.employee_number||'',reasons:[String(error.message||'تحتاج مراجعة')]});continue;}
     // Approval records the exact reviewed snapshot; rejection never changes salary or employee allocation.
     const clearStamp={projects_basket_approved_at:null,projects_basket_approved_by:null,projects_basket_revision:null};
     const updated=stage?{...d,...attendancePatch,...newPayoutRounding(d),...(combinedReview?{reviewed_by:u.email,reviewed_at:now,review_method:'visual_preview',projects_preview_reviewed_at:now,projects_preview_reviewed_by:u.email,projects_preview_reviewed_revision:raw.revision+1,projects_preview_batch_revision:freshBatch.revision,projects_preview_employee_revision:masterById.get(raw.data.employee_id).revision}:{}),projects_basket_approved_at:now,projects_basket_approved_by:u.email,projects_basket_revision:row.revision+1}:
@@ -780,6 +791,7 @@ export async function POST(req){
     if(!master||!eligibleForPayroll(master,new Set(approvedPaidLeaves(history,month).map(r=>r.data.employee_id)),history,month)||
        canonicalCompany(master.data.working_company||master.company)!==company||canonicalCompany(d.cost_company||source.company)!==company)
      throw Error('راجع حالة الموظف وشركة تحميل الراتب');
+    await verifyEarnedDueAudit(selected,master,new Set(approvedPaidLeaves(history,month).map(r=>r.data.employee_id)),history,month);
     await validatedProjectAllocation(db,d.cost_allocations,payrollAllocationPrimary(d,master.data),company,null,payrollAllocationEmployee(d,master.data));
     assertScheduledDeduction(await scheduledDeductionContext(db),d,month);
     const loans=await paidLoanContext();
