@@ -79,6 +79,8 @@ function database(records,{conflict='',auditFailure=false}={}){
   }
   if(sql.startsWith("SELECT * FROM records WHERE (module IN ('leave','returns','work_suspensions') AND data::jsonb->>'employee_id'=?"))return stored.filter(r=>['leave','returns','work_suspensions'].includes(r.module)&&r.data.employee_id===args[0]||r.module==='employees'&&r.id===args[1]).map(packed);
   if(sql.includes("jsonb_array_elements_text(")){assert.match(sql,/jsonb_array_elements_text\(\?::text::jsonb\)/,'JSON.stringify input must be bound as text, not serialized again as jsonb');assert.equal(typeof args[0],'string');const ids=JSON.parse(args[0]);assert.ok(Array.isArray(ids));return stored.filter(r=>['payroll','payroll_batches'].includes(r.module)&&ids.includes(r.id)).map(packed);}
+  if(sql==="SELECT id,data FROM records WHERE module='payroll' AND data::jsonb->>'employee_id'=? AND data::jsonb->>'month'=?")return stored.filter(r=>r.module==='payroll'&&r.data.employee_id===args[0]&&r.data.month===args[1]).map(packed);
+  if(sql==="SELECT * FROM records WHERE module='payroll' AND company=? AND data::jsonb->>'batch_id'=? FOR UPDATE")return stored.filter(r=>r.module==='payroll'&&r.company===args[0]&&r.data.batch_id===args[1]).map(packed);
   if(sql==="SELECT * FROM records WHERE module='payroll_batches' OR (module='payroll' AND data::jsonb->>'month'=?)")return stored.filter(r=>r.module==='payroll_batches'||r.module==='payroll'&&r.data.month===args[0]).map(packed);
   let selected=stored;
   const list=sql.match(/module IN \(([^)]+)\)/);
@@ -1337,4 +1339,96 @@ test('authorized monthly input recomputes the bank split from master and approve
   const final=h.db.record('salary').data;
   assert.equal(final.net,3875);assert.equal(final.bank_amount,3875);assert.equal(final.cash_amount,0);
  }
+});
+
+test('calculated absence exhausts cash then caps bank in the open monthly payroll, without changing employee master',async()=>{
+ for(const [label,original] of actors){
+  const actor={...monthlyActor(original),permissions:{...monthlyActor(original).permissions,'monthly_absence:edit':true}};
+  const records=monthlyFixture(actor).filter(r=>!['advances','scheduled_deductions'].includes(r.module));
+  Object.assign(records.find(r=>r.id==='worker').data,{basic:3900,housing:1500,transport:600,salary:6000,bank_amount:5100,cash_amount:900,payment_method:'mixed'});
+  Object.assign(records.find(r=>r.id==='salary').data,{basic:3900,housing:1500,transport:600,salary:6000,bonus:0,extra_allowance:0,overtime_hours:0,overtime:0,absence_days:0,absence_deduction:0,deductions:0,advance_deduction:0,advance_allocations:[],scheduled_deduction:0,scheduled_deduction_allocations:[],net:6000,bank_amount:5100,cash_amount:900,method:'mixed'});
+  const h=monthlyHarness(actor,records),before=h.db.records();
+  await expectDenied(h,'manager_update_employee',{data:{bank_amount:4258.06,absence_days:9}});
+  const saved=await h.request('manager_update_employee',{data:{absence_days:9}});
+  assert.equal(saved.status,200,label+': '+JSON.stringify(saved));
+  const d=h.db.record('salary').data;
+  assert.equal(d.absence_deduction,1741.94);assert.equal(d.net,4258.06);assert.equal(d.bank_amount,4258.06);assert.equal(d.cash_amount,0);
+  assert.equal(d.split_confirmed,false);assert.equal(d.needs_review,true);
+  assert.deepEqual(h.db.records().filter(r=>r.id!=='salary'),before.filter(r=>r.id!=='salary'));
+  const restored=await h.request('manager_update_employee',{data:{absence_days:0}});
+  assert.equal(restored.status,200,label+': '+JSON.stringify(restored));
+  const final=h.db.record('salary').data;
+  assert.equal(final.net,6000);assert.equal(final.bank_amount,5100);assert.equal(final.cash_amount,900);
+ }
+});
+
+test('general payroll preparation saves the screenshot case with exact cents, then restores the configured split when absence is removed',async()=>{
+ const records=monthlyFixture(generalActor).filter(r=>!['advances','scheduled_deductions'].includes(r.module));
+ Object.assign(records.find(r=>r.id==='worker').data,{basic:3900,housing:1500,transport:600,salary:6000,bank_amount:5100,cash_amount:900,payment_method:'mixed'});
+ Object.assign(records.find(r=>r.id==='salary').data,{basic:3900,housing:1500,transport:600,salary:6000,bonus:0,extra_allowance:0,overtime_hours:0,overtime:0,absence_days:0,absence_deduction:0,deductions:0,advance_deduction:0,advance_allocations:[],scheduled_deduction:0,scheduled_deduction_allocations:[],net:6000,bank_amount:5100,cash_amount:900,method:'mixed'});
+ const h=harness(generalActor,records),before=h.db.records();
+ const saved=await h.request('update',{data:{...h.db.record('salary').data,absence_days:9,bank_amount:4258.06,cash_amount:0}});
+ assert.equal(saved.status,200,JSON.stringify(saved));
+ const d=h.db.record('salary').data;
+ assert.equal(d.absence_deduction,1741.94);assert.equal(d.net,4258.06);assert.equal(d.bank_amount,4258.06);assert.equal(d.cash_amount,0);assert.equal(d.split_confirmed,true);
+ assert.deepEqual(h.db.records().filter(r=>r.id!=='salary'),before.filter(r=>r.id!=='salary'));
+ const restored=await h.request('update',{data:{...d,absence_days:0,bank_amount:5100,cash_amount:900}});
+ assert.equal(restored.status,200,JSON.stringify(restored));
+ assert.equal(h.db.record('salary').data.net,6000);assert.equal(h.db.record('salary').data.bank_amount,5100);assert.equal(h.db.record('salary').data.cash_amount,900);
+});
+
+test('new basket approvals round actual payout to nearest riyal while preserving the exact wage and return snapshot',async()=>{
+ for(const [absence,exact,bank,expected] of [[9,4258.06,4258.06,4258],[1,5806.45,5100,5806],[6,4838.71,4838.71,4839]]){
+  const {records,items}=preparedBulk(generalActor);const d=records.find(r=>r.id==='salary').data;
+  Object.assign(records.find(r=>r.id==='worker').data,{basic:3900,housing:1500,transport:600,salary:6000,bank_amount:5100,cash_amount:900,payment_method:'mixed'});
+  Object.assign(d,{basic:3900,housing:1500,transport:600,salary:6000,absence_days:absence,absence_deduction:salaryAbsenceDeduction(6000,absence,month),net:exact,bank_amount:bank,cash_amount:Math.round((exact-bank)*100)/100,method:bank===exact?'bank':'mixed'});
+  const h=harness(generalActor,records),before=h.db.records(),item=items[0];
+  const preview=await h.request('review_preview_open',{...item,kind:'projects'});
+  assert.equal(preview.status,200,JSON.stringify(preview));
+  assert.equal(preview.body.preview.payout_rounding_preview.net,expected);
+  const staged=await h.request('projects_stage_selected',{month,items:[item]});
+  assert.equal(staged.status,200,JSON.stringify(staged));
+  const approved=h.db.record('salary').data;
+  assert.equal(approved.net,expected);assert.equal(approved.bank_amount+approved.cash_amount,expected);
+  assert.ok(Number.isInteger(approved.bank_amount)&&Number.isInteger(approved.cash_amount));
+  assert.equal(approved.payout_rounding.net_before,exact);assert.equal(approved.payout_rounding.adjustment,Math.round((expected-exact)*100)/100);
+  assert.equal(approved.absence_deduction,d.absence_deduction);
+  assert.deepEqual(h.db.records().filter(r=>r.id!=='salary'),before.filter(r=>r.id!=='salary'));
+  const reopened=await h.request('projects_unstage',{month,items:[{...item,revision:item.revision+1}],note:'مراجعة'});
+  assert.equal(reopened.status,200,JSON.stringify(reopened));
+  const restored=h.db.record('salary').data;assert.equal(restored.net,exact);assert.equal(restored.bank_amount,bank);assert.equal(restored.payout_rounding,null);
+  const rereview=await h.request('review_preview_open',{...item,revision:item.revision+2,kind:'projects'});
+  assert.equal(rereview.status,200,JSON.stringify(rereview));
+ }
+});
+test('dispatch preserves already approved legacy amounts and sends newly rounded amounts without paying them',async()=>{
+ const {records,items}=preparedBulk(generalActor);
+ const d=records.find(r=>r.id==='salary').data;
+ Object.assign(d,{bonus:0.51,net:4000.51,cash_amount:1500.51});
+ const legacy=records.find(r=>r.id==='second-salary');
+ Object.assign(legacy.data,{bonus:0.49,net:4000.49,cash_amount:1500.49,projects_basket_approved_at:'2026-12-20T12:00:00Z',projects_basket_approved_by:generalActor.email,projects_basket_revision:legacy.revision});
+ const h=harness(generalActor,records);
+ const approved=await h.request('projects_stage_selected',{month,items:[items[0]]});assert.equal(approved.status,200,JSON.stringify(approved));
+ const send=await h.request('projects_basket_send_finance',{month,items:[{...items[0],revision:items[0].revision+1},items[1]]});
+ assert.equal(send.status,200,JSON.stringify(send));
+ assert.equal(h.db.record('salary').data.net,4001);assert.equal(h.db.record('salary').data.cash_amount,1501);
+ assert.equal(h.db.record('second-salary').data.net,4000.49);assert.equal(h.db.record('second-salary').data.payout_rounding,undefined);
+ assert.ok(h.db.record('salary').data.individual_finance_sent_at);assert.equal(h.db.record('salary').data.paid_at,undefined);
+});
+
+test('finance validates new rounded payout against accurate deductions and refuses an altered rounding record',async()=>{
+ const {records,items}=preparedBulk(generalActor);
+ Object.assign(records.find(r=>r.id==='salary').data,{bonus:0.51,net:4000.51,cash_amount:1500.51});
+ const h=harness(generalActor,records);const item=items[0];
+ assert.equal((await h.request('projects_stage_selected',{month,items:[item]})).status,200);
+ assert.equal((await h.request('projects_basket_send_finance',{month,items:[{...item,revision:item.revision+1}]})).status,200);
+ const sent=h.db.records();const data={batch_id:item.batch_id,batch_revision:item.batch_revision,row_id:item.row_id,revision:item.revision+2,confirmed_net_cents:400100,confirm_approval:true};
+ const bad=clone(sent);bad.find(r=>r.id==='salary').data.payout_rounding.adjustment=1;
+ await expectDenied(harness(generalActor,bad),'approve_employee_finance',data);
+ await expectDenied(harness(generalActor,sent),'approve_employee_finance',{...data,confirmed_net_cents:400051});
+ const approval=await h.request('approve_employee_finance',data);
+ assert.equal(approval.status,200,JSON.stringify(approval));
+ assert.ok(h.db.record('salary').data.individual_finance_approved_at);
+ assert.equal(h.db.record('salary').data.net,4001);
+ assert.equal(h.db.record('salary').data.paid_at,undefined);
 });

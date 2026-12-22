@@ -1308,7 +1308,7 @@ if(body.action==='configure_advance_schedule'){
      const allocations=calculatePayrollAdvances(context,data.payroll_deduction_employee_id||data.employee_id,d.month,before,d.unscheduled_advance_deduction);
      const discount=allocations.reduce((n:number,a:any)=>n+advanceCents(a.amount),0);
      if(discount===advanceCents(d.advance_deduction)&&JSON.stringify(allocations)===JSON.stringify(d.advance_allocations||[]))continue;
-     const beforeScheduled=(before-discount)/100;let bank=bankAfterAdvance(Number(configuredBank??d.bank_amount??0),beforeScheduled,discount/100);
+     const beforeScheduled=(before-discount)/100;let bank=bankAfterAdvance(Number(configuredBank??d.bank_amount??0),beforeScheduled,Number(d.absence_deduction||0)+discount/100);
      const scheduled=calculateScheduled(data.payroll_deduction_employee_id||data.employee_id,d.month,beforeScheduled,bank);
      const net=(before-discount-advanceCents(scheduled.scheduled_deduction))/100;
      bank=bankAfterAdvance(bank,net,scheduled.scheduled_deduction);
@@ -1542,7 +1542,7 @@ if(body.action==='record_opening_advance_repayment'){
   const previousDiscount=advanceCents(current.advance_deduction);
   if(discount===previousDiscount&&JSON.stringify(allocations)===JSON.stringify(current.advance_allocations||[]))continue;
   const beforeScheduled=(beforeLoan-discount)/100;
-  let bank=bankAfterAdvance(Number(employeeData.bank_amount??current.bank_amount??0),beforeScheduled,discount/100);
+  let bank=bankAfterAdvance(Number(employeeData.bank_amount??current.bank_amount??0),beforeScheduled,Number(current.absence_deduction||0)+discount/100);
   const scheduled=calculateScheduled(data.payroll_deduction_employee_id||data.employee_id,month,beforeScheduled,bank);
   const net=(beforeLoan-discount-advanceCents(scheduled.scheduled_deduction))/100;
    bank=bankAfterAdvance(bank,net,scheduled.scheduled_deduction);
@@ -2662,7 +2662,7 @@ if(mod==='employees'&&old&&!changingWorkingCompany){
   }
   if(!salaryFieldsChanged){
    if(!identityChanged)continue;
-   const net=Number(d.net),bank=bankAfterAdvance(Number(data.bank_amount??d.bank_amount??0),net,Number(d.advance_deduction||0)+Number(d.scheduled_deduction||0));
+   const net=Number(d.net),bank=bankAfterAdvance(Number(data.bank_amount??d.bank_amount??0),net,Number(d.absence_deduction||0)+Number(d.advance_deduction||0)+Number(d.scheduled_deduction||0));
    if(!Number.isFinite(net)||!Number.isFinite(bank))throw Error('مبالغ المسير غير صالحة');
    if(centsOf(bank)===centsOf(d.bank_amount)&&Math.max(0,centsOf(net)-centsOf(bank))===centsOf(d.cash_amount)&&!identityChanged)continue;
   }
@@ -2676,7 +2676,7 @@ if(mod==='employees'&&old&&!changingWorkingCompany){
   const advances=salaryFieldsChanged?calculatePayrollAdvances({loans:salaryLoans,payments:salaryRepayments,sums:salaryLoanSums},old.id,d.month,Math.max(0,centsOf(beforeLoans)),d.unscheduled_advance_deduction):d.advance_allocations||[];
   const advanceDeduction=salaryFieldsChanged?advances.reduce((total:number,part:any)=>total+centsOf(part.amount),0)/100:Number(d.advance_deduction||0);
   const beforeScheduled=(centsOf(beforeLoans)-centsOf(advanceDeduction))/100;
-  bank=bankAfterAdvance(bank,beforeScheduled,advanceDeduction);
+  bank=bankAfterAdvance(bank,beforeScheduled,absence+advanceDeduction);
   const scheduled=salaryFieldsChanged?calculateScheduled!(old.id,d.month,beforeScheduled,bank):{scheduled_deduction:d.scheduled_deduction||0,scheduled_deduction_allocations:d.scheduled_deduction_allocations||[]};
   const net=salaryFieldsChanged?(centsOf(beforeScheduled)-centsOf(scheduled.scheduled_deduction))/100:Number(d.net);
   bank=bankAfterAdvance(bank,net,scheduled.scheduled_deduction);
