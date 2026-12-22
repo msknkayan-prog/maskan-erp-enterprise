@@ -45,7 +45,7 @@ export function markReturnedRequestReviewed(row,user,at){
 }
 // Legacy rejected leave is reopened explicitly by an authorized administrator, not automatically.
 export function canReopenRejectedLeave(user,row){
- return Boolean(user&&user.is_active!==false&&['admin','hr'].includes(user.role)&&row?.module==='leave'&&row.status==='rejected'&&!row.data?._deleted&&!row.data?._archived&&!row.data?.paid_at&&!row.data?.payment_reference&&!row.data?.actual_return&&!row.data?.return_record_id&&permittedRead(user,'leave')&&permission(user,'leave','approve'));
+ return Boolean(user&&user.is_active!==false&&['admin','hr'].includes(user.role)&&row?.module==='leave'&&row.status==='rejected'&&!row.data?._approved_cancellation&&!row.data?._deleted&&!row.data?._archived&&!row.data?.paid_at&&!row.data?.payment_reference&&!row.data?.actual_return&&!row.data?.return_record_id&&permittedRead(user,'leave')&&permission(user,'leave','approve'));
 }
 export function reopenRejectedLeave(row,actor,reason,at,manager){
  if(!canReopenRejectedLeave(actor,row)||!String(reason||'').trim()||!reviewAccount(manager?.email))throw Error('الطلب غير قابل للإرجاع للمراجعة');
@@ -96,13 +96,18 @@ export function requestStageTimestamp(row,stage){
 }
 
 // Administrative actions are independent of the department's ordered approval stage.
-// Rejection stops only an unfinished request; deletion remains subject to linked-record safeguards.
+// Final approved leave cancellation is reserved for the general manager; the server validates all financial and return links.
 export const pendingLeaveStatuses=['draft','returned','project_manager','projects_director','hr','finance'];
 export function leaveAdministrativeActions(user,row){
  const unavailable={approveAll:false,reject:false,remove:false};
  if(!user||user.is_active===false||!['admin','hr'].includes(user.role)||row?.module!=='leave'||row.data?._archived||row.data?._deleted||!permittedRead(user,'leave'))return unavailable;
  const linked=!!(row.data?.paid_at||row.data?.payment_reference||row.data?.actual_return||row.data?.return_record_id);
  const pending=pendingLeaveStatuses.includes(row.status);
+ const final=row.status==='approved';
+ const paid=Boolean(row.data?.paid_at||row.data?.payment_reference);
+ const finalAccess=user.role==='admin'&&!paid&&permittedWrite(user,'leave');
+ if(final)return {approveAll:false,reject:finalAccess&&permission(user,'leave','approve'),remove:finalAccess&&permission(user,'leave','delete')};
+ if(row.data?._approved_cancellation)return unavailable;
  const approve=permission(user,'leave','approve');
  return {
   approveAll:!linked&&user.role==='admin'&&approve&&pending&&row.status!=='returned'&&(!directManagerReturnReview(row)||returnedReviewReady(row)),

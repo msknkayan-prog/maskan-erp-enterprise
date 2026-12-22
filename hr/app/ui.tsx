@@ -937,10 +937,13 @@ async function scanIntegrity(){
 async function post(body){const r=await fetch('/api/erp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error);if(['set_employee_direct_manager','assign_manager_employees','onboard_project_manager','assign_project_manager','rename_project_manager','update_member','register_project_manager','merge_job_titles'].includes(body.action)||body.register_project_manager===true||(body.action==='save'&&['employees','projects'].includes(body.module))){try{localStorage.setItem('maskan:employee-manager-changed',String(Date.now())+Math.random())}catch{}}return d}
 async function deleteLeaveRequest(row){
  const ref=row.data?.document_no||row.code||row.id.slice(0,8);
- if(!window.confirm('حذف طلب الإجازة رقم '+ref+' من السجل؟ إذا كان معتمدًا فسيعاد احتساب رصيد الإجازة.'))return;
+ const approved=row.status==='approved';
+ const note=approved?await askComment('سبب حذف الإجازة المعتمدة (إلزامي)'):'';
+ if(approved&&!note?.trim())return;
+ if(!window.confirm(approved?'حذف الإجازة المعتمدة رقم '+ref+'؟ ستلغى آثارها على الرصيد، وتحفظ المباشرة المرتبطة في سجل التدقيق فقط إن وجدت، وتراجع الرواتب غير المصروفة. لن يتغير أي صرف سابق.':'حذف طلب الإجازة رقم '+ref+' من السجل؟'))return;
  setSaving(true);
  try{
-  await post({action:'delete_leave_request',module:'leave',id:row.id,revision:row.revision});
+  await post({action:'delete_leave_request',module:'leave',id:row.id,revision:row.revision,note:note?.trim(),confirm_cancel_linked:approved});
   setEdit(current=>current?.id===row.id?null:current);
   await refresh();
   notify('تم حذف طلب الإجازة');
@@ -953,14 +956,16 @@ async function returnRejectedLeaveToManager(row){
  try{await post({action:'return_rejected_leave_to_manager',module:'leave',id:row.id,revision:row.revision,note:note.trim()});setEdit(current=>current?.id===row.id?null:current);await refresh();notify('تم إرجاع الطلب للمدير المباشر للمراجعة وإعادة الإرسال');}catch(error){notify(error.message||'تعذر إرجاع الطلب')}finally{setSaving(false);}
 }
 async function rejectLeaveRequest(row){
- const note=await askComment('سبب رفض طلب الإجازة');
+ const approved=row.status==='approved';
+ const note=await askComment(approved?'سبب رفض الإجازة المعتمدة (إلزامي)':'سبب رفض طلب الإجازة');
  if(!note?.trim())return;
+ if(approved&&!window.confirm('رفض الإجازة المعتمدة نهائيًا؟ ستلغى آثارها على الرصيد، وتحفظ المباشرة المرتبطة في سجل التدقيق فقط إن وجدت، وتراجع الرواتب غير المصروفة. لن يتغير أي صرف سابق.'))return;
  setSaving(true);
  try{
-  await post({action:'reject_leave_request',module:'leave',id:row.id,revision:row.revision,note:note.trim()});
+  await post({action:'reject_leave_request',module:'leave',id:row.id,revision:row.revision,note:note.trim(),confirm_cancel_linked:approved});
   setEdit(current=>current?.id===row.id?null:current);
   await refresh();
-  notify('تمت إعادة طلب الإجازة للمراجعة وحفظ السبب');
+  notify(approved?'تم رفض الإجازة المعتمدة وحفظ سبب الرفض':'تمت إعادة طلب الإجازة للمراجعة وحفظ السبب');
  }catch(error){notify(error.message||'تعذر رفض طلب الإجازة')}finally{setSaving(false)}
 }
 async function deleteSuspensionRequest(row){
@@ -2615,8 +2620,8 @@ const leaveRequestActions=(r)=>{
   {reopen&&<button type="button" disabled={saving} onClick={()=>returnRejectedLeaveToManager(r)}>إرجاع للمدير المباشر للمراجعة</button>}
   {access.approveAll&&<button type="button" className="primary" disabled={saving} onClick={()=>gmApproveAllStages(r)}>اعتماد الإجازة بالكامل</button>}
   {stageApproval&&<button type="button" className="primary" disabled={saving} onClick={()=>{if(window.confirm(draft?'إرسال البيانات المحفوظة إلى مسار الاعتماد؟':'تأكيد اعتماد البيانات المحفوظة للطلب في المرحلة الحالية؟'))transition(r)}}>{description}</button>}
-  {access.reject&&<button type="button" className="danger-action" disabled={saving} onClick={()=>rejectLeaveRequest(r)}>رفض طلب الإجازة</button>}
-  {access.remove&&<button type="button" className="danger-action" disabled={saving} onClick={()=>deleteLeaveRequest(r)}>حذف الطلب</button>}
+  {access.reject&&<button type="button" className="danger-action" disabled={saving} onClick={()=>rejectLeaveRequest(r)}>{r.status==='approved'?'رفض الإجازة المعتمدة':'رفض طلب الإجازة'}</button>}
+  {access.remove&&<button type="button" className="danger-action" disabled={saving} onClick={()=>deleteLeaveRequest(r)}>{r.status==='approved'?'حذف الإجازة المعتمدة':'حذف الطلب'}</button>}
  </div>;
 };
 const terminationAction=r=>r.module==='terminations'&&requestCanApprove(r)?<button type="button" className="primary" disabled={saving} onClick={()=>{if(window.confirm('تأكيد اعتماد ملف إنهاء الخدمة نهائيًا اعتبارًا من التاريخ المسجل؟ سيؤثر القرار على احتساب الموظف النشط عند حلول تاريخ الإنهاء.'))transition(r)}}>اعتماد إنهاء الخدمة</button>:null;

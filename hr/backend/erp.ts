@@ -1636,6 +1636,74 @@ if(body.action==='return_rejected_leave_to_manager'){
  if(!result[0]?.meta?.changes)throw Error('لا يمكن الإرجاع لوجود مستحقات أو مباشرة مرتبطة أو لتغير الطلب');
  return json({ok:true,status:returned.status});
 }
+if(['reject_leave_request','delete_leave_request'].includes(body.action)&&old?.status==='approved'){
+ if(mod!=='leave'||u.role!=='admin'||u.is_active===false||!permittedWrite(u,mod))throw Error('403');
+ const remove=body.action==='delete_leave_request',reason=String(body.note||'').trim();
+ if(!reason||reason.length>2000)throw Error('أدخل سبب الإجراء (حتى 2000 حرف)');
+ return await db.transaction(async()=>{
+  const fresh=await db.prepare("SELECT * FROM records WHERE id=? AND module='leave' AND status='approved' AND revision=?").bind(old.id,old.revision).first();
+  if(!fresh)throw Error('تغير الطلب أو لم يعد معتمدًا؛ حدّث السجل');
+  const previous=JSON.parse(fresh.data||'{}'),access=leaveAdministrativeActions(u,{...fresh,data:previous});
+  if(!(remove?access.remove:access.reject))throw Error('الإجراء غير متاح؛ راجع صلاحياتك أو حالة الصرف');
+  const children=(await db.prepare("SELECT * FROM records WHERE module IN ('leave_dues','returns') AND data::jsonb->>'leave_id'=?").bind(fresh.id).all()).results.map(parse).filter(r=>!r.data._deleted&&!r.data._archived);
+  const employeeRaw=await db.prepare("SELECT * FROM records WHERE module='employees' AND id=?").bind(previous.employee_id).first();
+  if(!employeeRaw)throw Error('سجل الموظف غير موجود');
+  const employee=JSON.parse(employeeRaw.data||'{}');
+  if(previous.paid_at||previous.payment_reference||children.some(r=>r.module==='leave_dues'&&(r.status==='paid'||r.data.paid_at||r.data.payment_reference))||(Array.isArray(employee.leave_payment_ledger)?employee.leave_payment_ledger:[]).some(x=>x.leave_id===fresh.id))throw Error('تم صرف مستحقات مرتبطة بالإجازة؛ يلزم تسوية مالية مستقلة');
+  if(children.some(r=>r.module==='leave_dues'&&!['draft','rejected','cancelled','returned'].includes(r.status)))throw Error('توجد مستحقات معتمدة أو محالة للمالية؛ أعدها للمراجعة أولًا');
+  if((children.length||previous.actual_return||previous.return_record_id)&&body.confirm_cancel_linked!==true)throw Error('أكد إلغاء ارتباط المباشرة والمستحقات غير المصروفة مع حفظ سجل التدقيق');
+  const date=/^\d{4}-\d{2}-\d{2}$/;
+  if(!date.test(previous.start||'')||!date.test(previous.end||'')||previous.start>previous.end)throw Error('راجع تواريخ الإجازة قبل الإلغاء');
+  const linkedReturns=children.filter(r=>r.module==='returns');
+  if(previous.return_record_id&&!linkedReturns.some(r=>r.id===previous.return_record_id))throw Error('تعذر التحقق من محضر المباشرة المرتبط؛ راجع السجل');
+  const actual=[previous.actual_return,...linkedReturns.map(r=>r.data.actual_return)].filter(d=>date.test(d||'')).sort().at(-1);
+  const from=previous.start.slice(0,7),to=[previous.end,actual||saudiDate()].sort().at(-1).slice(0,7);
+  const payroll=(await db.prepare("SELECT p.*,b.status AS batch_status FROM records p JOIN records b ON b.id=p.data::jsonb->>'batch_id' AND b.module='payroll_batches' WHERE p.module='payroll' AND p.data::jsonb->>'employee_id'=? AND p.data::jsonb->>'month' BETWEEN ? AND ?").bind(previous.employee_id,from,to).all()).results.map(parse).filter(r=>!r.data.excluded&&!r.data._deleted&&!r.data._archived);
+  if(payroll.some(r=>r.status==='paid'||r.data.paid_at||individualFinanceReserved(r)||r.data.manager_projects_sent_at||r.data.projects_basket_approved_at||!['draft','manager_review'].includes(r.batch_status)))throw Error('توجد رواتب مرسلة أو معتمدة أو مصروفة للفترة المتأثرة؛ أعد غير المصروف للمراجعة أو وثّق التسوية المالية أولًا');
+  const status=remove?'cancelled':'rejected',cancellation={at:now,by:u.email,reason,previous_status:'approved',action:remove?'delete':'reject'};
+  const next={...previous,_approved_cancellation:cancellation,rejected_at:now,rejected_by:u.email,rejection_reason:reason,...(remove?{_deleted:true,_deleted_at:now,_deleted_by:u.email,_delete_reason:reason,_previous_status:'approved'}:{})};
+  const commands=[];
+  const change=(r,newStatus,data,event,detail)=>{
+   commands.push(db.prepare("UPDATE records SET status=?,data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module=? AND revision=? AND status=?").bind(newStatus,JSON.stringify(data),now,mutation,r.id,r.module,r.revision,r.status));
+   commands.push(db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,r.id,event,now,JSON.stringify(detail),r.id,mutation));
+  };
+  change(fresh,status,next,remove?'approved_leave_deleted':'approved_leave_rejected',{reason,previous_status:'approved',status,prior_approval:previous.approval_tracking||{},linked_ids:children.map(r=>r.id)});
+  for(const r of children)change(r,'cancelled',{...r.data,_deleted:true,_deleted_at:now,_deleted_by:u.email,_delete_reason:reason,_previous_status:r.status,_cancelled_with_leave:fresh.id},'leave_link_cancelled',{leave_id:fresh.id,reason,previous_status:r.status});
+  const attendance=(await db.prepare("SELECT * FROM records WHERE (module IN ('leave','returns','work_suspensions') AND json_extract(data,'$.employee_id')=?) OR (module='employees' AND id=?)").bind(previous.employee_id,previous.employee_id).all()).results.map(parse);
+  const childIDs=new Set(children.map(r=>r.id));
+  const corrected=attendance.map(r=>r.id===fresh.id?{...r,status,data:next}:childIDs.has(r.id)?{...r,status:'cancelled',data:{...r.data,_deleted:true}}:r);
+  // The profile's last-return summary must not point to a cancelled leave.
+  if(employee.last_return_leave_id===fresh.id){
+   const remaining=corrected.filter(r=>r.module==='returns'&&r.status==='completed'&&!r.data._deleted&&!r.data._archived&&date.test(r.data.actual_return||'')&&corrected.some(l=>l.module==='leave'&&l.id===r.data.leave_id&&isReturnEligibleLeave(l))).sort((a,b)=>String(b.data.actual_return).localeCompare(String(a.data.actual_return)));
+   const last=remaining[0],revised={...employee};
+   for(const key of ['last_return_leave_id','last_return_date','last_return_absence_days','last_return_payable_days','last_return_absence_amount','last_return_payroll_month','return_recorded_at'])delete revised[key];
+   if(last){
+    const day=last.data.actual_return,month=day.slice(0,7),l=corrected.find(r=>r.id===last.data.leave_id);
+    const paidPeriods=corrected.filter(r=>r.module==='leave'&&isReturnEligibleLeave(r)&&['sick','annual_personal_day','umrah'].includes(r.data.leave_type)).map(r=>r.data);
+    const a=returnPeriodAttendance(l.data,day,month,paidPeriods),salary=Number(employee.salary||Number(employee.basic||0)+Number(employee.housing||0)+Number(employee.transport||0));
+    if(a.valid)Object.assign(revised,{last_return_leave_id:l.id,last_return_date:day,last_return_absence_days:a.absence_days,last_return_payable_days:a.payable_days,last_return_absence_amount:salaryAbsenceDeduction(salary,a.absence_days,month),last_return_payroll_month:month,return_recorded_at:last.updated_at});
+   }
+   change(employeeRaw,employeeRaw.status,revised,'employee_return_summary_after_leave_cancellation',{leave_id:fresh.id,reason});
+  }
+  let recalculated=0;
+  for(const r of payroll){
+   const d=r.data,before=payrollAttendanceFromRecords(attendance,previous.employee_id,d.month),after=payrollAttendanceFromRecords(corrected,previous.employee_id,d.month);
+   const recorded=Number(d.return_absence_days??(d.return_to_work_at?d.absence_days:0)),absence=Number(d.absence_days||0),wage=Number(d.salary||0),oldDeduction=Number(d.absence_deduction||0),delta=after.absence_days-before.absence_days;
+   const complex=Number(d.advance_deduction||0)!==0||Number(d.scheduled_deduction||0)!==0||(d.advance_allocations||[]).length>0||(d.scheduled_deduction_allocations||[]).length>0;
+   let patch={},adjusted=false;
+   if(delta!==0&&recorded===before.absence_days&&absence>=recorded&&Number.isFinite(wage)&&wage>=0&&Math.round(oldDeduction*100)===Math.round(salaryAbsenceDeduction(wage,absence,d.month)*100)&&!complex){
+    const days=Math.min(payrollMonthDays(d.month),Math.max(0,absence+delta)),deduction=salaryAbsenceDeduction(wage,days,d.month),net=Math.round((Number(d.net)+oldDeduction-deduction)*100)/100,bank=Math.min(net,Math.max(0,Number(d.bank_amount||0)));
+    if(Number.isFinite(net)&&net>=0&&Number.isFinite(bank)){patch={absence_days:days,absence_deduction:deduction,net,bank_amount:bank,cash_amount:Math.round((net-bank)*100)/100,method:bank===0&&net>0?'cash':bank<net?'mixed':'bank',return_absence_days:after.absence_days,return_payable_days:payrollMonthDays(d.month)-days,return_parts:after.return_parts,return_unpaid_leave_days:after.return_parts.reduce((n,x)=>n+Number(x.unpaid_leave_days||0),0),return_late_days:after.return_parts.reduce((n,x)=>n+Number(x.late_days||0),0)};adjusted=true;recalculated++;}
+   }
+   const revised={...d,...patch,split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_at:null,reviewed_by:null,needs_review:true,review_reason:[d.review_reason,adjusted?'تصحيح خصم الإجازة الملغاة؛ يلزم إعادة المراجعة':'إلغاء طلب إجازة معتمد؛ يلزم مزامنة الغياب وإعادة المراجعة'].filter(Boolean).join('؛ '),leave_amendment_review_at:now};
+   if(childIDs.has(d.return_record_id)){revised.return_record_id=null;revised.return_to_work_at=after.return_to_work_at;}
+   change(r,r.status,revised,'payroll_review_after_leave_cancellation',{leave_id:fresh.id,reason,month:d.month,amounts_preserved:!adjusted,previous_net:d.net,current_net:revised.net});
+  }
+  const result=await db.batch(commands);
+  if(result.some(r=>r.meta?.changes!==1))throw Error('تغيرت السجلات المرتبطة؛ أعد فتح الطلب');
+  return json({ok:true,status,deleted:remove,linked_cancelled:children.length,payroll_review:payroll.length,payroll_recalculated:recalculated});
+ });
+}
 if(body.action==='reject_leave_request'){
  if(mod!=='leave'||!old)throw Error('403');
  const details=JSON.parse(old.data||'{}');
