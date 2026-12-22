@@ -432,7 +432,7 @@ export async function POST(req){
    const allAttendance=pureReturn?[]:(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions','employees')").all()).results.map(parse);
    const selectedIds=[...new Set(selected.flatMap(i=>[i.batch_id,i.row_id]))];
    // Returning a salary changes workflow only: fetch the selected rows/batches, not every month or attendance record.
-   const all=(pureReturn?await db.prepare("SELECT * FROM records WHERE module IN ('payroll','payroll_batches') AND id IN (SELECT jsonb_array_elements_text(?::jsonb))").bind(JSON.stringify(selectedIds)).all():await db.prepare("SELECT * FROM records WHERE module='payroll_batches' OR (module='payroll' AND data::jsonb->>'month'=?)").bind(body.month).all()).results.map(parse);
+   const all=(pureReturn?await db.prepare("SELECT * FROM records WHERE module IN ('payroll','payroll_batches') AND id IN (SELECT jsonb_array_elements_text(?::text::jsonb))").bind(JSON.stringify(selectedIds)).all():await db.prepare("SELECT * FROM records WHERE module='payroll_batches' OR (module='payroll' AND data::jsonb->>'month'=?)").bind(body.month).all()).results.map(parse);
    const byId=new Map(all.map(r=>[r.id,r])),mutations=[],patches=[],companies=new Set(),staff=new Set(),blocked=[];
    const managerKey=String(body.manager_key||'').trim().toLowerCase();
    if(grouped&&(!managerKey||managerKey!==body.manager_key))return err('حدد مديرًا واحدًا للعملية',400);
@@ -501,9 +501,10 @@ export async function POST(req){
    }
    if(combinedReview&&blocked.length)return response({error:'تعذر اعتماد '+blocked.length+' من المحدد؛ لم يعتمد أي راتب. راجع الأسباب ثم أعد المحاولة.',blocked},409);
    // One set-based update and audit insert in the existing locked transaction. Every revision and batch state is checked.
+   // Bind JSON.stringify payloads as text before casting to jsonb: postgres.js serializes a direct jsonb-typed string again, yielding a scalar.
    if(mutations.length){
     const result=await db.prepare(`WITH input AS (
-      SELECT * FROM jsonb_to_recordset(?::jsonb) AS x(row_id text,expected_revision integer,batch_id text,batch_revision integer,batch_status text,updated_data text,audit_id text,audit_action text,audit_details text)
+      SELECT * FROM jsonb_to_recordset(?::text::jsonb) AS x(row_id text,expected_revision integer,batch_id text,batch_revision integer,batch_status text,updated_data text,audit_id text,audit_action text,audit_details text)
      ), changed AS (
       UPDATE records p SET data=i.updated_data,revision=p.revision+1,updated_at=?,mutation=?
       FROM input i WHERE p.id=i.row_id AND p.module='payroll' AND p.revision=i.expected_revision

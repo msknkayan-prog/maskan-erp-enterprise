@@ -78,7 +78,7 @@ function database(records,{conflict='',auditFailure=false}={}){
    return stored.filter(r=>['projects','project_managers'].includes(r.module)||['payroll','payroll_batches'].includes(r.module)&&args.slice(0,2).includes(r.id)||r.module==='employees'&&r.id===salary?.data.employee_id).map(packed);
   }
   if(sql.startsWith("SELECT * FROM records WHERE (module IN ('leave','returns','work_suspensions') AND data::jsonb->>'employee_id'=?"))return stored.filter(r=>['leave','returns','work_suspensions'].includes(r.module)&&r.data.employee_id===args[0]||r.module==='employees'&&r.id===args[1]).map(packed);
-  if(sql.includes("id IN (SELECT jsonb_array_elements_text(?::jsonb))")){const ids=JSON.parse(args[0]);return stored.filter(r=>['payroll','payroll_batches'].includes(r.module)&&ids.includes(r.id)).map(packed);}
+  if(sql.includes("jsonb_array_elements_text(")){assert.match(sql,/jsonb_array_elements_text\(\?::text::jsonb\)/,'JSON.stringify input must be bound as text, not serialized again as jsonb');assert.equal(typeof args[0],'string');const ids=JSON.parse(args[0]);assert.ok(Array.isArray(ids));return stored.filter(r=>['payroll','payroll_batches'].includes(r.module)&&ids.includes(r.id)).map(packed);}
   if(sql==="SELECT * FROM records WHERE module='payroll_batches' OR (module='payroll' AND data::jsonb->>'month'=?)")return stored.filter(r=>r.module==='payroll_batches'||r.module==='payroll'&&r.data.month===args[0]).map(packed);
   let selected=stored;
   const list=sql.match(/module IN \(([^)]+)\)/);
@@ -111,8 +111,9 @@ function database(records,{conflict='',auditFailure=false}={}){
   },
   prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this;},async first(){if(sql.startsWith("SELECT nextval('hr.project_code_seq')"))return {serial:'987654'};if(sql.startsWith('WITH input AS (')){
     assert.match(sql,/p\.revision=i\.expected_revision/);assert.match(sql,/b\.revision=i\.batch_revision AND b\.status=i\.batch_status/);assert.match(sql,/FROM changed c JOIN input i/);
-    const [payload,updated_at,mutation,actor,at]=this.args;let updated=0,audited=0;
-    for(const i of JSON.parse(payload)){const row=stored.find(r=>r.id===i.row_id&&r.module==='payroll'),batch=stored.find(r=>r.id===i.batch_id&&r.module==='payroll_batches');
+    assert.match(sql,/jsonb_to_recordset\(\?::text::jsonb\)/,'postgres.js must bind a JSON.stringify payload as text to prevent a JSON scalar');
+    const [payload,updated_at,mutation,actor,at]=this.args;assert.equal(typeof payload,'string');const decoded=JSON.parse(payload);assert.ok(Array.isArray(decoded));let updated=0,audited=0;
+    for(const i of decoded){const row=stored.find(r=>r.id===i.row_id&&r.module==='payroll'),batch=stored.find(r=>r.id===i.batch_id&&r.module==='payroll_batches');
      if(!row||!batch||row.revision+(conflict==='row revision'?1:0)!==i.expected_revision||batch.revision+(conflict==='batch revision'?1:0)!==i.batch_revision||(conflict==='batch status'?'projects_review':batch.status)!==i.batch_status)continue;
      row.data=JSON.parse(i.updated_data);row.revision++;row.updated_at=updated_at;row.mutation=mutation;updated++;
      writes.push({sql,args:clone(this.args),transactionDepth:db.transactionDepth});
@@ -1307,4 +1308,11 @@ test('bank-only salary with approved scheduled installment is reviewed and stage
   if(omitted){assert.notEqual(result.status,200,JSON.stringify(result));assert.deepEqual(h.db.records(),before);}
   else{assert.equal(result.status,200,JSON.stringify(result));const saved=h.db.record(row.id);assert.equal(saved.data.bank_amount,3380);assert.equal(saved.data.net,3380);assert.equal(saved.data.scheduled_deduction,320);assert.ok(handoff.projectsBasketApproved(saved,h.db.record(item.batch_id)));}
  }
+});
+
+
+test('all JSON array expansion parameters in payroll keep the validated string-to-text-to-jsonb binding contract',()=>{
+ const expansions=[...source.matchAll(/jsonb_(?:to_recordset|array_elements_text)\((\?::[^)]+)\)/g)];
+ assert.ok(expansions.length>=4);
+ for(const match of expansions)assert.equal(match[1],'?::text::jsonb',match[0]);
 });

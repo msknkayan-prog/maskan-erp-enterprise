@@ -1,2 +1,2 @@
 // Public release label. Update once per coordinated HR release.
-export const releaseVersion='V205';
+export const releaseVersion='V206';
