@@ -34,8 +34,8 @@ const CompactStatementStyles=()=> <style>{`
 .finance-company-contents .table-wrap table td:first-child{min-width:145px}
 .finance-statement-list summary:focus-visible,.finance-company-statement summary:focus-visible{outline:3px solid #b39a58;outline-offset:-3px}
 `}</style>;
-export default function FinanceDisbursementWorkspace({rows,paidRows=[],identity,managerFor,employeeFor,approved,eligible,saving,progress,canPrint,onApprove,onApproveGroup,onPrint,onRecord,onReturn,onEdit,notice,onDismissNotice,onReceipt,onRegenerateNotice}){
- const [mode,setMode]=useState('review'),[company,setCompany]=useState('');
+export default function FinanceDisbursementWorkspace({rows,paidRows=[],company='',identity,managerFor,employeeFor,approved,eligible,saving,progress,canPrint,onApprove,onApproveGroup,onPrint,onRecord,onReturn,onEdit,notice,onDismissNotice,onReceipt,onRegenerateNotice}){
+ const [mode,setMode]=useState('review');
  const [edit,setEdit]=useState(null),[recipients,setRecipients]=useState({executive:'',projects:''});
  const [notified,setNotified]=useState([]),[opened,setOpened]=useState({executive:false,projects:false});
  const keyFor=row=>row.id+'@'+row.revision;
@@ -47,7 +47,7 @@ export default function FinanceDisbursementWorkspace({rows,paidRows=[],identity,
  const review=within(workflow.review.review),execution=within(workflow.execution.review);
  const reviewBank=within(workflow.review.bank),reviewCash=within(workflow.review.cash);
  const bank=within(workflow.execution.bank),cash=within(workflow.execution.cash);
- const companies=[...new Map([...workflow.review.review,...workflow.execution.review].map(g=>[g.company,g.name]).concat(paidRows.map(r=>[canonicalCompany(r.company)||r.company,companyDisplayName(r.company)]))).entries()];
+ const receivedCompanyCount=new Set([...review,...execution].map(g=>g.company)).size;
  const scopePaid=paidRows.filter(r=>!company||(canonicalCompany(r.company)||r.company)===company);
  const pendingRows=review.flatMap(g=>g.items.filter(i=>i.canApprove).map(i=>i.row));
  const reviewCount=review.reduce((n,g)=>n+g.items.length,0);
@@ -61,12 +61,13 @@ export default function FinanceDisbursementWorkspace({rows,paidRows=[],identity,
  const printButtons=(g,bankGroups,cashGroups,execution)=>canPrint&&[['bank',bankGroups],['cash',cashGroups]].map(([method,groups])=>{const group=groups.find(x=>x.company===g.company);return group&&(!execution||allNotified(group))&&<button type="button" key={method} disabled={saving||Boolean(edit)} onClick={()=>onPrint(group,method,execution)}>طباعة كشف {method==='bank'?'التحويل البنكي':'الكاش'} {execution?'المعتمد':'للمراجعة'}</button>});
  const companyChannelTotal=(group,groups)=>groups.find(g=>g.company===group.company)?.total||0;
  const scopedUnpaid=unpaidPayrollRows(rows.filter(r=>!company||(canonicalCompany(r.company)||r.company)===company));
- const current=mode==='unpaid'?null:mode==='review'?{groups:review,banks:reviewBank,cashes:reviewCash}:mode==='paid'?null:{groups:execution,banks:bank,cashes:cash};
+ const receivedBank=sum(reviewBank)+sum(bank),receivedCash=sum(reviewCash)+sum(cash),receivedTotal=sum(review)+sum(execution);
  return <div dir="rtl" className="finance-disbursement-workspace"><CompactStatementStyles/>
+ <div className="payroll-own-summary" aria-label="إجماليات الرواتب المحالة للمالية وغير المصروفة"><div><small>إجمالي التحويل البنكي</small><strong>{financeMoney(receivedBank)} ر.س</strong></div><div><small>إجمالي الكاش</small><strong>{financeMoney(receivedCash)} ر.س</strong></div><div><small>إجمالي المبالغ غير المصروفة</small><strong>{financeMoney(receivedTotal)} ر.س</strong></div><div><small>الشركات</small><strong>{receivedCompanyCount}</strong></div></div>
  <nav className="payroll-workspace-tabs" aria-label="مراحل المراجعة المالية" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,165px),1fr))',gap:8,margin:'12px 0'}}>
  { [['review','سلة المراجعة',reviewCount],['execution','المعتمد للصرف',approvedRows.length],['bank','التحويل البنكي',bank.reduce((n,g)=>n+g.items.length,0)],['cash','الصرف النقدي',cash.reduce((n,g)=>n+g.items.length,0)],['unpaid','لم يستلموا رواتبهم',scopedUnpaid.length],['paid','سجل الصرف والمستندات',scopePaid.length]].map(([key,label,count])=><button key={key} type="button" aria-pressed={mode===key} style={{background:'#234639',color:'#fff',border:mode===key?'2px solid #c7b578':'2px solid #234639',borderRadius:10,minHeight:52,fontWeight:700,boxShadow:mode===key?'0 3px 0 #c7b578':'none'}} disabled={saving||Boolean(edit)} onClick={()=>setMode(key)}><span>{label}</span><span className="payroll-tab-count">{count}</span></button>)}
- </nav><div style={{display:'flex',gap:8,flexWrap:'wrap',margin:'12px 0'}}><label>الشركة<select value={company} disabled={saving||Boolean(edit)} onChange={e=>setCompany(e.target.value)}><option value="">جميع الشركات</option>{companies.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label></div>
- {current&&<div className="payroll-own-summary"><div><small>إجمالي التحويل البنكي</small><strong>{financeMoney(sum(current.banks))} ر.س</strong></div><div><small>إجمالي الكاش</small><strong>{financeMoney(sum(current.cashes))} ر.س</strong></div><div><small>إجمالي المبالغ</small><strong>{financeMoney(sum(current.groups))} ر.س</strong></div><div><small>الشركات</small><strong>{current.groups.length}</strong></div></div>}
+ </nav>
+
  {notice&&<section role="status" style={{...cardStyle,background:'#edf5ef'}}><h3>إشعار اعتماد المبلغ للصرف · {notice.count} راتبًا</h3><p>أرسل إشعار الاعتماد للمدير التنفيذي ومدير عام المشاريع. بعد تأكيد الإرسال يدويًا تظهر إجراءات توثيق الصرف للرواتب الواردة في الرسالة.</p><textarea readOnly rows={7} value={notice.text} style={{width:'100%'}}/>
  <div style={{display:'flex',flexWrap:'wrap',gap:12,alignItems:'end'}}>{[['executive','المدير التنفيذي'],['projects','مدير عام المشاريع']].map(([key,label])=>{const phone=executiveWhatsAppPhone(recipients[key]);return <div key={key}><label>{label}<input type="tel" dir="ltr" value={recipients[key]} placeholder="9665xxxxxxxx" onChange={e=>{setRecipients(old=>({...old,[key]:e.target.value}));setOpened(old=>({...old,[key]:false}));}}/></label><button type="button" disabled={!phone} onClick={()=>{window.open('https://wa.me/'+phone+'?text='+encodeURIComponent(notice.text),'_blank','noopener,noreferrer');setOpened(old=>({...old,[key]:true}));}}>{opened[key]?'إعادة فتح واتساب — ':'إرسال واتساب — '}{label}</button></div>})}<button type="button" onClick={()=>navigator.clipboard.writeText(notice.text).catch(()=>{})}>نسخ الرسالة</button><button type="button" className="primary" disabled={!noticeValid||!opened.executive||!opened.projects||executiveWhatsAppPhone(recipients.executive)===executiveWhatsAppPhone(recipients.projects)} onClick={confirmNotice}>أؤكد إرسال الرسالة للمستلمين · إتاحة الصرف</button><button type="button" onClick={onDismissNotice}>لاحقًا</button></div></section>}
  {progress&&<p role="status">جارٍ اعتماد الصرف: {progress.done} من {progress.total} · {progress.failed} تعذر</p>}

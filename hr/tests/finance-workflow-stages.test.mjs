@@ -57,3 +57,13 @@ test('finance company statement lists and their detailed employee tables mount o
  assert.match(ui,/onApproveGroup\(pendingRows\)/);
  assert.match(ui,/notifiedKeys.has\(keyFor\(i.row\)\)\?<button/);
 });
+
+test('finance received totals are shown once before navigation and use the shared upper company filter',()=>{
+ const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
+ const workspace=ui.slice(ui.indexOf('export default function FinanceDisbursementWorkspace'),ui.indexOf('export function UnpaidPayrollRegister'));
+ assert.ok(workspace.indexOf('aria-label="إجماليات الرواتب المحالة للمالية وغير المصروفة"')<workspace.indexOf('aria-label="مراحل المراجعة المالية"'));
+ assert.doesNotMatch(workspace,/setCompany\(/);
+ assert.match(workspace,/receivedTotal=sum\(review\)\+sum\(execution\)/);
+ const parent=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.ok(parent.includes("company={payrollCompany==='__all__'?'':payrollCompany}"));
+});
