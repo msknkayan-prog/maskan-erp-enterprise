@@ -3851,10 +3851,11 @@ test('automatic calendar sync is isolated, covers stale days and net, and never 
  for(const guard of ["permission(u,'payroll','edit')","allowed(u,batch.company)",'batch.revision!==Number(body.batch_revision)','db.transaction','FOR UPDATE','calendarPatch(row,batch)','r.revision=c.rev','payroll_calendar_sync'])assert.ok(action.includes(guard),guard);
 });
 
-test('payroll totals round after summing halalas across dashboard and print, without rounding hours, percents or receipts',()=>{
+test('payroll totals round after summing halalas across dashboard and print, without rounding hours, percents or receipts',async()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const format=new Function(ui.split('\n').find(l=>l.startsWith('const payrollWholeMoney='))+';return payrollWholeMoney')();
- const sum=new Function(ui.split('\n').find(l=>l.trim().startsWith('const payrollSum='))+';return payrollSum')();
+ const {projectedPayrollPayout}=await import('../lib/payroll-payout-rounding.mjs');
+ const sum=new Function('projectedPayrollPayout','summaryBatchMap',ui.split('\n').find(l=>l.trim().startsWith('const payrollSum='))+';return payrollSum')(projectedPayrollPayout,new Map());
  const rows=[{data:{net:100.49}},{data:{net:100.49}}];
  assert.equal(sum(rows,'net'),200.98);
  assert.equal(format(sum(rows,'net')),format(201));
