@@ -57,7 +57,7 @@ test('unified basket exposes one per-row send action alongside the collective se
  const html=renderToStaticMarkup(React.createElement(UnifiedPayrollBasket,{items:rows,stateOf:()=> 'approved',identity:r=>({name:r.id,number:r.id}),managerName:()=> 'مدير',saving:false,canApprove:true,canNotifyExecutive:true,onSend:noop,onReturn:noop}));
  const actions=buttons(html).filter(b=>b.includes('إرسال المحدد للمالية'));
  assert.equal(actions.length,1);
- assert.match(actions[0],/إشعار المدير التنفيذي/);
+ assert.doesNotMatch(actions[0],/إشعار المدير التنفيذي/);assert.match(html,/إرسال جميع الجاهزة للمالية \(2\)/);assert.doesNotMatch(html,/واتساب/);
  assert.match(actions[0],/disabled/);
  assert.match(html,/تحديد الكل \(2\)/);
  const individual=buttons(html).filter(b=>b.includes('>إرسال منفردًا للمالية</button>'));

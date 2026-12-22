@@ -64,3 +64,15 @@ export function eligibleForPayroll(employee,paidEmployeeIds,records=[],month='')
  return activeStatus(status)||Boolean(period.hasKnown&&previous&&activeStatus(previous.employment_status||previous.employee_status||previous.status))
   ||(employeeOnLeave(employee)&&paidEmployeeIds.has(employee.id));
 }
+
+// Finance dispatch is stricter than monthly accrual: an open stop or inactive
+// employment must remain with Projects, even when earned wages are still due.
+// Approved fully paid leave remains eligible under the existing leave policy.
+export function financeHandoffActive(row,employee,paidEmployeeIds,records=[],month=''){
+ const d=row?.data||{};
+ if(!row?.id||d.excluded||d._deleted||d._archived||d.paid_at||row.status==='paid'||row.payroll_return_hold||row.payroll_suspension_due||row.payroll_employee_eligible===false||d.salary_hold_active===true)return false;
+ if(!employee?.data)return row.payroll_employee_eligible===true;
+ if(employee.data._deleted||employee.data._archived||manualSalaryHold(employee)||activeSuspension(records,employee.id)||employee.data.suspension_status_id)return false;
+ const status=String(employee.data.employment_status||employee.data.employee_status||employee.status||'').trim();
+ return (activeStatus(status)||(employeeOnLeave(employee)&&paidEmployeeIds.has(employee.id)))&&eligibleForPayroll(employee,paidEmployeeIds,records,month);
+}

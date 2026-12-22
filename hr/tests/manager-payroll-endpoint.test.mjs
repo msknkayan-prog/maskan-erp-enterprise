@@ -1432,3 +1432,19 @@ test('finance validates new rounded payout against accurate deductions and refus
  assert.equal(h.db.record('salary').data.net,4001);
  assert.equal(h.db.record('salary').data.paid_at,undefined);
 });
+
+test('finance dispatch blocks a newly inactive, stopped or excluded employee even after staging; never marks payment',async()=>{
+ const {records,items}=preparedBulk(generalActor),h=harness(generalActor,records);
+ assert.equal((await h.request('projects_stage_selected',{month,items})).status,200);
+ const staged=items.map(i=>({...i,revision:i.revision+1})),snapshot=h.db.records();
+ for(const kind of ['inactive','salary_hold','excluded','open_suspension']){
+  const copy=clone(snapshot),row=copy.find(r=>r.id===staged[0].row_id),master=copy.find(r=>r.id===row.data.employee_id);
+  if(kind==='inactive')Object.assign(master.data,{employment_status:'inactive',employee_status:'inactive'});
+  if(kind==='salary_hold')master.data.salary_hold_active=true;
+  if(kind==='excluded')row.data.excluded=true;
+  if(kind==='open_suspension')copy.push({id:'finance-stop',module:'work_suspensions',company:row.company,status:'approved',revision:1,data:{employee_id:master.id,start_date:'2026-12-01',salary_treatment:'paid'}});
+  const blocked=harness(generalActor,copy);const result=await blocked.request('projects_basket_send_finance',{month,items:staged});
+  assert.ok([400,409].includes(result.status),kind+' '+JSON.stringify(result));assert.equal(blocked.db.record(row.id).data.individual_finance_sent_at,undefined);assert.equal(blocked.db.record(staged[1].row_id).data.individual_finance_sent_at,undefined);
+ }
+ const dispatched=await h.request('projects_basket_send_finance',{month,items:staged});assert.equal(dispatched.status,200);assert.equal(dispatched.body.submitted,2);assert.equal(h.db.record(staged[0].row_id).data.paid_at,undefined);
+});

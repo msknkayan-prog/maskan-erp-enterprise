@@ -44,7 +44,7 @@ export function ManagerBulkSelectionPanel({ready,pending,saving,identity,onSubmi
 
 // One visible, revision-bound work queue: no salary appears twice between
 // direct review, manager review and approved handoffs.
-export function UnifiedPayrollBasket({items,stateOf,identity,managerName,saving,canApprove,onSend,onReturn,canNotifyExecutive=false}){
+export function UnifiedPayrollBasket({items,stateOf,identity,managerName,saving,canApprove,onSend,onReturn}){
  const [selection,setSelection]=useState([]);
  const [query,setQuery]=useState('');
  const [manager,setManager]=useState('');
@@ -77,8 +77,8 @@ export function UnifiedPayrollBasket({items,stateOf,identity,managerName,saving,
   {canApprove&&<div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',padding:10,border:'1px solid #dfd4b7',background:'#faf8f0',borderRadius:9,marginBottom:10}}>
    <button type="button" disabled={saving||!ready.length||allSelected} onClick={()=>setSelection(selectAllReviewedPayroll(ready))}>تحديد الكل ({ready.length})</button>
    <button type="button" disabled={saving||!selected.length} onClick={()=>setSelection([])}>إلغاء التحديد</button>
-   <button className="primary" type="button" disabled={saving||!selected.length} onClick={()=>onSend(selected.map(payrollSelectionKey))} style={{flex:'1 1 100%',minHeight:44}}>{saving?'جارٍ الإرسال والتحقق…':(canNotifyExecutive?'إرسال المحدد للمالية وإشعار المدير التنفيذي':'إرسال المحدد للمالية')+' ('+selected.length+')'}</button>
-   {canNotifyExecutive&&<small style={{flex:'1 1 100%',color:'#617367'}}>بعد نجاح الإحالة للمالية يظهر ملخص الشركات لإرساله للمدير التنفيذي عبر واتساب.</small>}
+   <button className="primary" type="button" disabled={saving||!selected.length} onClick={()=>onSend(selected.map(payrollSelectionKey))} style={{flex:'1 1 100%',minHeight:44}}>{saving?'جارٍ الإرسال والتحقق…':'إرسال المحدد للمالية'+' ('+selected.length+')'}</button>
+   <button type="button" className="primary" disabled={saving||!ready.length} onClick={()=>onSend(ready.map(payrollSelectionKey))}>إرسال جميع الجاهزة للمالية ({ready.length})</button>
    <small role="status" style={{marginInlineStart:'auto',fontWeight:700}}>المحدد: {selected.length} · {fmt(total(selected))} ر.س</small>
   </div>}
   <div className="table-wrap" style={{maxHeight:560,overflow:'auto',border:'1px solid #d6ddd7',borderRadius:10}}>

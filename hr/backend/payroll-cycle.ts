@@ -1,5 +1,5 @@
 import {employeeOnLeave,payrollReturnHold,payrollReturnHoldIndex,payrollReturnHoldForMonth,payrollHoldReason,manualSalaryHold} from '../lib/return-to-work.mjs';
-import {approvedPaidLeaves,eligibleForPayroll,effectiveSuspensionEmployee,suspensionPayrollInfo} from '../lib/paid-leave.mjs';
+import {approvedPaidLeaves,eligibleForPayroll,effectiveSuspensionEmployee,suspensionPayrollInfo,financeHandoffActive} from '../lib/paid-leave.mjs';
 // @ts-nocheck
 // Monthly payroll is a company/month batch, immutable after approval except by explicit return.
 // No bank transfer or actual cash payment is performed by this service.
@@ -461,6 +461,9 @@ export async function POST(req){
    const directory=(grouped||stage||(!reject&&!unstage))?(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse):[];
    const masterById=new Map(directory.filter(r=>r.module==='employees').map(r=>[r.id,r]));
    const shared=reject||unstage?null:{paidIds:new Set(approvedPaidLeaves(allAttendance,body.month).map(r=>r.data.employee_id)),calculateScheduled:await scheduledDeductionContext(db),loans:await paidLoanContext(),returnHolds:payrollReturnHoldIndex(allAttendance),masterRows:masterById,projectMap:new Map(directory.filter(r=>r.module==='projects').map(r=>[r.id,r]))};
+   // Index once: attendance, leave and suspension validation only need the selected employee's records.
+   const attendanceByEmployee=new Map();
+   for(const record of allAttendance){const id=record.module==='employees'?record.id:record.data?.employee_id;if(!id)continue;if(!attendanceByEmployee.has(id))attendanceByEmployee.set(id,[]);attendanceByEmployee.get(id).push(record);}
    let senderGroup=null;
    const employeeCounts=new Map();for(const r of all)if(r.module==='payroll'&&r.data.month===body.month&&!r.data.excluded&&!r.data._deleted&&!r.data._archived)employeeCounts.set(r.data.employee_id,(employeeCounts.get(r.data.employee_id)||0)+1);
    for(const item of selected){
@@ -491,7 +494,8 @@ export async function POST(req){
      return err('لا يمكن إحالة راتب الموظف نفسه مرتين؛ راجع القيد المكرر',409);
     }
     staff.add(raw.data.employee_id);
-    let row=reject||unstage?raw:sentSuspensionView(raw,allAttendance);
+    const employeeAttendance=attendanceByEmployee.get(raw.data.employee_id)||[];
+    let row=reject||unstage?raw:sentSuspensionView(raw,employeeAttendance);
     if(combinedReview){
      const master=masterById.get(raw.data.employee_id);
      try{
@@ -506,7 +510,7 @@ export async function POST(req){
     }
     const d=row.data;
     let attendancePatch={};
-    try{attendancePatch=reject||unstage?{}:await validateFinanceHandoff(row,freshBatch,allAttendance,shared);}catch(error){if(!groupApprove&&!combinedReview)throw error;blocked.push({id:raw.id,name:raw.data.employee_name||raw.data.employee_number||'',reasons:[String(error.message||'تحتاج مراجعة')]});continue;}
+    try{attendancePatch=reject||unstage?{}:await validateFinanceHandoff(row,freshBatch,employeeAttendance,shared);if(basketSend&&!financeHandoffActive(row,masterById.get(d.employee_id),shared.paidIds,employeeAttendance,body.month))throw Error('موظف غير نشط أو موقوف؛ لا يمكن إرسال راتبه للمالية');}catch(error){if(!groupApprove&&!combinedReview)throw error;blocked.push({id:raw.id,name:raw.data.employee_name||raw.data.employee_number||'',reasons:[String(error.message||'تحتاج مراجعة')]});continue;}
     // Approval records the exact reviewed snapshot; rejection never changes salary or employee allocation.
     const clearStamp={projects_basket_approved_at:null,projects_basket_approved_by:null,projects_basket_revision:null};
     const updated=stage?{...d,...attendancePatch,...newPayoutRounding(d),...(combinedReview?{reviewed_by:u.email,reviewed_at:now,review_method:'visual_preview',projects_preview_reviewed_at:now,projects_preview_reviewed_by:u.email,projects_preview_reviewed_revision:raw.revision+1,projects_preview_batch_revision:freshBatch.revision,projects_preview_employee_revision:masterById.get(raw.data.employee_id).revision}:{}),projects_basket_approved_at:now,projects_basket_approved_by:u.email,projects_basket_revision:row.revision+1}:
