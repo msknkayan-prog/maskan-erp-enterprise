@@ -46,3 +46,14 @@ test('unpaid register excludes paid, excluded, held, inactive and zero-value lin
  const zero=mk('zero','مسكن الكيان',0,0),held={...e,payroll_return_hold:{kind:'salary_stop'}},inactive={...g,payroll_employee_eligible:false};
  assert.deepEqual(unpaidPayrollRows([a,b,a,d,f,held,inactive,zero]).map(r=>r.id),['review-mixed','approved-mixed']);
 });
+
+import {readFileSync} from 'node:fs';
+test('finance company statement lists and their detailed employee tables mount only after opening',()=>{
+ const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
+ assert.equal((ui.match(/<StatementsDisclosure /g)||[]).length,4);
+ assert.equal((ui.match(/<CompanyDisclosure /g)||[]).length,4);
+ assert.equal((ui.match(/\{expanded&&<div/g)||[]).length,2);
+ assert.equal((ui.match(/onToggle=\{e=>setExpanded\(e.currentTarget.open\)\}/g)||[]).length,2);
+ assert.match(ui,/onApproveGroup\(pendingRows\)/);
+ assert.match(ui,/notifiedKeys.has\(keyFor\(i.row\)\)\?<button/);
+});
