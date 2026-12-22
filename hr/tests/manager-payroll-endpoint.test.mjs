@@ -78,6 +78,8 @@ function database(records,{conflict='',auditFailure=false}={}){
    return stored.filter(r=>['projects','project_managers'].includes(r.module)||['payroll','payroll_batches'].includes(r.module)&&args.slice(0,2).includes(r.id)||r.module==='employees'&&r.id===salary?.data.employee_id).map(packed);
   }
   if(sql.startsWith("SELECT * FROM records WHERE (module IN ('leave','returns','work_suspensions') AND data::jsonb->>'employee_id'=?"))return stored.filter(r=>['leave','returns','work_suspensions'].includes(r.module)&&r.data.employee_id===args[0]||r.module==='employees'&&r.id===args[1]).map(packed);
+  if(sql.includes("id IN (SELECT jsonb_array_elements_text(?::jsonb))")){const ids=JSON.parse(args[0]);return stored.filter(r=>['payroll','payroll_batches'].includes(r.module)&&ids.includes(r.id)).map(packed);}
+  if(sql==="SELECT * FROM records WHERE module='payroll_batches' OR (module='payroll' AND data::jsonb->>'month'=?)")return stored.filter(r=>r.module==='payroll_batches'||r.module==='payroll'&&r.data.month===args[0]).map(packed);
   let selected=stored;
   const list=sql.match(/module IN \(([^)]+)\)/);
   const single=sql.match(/module='([^']+)'/);
@@ -107,7 +109,16 @@ function database(records,{conflict='',auditFailure=false}={}){
    db.transactions++;db.transactionDepth++;
    try{return await fn();}catch(error){stored=before;audit.length=auditCount;writes.length=writeCount;db.rollbacks++;throw error;}finally{db.transactionDepth--;}
   },
-  prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this;},async first(){if(sql.startsWith("SELECT nextval('hr.project_code_seq')"))return {serial:'987654'};return select(sql,this.args)[0]||null;},async all(){return {results:select(sql,this.args)};}};},
+  prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this;},async first(){if(sql.startsWith("SELECT nextval('hr.project_code_seq')"))return {serial:'987654'};if(sql.startsWith('WITH input AS (')){
+    assert.match(sql,/p\.revision=i\.expected_revision/);assert.match(sql,/b\.revision=i\.batch_revision AND b\.status=i\.batch_status/);assert.match(sql,/FROM changed c JOIN input i/);
+    const [payload,updated_at,mutation,actor,at]=this.args;let updated=0,audited=0;
+    for(const i of JSON.parse(payload)){const row=stored.find(r=>r.id===i.row_id&&r.module==='payroll'),batch=stored.find(r=>r.id===i.batch_id&&r.module==='payroll_batches');
+     if(!row||!batch||row.revision+(conflict==='row revision'?1:0)!==i.expected_revision||batch.revision+(conflict==='batch revision'?1:0)!==i.batch_revision||(conflict==='batch status'?'projects_review':batch.status)!==i.batch_status)continue;
+     row.data=JSON.parse(i.updated_data);row.revision++;row.updated_at=updated_at;row.mutation=mutation;updated++;
+     writes.push({sql,args:clone(this.args),transactionDepth:db.transactionDepth});
+     if(!auditFailure){audit.push({id:i.audit_id,actor,record_id:i.row_id,action:i.audit_action,at,details:JSON.parse(i.audit_details)});audited++;}
+    }return {updated,audited};
+   }return select(sql,this.args)[0]||null;},async all(){return {results:select(sql,this.args)};}};},
   async batch(statements){
    const results=[];
    for(const statement of statements){
@@ -692,7 +703,7 @@ test('unstage and stale approval preserve the separation, and audit failure roll
  const failedStage=harness(generalActor,records,{auditFailure:true});await expectDenied(failedStage,'projects_stage_approve',{month,items});assert.ok(failedStage.db.rollbacks);
  const edited=h.db.record('salary');edited.revision++;h.db.replace(edited);assert.equal(handoff.projectsBasketApproved(edited,h.db.record('batch')),false);
  await expectDenied(h,'projects_basket_send_finance',{month,items:[{...stagedItems[0],revision:edited.revision}]},409);
- const reopen=await h.request('projects_unstage',{month,items:[stagedItems[1]],note:'إعادة تدقيق'});assert.equal(reopen.status,200,JSON.stringify(reopen));assert.equal(h.db.record('second-salary').data.manager_projects_sent_at,'2026-12-20T00:00:00Z');assert.equal(h.db.record('second-salary').data.projects_basket_approved_at,null);
+ const reopen=await h.request('projects_unstage',{month,items:[stagedItems[1]],note:'إعادة تدقيق'});assert.equal(reopen.status,200,JSON.stringify(reopen));assert.equal(reopen.body.row_patches.length,1);assert.equal(reopen.body.row_patches[0].id,'second-salary');assert.equal(reopen.body.row_patches[0].changes.projects_basket_approved_at,null);assert.equal(h.db.record('second-salary').data.manager_projects_sent_at,'2026-12-20T00:00:00Z');assert.equal(h.db.record('second-salary').data.projects_basket_approved_at,null);
 });
 test('approved basket sends different managers together, while one-manager review remains separate',async()=>{
  const {records,items}=preparedBulk(generalActor,true);records.find(r=>r.id==='second-salary').data.manager_projects_sent_by='other@example.invalid';

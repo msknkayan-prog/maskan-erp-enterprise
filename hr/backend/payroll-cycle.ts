@@ -428,9 +428,12 @@ export async function POST(req){
    if(combinedReview&&(body.confirm_review!==true||!permission(u,'salary_data','view')||!permission(u,'payroll','view')||!permission(u,'payroll_batches','view')||assignedEmployeeScopeRequired(u)))return err('يلزم تأكيد مراجعة البيانات وصلاحية الاعتماد العامة',403);
    if(!validMonth(body.month)||!Array.isArray(selected)||!selected.length||selected.length>1000||selected.some(x=>!x||typeof x.batch_id!=='string'||!x.batch_id||typeof x.row_id!=='string'||!x.row_id||!Number.isSafeInteger(x.revision)||x.revision<1||!Number.isSafeInteger(x.batch_revision)||x.batch_revision<1)||new Set(selected.map(x=>x.row_id)).size!==selected.length)return err('حدد رواتب مراجعة مستقلة من الشهر الحالي',400);
    if(action==='projects_bulk_send_finance')return err('الإرسال للمالية من السلة الموحدة فقط',409);
-   const allAttendance=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions','employees')").all()).results.map(parse);
-   const all=(await db.prepare("SELECT * FROM records WHERE module IN ('payroll','payroll_batches')").all()).results.map(parse);
-   const byId=new Map(all.map(r=>[r.id,r])),stmts=[],companies=new Set(),staff=new Set(),blocked=[];
+   const pureReturn=reject||unstage;
+   const allAttendance=pureReturn?[]:(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions','employees')").all()).results.map(parse);
+   const selectedIds=[...new Set(selected.flatMap(i=>[i.batch_id,i.row_id]))];
+   // Returning a salary changes workflow only: fetch the selected rows/batches, not every month or attendance record.
+   const all=(pureReturn?await db.prepare("SELECT * FROM records WHERE module IN ('payroll','payroll_batches') AND id IN (SELECT jsonb_array_elements_text(?::jsonb))").bind(JSON.stringify(selectedIds)).all():await db.prepare("SELECT * FROM records WHERE module='payroll_batches' OR (module='payroll' AND data::jsonb->>'month'=?)").bind(body.month).all()).results.map(parse);
+   const byId=new Map(all.map(r=>[r.id,r])),mutations=[],patches=[],companies=new Set(),staff=new Set(),blocked=[];
    const managerKey=String(body.manager_key||'').trim().toLowerCase();
    if(grouped&&(!managerKey||managerKey!==body.manager_key))return err('حدد مديرًا واحدًا للعملية',400);
    const directory=(grouped||stage||(!reject&&!unstage))?(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse):[];
@@ -490,13 +493,30 @@ export async function POST(req){
      unstage?{...d,...clearStamp,projects_basket_returned_at:now,projects_basket_returned_by:u.email,projects_basket_return_note:note,split_confirmed:false,reviewed_by:null,reviewed_at:null}:
      {...d,...attendancePatch,...clearStamp,individual_finance_approved_at:null,individual_finance_approved_by:null,individual_finance_approved_revision:null,individual_finance_sent_at:now,individual_finance_sent_by:u.email,individual_finance_revision:row.revision+1,individual_finance_return_note:null};
     const auditAction=combinedReview?'payroll_projects_visual_review_stage':groupApprove?'payroll_manager_group_approve':groupReject&&!d.manager_projects_sent_at?'payroll_manager_group_return_review':stage?'payroll_projects_stage_approve':reject?'payroll_projects_return_manager':unstage?'payroll_projects_unstage':'payroll_employee_finance_send';
-    stmts.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll' AND revision=? AND EXISTS(SELECT 1 FROM records WHERE id=? AND module='payroll_batches' AND revision=? AND status=?)").bind(JSON.stringify(updated),now,mutation,row.id,row.revision,freshBatch.id,freshBatch.revision,freshBatch.status),db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,row.id,auditAction,now,JSON.stringify({batch_id:freshBatch.id,month:freshBatch.data.month,net:d.net,manager:d.manager_projects_sent_by||null,note:note||null,bulk_submission:mutation,bulk_count:selected.length,attendance_refreshed:Object.keys(attendancePatch).length>0}),row.id,mutation));
+    mutations.push({row_id:row.id,expected_revision:row.revision,batch_id:freshBatch.id,batch_revision:freshBatch.revision,batch_status:freshBatch.status,updated_data:JSON.stringify(updated),audit_id:crypto.randomUUID(),audit_action:auditAction,audit_details:JSON.stringify({batch_id:freshBatch.id,month:freshBatch.data.month,net:d.net,manager:d.manager_projects_sent_by||null,note:note||null,bulk_submission:mutation,bulk_count:selected.length,attendance_refreshed:Object.keys(attendancePatch).length>0})});
+    // Send only server-confirmed changed workflow fields, never the underlying employee snapshot.
+    const changes=Object.fromEntries(Object.entries(updated).filter(([key,value])=>key!=='employee_snapshot'&&JSON.stringify(value)!==JSON.stringify(raw.data[key])));
+    patches.push({id:row.id,batch_id:freshBatch.id,batch_revision:freshBatch.revision,previous_revision:raw.revision,revision:raw.revision+1,updated_at:now,mutation,changes});
     companies.add(freshBatch.company);
    }
    if(combinedReview&&blocked.length)return response({error:'تعذر اعتماد '+blocked.length+' من المحدد؛ لم يعتمد أي راتب. راجع الأسباب ثم أعد المحاولة.',blocked},409);
-   const result=stmts.length?await db.batch(stmts):[];
-   if(result.length!==stmts.length||result.some(x=>Number(x?.meta?.changes)!==1))throw Error('تغير المسير؛ لم يتم اعتماد المجموعة');
-   return response({ok:true,submitted:groupApprove?selected.length-blocked.length:selected.length,companies:companies.size,status:stage?'basket_approved':reject?'returned_to_manager':unstage?'returned_to_projects':'finance_sent',...(groupApprove?{blocked}:{})});
+   // One set-based update and audit insert in the existing locked transaction. Every revision and batch state is checked.
+   if(mutations.length){
+    const result=await db.prepare(`WITH input AS (
+      SELECT * FROM jsonb_to_recordset(?::jsonb) AS x(row_id text,expected_revision integer,batch_id text,batch_revision integer,batch_status text,updated_data text,audit_id text,audit_action text,audit_details text)
+     ), changed AS (
+      UPDATE records p SET data=i.updated_data,revision=p.revision+1,updated_at=?,mutation=?
+      FROM input i WHERE p.id=i.row_id AND p.module='payroll' AND p.revision=i.expected_revision
+       AND EXISTS(SELECT 1 FROM records b WHERE b.id=i.batch_id AND b.module='payroll_batches' AND b.revision=i.batch_revision AND b.status=i.batch_status)
+      RETURNING p.id
+     ), logged AS (
+      INSERT INTO audit(id,actor,record_id,action,at,details)
+      SELECT i.audit_id,?,c.id,i.audit_action,?,i.audit_details FROM changed c JOIN input i ON i.row_id=c.id
+      RETURNING record_id
+     ) SELECT (SELECT count(*)::int FROM changed) AS updated,(SELECT count(*)::int FROM logged) AS audited`).bind(JSON.stringify(mutations),now,mutation,u.email,now).first();
+    if(Number(result?.updated)!==mutations.length||Number(result?.audited)!==mutations.length)throw Error('تغير المسير؛ لم يتم اعتماد المجموعة');
+   }
+   return response({ok:true,submitted:groupApprove?selected.length-blocked.length:selected.length,companies:companies.size,status:stage?'basket_approved':reject?'returned_to_manager':unstage?'returned_to_projects':'finance_sent',row_patches:patches,...(groupApprove?{blocked}:{})});
   });
   if(action==='sync_calendar'){
    if(!prepAllowed||!permission(u,'payroll','edit')||!permission(u,'payroll_batches','view'))

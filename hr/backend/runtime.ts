@@ -48,3 +48,10 @@ const BUCKET={async put(key,bytes){await sql`insert into hr.blobs(key,bytes) val
 export const env={DB,BUCKET};
 
 export async function sessionActive(sid,uid){if(!sid)return false;return (await sql`select 1 from auth.sessions where id=${sid} and user_id=${uid} and (not_after is null or not_after>now())`).length>0;}
+
+// Fresh server-verified session + member, in one database round trip; never cache across requests.
+export async function sessionMember(sid,uid,email){
+ if(!sid)return {session_active:false,member:null};
+ const rows=await sql`SELECT EXISTS(SELECT 1 FROM auth.sessions WHERE id=${sid} AND user_id=${uid} AND (not_after IS NULL OR not_after>now())) AS session_active, (SELECT row_to_json(m) FROM hr.members m WHERE m.email=${String(email).toLowerCase()} LIMIT 1) AS member`;
+ return rows[0]||{session_active:false,member:null};
+}

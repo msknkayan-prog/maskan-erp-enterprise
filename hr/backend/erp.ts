@@ -118,7 +118,7 @@ function setEmployeeDirectManager(data:any,manager:any,manual:boolean){
  delete data._manager_assignment_excluded;
  delete data._selected_project_manager;
 }
-export async function identity(){const u=currentUser();if(!u)throw Error('401');const row=await env.DB.prepare('SELECT * FROM members WHERE email=?').bind(u.email.toLowerCase()).readFirst();if(!row||row.is_active===false)throw Error('403');return {...u,...row};}
+export async function identity(){const u=currentUser();if(!u)throw Error('401');const {verifiedMember,...actor}=u;const row=verifiedMember?.email===u.email.toLowerCase()?verifiedMember:await env.DB.prepare('SELECT * FROM members WHERE email=?').bind(u.email.toLowerCase()).readFirst();if(!row||row.is_active===false)throw Error('403');return {...actor,...row};}
 const parse=(r:any)=>({...r,data:JSON.parse(r.data)});
 // Move only open, unsubmitted salary drafts when the employee's actual working company changes.
 // All writes are in the employee-save transaction. Paid/archived history is immutable.
@@ -176,7 +176,7 @@ function canEditAssignedEmployeeProfile(u,employee,records){
 // must not learn about records beyond their authorized projection through version changes.
 const workspaceVersionQuery="SELECT md5(concat_ws('|',(SELECT coalesce(md5(string_agg(md5(row_to_json(r)::text),'' ORDER BY r.id)),'') FROM records r),(SELECT coalesce(md5(string_agg(md5(row_to_json(m)::text),'' ORDER BY m.email)),'') FROM members m),(SELECT coalesce(md5(string_agg(md5(row_to_json(g)::text),'' ORDER BY g.id)),'') FROM gm_delegations g))) AS version";
 async function workspaceSyncVersion(u,version,date){
- const input=JSON.stringify(['V202',String(version),date,u.userId,u.email,u.role,u.employee_id,u.username,u.displayName,u.companies,u.projects,u.permissions]);
+ const input=JSON.stringify(['V205',String(version),date,u.userId,u.email,u.role,u.employee_id,u.username,u.displayName,u.companies,u.projects,u.permissions]);
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(input));
  return Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
 }
@@ -240,9 +240,12 @@ const snapshot=await db.readTransaction(async()=>{
  const version=typeof fingerprint==='string'&&/^[a-f0-9]{32}$/.test(fingerprint)?await workspaceSyncVersion(u,fingerprint,date):null;
  if(version&&query.get('since')===version)return {unchanged:true,version};
  const registerRead=await db.prepare('SELECT * FROM records ORDER BY updated_at DESC LIMIT 10000').all();
- const managerRead=await db.prepare("SELECT email,employee_id FROM members WHERE is_active=true AND employee_id IS NOT NULL AND role IN ('project_manager','projects_director','admin','hr','finance')").all();
- const delegation=u.role!=='admin'&&u.userId?Boolean(await db.prepare("SELECT 1 FROM gm_delegations WHERE deputy_id=?::uuid AND revoked_at IS NULL AND ends_on>=?::date LIMIT 1").bind(u.userId,date).first()):false;
- const classification=permittedRead(u,'employees')?await db.prepare("SELECT data,revision FROM records WHERE id='global-job-classification-v1' AND module='job_classification_settings'").first():null;
+ // One ancillary query on the same repeatable-read snapshot, not three network round trips.
+ const ancillary=await db.prepare(`SELECT
+  (SELECT coalesce(json_agg(m),'[]'::json) FROM (SELECT email,employee_id FROM members WHERE is_active=true AND employee_id IS NOT NULL AND role IN ('project_manager','projects_director','admin','hr','finance')) m) AS manager_rows,
+  CASE WHEN ?::boolean THEN EXISTS(SELECT 1 FROM gm_delegations WHERE deputy_id=?::uuid AND revoked_at IS NULL AND ends_on>=?::date) ELSE false END AS delegation,
+  CASE WHEN ?::boolean THEN (SELECT row_to_json(j) FROM (SELECT data,revision FROM records WHERE id='global-job-classification-v1' AND module='job_classification_settings') j) ELSE NULL END AS classification`).bind(u.role!=='admin'&&Boolean(u.userId),u.userId||null,date,permittedRead(u,'employees')).first();
+ const managerRead={results:ancillary?.manager_rows||[]},delegation=ancillary?.delegation===true,classification=ancillary?.classification||null;
  return {unchanged:false,version,registerRead,managerRead,delegation,classification};
 });
 if(snapshot.unchanged)return json({unchanged:true,syncVersion:snapshot.version});

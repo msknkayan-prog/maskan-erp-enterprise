@@ -46,3 +46,14 @@ test('bulk indexed return holds agree with individual validation across months',
  const today='2026-12-21',index=payrollReturnHoldIndex(rows,today);
  for(const employee of ['e','missing'])for(const month of ['2026-11','2026-12','2027-01'])assert.deepEqual(payrollReturnHoldForMonth(index.get(employee),month),payrollReturnHold(rows,employee,month,today));
 });
+
+test('committed payroll patch updates only the selected revision and keeps other rows and master data unchanged',async()=>{
+ const {applyPayrollWorkflowPatches}=await import('../lib/workspace-performance.mjs');
+ const batch={id:'b',module:'payroll_batches',company:'A',revision:8,data:{month:'2026-12'}},salary={id:'s',module:'payroll',company:'A',revision:2,data:{batch_id:'b',employee_id:'e',net:3400,projects_basket_approved_at:'before'}},other={id:'s2',module:'payroll',company:'A',revision:2,data:{batch_id:'b',employee_id:'e2',net:2000}};
+ const rows=[batch,salary,other],patch={id:'s',batch_id:'b',batch_revision:8,previous_revision:2,revision:3,changes:{projects_basket_approved_at:null,split_confirmed:false}};
+ const next=applyPayrollWorkflowPatches(rows,[patch],['s']);
+ assert.ok(next);assert.equal(next[1].revision,3);assert.equal(next[1].data.net,3400);assert.equal(next[1].data.projects_basket_approved_at,null);assert.equal(next[0],batch);assert.equal(next[2],other);assert.equal(rows[1].revision,2);
+ for(const candidate of [{...patch,previous_revision:1},{...patch,batch_revision:7},{...patch,id:'s2'},{...patch,changes:{employee_id:'other'}}])assert.equal(applyPayrollWorkflowPatches(rows,[candidate],['s']),null);
+ assert.equal(applyPayrollWorkflowPatches(rows,[patch],['s'],false),null);
+ assert.equal(applyPayrollWorkflowPatches(rows,[patch],['s','s2']),null);
+});

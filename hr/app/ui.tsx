@@ -64,7 +64,7 @@ const payrollWholeMoney=n=>(Math.round(Number(n||0)*100)/100).toLocaleString('ar
 // Build metadata reflects the actually deployed commit; no manually maintained V counter.
 import {groupedProjectOptions as groupApprovedProjects,employeeProjectChoices,unifiedProjectCode,summarizeUnifiedCosts,projectWorkScopeLabel,projectWorkScope} from '../lib/project-groups.mjs';
 import {releaseVersion} from '../lib/release-version.mjs';
-import {retainUnchangedProjection,firstById,createInFlightRequestGroup} from '../lib/workspace-performance.mjs';
+import {retainUnchangedProjection,firstById,createInFlightRequestGroup,applyPayrollWorkflowPatches} from '../lib/workspace-performance.mjs';
 const buildVersion=releaseVersion;
 const buildCommit=(process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA||'').slice(0,8);
 const payrollSearchNormalize=value=>String(value??'').normalize('NFKC').toLocaleLowerCase('ar').replace(/[\u064b-\u065f\u0670]/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632)).replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)).replace(/[^\p{L}\p{N}]+/gu,' ').trim();
@@ -660,6 +660,8 @@ const [repairRequest,setRepairRequest]=useState(null);
 const advanceTableScrollRef=useRef(null);
 const [advanceManager,setAdvanceManager]=useState(null),[openingForm,setOpeningForm]=useState(null);
 const [schedulePanel,setSchedulePanel]=useState(null);
+const workflowRowsRef=useRef(rows),workflowActorRef=useRef(user);
+workflowRowsRef.current=rows;workflowActorRef.current=user;
 const employeeById=useMemo(()=>firstById(rows,'employees'),[rows]);
  const scopeEmployees=useMemo(()=>projectEmployeeIndex(module==='members'?rows:[],members),[module,rows,members]);
 const employeeManagerOptions=useMemo(()=>Object.fromEntries(companies.map(c=>[c,employeeDirectManagerOptions(rows,members,c)])),[rows,members]);
@@ -707,7 +709,7 @@ async function refresh(background=false,approvalOnly=false,verification=null){
   let payrollSyncFailed=false;
   const canSyncCalendar=!assignedEmployeeScopeRequired(d.user)&&['admin','administrative_assistant','projects_director'].includes(d.user.role)
     &&['salary_data:view','payroll:view','payroll_batches:view','payroll:edit','cost_changes:edit'].every(key=>{const [m,p]=key.split(':');return permission(d.user,m,p);});
-  if(!approvalOnly&&canSyncCalendar&&!syncPaused.current&&!assignmentModalOpen.current&&(!background||Date.now()-lastCalendarSync.current>=60000)){
+  if(background&&!approvalOnly&&canSyncCalendar&&!syncPaused.current&&!assignmentModalOpen.current&&(!background||Date.now()-lastCalendarSync.current>=60000)){
     lastCalendarSync.current=Date.now();
     let reload=false;
     for(const batch of calendarBatches(d.rows)){
@@ -1696,7 +1698,8 @@ const pendingManagerApprovals=individualProjectsQueue.filter(row=>!basketIds.has
 const basketVisible=unifiedPayrollBasket.filter(row=>visibleCycleIds.has(row.data.batch_id));
 const payrollOwnerFor=row=>String(row.current_employee_manager_email||employeeById.get(row.data.employee_id)?.current_employee_manager_email||row.current_project_manager_email||'').trim().toLowerCase();
 const payrollSenderFor=row=>String(row.data.manager_projects_sent_by||payrollOwnerFor(row)||'').trim().toLowerCase();
-const basketManagerName=row=>payrollSenderFor(row)?managerDisplayLabel(payrollSenderFor(row),rows,row.current_employee_manager_name||'',row.company,members):'مراجعة مباشرة · غير مخصص';
+const basketManagerLabelCache=useMemo(()=>new Map(),[rows,members]);
+const basketManagerName=row=>{const sender=payrollSenderFor(row);if(!sender)return 'مراجعة مباشرة · غير مخصص';const key=JSON.stringify([sender,row.current_employee_manager_name||'',row.company]);if(!basketManagerLabelCache.has(key))basketManagerLabelCache.set(key,managerDisplayLabel(sender,rows,row.current_employee_manager_name||'',row.company,members));return basketManagerLabelCache.get(key);};
 const payrollRoster=generalProjectsPayrollApproval?members.filter(m=>isAuthorizedProjectManagerAccount(m,magdiProjectManagerName)&&m.email).map(m=>({id:m.email,email:m.email,name:managerAccountDisplayName(m,rows,isMagdiGeneralManagerAccount(m)?magdiProjectManagerName:'')||'مدير مشروع'})):[];
 if(generalProjectsPayrollApproval)for(const p of preferredProjectManagers)if(!payrollRoster.some(m=>preferredManagerForName(m.name)?.id===p.id))payrollRoster.push({id:p.id,email:'',name:p.name+' (دون طلبات)'});
 const managerOverview=payrollManagerOverview({roster:payrollRoster,pending:pendingManagerApprovals.filter(row=>visibleCycleIds.has(row.data.batch_id)),basket:basketVisible,waiting:generalProjectsPayrollApproval?visibleCyclePayroll.filter(row=>!basketIds.has(row.id)&&!row.data.manager_projects_sent_at&&!payrollReviewClosed(row,cycleBatchFor(row))):[],ownerFor:payrollOwnerFor});
@@ -2107,10 +2110,18 @@ async function projectsBasketDecision(action,items,selection,managerKey='',execu
   // Refreshing the notice never repeats a finance mutation.
   const scope=notifyExecutive&&result.status==='finance_sent'&&result.submitted===selected.length?{month:payrollMonth,actor:user.email,items:selected.map(row=>({id:row.id,company:row.company,batchId:row.data.batch_id,revision:Number(row.revision)}))}:null;
   if(scope){setFinanceNoticePhone(executiveDraft?.phone||'');setFinanceSendDraft(null);setFinanceNoticeScope(scope);}
-  const refreshed=await refresh(false,true);
+  // The committed server response contains exact revisions. Render it immediately, then verify
+  // the rest of the workspace silently; never wait for a second complete register download.
+  const acknowledged=!foregroundBusy.current&&result.submitted===selected.length?applyPayrollWorkflowPatches(workflowRowsRef.current,result.row_patches,selected.map(r=>r.id),workflowActorRef.current===user):null;
+  let refreshed;
+  if(acknowledged){
+   refreshGeneration.current++;workspaceSyncToken.current=null;setRows(acknowledged);workflowRowsRef.current=acknowledged;
+   refreshed=acknowledged;setTimeout(()=>refresh(true,true),150);
+   try{localStorage.setItem('maskan:payroll-changed',String(Date.now())+Math.random())}catch{}
+  }else refreshed=await refresh(false,true);
   notify(stage?'تم اعتماد '+result.submitted+' راتب وإضافته إلى السلة':reject?'تم رفض الطلب وإعادته للمدير للمراجعة':unstage?'أعيد الطلب لمراجعة إدارة المشاريع':'تم إرسال '+result.submitted+' راتب معتمد للمالية');
   if(scope&&!financeHandoffNotice(refreshed,scope))notify('تم إرسال الرواتب للمالية؛ أعد التحقق من الإشعار دون إعادة الإرسال.');
- }catch(e){notify(e.message);await refresh()}finally{setSaving(false)}
+ }catch(e){notify(e.message);await refresh(false,true)}finally{setSaving(false)}
 }
 async function managerGroupDecision(group,items,selection,reject=false){
  if(saving||!generalProjectsPayrollApproval||!group.sender)return null;
@@ -2122,10 +2133,12 @@ async function managerGroupDecision(group,items,selection,reject=false){
  setSaving(true);
  try{
   const result=await cyclePost({action:reject?'projects_manager_group_reject':'projects_manager_group_approve',month:payrollMonth,manager_key:group.sender,note,items:selected.map(row=>({batch_id:row.data.batch_id,batch_revision:cycleBatchFor(row).revision,row_id:row.id,revision:row.revision})),confirm:true});
-  await refresh(false,true);
+  const acknowledged=!foregroundBusy.current&&result.submitted===selected.length?applyPayrollWorkflowPatches(workflowRowsRef.current,result.row_patches,selected.map(r=>r.id),workflowActorRef.current===user):null;
+  if(acknowledged){refreshGeneration.current++;workspaceSyncToken.current=null;setRows(acknowledged);workflowRowsRef.current=acknowledged;setTimeout(()=>refresh(true,true),150);}
+  else await refresh(false,true);
   notify(reject?'تم رفض '+result.submitted+' طلب وإعادته للمراجعة':'أضيف '+result.submitted+' راتب إلى السلة · '+(result.blocked?.length||0)+' يحتاج مراجعة فردية');
   return result;
- }catch(e){notify(e.message);await refresh();return null;}finally{setSaving(false);}
+ }catch(e){notify(e.message);await refresh(false,true);return null;}finally{setSaving(false);}
 }
 const managerRequestAction=(action,row)=>projectsBasketDecision(action,[row],[payrollSelectionKey(row)]);
 function managerBulkToolbar(items){

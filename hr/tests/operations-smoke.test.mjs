@@ -4830,7 +4830,7 @@ test('workspace revision is bound to authenticated scope and day; unchanged read
  assert.notEqual(baseline,await token(actor,'other','2026-12-22'));
  assert.notEqual(baseline,await token(actor,'fingerprint','2026-12-23'));
  const entry=readFileSync(new URL('../backend/index.ts',import.meta.url),'utf8');
- assert.ok(entry.includes(".bind(user.email.toLowerCase()).readFirst()"));
+ assert.ok(entry.includes("sessionMember(claims.session_id,user.id,user.email)"));assert.ok(runtime.includes("FROM auth.sessions WHERE id="));assert.ok(runtime.includes("FROM hr.members m WHERE m.email="));assert.ok(erp.includes("verifiedMember?.email===u.email.toLowerCase()"));
  assert.ok(erp.includes("const fingerprint=u.role==='admin'?"));assert.ok(erp.includes("if(version&&query.get('since')===version)return {unchanged:true,version}"));
  assert.ok(ui.includes('const token=background&&!calendarSyncPending.current'));assert.ok(ui.includes('if(token&&d.unchanged===true&&d.syncVersion===token)'));
 });

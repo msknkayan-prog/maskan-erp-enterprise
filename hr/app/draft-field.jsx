@@ -61,18 +61,22 @@ export function DraftField({label,value='',onChange,kind='comment',assistantLabe
   </div>;
 }
 
+// Keep keystrokes inside the modal: the entire payroll workspace must not rerender on every letter.
+function CommentEntry({prompt,finish}) {
+  const [note,setNote]=useState(prompt.initial);
+  return <Dialog title={prompt.title} onCancel={()=>finish(null)}>
+    <DraftField label="نص الملاحظة" assistantLabel={prompt.title} value={note} onChange={setNote} maxLength={1000} required/>
+    <div className="writing-actions"><button type="button" className="draft-primary" disabled={!note.trim()} onClick={()=>finish(note.trim())}>تأكيد ومتابعة</button><button type="button" onClick={()=>finish(null)}>إلغاء</button></div>
+  </Dialog>;
+}
 export function useCommentPrompt() {
-  const [prompt,setPrompt]=useState(null),[note,setNote]=useState('');
+  const [prompt,setPrompt]=useState(null);
   const pending=useRef(null);
   useEffect(()=>()=>pending.current?.(null),[]);
-  function finish(value) {pending.current?.(value);pending.current=null;setPrompt(null)}
+  function finish(value) {const resolve=pending.current;pending.current=null;setPrompt(null);resolve?.(value)}
   function ask(title,initial='') {
     if(pending.current) return Promise.resolve(null);
-    setNote(initial);setPrompt(title);
-    return new Promise(resolve=>{pending.current=resolve});
+    return new Promise(resolve=>{pending.current=resolve;setPrompt({title,initial})});
   }
-  return [ask,prompt&&<Dialog title={prompt} onCancel={()=>finish(null)}>
-    <DraftField label="نص الملاحظة" assistantLabel={prompt} value={note} onChange={setNote} maxLength={1000} required/>
-    <div className="writing-actions"><button type="button" className="draft-primary" disabled={!note.trim()} onClick={()=>finish(note.trim())}>تأكيد ومتابعة</button><button type="button" onClick={()=>finish(null)}>إلغاء</button></div>
-  </Dialog>];
+  return [ask,prompt&&<CommentEntry prompt={prompt} finish={finish}/>];
 }
