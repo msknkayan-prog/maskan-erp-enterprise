@@ -1,7 +1,9 @@
 // @ts-nocheck
 'use client';
 import {useState} from 'react';
-import {financeDisbursementGroups,financeMoney} from '../lib/finance-disbursement.mjs';
+import {financeDisbursementGroups} from '../lib/finance-disbursement.mjs';
+import {formatPayrollPayout} from '../lib/payroll-payout-rounding.mjs';
+const financeMoney=c=>formatPayrollPayout(Number(c)/100,'en-US');
 export default function FinanceDisbursementWorkspace({rows,identity,employeeFor,approved,eligible,saving,progress,canPrint,onApprove,onApproveGroup,onPrint,onRecord,onReturn}){
  const [mode,setMode]=useState('bank'),[company,setCompany]=useState('');
  const options={identity,employeeFor,approved,eligible};

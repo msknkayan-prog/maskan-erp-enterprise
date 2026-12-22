@@ -4034,7 +4034,8 @@ test('employee statement and filtered printing are read-only and scoped before a
  removed.data.excluded=true;
  const html=[],notices=[],printed=[],cyclePayroll=[row,another,removed],before=structuredClone(cyclePayroll);
  const selected=[row,removed];
- const scope={user:{role:'admin'},permission,permittedRead,payrollMonthDays,sentSuspensionView,cyclePayroll,rows:[],cycleBatchFor:r=>r.data.batch_id==='B'?b:null,cycleRowIncluded:r=>!r.data.excluded,cycleIndividualSent:r=>r.data.individual_finance_revision===r.revision,cycleIndividualOpen:()=>true,cycleStatus:{draft:'draft'},companyLogoPath:()=>'',companyOfficialName:x=>x,cycleCostProjectName:()=>'',money:String,payrollWholeMoney:Math.round,payrollMonth:b.data.month,payrollManagedFilteredRows:selected,payrollManagedBatch:b,notify:s=>notices.push(s),installSinglePagePrint:(_,opts)=>printed.push(opts?.landscape?'landscape':'portrait'),window:{open:()=>({document:{open(){},write:s=>html.push(s),close(){}}})}};
+ const {projectedPayrollPayout,formatPayrollPayout}=await import('../lib/payroll-payout-rounding.mjs');
+ const scope={user:{role:'admin'},permission,permittedRead,payrollMonthDays,sentSuspensionView,projectedPayrollPayout,formatPayrollPayout,cyclePayroll,rows:[],cycleBatchFor:r=>r.data.batch_id==='B'?b:null,cycleRowIncluded:r=>!r.data.excluded,cycleIndividualSent:r=>r.data.individual_finance_revision===r.revision,cycleIndividualOpen:()=>true,cycleStatus:{draft:'draft'},companyLogoPath:()=>'',companyOfficialName:x=>x,cycleCostProjectName:()=>'',money:String,payrollWholeMoney:Math.round,payrollMonth:b.data.month,payrollManagedFilteredRows:selected,payrollManagedBatch:b,notify:s=>notices.push(s),installSinglePagePrint:(_,opts)=>printed.push(opts?.landscape?'landscape':'portrait'),window:{open:()=>({document:{open(){},write:s=>html.push(s),close(){}}})}};
  const run=()=>new Function(...Object.keys(scope),source+';return {one:printSalaryStatement,selected:printManagedPayroll}')(...Object.values(scope));
  const print=run();print.selected();
  assert.equal(html.length,1);assert.match(html[0],/كشف راتب شهري/);assert.match(html[0],/معتمد فرديًا ومحال للمالية/);
@@ -4884,4 +4885,19 @@ test('leave register keeps complete visible rows and all actions in a horizontal
  assert.match(css,/\.leave-register-horizontal :is\(button, \.badge\)\s*\{[^}]*white-space:\s*nowrap/);
  assert.match(ui,/تعديل الإجازة المعتمدة/);
  assert.match(ui,/عرض المرفقات/);
+});
+
+
+test('pending payroll display matches server approval rounding while preserving exact historical and ledger data',async()=>{
+ const {projectedPayrollPayout,formatPayrollPayout}=await import('../lib/payroll-payout-rounding.mjs');
+ const server=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
+ const begin=server.indexOf('function newPayoutRounding(d)'),end=server.indexOf('function exactPayoutNet(d)');
+ const rounding=new Function('const cents=x=>Math.round(Number(x||0)*100);'+server.slice(begin,end)+';return newPayoutRounding')();
+ const row={status:'draft',data:{month:'2026-12',net:7580.63,bank_amount:7000,cash_amount:580.63}};
+ const before=structuredClone(row); const batch={status:'draft'};
+ for(const values of [[7580.63,7000,580.63],[2661.29,0,2661.29],[1435.48,0,1435.48],[7016.13,0,7016.13],[10.58,5.29,5.29],[10.49,5.25,5.24],[0.49,0,0.49],[10000,10000,0]]){
+  const data={...row.data,net:values[0],bank_amount:values[1],cash_amount:values[2]},p=projectedPayrollPayout({...row,data},batch),serverP={...data,...rounding(data)};
+  assert.equal(p.net,serverP.net);assert.equal(p.bank_amount,serverP.bank_amount);assert.equal(p.cash_amount,serverP.cash_amount);assert.equal(p.net,p.bank_amount+p.cash_amount);
+ }
+ assert.deepEqual(row,before);assert.equal(projectedPayrollPayout(row,{status:'paid'}).net,7580.63);assert.equal(projectedPayrollPayout({...row,data:{...row.data,individual_finance_sent_at:'sent'}},batch).net,7580.63);assert.equal(projectedPayrollPayout({...row,data:{...row.data,projects_basket_approved_at:'approved'}},batch).net,7580.63);assert.equal(projectedPayrollPayout({...row,data:{...row.data,month:'2026-11'}},batch).net,7580.63);assert.equal(formatPayrollPayout(7581,'en-US'),'7,581');assert.equal(formatPayrollPayout(7580.63,'en-US'),'7,580.63');
 });
