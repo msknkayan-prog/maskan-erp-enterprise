@@ -6,7 +6,7 @@ test('individual handoff has its own projects queue and is separate from Finance
 test('individual projects review is a current row only, does not modify cost allocation or amounts',()=>{const api=source('backend/payroll-cycle.ts');assert.ok(api.includes('singleSubmittedReview&&row.id!==body.row_id'));assert.ok(api.includes('selected.revision!==Number(body.revision)'));assert.ok(api.includes('checkPreviewReceipt(body.preview_receipt,ctx)'));assert.ok(api.includes("review_method:'visual_preview'"));assert.ok(api.includes('projects_preview_employee_revision:master.revision'));assert.ok(api.includes('selected.data.individual_finance_sent_at'));});
 test('attendance and performance separate manager direct staff from general approval',()=>{const a=source('backend/attendance.ts'),p=source('backend/performance-reviews.ts');assert.ok(a.includes('visible(u,r,all,true)'));assert.ok(!a.includes('r.id===u.employee_id||visible'));assert.ok(p.includes("u.role==='projects_director'&&!assigned&&review?.status!=='projects_review'"));assert.ok(p.includes('edit:false,submit:false,projects:result.projects'));});
 
-import {groupManagerApprovalRows,payrollManagerOverview} from '../lib/manager-approval-groups.mjs';
+import {groupManagerApprovalRows,payrollManagerOverview,partitionProjectsReviewQueues} from '../lib/manager-approval-groups.mjs';
 test('manager approvals group by immutable submitting account and never by display name',()=>{const row=(id,sender)=>({id,data:{manager_projects_sent_by:sender},current_employee_manager_name:'same'});const groups=groupManagerApprovalRows([row('1',' A@example.com '),row('2','a@example.com'),row('3','b@example.com'),row('4',''),row('5','')]);assert.deepEqual(groups.map(g=>g.rows.map(r=>r.id)),[['1','2'],['3'],['4'],['5']]);});
 test('group approval enforces sender and uses a single shared validation context',()=>{const api=source('backend/payroll-cycle.ts'),ui=source('app/ui.tsx');assert.ok(api.includes('!==body.manager_key'));assert.ok(api.includes('validateFinanceHandoff(row,freshBatch,employeeAttendance,shared)'));assert.ok(ui.includes("openPayrollReview(selectedReviewedPayroll(groupItems,keys),{managerKey:group.sender})"));assert.ok(ui.includes("action:'projects_review_stage_selected'"));assert.ok(api.includes("combinedReview&&blocked.length"));assert.ok(ui.includes('const managerOverview=payrollManagerOverview('));assert.ok(ui.includes("projectsBasketDecision('projects_basket_send_finance',items,selection)"));assert.ok(api.includes('if(!staged)return err'));assert.ok(ui.includes('await refresh(false,true)'));});
 
@@ -85,4 +85,23 @@ test('detailed finance payment lists restricted to named finance account, split 
  assert.match(financeDisbursementPrintHtml(cash[0],'cash','2026-12',{execution:true}),/توقيع المستلم بعد الدفع/);
  assert.match(financeDisbursementPrintHtml(company,'bank','2026-12'),/لا يستخدم لتنفيذ الصرف/);
  assert.ok(source('app/ui.tsx').includes('financeWorkspaceAllowed()?<FinanceDisbursementWorkspace'));
+});
+
+test('already approved inactive salaries stay held and never return as review requests, with 73 ready and 3 held',()=>{
+ const sender='manager@example.invalid';
+ const staged=Array.from({length:76},(_,i)=>({id:String(i),data:{manager_projects_sent_by:sender},active:i<73}));
+ const pending={id:'new-active',data:{manager_projects_sent_by:sender},active:true};
+ const stopped={id:'new-held',data:{manager_projects_sent_by:sender},active:false};
+ const p=partitionProjectsReviewQueues({submitted:[...staged,pending,stopped,staged[0]],staged,isFinanceEligible:r=>r.active});
+ assert.equal(p.basket.length,73);assert.deepEqual(p.pending,[pending]);assert.equal(p.held.length,4);
+ assert.equal(p.stagedIds.size,76);assert.equal(p.heldIds.has('73'),true);
+ const g=payrollManagerOverview({roster:[{id:'m',email:sender,name:'Manager'}],pending:p.pending,basket:p.basket,held:p.held,ownerFor:()=>sender})[0];
+ assert.equal(g.pending.length,1);assert.equal(g.basket.length,73);assert.equal(g.held.length,4);
+ const restored=staged.map(r=>r.id==='73'?{...r,active:true}:r);
+ const next=partitionProjectsReviewQueues({submitted:restored,staged:restored,isFinanceEligible:r=>r.active});
+ assert.equal(next.pending.length,0);assert.equal(next.basket.length,74);assert.equal(next.held.length,2);
+ const ui=source('app/ui.tsx');
+ assert.ok(ui.includes('const pendingManagerApprovals=projectQueuePartition.pending'));
+ assert.ok(ui.includes('محجوبة عن الإرسال: {group.held.length}'));
+ assert.ok(ui.includes('groupItems.length>0&&<ManagerGroupReviewPanel'));
 });

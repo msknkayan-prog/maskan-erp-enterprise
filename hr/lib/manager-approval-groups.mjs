@@ -9,13 +9,13 @@ export function groupManagerApprovalRows(rows){
 // The review overview is a roster, not just a list of incoming submissions.
 // Recorded sender wins for previously submitted requests; direct review uses
 // the current assigned manager. Name-only profiles never grant access.
-export function payrollManagerOverview({roster=[],pending=[],basket=[],waiting=[],ownerFor,waitingOwnerFor=ownerFor}){
+export function payrollManagerOverview({roster=[],pending=[],basket=[],waiting=[],held=[],ownerFor,waitingOwnerFor=ownerFor}){
  const groups=new Map();
  const emailOf=v=>String(v||'').trim().toLowerCase();
- for(const m of roster){const email=emailOf(m.email),key=email?'sender:'+email:'profile:'+m.id;if(!groups.has(key))groups.set(key,{key,sender:email,name:m.name||'',pending:[],basket:[],waiting:[]});}
- for(const [kind,items] of [['pending',pending],['basket',basket],['waiting',waiting]])for(const row of items){
+ for(const m of roster){const email=emailOf(m.email),key=email?'sender:'+email:'profile:'+m.id;if(!groups.has(key))groups.set(key,{key,sender:email,name:m.name||'',pending:[],basket:[],waiting:[],held:[]});}
+ for(const [kind,items] of [['pending',pending],['basket',basket],['waiting',waiting],['held',held]])for(const row of items){
   const sender=kind==='waiting'?emailOf(waitingOwnerFor?.(row)):(emailOf(row.data?.manager_projects_sent_by)||emailOf(ownerFor?.(row))),key=sender?'sender:'+sender:'unassigned';
-  if(!groups.has(key))groups.set(key,{key,sender,name:'',pending:[],basket:[],waiting:[]});
+  if(!groups.has(key))groups.set(key,{key,sender,name:'',pending:[],basket:[],waiting:[],held:[]});
   groups.get(key)[kind].push(row);
  }
  return [...groups.values()];
@@ -30,4 +30,13 @@ export function payrollWaitingOwner(row,employee,authorizedEmails){
 }
 export function managerWaitingPayrollIds(groups){
  return new Set(groups.filter(group=>group.sender).flatMap(group=>group.waiting.map(row=>row.id)));
+}
+
+// A staged salary stays administratively staged even when its employee becomes
+// ineligible for finance. Never send it back into the review queue implicitly.
+export function partitionProjectsReviewQueues({submitted=[],staged=[],isFinanceEligible}){
+ const stagedIds=new Set(staged.map(r=>r.id)),basket=[],pending=[],held=[],seen=new Set();
+ for(const row of staged){if(seen.has(row.id))continue;seen.add(row.id);(isFinanceEligible(row)?basket:held).push(row);}
+ for(const row of submitted){if(stagedIds.has(row.id)||seen.has(row.id))continue;seen.add(row.id);(isFinanceEligible(row)?pending:held).push(row);}
+ return {stagedIds,basket,pending,held,heldIds:new Set(held.map(row=>row.id))};
 }
