@@ -1,9 +1,10 @@
 import {managerPayrollHandoffAccess,managerPayrollHandoffState} from './manager-payroll-handoff.mjs';
 
-// A finance manager can work in both roles. Only the authenticated server's
-// current assignment flag may feed the manager's personal review workspace.
+// Every authorized project manager/director (and an explicitly authorized
+// finance manager) can open the same personal review workspace. The server's
+// current assignment flag remains the only source of employee ownership.
 export function ownManagerPayrollWorkspace(member,permission){
- return member?.role==='finance'&&managerPayrollHandoffAccess(member,permission);
+ return ['project_manager','projects_director','finance'].includes(member?.role)&&managerPayrollHandoffAccess(member,permission);
 }
 export function ownManagerPayrollRows(rows,batchFor,member){
  const review=[],history=[],seen=new Set();
