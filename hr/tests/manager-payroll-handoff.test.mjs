@@ -94,5 +94,5 @@ test('monthly input edits record a specific synchronization review reason withou
  assert.ok(cycle.includes('groupSyncNotices=new Set([...projectSyncNotices,managerMonthlyReviewNotice'));
  assert.ok(cycle.includes('review_reason:managerMonthlyReviewReason(old)'));
  assert.ok(erp.includes('review_reason:managerMonthlyReviewReason(row.data)'));
- assert.ok(cycle.includes('validateFinanceHandoff(row,freshBatch,allAttendance,shared)'));
+ assert.ok(cycle.includes('validateFinanceHandoff(row,freshBatch,employeeAttendance,shared)'));
 });

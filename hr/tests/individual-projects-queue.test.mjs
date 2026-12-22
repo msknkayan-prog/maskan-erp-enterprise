@@ -8,7 +8,7 @@ test('attendance and performance separate manager direct staff from general appr
 
 import {groupManagerApprovalRows,payrollManagerOverview} from '../lib/manager-approval-groups.mjs';
 test('manager approvals group by immutable submitting account and never by display name',()=>{const row=(id,sender)=>({id,data:{manager_projects_sent_by:sender},current_employee_manager_name:'same'});const groups=groupManagerApprovalRows([row('1',' A@example.com '),row('2','a@example.com'),row('3','b@example.com'),row('4',''),row('5','')]);assert.deepEqual(groups.map(g=>g.rows.map(r=>r.id)),[['1','2'],['3'],['4'],['5']]);});
-test('group approval enforces sender and uses a single shared validation context',()=>{const api=source('backend/payroll-cycle.ts'),ui=source('app/ui.tsx');assert.ok(api.includes('!==body.manager_key'));assert.ok(api.includes('validateFinanceHandoff(row,freshBatch,allAttendance,shared)'));assert.ok(ui.includes("openPayrollReview(selectedReviewedPayroll(groupItems,keys),{managerKey:group.sender})"));assert.ok(ui.includes("action:'projects_review_stage_selected'"));assert.ok(api.includes("combinedReview&&blocked.length"));assert.ok(ui.includes('const managerOverview=payrollManagerOverview('));assert.ok(ui.includes("projectsBasketDecision('projects_basket_send_finance',items,selection)"));assert.ok(api.includes('if(!staged)return err'));assert.ok(ui.includes('await refresh(false,true)'));});
+test('group approval enforces sender and uses a single shared validation context',()=>{const api=source('backend/payroll-cycle.ts'),ui=source('app/ui.tsx');assert.ok(api.includes('!==body.manager_key'));assert.ok(api.includes('validateFinanceHandoff(row,freshBatch,employeeAttendance,shared)'));assert.ok(ui.includes("openPayrollReview(selectedReviewedPayroll(groupItems,keys),{managerKey:group.sender})"));assert.ok(ui.includes("action:'projects_review_stage_selected'"));assert.ok(api.includes("combinedReview&&blocked.length"));assert.ok(ui.includes('const managerOverview=payrollManagerOverview('));assert.ok(ui.includes("projectsBasketDecision('projects_basket_send_finance',items,selection)"));assert.ok(api.includes('if(!staged)return err'));assert.ok(ui.includes('await refresh(false,true)'));});
 
 
 test('overview lists zero-submission managers and direct general-manager reviews without duplicate rows',()=>{
@@ -19,12 +19,15 @@ test('overview lists zero-submission managers and direct general-manager reviews
  assert.equal(g.find(x=>x.sender==='gm@test').basket[0].id,'d');assert.equal(g.find(x=>x.sender==='gm@test').waiting[0].id,'w');
  assert.equal(g.find(x=>x.sender==='empty@test').pending.length,0);assert.equal(g.find(x=>!x.sender).name,'No login');
 });
-test('basket has a single finance-and-executive action; legacy draft link helper remains non-mutating',()=>{
+test('basket dispatches directly to finance and removes projects WhatsApp sharing',()=>{
  const ui=source('app/ui.tsx'),panel=source('app/manager-actions.tsx');
- const block=ui.slice(ui.indexOf('function openDraftPayrollShare'),ui.indexOf('function printModuleRegister'));
- assert.ok(block.includes('generalProjectsPayrollApproval'));assert.ok(block.includes('canPrintPayroll()'));assert.ok(block.includes('payrollDraftRecipients.find'));
- assert.ok(block.includes("window.location.origin+'/?payroll_batch='"));assert.ok(block.includes('https://wa.me/'));assert.ok(!block.includes('cyclePost('));assert.ok(!block.includes('row.data.net'));
- assert.ok(panel.includes('إرسال المحدد للمالية وإشعار المدير التنفيذي'));assert.ok(!panel.includes('مشاركة المسير عبر واتساب'));assert.ok(!panel.includes('إرسال الكل حسب الفلتر'));assert.ok(ui.includes('canNotifyExecutive={canPrintPayroll()}'));assert.ok(ui.includes("result.status==='finance_sent'&&result.submitted===selected.length"));assert.ok(ui.includes("permission(m,'salary_data','view')"));
+ assert.ok(panel.includes('إرسال المحدد للمالية'));assert.ok(panel.includes('إرسال جميع الجاهزة للمالية'));
+ assert.ok(!panel.includes('إشعار المدير التنفيذي'));assert.ok(!panel.includes('واتساب'));
+ assert.ok(!ui.includes('openDraftPayrollShare'));assert.ok(!ui.includes('financeSendDraft'));assert.ok(!ui.includes('financeNoticeScope'));
+ assert.ok(ui.includes("projectsBasketDecision('projects_basket_send_finance',items,selection)"));
+ assert.ok(ui.includes("dispatch?items.filter(row=>financeRowAllowed(row)&&basketStateFor(row)==='approved')"));
+ assert.ok(ui.includes('result.submitted===selected.length?applyPayrollWorkflowPatches'));
+ assert.ok(ui.includes("financeWorkspaceAllowed()&&canPrintPayroll()&&approvedPayrollNotice"));
 });
 
 import {payrollWorkspaceTabs,payrollActiveTab,filterPayrollRegister} from '../lib/payroll-workspace.mjs';
