@@ -321,3 +321,13 @@ test('finance review toolbar belongs only to review basket while the approval no
  assert.match(ui,/\.finance-statement-list\[open\]>.finance-statements-heading/);
  assert.match(ui,/\.finance-company-statement\[open\]>.finance-company-heading/);
 });
+
+test('finance company review buttons use the same gold approval style and an active selection keeps the state color',()=>{
+ const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
+ assert.match(ui,/finance-approval-action:not\(:disabled\)\{background:#80632e;border-color:#80632e;color:#fff/);
+ assert.match(ui,/className="primary finance-approval-action" aria-pressed=\{groupAll\}/);
+ assert.match(ui,/className="primary finance-approval-action" disabled=\{saving\|\|!groupSelected.length\} onClick=\{\(\)=>openReview\(groupSelected.map/);
+ assert.match(ui,/className="primary finance-approval-action" disabled=\{saving\|\|!groupReady.length\} onClick=\{\(\)=>openReview\(groupReady.map/);
+ assert.match(ui,/finance-bulk-primary finance-approval-action/);
+ assert.match(ui,/finance-approval-action\[aria-pressed="true"\]:not\(:disabled\)\{background:#d4e4d6/);
+});
