@@ -483,3 +483,23 @@ test('finance options and preview use scoped read-only paths and the modal displ
 });
 
  test('deduction access allows only named finance and general manager without expanding payment workspace',async()=>{const {financeDeductionAccess,financeWorkspaceAccess}=await import('../lib/finance-disbursement.mjs');const {requestApprovalOwners}=await import('../lib/modules.mjs');const gm={role:'admin',email:requestApprovalOwners.projects_director.email,is_active:true},finance={role:'finance',email:requestApprovalOwners.finance.email,is_active:true};assert.equal(financeDeductionAccess(gm,()=>true),true);assert.equal(financeDeductionAccess(finance,()=>true),true);assert.equal(financeWorkspaceAccess(gm,()=>true),false);assert.equal(financeDeductionAccess({...gm,email:'unrelated@example.invalid'},()=>true),false);assert.equal(financeDeductionAccess({...finance,is_active:false},()=>true),false);assert.equal(financeDeductionAccess(finance,()=>false),false);});
+
+test('inline finance review uses exact payroll gross, additions and each deduction without double counting',async()=>{
+ const {financeReviewAmounts}=await import('../lib/employee-finance-detail.mjs');
+ const row={data:{salary:5000,basic:4000,housing:750,transport:250,bonus:100,extra_allowance:25,overtime:75,advance_deduction:500,unscheduled_advance_deduction:100,scheduled_deduction:50,absence_deduction:80.25,deductions:170,finance_additional_deduction:120,net:4399.75,bank_amount:3000,cash_amount:1399.75}};
+ const original=JSON.stringify(row),m=financeReviewAmounts(row);
+ assert.equal(m.gross,500000);assert.equal(m.add,20000);assert.equal(m.earned,520000);
+ assert.equal(m.additional,12000);assert.equal(m.otherOnly,5000);assert.equal(m.deduct,80025);
+ assert.equal(m.deduct,m.deductions.advance_deduction+m.deductions.scheduled_deduction+m.deductions.absence_deduction+m.additional+m.otherOnly);
+ assert.equal(m.netMatches,true);assert.equal(m.splitMatches,true);
+ assert.equal(financeReviewAmounts({data:{deductions:10,finance_additional_deduction:20}}).otherOnly,null);
+ assert.equal(financeReviewAmounts({data:{salary:'bad',deductions:12}}).gross,null);
+ assert.equal(financeReviewAmounts({data:{deductions:12}}).otherOnly,1200);
+ assert.equal(JSON.stringify(row),original);
+ const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
+ const review=ui.slice(ui.indexOf('key="review-statements"'),ui.indexOf('{reviewDraft&&'));
+ for(const label of ['إجمالي الراتب (ر.س)','خصم الغياب والإيقاف','الخصم الإضافي','خصومات أخرى (دون الإضافي)','إجمالي الخصومات','الصافي (ر.س)'])assert.ok(review.includes(label),label);
+ assert.match(review,/<FinanceGrossAmounts row=\{i.row\}/);
+ assert.match(review,/loanMoney\(m.additional\)/);assert.match(review,/loanMoney\(m.deduct\)/);
+ assert.match(ui,/<FinanceGrossAmounts row=\{row\}/);
+});
