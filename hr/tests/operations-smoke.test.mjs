@@ -4021,7 +4021,7 @@ test('an explicitly linked handoff keeps its exact salary, sent revision and app
 
 test('employee statement and filtered printing are read-only and scoped before and after finance handoff',async()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- assert.equal(ui.split('{salaryPrintAction(row)}{individualFinanceAction(row)}').length-1,4);
+ assert.equal(ui.split('{salaryPrintAction(row)}{individualFinanceAction(row)}').length-1,5);
  assert.ok(ui.includes('payrollManagedFinanceRows.map'));
  assert.ok(ui.includes('onClick={printManagedPayroll}'));
  const source=ui.slice(ui.indexOf('function canPrintPayroll()'),ui.indexOf('function salaryPrintAction('))+

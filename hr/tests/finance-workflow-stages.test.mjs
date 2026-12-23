@@ -281,7 +281,7 @@ test('loan review disclosure is available in deductions, company payroll registe
  assert.match(detail,/action:'finance_schedule_options',review_only:true/);
  assert.doesNotMatch(detail,/finance_schedule_save|onApprove|onRecord/);
  for(const label of ['أصل السلفة','المسدد فعليًا','الرصيد الحالي','خصم هذا المسير','الرصيد المتوقع بعد الصرف'])assert.ok(detail.includes(label));
- assert.equal((ui.match(/<FinanceAdvanceDetails /g)||[]).length,5);
+ assert.equal((ui.match(/<FinanceAdvanceDetails /g)||[]).length,7);
  assert.match(detail,/!result.complete/);
 });
 test('finance loan details do not misreport missing allocation or settle manual and deferred loans',async()=>{

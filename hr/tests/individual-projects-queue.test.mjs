@@ -84,7 +84,7 @@ test('detailed finance payment lists restricted to named finance account, split 
  assert.match(print,/3,000.00/);assert.match(print,/2,000.00/);assert.match(print,/5,000.00/);assert.match(print,/يستكمل الحساب قبل التحويل/);assert.match(print,/يتطلب استكمال بيانات الحساب/);assert.doesNotMatch(print,/invalid/);
  assert.match(financeDisbursementPrintHtml(cash[0],'cash','2026-12',{execution:true}),/توقيع المستلم بعد الدفع/);
  assert.match(financeDisbursementPrintHtml(company,'bank','2026-12'),/لا يستخدم لتنفيذ الصرف/);
- assert.ok(source('app/ui.tsx').includes('financeWorkspaceAllowed()?<FinanceDisbursementWorkspace'));
+ assert.ok(source('app/ui.tsx').includes('financeDeductionAllowed()?<FinanceDisbursementWorkspace deductionOnly={!financeWorkspaceAllowed()}'));
 });
 
 test('already approved inactive salaries stay held and never return as review requests, with 73 ready and 3 held',()=>{
