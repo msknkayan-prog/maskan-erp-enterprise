@@ -1,3 +1,4 @@
+import {wholeRiyalPayout} from '../lib/financial-entitlement-rounding.mjs';
 import {employeeOnLeave,payrollReturnHold,payrollReturnHoldIndex,payrollReturnHoldForMonth,payrollHoldReason,manualSalaryHold} from '../lib/return-to-work.mjs';
 import {approvedPaidLeaves,eligibleForPayroll,effectiveSuspensionEmployee,suspensionPayrollInfo,financeHandoffActive,earnedSuspensionAuthorization} from '../lib/paid-leave.mjs';
 // @ts-nocheck
@@ -655,6 +656,7 @@ export async function POST(req){
      return err(message,409);
     }
     const d=row.data;
+    if(basketSend&&d.month>='2026-12'&&!wholeRiyalPayout(d,true))throw Error('يوجد راتب به كسور؛ أعد الراتب للمراجعة واعتمده مجددًا قبل الإرسال');
     let attendancePatch={};
     try{attendancePatch=reject||unstage?{}:await validateFinanceHandoff(row,freshBatch,employeeAttendance,shared);if(basketSend){if(!financeHandoffActive(row,masterById.get(d.employee_id),shared.paidIds,employeeAttendance,body.month))throw Error('موظف غير نشط أو موقوف؛ لا يمكن إرسال راتبه للمالية');await verifyEarnedDueAudit(row,masterById.get(d.employee_id),shared.paidIds,employeeAttendance,body.month);}}catch(error){if(!groupApprove&&!combinedReview)throw error;blocked.push({id:raw.id,name:raw.data.employee_name||raw.data.employee_number||'',reasons:[String(error.message||'تحتاج مراجعة')]});continue;}
     // Approval records the exact reviewed snapshot; rejection never changes salary or employee allocation.
@@ -785,6 +787,7 @@ export async function POST(req){
        (cents(d.net)<=0&&!(d.payout_rounding&&exactPayoutNet(d)>0))||cents(d.net)!==body.confirmed_net_cents||cents(d.bank_amount)+cents(d.cash_amount)!==cents(d.net)||
        cents(d.salary)+cents(d.bonus)+cents(d.extra_allowance)+cents(d.overtime)-cents(d.deductions)-cents(d.scheduled_deduction)-cents(d.advance_deduction)-cents(d.absence_deduction)!==exactPayoutNet(d))
       throw Error('راجع صافي الراتب وتوزيعه قبل توثيق الصرف');
+    if(!adjusting&&month>='2026-12'&&!wholeRiyalPayout(d,true))throw Error('أعد الراتب للمراجعة لجبر الكسور قبل الاعتماد أو الصرف');
     checkSuspensionForApproval(d,history,month);
     const rawMaster=financeShared||scheduling?null:await db.prepare("SELECT * FROM records WHERE module='employees' AND id=?").bind(d.employee_id).first();
     const master=financeShared?financeShared.masters.get(d.employee_id):scheduling?history.find(r=>r.module==='employees'&&r.id===d.employee_id):(rawMaster?parse(rawMaster):null),company=canonicalCompany(source.company);
@@ -1575,6 +1578,7 @@ export async function POST(req){
    }
    for(const row of monthly.filter(r=>!r.data.excluded)){
     if(!row.data.split_confirmed||cents(row.data.cash_amount)+cents(row.data.bank_amount)!==cents(row.data.net))throw Error('لا يمكن صرف مسير غير معتمد أو غير متطابق');
+    if(batch.data.month>='2026-12'&&!wholeRiyalPayout(row.data,true))throw Error('أعد المسير للمراجعة لجبر الكسور قبل الاعتماد أو الصرف');
     if(row.data.needs_review&&!row.data.exception_note)throw Error('استثناء دون مبرر');
    }
   }else if(action==='return'){

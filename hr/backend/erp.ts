@@ -1,3 +1,4 @@
+import {entitlementRounding,validateEntitlementRounding} from '../lib/financial-entitlement-rounding.mjs';
 import {managerMonthlyReviewReason} from '../lib/manager-payroll-inputs.mjs';
 import {isEmployeeSave,runEmployeeSave} from '../lib/employee-save-transport.mjs';
 import {normalizedJobTitle} from '../lib/job-titles.mjs';
@@ -1644,6 +1645,10 @@ if(body.action==='leave_dues_workflow'){
  if(!leave||leave.company!==old.company||leave.status!=='approved')throw Error('يجب أن يرتبط المستحق بطلب إجازة معتمد من نفس الشركة');
  if(details.awaiting_leave_approval)throw Error('راجع مسودة المستحقات واحفظها بعد اعتماد الإجازة قبل إرسالها');
  if(!Number.isFinite(Number(details.net))||Number(details.net)<0)throw Error('صافي المستحقات غير صالح');
+ // Drafts may be rounded before first submission; never change an already approved
+ // or previously paid entitlement without a new documented review.
+ if(decision==='submit'&&!details.entitlement_rounding)Object.assign(details,entitlementRounding(details.net));
+ if(['submit','approve','finance_approve','pay'].includes(decision)&&!validateEntitlementRounding(details))throw Error('المستحقات تحتوي على كسور أو فرق تقريب غير متطابق؛ أعد البيان للمراجعة قبل الاعتماد والصرف');
  const tracking=details.dues_approval&&typeof details.dues_approval==='object'?details.dues_approval:{};
  if(decision==='submit')details.dues_approval={...tracking,submitted_by:u.email,submitted_at:now};
  if(decision==='finance_approve')details.dues_approval={...tracking,finance_at:now,finance_by:requestApprovalOwners.finance.email,finance_name:requestApprovalOwners.finance.name};
@@ -1669,7 +1674,7 @@ if(body.action==='leave_dues_workflow'){
  const result=await db.batch([
   db.prepare("UPDATE records SET status=?,data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND status=?").bind(next,JSON.stringify(details),now,mutation,old.id,old.revision,state),
   ...(employeeLedgerStatement?[employeeLedgerStatement]:[]),
-  db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,old.id,'leave_dues_'+decision,now,JSON.stringify({from:state,to:next,reason,reference:decision==='pay'?reference:undefined,amount:details.net}),old.id,mutation)
+  db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,old.id,'leave_dues_'+decision,now,JSON.stringify({from:state,to:next,reason,reference:decision==='pay'?reference:undefined,amount:details.net,entitlement_rounding:details.entitlement_rounding||null}),old.id,mutation)
  ]);
  if(!result[0]?.meta?.changes||(employeeLedgerStatement&&!result[1]?.meta?.changes))throw Error('لم يكتمل حفظ مستحقات الإجازة ورصيد الموظف؛ أعد تحديث السجلات وتحقق من مرجع الصرف');
  return json({ok:true,status:next,employee_id:decision==='pay'?employeeId:undefined,employee_ledger_updated:decision==='pay'});
@@ -1863,9 +1868,9 @@ if(body.action==='amend_approved_leave'){
     const d=r.data,travel=next.ticket==='no'?0:Number(d.travel_amount||0);
     const net=Math.round((Number(d.salary_basis||0)/30*paidDays+travel+Number(d.other_amount||0)-Number(d.deductions||0))*100)/100;
     if(!Number.isFinite(net)||net<0)throw Error('راجع خصومات مستحقات الإجازة قبل تعديل المدة');
-    const revised={...d,days:paidDays,travel_amount:travel,net,awaiting_leave_approval:false,dues_approval:{},leave_amended_at:now,leave_amended_by:u.email};
+    const revised={...d,days:paidDays,travel_amount:travel,...entitlementRounding(net),awaiting_leave_approval:false,dues_approval:{},leave_amended_at:now,leave_amended_by:u.email};
     commands.push(db.prepare("UPDATE records SET status='draft',data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND status=?").bind(JSON.stringify(revised),now,mutation,r.id,r.revision,r.status));
-    commands.push(db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,r.id,'leave_dues_recalculated_after_amendment',now,JSON.stringify({leave_id:fresh.id,old_days:d.days,new_days:paidDays,old_net:d.net,new_net:net,previous_status:r.status,previous_approval:d.dues_approval||null,reason}),r.id,mutation));
+    commands.push(db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,r.id,'leave_dues_recalculated_after_amendment',now,JSON.stringify({leave_id:fresh.id,old_days:d.days,new_days:paidDays,old_net:d.net,new_net:revised.net,entitlement_rounding:revised.entitlement_rounding,previous_status:r.status,previous_approval:d.dues_approval||null,reason}),r.id,mutation));
     duesReset++;
    }
    const attendance=(await db.prepare("SELECT * FROM records WHERE (module IN ('leave','returns','work_suspensions') AND json_extract(data,'$.employee_id')=?) OR (module='employees' AND id=?)").bind(previous.employee_id,previous.employee_id).all()).results.map(parse);
@@ -2526,8 +2531,7 @@ if(mod!=='employees'&&['leave','advances','warnings','resignations','returns','t
  }
  if(mod==='leave_dues'){
   if(!Number(data.salary_basis))data.salary_basis=snapshot.salary;
-  data.net=Math.round((Number(data.salary_basis)/30*Number(data.days)+Number(data.travel_amount||0)+Number(data.other_amount||0)-Number(data.deductions||0))*100)/100;
-  if(data.net<0)throw Error('صافي مستحقات الإجازة سالب');
+  Object.assign(data,entitlementRounding(Number(data.salary_basis)/30*Number(data.days)+Number(data.travel_amount||0)+Number(data.other_amount||0)-Number(data.deductions||0)));
  }
  if(mod==='settlements'){
   if(!data.monthly_salary)data.monthly_salary=snapshot.salary;
@@ -2537,7 +2541,7 @@ if(mod!=='employees'&&['leave','advances','warnings','resignations','returns','t
   if(!data.iban)data.iban=snapshot.iban;
  }
 }
-if(mod==='payroll'&&(Number(data.absence_days)>payrollMonthDays(data.month)||Number(data.overtime_hours)>300))throw Error('الغياب أو ساعات الإضافي تتجاوز الحدود');if(mod==='settlements'){data.net=Math.round((Number(data.amount)-Number(data.deductions))*100)/100;if(data.net<0)throw Error('الخصم يتجاوز المستحقات');}if(mod==='payroll'&&!old){
+if(mod==='payroll'&&(Number(data.absence_days)>payrollMonthDays(data.month)||Number(data.overtime_hours)>300))throw Error('الغياب أو ساعات الإضافي تتجاوز الحدود');if(mod==='settlements'){Object.assign(data,entitlementRounding(Number(data.amount)-Number(data.deductions)));}if(mod==='payroll'&&!old){
  const duplicate=await db.prepare("SELECT id FROM records WHERE module='payroll' AND company=? AND code=?").bind(body.company,`${data.employee_id}:${data.month}`).first();
  if(duplicate)throw Error('مسير الموظف لهذا الشهر موجود بالفعل؛ افتحه للتعديل بدل إنشاء سجل مكرر');
 }
