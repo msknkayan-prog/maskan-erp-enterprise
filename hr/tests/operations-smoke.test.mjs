@@ -4087,7 +4087,7 @@ test('finance records an individual payment only against a confirmed, current ha
  // Closing while the payment refresh is pending must never reopen the paid batch.
  ctx.refresh=async()=>{ctx.payrollManageCloseGeneration.current++};await run()(sent);assert.deepEqual(opened,['P']);
  const backend=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
- const pay=backend.slice(backend.indexOf("if(['pay_employee_finance','approve_employee_finance','finance_adjust_split'].includes(action))"),backend.indexOf('// Individual approval is a revision-bound handoff'));
+ const pay=backend.slice(backend.indexOf("if(['pay_employee_finance','approve_employee_finance','finance_adjust_split','finance_schedule_options','finance_schedule_preview','finance_schedule_save'].includes(action))"),backend.indexOf('// Individual approval is a revision-bound handoff'));
  for(const guard of ['db.transaction','!isFinance(u)','body.confirm_payment!==true','selected.revision!==body.revision','source.revision!==body.batch_revision','Number(selected.data.individual_finance_revision)!==selected.revision','active.length!==1','checkSuspensionForApproval','validatedProjectAllocation','assertScheduledDeduction','paidLoanContext','cents(d.net)!==body.confirmed_net_cents','employee_count:items.length-1','individual_payment:true','payroll_employee_finance_pay','payroll_employee_finance_approve','!approving&&!adjusting&&!approvedRow(selected)','results.some','FOR UPDATE'])assert.ok(pay.includes(guard),guard);
 });
 
