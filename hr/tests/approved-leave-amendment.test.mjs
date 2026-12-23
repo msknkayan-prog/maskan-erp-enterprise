@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {stripTypeScriptTypes} from 'node:module';
 import {webcrypto} from 'node:crypto';
+import {entitlementRounding} from '../lib/financial-entitlement-rounding.mjs';
 import * as modules from '../backend/modules.mjs';
 import {payrollAttendanceFromRecords} from '../lib/payroll-month-bridges.mjs';
 import {payrollMonthDays,salaryAbsenceDeduction} from '../lib/payroll-attendance.mjs';
@@ -11,7 +12,7 @@ const source=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
 const section=source.slice(source.indexOf("if(body.action==='amend_approved_leave')"),source.indexOf("if(body.action==='amend_suspension')"));
 const executable=stripTypeScriptTypes('async function action(){'+section+'}',{mode:'strip'});
 const now='2026-12-21T10:00:00Z',mutation='test-amendment',company='مسكن الكيان';
-const deps={...modules,individualFinanceReserved,payrollAttendanceFromRecords,payrollMonthDays,salaryAbsenceDeduction,crypto:webcrypto,now,mutation,mod:'leave',json:v=>v,parse:r=>({...r,data:JSON.parse(r.data)}),usedAnnualLeave:async()=>3,assertUmrahAvailable:async()=>{}};
+const deps={entitlementRounding,...modules,individualFinanceReserved,payrollAttendanceFromRecords,payrollMonthDays,salaryAbsenceDeduction,crypto:webcrypto,now,mutation,mod:'leave',json:v=>v,parse:r=>({...r,data:JSON.parse(r.data)}),usedAnnualLeave:async()=>3,assertUmrahAvailable:async()=>{}};
 const run=new Function(...Object.keys(deps),'db','old','body','u',executable+';return action()');
 function harness({paid=false,closed=false,role='admin',changes={start:'2026-12-24',end:'2026-12-26'},reason='تصحيح التاريخ',dues=true,returned=false}={}){
  const data={employee_id:'e',leave_type:'annual',leave_payment:'paid',start:'2026-12-24',end:'2026-12-25',days:2,paid_days:2,unpaid_days:0,balance_deducted:true,ticket:'no',holiday_policy:'include',notes:'قديم',manager_approved_at:'before',hr_approved_at:'before'};

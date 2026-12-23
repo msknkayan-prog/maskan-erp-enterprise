@@ -2531,7 +2531,8 @@ if(mod!=='employees'&&['leave','advances','warnings','resignations','returns','t
  }
  if(mod==='leave_dues'){
   if(!Number(data.salary_basis))data.salary_basis=snapshot.salary;
-  Object.assign(data,entitlementRounding(Number(data.salary_basis)/30*Number(data.days)+Number(data.travel_amount||0)+Number(data.other_amount||0)-Number(data.deductions||0)));
+  data.net=Math.round((Number(data.salary_basis)/30*Number(data.days)+Number(data.travel_amount||0)+Number(data.other_amount||0)-Number(data.deductions||0))*100)/100;
+  Object.assign(data,entitlementRounding(data.net));
  }
  if(mod==='settlements'){
   if(!data.monthly_salary)data.monthly_salary=snapshot.salary;

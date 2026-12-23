@@ -35,7 +35,7 @@ test('whole payout also requires bank plus cash to match; rejects existing fract
 });
 test('server uses the rounding rule for leave dues and settlements, and rejects unreviewed fractional payroll at finance boundaries',()=>{
  const e=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8'),p=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
- assert.match(e,/Object.assign\(data,entitlementRounding\(Number\(data.salary_basis\)/);
+ assert.match(e,/Object.assign\(data,entitlementRounding\(data.net\)\)/);
  assert.match(e,/Object.assign\(data,entitlementRounding\(Number\(data.amount\)-Number\(data.deductions\)/);
  assert.match(e,/validateEntitlementRounding\(details\)/);
  assert.match(p,/!adjusting&&month>='2026-12'&&!wholeRiyalPayout\(d,true\)/);
