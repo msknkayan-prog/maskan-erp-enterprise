@@ -54,7 +54,7 @@ test('finance company statement lists and their detailed employee tables mount o
  assert.equal((ui.match(/<CompanyDisclosure /g)||[]).length,6); // includes company-grouped deduction register and group review preview
  assert.equal((ui.match(/\{expanded&&<div/g)||[]).length,2);
  assert.equal((ui.match(/onToggle=\{e=>setExpanded\(e.currentTarget.open\)\}/g)||[]).length,2);
- assert.match(ui,/openReview\(pendingRows,false,'all'\)/);
+ assert.match(ui,/openReview\(groupReady.map\(i=>i.row\)\)/);
  assert.match(ui,/notifiedKeys.has\(keyFor\(i.row\)\)\?<button/);
 });
 
@@ -306,14 +306,24 @@ test('individual preview opens the employee company automatically, includes exac
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8'),modal=ui.slice(ui.lastIndexOf('{reviewDraft&&'),ui.lastIndexOf('{schedule&&'));assert.match(modal,/initiallyExpanded=\{reviewDraft.single\|\|previewGroups.size===1\}/);assert.match(modal,/deductionFields.slice\(0,4\)/);assert.match(modal,/includeScheduled autoOpen=\{reviewDraft.single\}/);assert.match(ui,/include_scheduled:true/);assert.match(ui,/سجل الخصومات المجدولة/);assert.match(ui,/لم تتطابق تفاصيل الجدولة/);
 });
 
-test('finance review toolbar belongs only to review basket while the approval notification stays inside approved payout',()=>{
+test('received company statements have two compact disclosure sections and no global selection or approval toolbar',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
  const start=ui.indexOf("{mode==='review'&&"),end=ui.indexOf("{mode==='execution'&&");
  const review=ui.slice(start,end),execution=ui.slice(end,ui.indexOf("{mode==='bank'&&",end));
- for(const label of ['مراجعة واعتماد جماعي','مراجعة واعتماد المحدد','تحديد جميع الرواتب الجاهزة','إلغاء التحديد']){assert.ok(review.includes(label));assert.ok(!ui.slice(ui.indexOf('return <div dir="rtl" className="finance-disbursement-workspace"'),start).includes(label));}
- assert.match(review,/className="finance-review-pane"/);
- assert.match(review,/aria-label="إجراءات سلة المراجعة"/);
- assert.match(review,/aria-pressed=\{pendingRows.length>0&&selectedRows.length===pendingRows.length\}/);
+ const summary=review.slice(0,review.indexOf('<StatementsDisclosure'));
+ const list=review.slice(review.indexOf('key="review-statements"'),review.indexOf('{reviewDraft&&'));
+ assert.doesNotMatch(summary,/<button|finance-action-bar|إجراءات سلة المراجعة/);
+ assert.doesNotMatch(review,/تحديد جميع الرواتب الجاهزة|openReview\(pendingRows|openReview\(selectedRows/);
+ assert.match(review,/<h3 className="finance-review-heading">كشوفات الشركات<\/h3>/);
+ assert.equal((review.match(/<StatementsDisclosure /g)||[]).length,2);
+ assert.match(review,/key="deductions-review" title="الموظفون الذين عليهم سلف وخصومات"/);
+ assert.match(list,/title="مسيرات الرواتب المستلمة من إدارة المشاريع" count=\{review.length\}/);
+ assert.match(list,/<CompanyDisclosure/);
+ assert.match(list,/groupSelected=selectedFinanceReviewItems\(g.items,selectedKeys\)/);
+ assert.match(list,/setGroupSelection\(groupReady,!groupAll\)/);
+ assert.match(list,/openReview\(groupSelected.map\(i=>i.row\)\)/);
+ assert.match(list,/openReview\(groupReady.map\(i=>i.row\)\)/);
+ assert.match(list,/aria-pressed=\{groupAll\}/);
  assert.match(execution,/معاينة إشعار واتساب/);
  assert.match(execution,/ref=\{noticeRef\}/);
  assert.match(ui,/aria-pressed=\{mode===key\}/);
@@ -328,7 +338,7 @@ test('finance company review buttons use the same gold approval style and an act
  assert.match(ui,/className="primary finance-approval-action" aria-pressed=\{groupAll\}/);
  assert.match(ui,/className="primary finance-approval-action" disabled=\{saving\|\|!groupSelected.length\} onClick=\{\(\)=>openReview\(groupSelected.map/);
  assert.match(ui,/className="primary finance-approval-action" disabled=\{saving\|\|!groupReady.length\} onClick=\{\(\)=>openReview\(groupReady.map/);
- assert.match(ui,/finance-bulk-primary finance-approval-action/);
+ assert.doesNotMatch(ui,/finance-bulk-primary/);
  assert.match(ui,/finance-approval-action\[aria-pressed="true"\]:not\(:disabled\)\{background:#d4e4d6/);
 });
 
