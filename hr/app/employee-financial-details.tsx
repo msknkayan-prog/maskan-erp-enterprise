@@ -2,7 +2,7 @@
 'use client';
 import {useMemo,useState,useEffect,useRef} from 'react';
 import {companyDisplayName,states} from '../lib/modules.mjs';
-import {employeeFinancialRecords,moneyCents,payrollFinancialBreakdown} from '../lib/employee-finance-detail.mjs';
+import {employeeFinancialRecords,moneyCents,payrollFinancialBreakdown,payrollAdvanceAccounting} from '../lib/employee-finance-detail.mjs';
 import {formatPayrollPayout} from '../lib/payroll-payout-rounding.mjs';
 import {validSaudiIban} from '../lib/finance-disbursement.mjs';
 
@@ -24,6 +24,7 @@ export default function EmployeeFinancialDetails({rows,initial,access,onClose}){
  const current=ledger.payroll.find(p=>p.row.id===payrollId)||ledger.payroll.find(p=>p.row.data.month===initial.month&&!p.row.data.excluded)||ledger.payroll.find(p=>!p.row.data.excluded)||ledger.payroll[0],row=current?.row,d=row?.data||{},calc=row?payrollFinancialBreakdown(row):null,emp=ledger.employee,ed=emp?.data||{};
  const project=id=>rows.find(r=>r.module==='projects'&&r.id===id&&!r.data?._deleted);
  const projectText=(id,fallback='')=>{const p=project(id);return p?[p.data.code||p.code,p.data.name].filter(Boolean).join(' — '):fallback||'غير محدد'};
+ const advanceAccounting=payrollAdvanceAccounting(current,ledger.loans);
  const parts=Array.isArray(d.cost_allocations)&&d.cost_allocations.length?d.cost_allocations:d.cost_project_id||d.project_id?[{project_id:d.cost_project_id||d.project_id,percent:100}]:[];
  const selectEmployee=id=>{setEmployeeId(id);setPayrollId('')};
  const noEmp=employeeId&&!emp&&!row;
@@ -41,6 +42,7 @@ export default function EmployeeFinancialDetails({rows,initial,access,onClose}){
   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(280px,100%),1fr))',gap:8,marginTop:6}}>
   <div><h4 style={heading}>الاستحقاقات</h4><Metrics items={[[ 'الأساسي',m(calc.base.basic)],['السكن',m(calc.base.housing)],['النقل',m(calc.base.transport)],['إجمالي الأجر المسجل',m(calc.gross),true],['المكافآت',m(calc.additions.bonus)],['البدلات الإضافية',m(calc.additions.extra_allowance)],['عدد ساعات الإضافي',v(d.overtime_hours)],['قيمة الإضافي',m(calc.additions.overtime)],['إجمالي الإضافات',m(calc.add)],['إجمالي الاستحقاق قبل الخصم',m(calc.earned),true]]}/></div>
   <div><h4 style={heading}>الخصومات</h4><Metrics items={[[ 'أيام الغياب',v(d.absence_days)],['أيام الإيقاف غير المدفوع',v(d.suspension_unpaid_days)],['خصم الغياب والإيقاف',m(calc.deductions.absence_deduction)],['خصم السلف (كاملًا)',m(calc.deductions.advance_deduction)],['منه سلف غير مجدولة',m(calc.unscheduledAdvance)],['خصم مجدول آخر',m(calc.deductions.scheduled_deduction)],['خصومات أخرى (كاملًا)',m(calc.deductions.deductions)],['منها الخصم الإضافي للمالية',m(calc.additional)],['إجمالي الخصومات',m(calc.deduct),true]]}/><small>المبالغ المسماة «منه/منها» داخلة في إجمالي الخصم ولا تُضاف مرة أخرى.</small></div></div>
+  {!!advanceAccounting.length&&<><h4 style={heading}>التحميل المحاسبي لأقساط السلف في هذا المسير</h4><div className="table-wrap"><table><thead><tr><th>مرجع السلفة</th><th>مبلغ الاستقطاع</th><th>الشركة المحاسبية</th><th>مركز التكلفة</th></tr></thead><tbody>{advanceAccounting.map(a=><tr key={a.id}><td>{a.reference}</td><td>{m(a.amount)}</td><td>{a.company?companyDisplayName(a.company):'غير متاح'}</td><td>{a.project_id?projectText(a.project_id):'غير محدد'}</td></tr>)}</tbody></table></div><small>يبقى الخصم من الكاش أولًا وفق آلية المسير. الشركة المحاسبية لا تغيّر صافي الراتب أو توزيع الصرف.</small></>}
   <h4 style={heading}>صافي الراتب وطريقة الصرف</h4><Metrics items={[[ 'الصافي الحسابي قبل التقريب',m(calc.computed)],['فرق تقريب الصرف',m(calc.rounding)],['صافي الراتب المحفوظ',m(calc.net),true],['التحويل البنكي',m(calc.bank)],['الكاش',m(calc.cash)],['إجمالي التوزيع',m(calc.split)]]}/>
   {(calc.netMatches===false||calc.splitMatches===false||calc.baseMatches===false)&&<p role="alert" style={{color:'#93482c'}}>توجد فروق بين بعض المبالغ المسجلة والحساب أو التوزيع؛ راجع المسير قبل الاعتماد.</p>}
   {calc.netMatches===true&&calc.splitMatches===true&&<small style={{color:'#286040'}}>✓ صافي الاستحقاق وتوزيع الصرف متطابقان مع البيانات المسجلة.</small>}

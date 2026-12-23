@@ -1,5 +1,5 @@
 import {requestApprovalOwners,isRequestFinanceActor,canonicalCompany} from './modules.mjs';
-import {advanceCostAllocation,advancePayrollEmployeeId} from './payroll-advance-schedule.mjs';
+import {advanceCostAllocation,advancePayrollEmployeeId,advanceRepaymentCompany} from './payroll-advance-schedule.mjs';
 // The financial viewer is read-only and consumes only the server-authorized workspace.
 export function employeeFinancialDetailAccess(user,permission,permittedRead){
  if(!user||user.is_active===false||!isRequestFinanceActor(user))return false;
@@ -73,4 +73,17 @@ export function employeeFinancialRecords(rows,employeeId,access={}){
 export function financeReviewAmounts(row){
  const m=payrollFinancialBreakdown(row),other=m.deductions.deductions;
  return {...m,otherOnly:other!==null&&m.additional!==null&&m.additional<=other?other-m.additional:null};
+}
+
+// Existing paid rows use only actual payment receipts; open rows use the accounting
+// company that the payroll posting will use (never recalculate the payroll amount).
+export function payrollAdvanceAccounting(current,loans){
+ const row=current?.row,d=row?.data||{},paid=Boolean(d.paid_at||row?.status==='paid'||current?.batch?.status==='paid');
+ if(!row||!Array.isArray(d.advance_allocations))return [];
+ return d.advance_allocations.map(part=>{
+  const l=loans.find(a=>a.row.id===part.advance_id);
+  const receipts=(l?.receipts||[]).filter(r=>r.data?._payroll_row_id===row.id&&!r.data?._deleted);
+  const company=paid?(receipts.length&&receipts.every(r=>r.company===receipts[0].company)?receipts[0].company:''):(l?advanceRepaymentCompany(l.row,d.employee_id,d.month):'');
+  return {id:part.advance_id,reference:l?.row?.data?.document_no||l?.row?.code||part.advance_id,amount:nonnegative(part.amount),company,project_id:!paid&&l?.cost?.company===company?l.cost.project_id||'':''};
+ });
 }

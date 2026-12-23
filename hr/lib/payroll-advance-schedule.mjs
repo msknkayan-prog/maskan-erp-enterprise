@@ -1,3 +1,5 @@
+import {canonicalCompany} from './employee-project-company.mjs';
+
 // Financial ownership after an explicit, audited inter-company balance transfer.
 // The original company/employee and receipt remain immutable.
 export function advanceBalanceOwner(loan){
@@ -17,6 +19,22 @@ export function advancePayrollEmployeeId(loan,month){
  const d=loan?.data||{}, t=d.advance_balance_transfer, owner=advanceBalanceOwner(loan);
  if(t?.reference&&owner.employee_id===t.to_employee_id&&t.effective_month&&month<t.effective_month)return t.from_employee_id;
  return d.payroll_deduction_employee_id||d.employee_id;
+}
+// Authoritative sponsorship is the employee's owning company. Never use a free-text
+// sponsor for an external/unknown sponsorship, nor reroute an explicitly bank-paid loan.
+export function sponsorshipAdvancePatch(loan,employee,month,reference,actor,now){
+ const d=loan?.data||{},e=employee?.data||{},sponsor=canonicalCompany(e.sponsor_company||employee?.company||'');
+ if(e.sponsorship!=='yes'||!sponsor||sponsor!==canonicalCompany(employee.company)||d.employee_id!==employee.id||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||d.advance_payment_method==='bank'||d.advance_balance_transfer)return null;
+ const accounting={company:employee.company,employee_id:employee.id,reference,actor,at:now,effective_month:month,kind:'sponsorship_cash',project_unassigned:canonicalCompany(e.working_company||employee.company)!==sponsor};
+ // A sponsor-company issue already has the correct accounting owner.
+ if(canonicalCompany(loan.company)===sponsor)return {advance_sponsor_accounting:accounting,advance_payment_method:'cash'};
+ return {advance_sponsor_accounting:accounting,advance_payment_method:'cash',payroll_deduction_company:employee.company,payroll_deduction_employee_id:employee.id,payroll_deduction_routed_at:now,advance_balance_transfer:{from_company:loan.company,from_employee_id:employee.id,to_company:employee.company,to_employee_id:employee.id,effective_month:month,transferred_balance:Number(d.amount),reference,reason:'تحميل السلفة النقدية على شركة الكفالة',actor,at:now,kind:'sponsorship_cash'}};
+}
+export function sponsorshipAdvanceCompany(loan){
+ const d=loan?.data||{},t=d.advance_balance_transfer,owner=advanceBalanceOwner(loan);
+ if(t?.reference&&String(t.reference).startsWith('SPONSOR-')&&owner.company===t.to_company&&owner.employee_id===t.to_employee_id)return owner.company;
+ const s=d.advance_sponsor_accounting;
+ return loan?.status==='paid'&&s?.kind==='sponsorship_cash'&&s.reference&&s.company===owner.company&&s.employee_id===owner.employee_id?s.company:'';
 }
 // Shared deterministic installment calculation for payroll generation and refresh.
 // Only disbursed advances belong in context.loans; recording a payroll draft never settles a loan.
@@ -91,12 +109,14 @@ export function calculatePayrollAdvances(context,employeeId,month,capCents=Infin
 // Cost attribution is independent of the issuing company, debt owner and payroll employee.
 export function advanceCostAllocation(loan){
  const d=loan?.data||{},a=d.advance_cost_allocation;
- if(a?.company&&a?.project_id&&a?.reference)return {company:a.company,project_id:a.project_id,project_code:a.project_code||'',project_name:a.project_name||'',explicit:true};
- return {company:loan?.company||'',project_id:d.project_id||'',project_code:'',project_name:'',explicit:false};
+ const sponsor=sponsorshipAdvanceCompany(loan);
+ if(a?.company&&a?.project_id&&a?.reference&&(!sponsor||canonicalCompany(a.company)===canonicalCompany(sponsor)))return {company:a.company,project_id:a.project_id,project_code:a.project_code||'',project_name:a.project_name||'',explicit:true};
+ return {company:sponsor||loan?.company||'',project_id:sponsor&&(sponsor!==loan.company||d.advance_sponsor_accounting?.project_unassigned)?'':d.project_id||'',project_code:'',project_name:'',explicit:false};
 }
 export function advanceCostAllocationPatch(loan,project,company,reason,reference,actor,now,companyAllowed){
  if(!loan||!['paid','approved','finance_approved'].includes(loan.status)||loan.data?._deleted||loan.data?._archived)throw Error('السلفة غير متاحة لتعديل التحميل');
- const previous=advanceCostAllocation(loan);
+ const previous=advanceCostAllocation(loan),sponsor=sponsorshipAdvanceCompany(loan);
+ if(sponsor&&canonicalCompany(company)!==canonicalCompany(sponsor))throw Error('تحميل السلفة النقدية يجب أن يكون على شركة الكفالة');
  if(!companyAllowed(loan.company)||!companyAllowed(previous.company)||!companyAllowed(company))throw Error('شركة السلفة أو التحميل خارج نطاق الصلاحية');
  if(!project||project.module!=='projects'||project.company!==company||project.data?._deleted||project.data?._archived||!project.id)throw Error('اختر مركز تكلفة نشطًا تابعًا للشركة المحددة');
  if(typeof reason!=='string'||reason.trim().length<3||reason.trim().length>500)throw Error('أدخل سبب تعديل التحميل (3 إلى 500 حرف)');
