@@ -36,3 +36,9 @@ test('failed media upload prevents all message sends, and missing attachment fai
  assert.equal(financeWhatsAppAccepted(await financeWhatsAppSubmit(cfg,'2026-12','summary',f,pdf)),false);assert.equal(count,1);
  assert.equal(financeWhatsAppAccepted(await financeWhatsAppSubmit(cfg,'2026-12','summary',f,null)),false);assert.equal(count,1);
 });
+
+test('additional private contact joins the existing two recipients; three accepted IDs required, invalid or duplicate contacts fail closed',async()=>{
+ const cfg=financeWhatsAppConfig(k=>settings[k.replace('MASKAN_FINANCE_WA_','')],'966500000003');assert.equal(cfg.ready,true);assert.equal(cfg.recipients.length,3);
+ const roles=cfg.recipients.map(r=>r.role),calls=[];const result=await financeWhatsAppSubmit(cfg,'2026-12','test aggregate',async(url,opts)=>{calls.push(JSON.parse(opts.body).to);return {ok:true,status:200,json:async()=>({messages:[{id:'wamid.fake'+calls.length}]})};});
+ assert.equal(calls.length,3);assert.equal(financeWhatsAppAccepted(result,roles),true);assert.equal(financeWhatsAppAccepted(result.slice(0,2),roles),false);assert.equal(financeWhatsAppConfig(k=>settings[k.replace('MASKAN_FINANCE_WA_','')],'966500000001').ready,false);assert.equal(financeWhatsAppConfig(k=>settings[k.replace('MASKAN_FINANCE_WA_','')],'invalid').ready,false);
+});
