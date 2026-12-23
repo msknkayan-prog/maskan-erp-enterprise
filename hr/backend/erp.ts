@@ -1314,8 +1314,9 @@ if(body.action==='configure_advance_schedule'){
    data.remaining_installments=cents?Math.ceil(balance/cents):0;
    if(old.status!=='paid'&&data.schedule_mode!=='manual'){if(data.remaining_installments>120)throw Error('عدد الأقساط يتجاوز 120؛ عدّل القسط أولاً');data.installments=Math.max(1,data.remaining_installments);}
    if(old.status==='paid'){
-    const loans=(await db.prepare("SELECT * FROM records WHERE module='advances' AND status='paid'").all()).results.map(parse).filter((r:any)=>!r.data?._deleted).map((r:any)=>r.id===old.id?{...r,data}:r);
-    const context={loans,sums};
+    const priorLoans=(await db.prepare("SELECT * FROM records WHERE module='advances' AND status='paid'").all()).results.map(parse).filter((r:any)=>!r.data?._deleted);
+    const loans=priorLoans.map((r:any)=>r.id===old.id?{...r,data}:r);
+    const context={loans,sums},previousContext={loans:priorLoans,sums};
     const calculateScheduled=await scheduledDeductionContext(db);
     const deductionWorker=await db.prepare("SELECT data FROM records WHERE module='employees' AND id=?").bind(data.payroll_deduction_employee_id||data.employee_id).first<any>();
     const configuredBank=deductionWorker?JSON.parse(deductionWorker.data||'{}').bank_amount:null;
@@ -1327,6 +1328,13 @@ if(body.action==='configure_advance_schedule'){
      const before=Math.max(0,advanceCents(Number(d.salary||0)+Number(d.bonus||0)+Number(d.extra_allowance||0)+Number(d.overtime||0)-Number(d.absence_deduction||0)-Number(d.deductions||0)));
      const allocations=calculatePayrollAdvances(context,data.payroll_deduction_employee_id||data.employee_id,d.month,before,d.unscheduled_advance_deduction);
      const discount=allocations.reduce((n:number,a:any)=>n+advanceCents(a.amount),0);
+     if(kind==='amend_principal'){
+      const previousAllocations=calculatePayrollAdvances(previousContext,data.payroll_deduction_employee_id||data.employee_id,d.month,before,d.unscheduled_advance_deduction);
+      const sameAllocation=previousAllocations.length===allocations.length&&previousAllocations.every((a:any)=>allocations.some((b:any)=>a.advance_id===b.advance_id&&advanceCents(a.amount)===advanceCents(b.amount)));
+      const alreadyAllocated=(Array.isArray(d.advance_allocations)?d.advance_allocations:[]).filter((a:any)=>a.advance_id===old.id).reduce((n:number,a:any)=>n+advanceCents(a.amount),0);
+      // A principal-only correction that cannot change this payroll's calculated allocations does not reopen unrelated, previously reviewed salary data.
+      if(sameAllocation&&alreadyAllocated<=balance)continue;
+     }
      if(discount===advanceCents(d.advance_deduction)&&allocations.length===(d.advance_allocations||[]).length&&allocations.every((a:any)=>(d.advance_allocations||[]).some((b:any)=>a.advance_id===b.advance_id&&advanceCents(a.amount)===advanceCents(b.amount))))continue;
      if(d.month<todayMonth||!['draft','manager_review'].includes(batch.status)||d.individual_finance_sent_at||d.projects_basket_approved_at||d.manager_projects_sent_at||d.individual_finance_approved_at)throw Error('يوجد راتب متأثر سبق إرساله أو اعتماده أو لفترة سابقة؛ أعده للمراجعة أولاً أو عدّل القسط من نافذة المالية');
      const beforeScheduled=(before-discount)/100;let bank=bankAfterAdvance(Number(configuredBank??d.bank_amount??0),beforeScheduled,Number(d.absence_deduction||0)+discount/100);
