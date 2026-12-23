@@ -241,3 +241,5 @@ test('every configured company retains a distinct legible summary color across s
  assert.match(ui,/\[?\s*\.finance-company-metrics\{display:flex/);
  assert.match(ui,/\.finance-deduction-layout>\.finance-company-statement\{margin:0\}/);
 });
+
+test('finance execution tab clearly names its approved payout basket',()=>{const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');assert.ok(ui.includes("['execution','سلة المعتمد للصرف',approvedRows.length]"));});
