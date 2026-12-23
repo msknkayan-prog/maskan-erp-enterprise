@@ -14,7 +14,7 @@ import {companies,canonicalCompany,permission,isRequestFinanceActor,payrollCompa
 import {isAuthorizedProjectManagerAccount,magdiProjectManagerName,magdiGeneralManagerEmail} from './project-manager-roster.mjs';
 import {calculatePayrollAdvances,bankAfterAdvance} from '../lib/payroll-advance-schedule.mjs';
 import {scheduledDeductionContext,scheduledDeductionSnapshot} from './scheduled-deductions.mjs';
-import {financeSchedulePlans,financeAdvanceReviewDetails,financeNewPlanData,financeScheduleRecalculation,financeAdditionalDeduction} from '../lib/finance-deduction-schedule.mjs';
+import {financeSchedulePlans,financeAdvanceReviewDetails,financeScheduledReviewDetails,financeNewPlanData,financeScheduleRecalculation,financeAdditionalDeduction} from '../lib/finance-deduction-schedule.mjs';
 import {calendarPatch} from '../lib/payroll-calendar.mjs';
 import {salaryAbsenceDeduction,payrollMonthDays} from '../lib/payroll-attendance.mjs';
 import {payrollAttendanceForSalary,sentSuspensionView} from '../lib/payroll-month-bridges.mjs';
@@ -685,7 +685,8 @@ export async function POST(req){
     // The detail view is scoped to this exact unpaid salary revision, with no write path.
     if(body.review_only===true){
      const advance_review=financeAdvanceReviewDetails(selected,await paidLoanContext(),co=>allowed(u,co));
-     return response({ok:true,status:'finance_schedule_options',advance_review});
+     const scheduled_review=body.include_scheduled===true?financeScheduledReviewDetails(selected,await scheduledDeductionSnapshot(db),co=>allowed(u,co)):undefined;
+     return response({ok:true,status:'finance_schedule_options',advance_review,...(scheduled_review?{scheduled_review}:{})});
     }
     if(d.finance_earned_due_authorization)throw Error('أعد مستحقات الإيقاف الخاصة للمراجعة الإدارية قبل تعديل الجدولة');
     const loans=await paidLoanContext(),scheduled=await scheduledDeductionSnapshot(db);
