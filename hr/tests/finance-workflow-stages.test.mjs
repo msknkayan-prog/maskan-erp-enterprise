@@ -319,7 +319,7 @@ test('received company statements have two compact disclosure sections and no gl
  assert.match(review,/key="deductions-review" title="الموظفون الذين عليهم سلف وخصومات"/);
  assert.match(list,/title="مسيرات الرواتب المستلمة من إدارة المشاريع" count=\{review.length\}/);
  assert.match(list,/<CompanyDisclosure/);
- assert.match(list,/groupSelected=selectedFinanceReviewItems\(g.items,selectedKeys\)/);
+ assert.match(list,/groupSelected=selectedFinanceReviewItems\(visibleItems,selectedKeys\)/);
  assert.match(list,/setGroupSelection\(groupReady,!groupAll\)/);
  assert.match(list,/openReview\(groupSelected.map\(i=>i.row\)\)/);
  assert.match(list,/openReview\(groupReady.map\(i=>i.row\)\)/);
@@ -351,7 +351,7 @@ test('deduction review selection and approval actions appear only inside expande
  assert.doesNotMatch(summary,/<button|finance-selection-controls/);
  assert.match(summary,/إجمالي خصومات النتائج/);
  assert.match(summary,/ready.length/);
- assert.match(company,/render=\{\(\)=>/);
+ assert.match(company,/render=\{\(visibleItems,filterActive\)=>/);
  for(const label of ['تحديد موظفي الشركة','مراجعة واعتماد المحدد بالشركة','مراجعة واعتماد الشركة'])assert.ok(company.includes(label));
 });
 
@@ -395,4 +395,30 @@ test('all six finance phase tabs are gold, including a muted gold unavailable st
  assert.match(ui,/\.finance-phase-tabs button:disabled\{background:#d6c08a!important[^}]*cursor:not-allowed/);
  assert.match(nav,/\(key==='bank'\|\|key==='cash'\)&&count===0/);
  assert.match(ui,/\.finance-company-statement>\.finance-company-heading\{[^}]*background:#eaf3ec/);
+});
+
+test('company employee search matches Arabic names, diacritics and Arabic or Latin employee numbers without changing the original group',async()=>{
+ const {filterFinanceEmployeeItems}=await import('../lib/finance-disbursement.mjs');
+ const items=[{name:'مُحَمَّد أحمد',number:'40005'},{name:'محمد يوسف',number:'40123'},{name:'أمجد فؤاد',number:'30001'}];
+ assert.equal(filterFinanceEmployeeItems(items,''),items);
+ assert.deepEqual(filterFinanceEmployeeItems(items,'محمد احمد ٤٠٠٠٥'),[items[0]]);
+ assert.deepEqual(filterFinanceEmployeeItems(items,'۴۰۱۲۳'),[items[1]]);
+ assert.deepEqual(filterFinanceEmployeeItems(items,'امجد'),[items[2]]);
+ assert.deepEqual(filterFinanceEmployeeItems(items,'غير موجود'),[]);
+ assert.deepEqual(filterFinanceEmployeeItems([{employee:items[0]},{employee:items[1]}],'40005',i=>i.employee),[{employee:items[0]}]);
+ assert.equal(items.length,3);
+});
+test('gold table headers and per-company search are shared across ordinary statements, and approvals are limited to visible matches',()=>{
+ const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
+ assert.match(ui,/table\.finance-responsive thead th\{background:#80632e!important;color:#fff!important/);
+ assert.match(ui,/visibleItems=useMemo\(\(\)=>expanded&&searchItems\?filterFinanceEmployeeItems/);
+ assert.match(ui,/placeholder="اسم الموظف أو الرقم الوظيفي"/);
+ assert.match(ui,/لا يوجد موظف مطابق للبحث في هذه الشركة/);
+ assert.equal((ui.match(/searchItems=\{/g)||[]).length,5);
+ assert.equal((ui.match(/groupReady=visibleItems.filter\(i=>i.canApprove\)/g)||[]).length,2);
+ assert.equal((ui.match(/groupSelected=selectedFinanceReviewItems\(visibleItems,selectedKeys\)/g)||[]).length,2);
+ assert.match(ui,/مراجعة واعتماد نتائج البحث/);
+ const modal=ui.slice(ui.indexOf('{reviewDraft&&'),ui.indexOf('{schedule&&'));
+ assert.doesNotMatch(modal,/searchItems=/);
+ assert.match(modal,/<tbody>\{items.map\(row=>/);
 });

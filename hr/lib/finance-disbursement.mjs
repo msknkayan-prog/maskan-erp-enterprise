@@ -100,6 +100,12 @@ export function financeReviewDeductionItems(reviewGroups){
  return result;
 }
 const normalizeDeductionSearch=value=>String(value??'').normalize('NFKC').toLocaleLowerCase('ar').replace(/[\u064b-\u065f\u0670\u0640]/g,'').replace(/[أإآٱ]/g,'ا').replace(/[ى]/g,'ي').replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-0x660)).replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-0x6f0));
+// Search only already-authorized rows displayed in a company disclosure.
+export function filterFinanceEmployeeItems(items,query='',identify=item=>item){
+ const terms=normalizeDeductionSearch(query).trim().split(/\s+/).filter(Boolean);
+ if(!terms.length)return items;
+ return items.filter(item=>{const person=identify(item)||{};const haystack=normalizeDeductionSearch([person.name,person.number].join(' '));return terms.every(term=>haystack.includes(term));});
+}
 export function filterFinanceReviewDeductionItems(items,query='',kind=''){
  const terms=normalizeDeductionSearch(query).trim().split(/\s+/).filter(Boolean);
  return items.filter(i=>{
