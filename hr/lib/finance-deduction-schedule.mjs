@@ -58,6 +58,35 @@ export function financeAdvanceReviewDetails(row,context,companyAllowed){
  return {details,expected_cents:expected,allocated_cents:allocated,complete};
 }
 
+// Read-only scheduled deduction ledger, using the same paid-allocation snapshot as the scheduler.
+export function financeScheduledReviewDetails(row,context,companyAllowed){
+ const d=row.data||{},employee=d.employee_id,allocations=new Map(),seen=new Set(),details=[];
+ const money=value=>{const n=Number(value);return value!=null&&value!==''&&typeof value!=='boolean'&&Number.isFinite(n)&&n>=0&&Number.isSafeInteger(Math.round(n*100))?Math.round(n*100):null;};
+ const expected=money(d.scheduled_deduction??0);
+ let complete=expected!==null&&Boolean(employee)&&Array.isArray(d.scheduled_deduction_allocations??[]);
+ for(const part of Array.isArray(d.scheduled_deduction_allocations)?d.scheduled_deduction_allocations:[]){
+  const id=part?.deduction_id,current=money(part?.amount);
+  if(typeof id!=='string'||!id||current===null||current<=0||allocations.has(id)){complete=false;continue;}
+  allocations.set(id,current);
+ }
+ for(const req of context.requests||[]){
+  const r=req.data||{};
+  if(!employee||!usable(req,employee,companyAllowed)||req.status!=='approved'||r.projects_approval_decision!=='approve')continue;
+  if(seen.has(req.id)){complete=false;continue;}seen.add(req.id);
+  const original=money(r.amount),paid=context.paid.get(req.id)?.total??0,current=allocations.get(req.id)??0;
+  if(original===null||!Number.isSafeInteger(paid)||paid<0||paid>original){complete=false;continue;}
+  const balance=original-paid;if(!balance&&!current)continue;
+  if(current>balance)complete=false;
+  const first=String(r.first_month||'');
+  const state=current>0?'applied':Array.isArray(r.deferred_months)&&r.deferred_months.includes(d.month)?'deferred':first&&first>d.month?'future':'not_applied';
+  details.push({id:req.id,document:r.document_no||req.code||'',date:String(r.date||r.projects_approval_at||'').slice(0,10),notes:String(r.notes||'').slice(0,1000),first_month:first,original_cents:original,repaid_cents:paid,balance_cents:balance,current_cents:current,projected_balance_cents:current<=balance?balance-current:null,state});
+ }
+ const allocated=details.reduce((sum,r)=>sum+r.current_cents,0);
+ if(allocated!==expected)complete=false;
+ details.sort((a,b)=>b.current_cents-a.current_cents||a.date.localeCompare(b.date)||String(a.id).localeCompare(String(b.id)));
+ return {details,expected_cents:expected,allocated_cents:allocated,complete};
+}
+
 export function financeNewPlanData(record,plan,nextCents,actor,now){
  if(record.id!==plan.id||record.revision!==plan.revision||!Number.isSafeInteger(nextCents)||nextCents<=0||nextCents>plan.balance||nextCents===plan.monthly)throw Error('القسط الجديد غير صالح أو لم يتغير، أو يتجاوز الرصيد المتبقي');
  const count=Math.ceil(plan.balance/nextCents);
