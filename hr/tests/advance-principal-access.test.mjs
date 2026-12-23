@@ -14,7 +14,7 @@ test('GM and designated finance can access advance principal amendment; HR and o
 test('schedule dialog keeps principal amendment inside the action selector and requires financial reference for paid advances',()=>{
  const section=source.slice(source.indexOf("{module==='advances'&&schedulePanel&&"),source.indexOf("{module==='advances'&&openingForm&&"));
  assert.ok(section.includes('<option value="amend_principal">تعديل أصل مبلغ السلفة</option>'));
- assert.ok(section.includes("!['set_mode','set_amount','amend_principal'].includes(schedulePanel.kind)"));
+ assert.ok(section.includes("!['set_mode','set_amount','amend_principal','change_cost_allocation'].includes(schedulePanel.kind)"));
  assert.ok(section.includes("schedulePanel.kind==='amend_principal'&&canConfigure"));
  assert.ok(section.includes("loan.status==='paid'&&<label>مرجع التسوية المالية الموثقة"));
  assert.ok(section.includes('!canConfigure||saving'));

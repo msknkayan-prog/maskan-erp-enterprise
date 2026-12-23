@@ -1289,6 +1289,7 @@ if(body.action==='configure_advance_schedule'){
    if(!companies.includes(company)||!projectId||!payrollCompanyScopeAllows(u,company)||!permittedRead(u,'projects'))throw Error('حدد شركة ومركز تكلفة ضمن صلاحياتك');
    const rawProject=await db.prepare("SELECT * FROM records WHERE module='projects' AND id=? FOR SHARE").bind(projectId).first<any>();
    const project=rawProject?parse(rawProject):null;
+   if(!project||!visible(u,project,[]))throw Error('مركز التكلفة خارج نطاق صلاحياتك');
    costAdjustment=advanceCostAllocationPatch(parse(locked),project,company,reason,settlementReference,u.email,now,co=>payrollCompanyScopeAllows(u,co));
    if(!costAdjustment)return json({ok:true,unchanged:true});
    data.advance_cost_allocation=costAdjustment.adjustment;
