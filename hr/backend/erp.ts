@@ -20,7 +20,7 @@ import {operationalActor} from './gm-execution.mjs';
 import {env} from './runtime.ts';
 import {currentUser} from './runtime.ts';
 import {validatedProjectAllocation} from './project-allocation.mjs';
-import {modules,companies,canonicalCompany,normalize,leaveChargedDays,workflow,canWrite,canRead,operationalModules,relationModules,visible,permission,saudiDate,permittedRead,permittedWrite,isRequestStageActor,isRequestFinanceActor,requestApprovalOwners,assignedPayrollScopeRequired,restrictedDirectorPayroll,assignedEmployeeScopeRequired} from './modules.mjs';
+import {modules,companies,canonicalCompany,normalize,leaveChargedDays,workflow,canWrite,canRead,operationalModules,relationModules,visible,permission,saudiDate,permittedRead,permittedWrite,isRequestStageActor,isRequestFinanceActor,requestApprovalOwners,assignedPayrollScopeRequired,restrictedDirectorPayroll,assignedEmployeeScopeRequired,payrollCompanyScopeAllows} from './modules.mjs';
 import {isReturnEligibleLeave,employeeOnLeave,payrollReturnHoldIndex,payrollReturnHoldForMonth,payrollRowReturnHold,payrollReturnHold} from '../lib/return-to-work.mjs';
 import {employeeStatusLockReason,managerEmployeeStatusPatch,manualEmployeeStatusPayrollReview} from '../lib/manager-employee-status.mjs';
 import {calculateScheduledAdvances,calculatePayrollAdvances,advanceCents,bankAfterAdvance,advanceBelongsTo} from '../lib/payroll-advance-schedule.mjs';
@@ -1279,12 +1279,13 @@ if(body.action==='configure_advance_schedule'){
  const data=JSON.parse(locked.data||'{}'),kind=String(body.kind||''),month=String(body.month||''),reason=String(body.reason||'').trim(),settlementReference=String(body.settlement_reference||'').trim();
  const previousPrincipal=advanceCents(data.amount);
  const todayMonth=saudiDate().slice(0,7);
- const syncStatements:any[]=[],syncedMonths:string[]=[],lockedMonths:string[]=[];
+ const syncStatements:any[]=[],syncedMonths:string[]=[],lockedMonths:string[]=[],changedRows:any[]=[];
+ const deductionEmployee=String(data.payroll_deduction_employee_id||data.employee_id||'');
  const previousAmount=data.monthly_deduction??data.installment_amount??0;
  if(!['set_mode','set_amount','amend_principal','defer_installment','defer_loan','resume'].includes(kind))throw Error('إجراء الجدولة غير صالح');
  if(kind==='set_amount'||kind==='amend_principal'){
    if(reason.length<3||reason.length>500)throw Error('أدخل سبب التعديل (3 إلى 500 حرف)');
-   const repayments=(await db.prepare("SELECT * FROM records WHERE module='repayments'").all()).results.map(parse).filter((r:any)=>!r.data?._deleted);
+   const repayments=(await db.prepare("SELECT p.* FROM records p WHERE p.module='repayments' AND (p.data::jsonb->>'advance_id'=? OR EXISTS(SELECT 1 FROM records a WHERE a.module='advances' AND a.status='paid' AND a.id=p.data::jsonb->>'advance_id' AND (a.data::jsonb->>'employee_id'=? OR a.data::jsonb->>'payroll_deduction_employee_id'=?)))").bind(old.id,deductionEmployee,deductionEmployee).all()).results.map(parse).filter((r:any)=>!r.data?._deleted);
    const sums=new Map();
    for(const r of repayments)sums.set(r.data.advance_id,(sums.get(r.data.advance_id)||0)+advanceCents(r.data.amount));
    const repaid=sums.get(old.id)||0;
@@ -1314,14 +1315,14 @@ if(body.action==='configure_advance_schedule'){
    data.remaining_installments=cents?Math.ceil(balance/cents):0;
    if(old.status!=='paid'&&data.schedule_mode!=='manual'){if(data.remaining_installments>120)throw Error('عدد الأقساط يتجاوز 120؛ عدّل القسط أولاً');data.installments=Math.max(1,data.remaining_installments);}
    if(old.status==='paid'){
-    const priorLoans=(await db.prepare("SELECT * FROM records WHERE module='advances' AND status='paid'").all()).results.map(parse).filter((r:any)=>!r.data?._deleted);
+    const priorLoans=(await db.prepare("SELECT * FROM records WHERE module='advances' AND status='paid' AND (data::jsonb->>'employee_id'=? OR data::jsonb->>'payroll_deduction_employee_id'=?)").bind(deductionEmployee,deductionEmployee).all()).results.map(parse).filter((r:any)=>!r.data?._deleted);
     const loans=priorLoans.map((r:any)=>r.id===old.id?{...r,data}:r);
     const context={loans,sums},previousContext={loans:priorLoans,sums};
-    const calculateScheduled=await scheduledDeductionContext(db);
+    const calculateScheduled=await scheduledDeductionContext(db,[],deductionEmployee);
     const deductionWorker=await db.prepare("SELECT data FROM records WHERE module='employees' AND id=?").bind(data.payroll_deduction_employee_id||data.employee_id).first<any>();
     const configuredBank=deductionWorker?JSON.parse(deductionWorker.data||'{}').bank_amount:null;
-    const payrollRows=(await db.prepare("SELECT * FROM records WHERE module='payroll'").all()).results.map(parse).filter((r:any)=>r.data?.employee_id===(data.payroll_deduction_employee_id||data.employee_id)&&!r.data.excluded&&!r.data._deleted);
-    const batches=(await db.prepare("SELECT id,status,data,revision FROM records WHERE module='payroll_batches'").all()).results;
+    const payrollRows=(await db.prepare("SELECT * FROM records WHERE module='payroll' AND data::jsonb->>'employee_id'=?").bind(deductionEmployee).all()).results.map(parse).filter((r:any)=>!r.data.excluded&&!r.data._deleted&&!r.data._archived);
+    const batches=(await db.prepare("SELECT b.id,b.status,b.data,b.revision FROM records b WHERE b.module='payroll_batches' AND EXISTS(SELECT 1 FROM records p WHERE p.module='payroll' AND p.data::jsonb->>'employee_id'=? AND p.data::jsonb->>'batch_id'=b.id)").bind(deductionEmployee).all()).results;
     for(const row of payrollRows){
      const d=row.data,batch=batches.find((b:any)=>b.id===d.batch_id);
      if(!batch||batch.status==='paid'||row.status==='paid'||d.paid_at)continue;
@@ -1343,7 +1344,7 @@ if(body.action==='configure_advance_schedule'){
      bank=bankAfterAdvance(bank,net,scheduled.scheduled_deduction);
      const updated={...d,...scheduled,advance_deduction:discount/100,advance_allocations:allocations,net,bank_amount:bank,cash_amount:Math.round(Math.max(0,net-bank)*100)/100,method:bank===0&&net>0?'cash':net>bank?'mixed':'bank',payout_rounding:null,split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_by:null,reviewed_at:null,needs_review:true,review_reason:[d.review_reason,'تعديل القسط الشهري للسلفة؛ يلزم إعادة مراجعة الراتب'].filter(Boolean).join('؛ '),advance_schedule_synced_at:now};
      syncStatements.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND module='payroll' AND EXISTS(SELECT 1 FROM records WHERE id=? AND status=? AND revision=?) AND EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(JSON.stringify(updated),now,mutation,row.id,row.revision,batch.id,batch.status,batch.revision,old.id,mutation));
-     syncedMonths.push(d.month);
+     syncedMonths.push(d.month);changedRows.push({previous:row,next:updated});
     }
    }
  }else if(kind==='set_mode'){
@@ -1375,7 +1376,20 @@ if(body.action==='configure_advance_schedule'){
   db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,old.id,kind==='amend_principal'?'advance_principal_amendment':'advance_schedule_change',now,JSON.stringify({kind,month:month||null,schedule_mode:data.schedule_mode,previous_monthly_deduction:previousAmount,monthly_deduction:data.monthly_deduction,previous_principal:previousPrincipal/100,corrected_principal:data.amount,reason:reason||null,settlement_reference:settlementReference||null,deferred_months:data.deferred_months||[],synced_months:syncedMonths,locked_months:lockedMonths}),old.id,mutation)
  ]);
  if(!res[0].meta.changes||res.slice(1,-1).some((r:any)=>!r.meta.changes))throw Error('تم تعديل السلفة من مستخدم آخر؛ حدث الصفحة');
- return json({ok:true,synced_months:syncedMonths,locked_months:lockedMonths,deferred_months:data.deferred_months||[],schedule_mode:data.schedule_mode||'auto',monthly_deduction:data.monthly_deduction||data.installment_amount||0});
+ // Read back the committed revisions in the same transaction; the client merges
+ // only scoped financial rows, avoiding an expensive full workspace reload.
+ const expected=[{previous:parse(locked),next:data},...changedRows];
+ const readback=await db.batch(expected.map(({previous})=>db.prepare("SELECT * FROM records WHERE id=? AND module=?").bind(previous.id,previous.module)));
+ const records:any[]=[];
+ for(let n=0;n<expected.length;n++){
+  const {previous,next}=expected[n],raw=readback[n]?.results?.[0],stored=raw?parse(raw):null;
+  if(!stored||stored.revision!==previous.revision+1||stored.mutation!==mutation||stored.company!==previous.company||stored.status!==previous.status)throw Error('تعذر مطابقة السجل المحفوظ؛ لم تحفظ التغييرات');
+  if(assignedEmployeeScopeRequired(u)||!permittedRead(u,stored.module)||!payrollCompanyScopeAllows(u,stored.company)||stored.module==='payroll'&&!permission(u,'salary_data','view'))continue;
+  const keys=Object.keys(next).filter(k=>JSON.stringify(next[k])!==JSON.stringify(previous.data[k])||['amount','monthly_deduction','installment_amount','remaining_installments','advance_deduction','net','bank_amount','cash_amount'].includes(k));
+  const patch=Object.fromEntries(keys.filter(k=>Object.prototype.hasOwnProperty.call(stored.data,k)).map(k=>[k,stored.data[k]]));
+  records.push({id:stored.id,module:stored.module,company:stored.company,status:stored.status,revision:stored.revision,mutation:stored.mutation,updated_at:stored.updated_at,data:patch});
+ }
+ return json({ok:true,synced_months:syncedMonths,locked_months:lockedMonths,deferred_months:data.deferred_months||[],schedule_mode:data.schedule_mode||'auto',monthly_deduction:data.monthly_deduction||data.installment_amount||0,principal:data.amount,records});
  });
 }
 

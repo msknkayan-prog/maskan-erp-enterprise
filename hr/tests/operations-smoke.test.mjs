@@ -4913,7 +4913,7 @@ test('finance review adjusts only payment channels and prepares verified approva
  assert.match(financeApprovalMessage([row,row,{...row,id:'b',revision:3}],'2026-12',x=>x),/4,000/);
  assert.equal(financeApprovalMessage([{...row,revision:4}],'2026-12',x=>x),'');
  const server=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
- assert.ok(server.includes('adjusting&&!financeWorkspaceAccess(u,permission)'));
+ assert.ok(server.includes('adjusting&&!scheduling&&!financeWorkspaceAccess(u,permission)'));
  assert.ok(server.includes('payroll_finance_split_adjust'));
  assert.ok(server.includes('individual_finance_revision:selected.revision+1'));
  assert.ok(server.includes('exactPayoutNet(nextData)!==exactPayoutNet(d)'));

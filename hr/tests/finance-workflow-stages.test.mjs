@@ -198,7 +198,7 @@ test('approved basket keeps all approved amounts but bank/cash execution and ind
 
 test('finance schedule panel always exposes the scheduled tab even with no applied plans',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
- assert.match(ui,/planId:first\?\.id\|\|'scheduled-overview'/);
+ assert.match(ui,/planId:first\?\.id\|\|'additional'/);
  assert.match(ui,/عرض وتعديل الخصم المجدول/);
  assert.match(ui,/الخصم المجدول الحالي/);
  assert.match(ui,/schedule\.plans\.length===0\?<p role="status"/);
@@ -210,9 +210,9 @@ test('finance schedule panel always exposes the scheduled tab even with no appli
  test('schedule save remains visible before preview, and saving requires matching preview plus reason',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
  assert.match(ui,/\{\(additional\|\|plan\)&&<><label>سبب التعديل/);
- assert.match(ui,/disabled=\{scheduleBusy\|\|!scheduleValueValid\|\|!scheduleUnchanged&&previewMatches&&!schedule.note.trim\(\)\} onClick=\{saveSchedule\}/);
+ assert.match(ui,/disabled=\{scheduleBusy\|\|!scheduleValueValid\|\|!scheduleUnchanged&&!schedule.note.trim\(\)\} onClick=\{saveSchedule\}/);
  assert.match(ui,/if\(scheduleUnchanged\)\{setSchedule\(null\);return;\}/);
- assert.match(ui,/if\(!previewMatches\)\{await previewSchedule\(\);return;\}/);
+ assert.match(ui,/if\(!p\)\{[\s\S]*?action:'finance_schedule_preview'[\s\S]*?window.confirm/);
  assert.match(ui,/يحفظ القسط الجديد في سجل السلف ومسير هذا الشهر معًا/);
  });
  test('finance saves the original loan and payroll atomically and refreshes register data',()=>{
@@ -306,7 +306,7 @@ test('shared review selections cover deductions and company lists, exclude block
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');const register=ui.slice(ui.indexOf('function FinanceDeductionReview'),ui.indexOf('export default function FinanceDisbursementWorkspace'));assert.match(register,/<FinanceEmployeeCheckbox/);assert.doesNotMatch(register,/مراجعة واعتماد المحدد من النتائج|مراجعة واعتماد جميع النتائج الجاهزة|تحديد جميع النتائج الجاهزة/);assert.match(register,/openReview\(groupReady.map\(i=>i.row\)\)/);assert.match(register,/setGroupSelection\(groupReady,!groupAll\)/);assert.match(register,/openReview\(groupSelected.map\(i=>i.row\)\)/);assert.match(register,/disabled=\{saving\|\|!i.canApprove\}/);assert.match(ui,/selectedKeys=\{selectedKeys\} toggleSelected=\{toggleSelected\}/);assert.match(ui,/finance-employee-choice>input\[type=checkbox\]/);
 });
 test('individual preview opens the employee company automatically, includes exact deduction categories, and loads read-only scheduled records within the modal',()=>{
- const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8'),modal=ui.slice(ui.lastIndexOf('{reviewDraft&&'),ui.lastIndexOf('{schedule&&'));assert.match(modal,/initiallyExpanded=\{reviewDraft.single\|\|previewGroups.size===1\}/);assert.match(modal,/deductionFields.slice\(0,4\)/);assert.match(modal,/includeScheduled autoOpen=\{reviewDraft.single\}/);assert.match(ui,/include_scheduled:true/);assert.match(ui,/سجل الخصومات المجدولة/);assert.match(ui,/لم تتطابق تفاصيل الجدولة/);
+ const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8'),modal=ui.slice(ui.lastIndexOf('{reviewDraft&&'),ui.lastIndexOf('{scheduleDialog}'));assert.match(modal,/initiallyExpanded=\{reviewDraft.single\|\|previewGroups.size===1\}/);assert.match(modal,/deductionFields.slice\(0,4\)/);assert.match(modal,/includeScheduled autoOpen=\{reviewDraft.single\}/);assert.match(ui,/include_scheduled:true/);assert.match(ui,/سجل الخصومات المجدولة/);assert.match(ui,/لم تتطابق تفاصيل الجدولة/);
 });
 
 test('received company statements have two compact disclosure sections and no global selection or approval toolbar',()=>{
@@ -421,7 +421,7 @@ test('gold table headers and per-company search are shared across ordinary state
  assert.equal((ui.match(/groupReady=visibleItems.filter\(i=>i.canApprove\)/g)||[]).length,2);
  assert.equal((ui.match(/groupSelected=selectedFinanceReviewItems\(visibleItems,selectedKeys\)/g)||[]).length,2);
  assert.match(ui,/مراجعة واعتماد نتائج البحث/);
- const modal=ui.slice(ui.indexOf('{reviewDraft&&'),ui.indexOf('{schedule&&'));
+ const modal=ui.slice(ui.indexOf('{reviewDraft&&'),ui.indexOf('{scheduleDialog}',ui.indexOf('{reviewDraft&&')));
  assert.doesNotMatch(modal,/searchItems=/);
  assert.match(modal,/<tbody>\{items.map\(row=>/);
 });
@@ -477,7 +477,9 @@ test('finance options and preview use scoped read-only paths and the modal displ
  assert.match(options,/db.readTransaction/);assert.match(options,/financeEmployeeLoanContext\(d.employee_id,selected.id\)/);assert.match(options,/plans,advance_review/);assert.doesNotMatch(options,/await paidLoanContext\(/);
  assert.match(backend,/action==='finance_schedule_preview'\?db.readTransaction:db.transaction/);
  assert.match(backend,/action==='finance_schedule_save'\?' FOR UPDATE':''/);
- const editor=ui.slice(ui.indexOf('{schedule&&<div className="modal-backdrop">'),ui.indexOf('{edit&&<div className="modal-backdrop">'));
+ const editor=ui.slice(ui.indexOf('const scheduleDialog='),ui.indexOf('if(deductionOnly)'));
  assert.match(editor,/<FinanceLoanTotals review=\{schedule.advanceReview\} loading=\{schedule.loading\}/);
  assert.ok(editor.indexOf('<FinanceLoanTotals')<editor.indexOf('!additional&&<section'));
 });
+
+ test('deduction access allows only named finance and general manager without expanding payment workspace',async()=>{const {financeDeductionAccess,financeWorkspaceAccess}=await import('../lib/finance-disbursement.mjs');const {requestApprovalOwners}=await import('../lib/modules.mjs');const gm={role:'admin',email:requestApprovalOwners.projects_director.email,is_active:true},finance={role:'finance',email:requestApprovalOwners.finance.email,is_active:true};assert.equal(financeDeductionAccess(gm,()=>true),true);assert.equal(financeDeductionAccess(finance,()=>true),true);assert.equal(financeWorkspaceAccess(gm,()=>true),false);assert.equal(financeDeductionAccess({...gm,email:'unrelated@example.invalid'},()=>true),false);assert.equal(financeDeductionAccess({...finance,is_active:false},()=>true),false);assert.equal(financeDeductionAccess(finance,()=>false),false);});

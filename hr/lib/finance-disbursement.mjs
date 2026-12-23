@@ -18,6 +18,11 @@ export function financeCompanyColor(value){
 export function financeWorkspaceAccess(user,permission){
  return Boolean(user&&user.is_active!==false&&String(user.email||'').trim().toLowerCase()===requestApprovalOwners.finance.email&&isRequestFinanceActor(user)&&[['salary_data','view'],['payroll','view'],['payroll_batches','view'],['payroll','pay'],['payroll_batches','pay']].every(([m,p])=>permission(user,m,p)));
 }
+// The designated general manager may adjust deductions without access to finance-only payment/notice controls.
+export function financeDeductionAccess(user,permission){
+ if(financeWorkspaceAccess(user,permission))return true;
+ return Boolean(user&&user.is_active!==false&&user.role==='admin'&&String(user.email||'').trim().toLowerCase()===requestApprovalOwners.projects_director.email&&[['salary_data','view'],['payroll','view'],['payroll_batches','view'],['payroll','pay'],['payroll_batches','pay']].every(([m,p])=>permission(user,m,p)));
+}
 const cents=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))&&Number(v)>=0?Math.round(Number(v)*100):null;
 export const financeMoney=c=>(Number(c)/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 export function validSaudiIban(value){
