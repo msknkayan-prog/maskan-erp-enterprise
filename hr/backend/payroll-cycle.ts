@@ -7,7 +7,7 @@ import {operationalActor} from './gm-execution.mjs';
 import {financeSplitAmounts,financeNoticeConfirmed} from '../lib/finance-review.mjs';
 import {financeWorkspaceAccess} from '../lib/finance-disbursement.mjs';
 import {financeWhatsAppPdf} from '../lib/finance-whatsapp-pdf.mjs';
-import {financeWhatsAppConfig,financeWhatsAppSummary,financeWhatsAppSubmit,financeWhatsAppAccepted} from '../lib/finance-whatsapp.mjs';
+import {financeWhatsAppContacts,financeWhatsAppConfig,financeWhatsAppSummary,financeWhatsAppSubmit,financeWhatsAppAccepted} from '../lib/finance-whatsapp.mjs';
 import {env} from './runtime.ts';
 import {identity} from './erp.ts';
 import {companies,canonicalCompany,permission,isRequestFinanceActor,payrollCompanyScopeAllows,restrictedDirectorPayroll,assignedEmployeeScopeRequired} from './modules.mjs';
@@ -365,6 +365,17 @@ export async function POST(req){
   const requestedAction=String(body.action||'');
   const managerInputs=requestedAction==='manager_update_employee';
   const action=managerInputs?'update':requestedAction;
+  // Recipient numbers are read from the server-only Vault, never embedded in the public frontend or repository.
+  const loadNoticeContacts=async()=>{
+   const stored=await db.readTransaction(()=>db.prepare('SELECT decrypted_secret AS phone FROM vault.decrypted_secrets WHERE name=? LIMIT 1').bind('maskan_finance_wa_additional_phone').first());
+   const extra=String(stored?.phone||'').trim();
+   if(stored&&!/^9665\d{8}$/.test(extra))throw Error('إعداد مستلم إشعار المالية غير صالح');
+   return {extra,contacts:financeWhatsAppContacts(undefined,extra)};
+  };
+  if(action==='finance_notice_recipients'){
+   if(!financeWorkspaceAccess(u,permission))return err('إعداد مستلمي الإشعار مخصص للمدير المالي',403);
+   const {contacts}=await loadNoticeContacts();return response({ok:true,status:'finance_notice_recipients',contacts});
+  }
   const previewAction=['review_preview_open','review_preview_confirm'].includes(action),previewKind=String(body.kind||'');
   const managerHandoff=['manager_review_employee','manager_submit_employee','manager_bulk_submit'].includes(action)||previewAction&&previewKind==='manager';
    if(restrictedDirectorPayroll(u)&&!managerHandoff&&!managerInputs)return err('هذه العملية تتطلب صلاحية اعتماد إدارة المشاريع العامة؛ استخدم مدخلات الموظف المخصص ومراجعته وإرساله',403);
@@ -391,7 +402,10 @@ export async function POST(req){
   if(action==='finance_confirm_notice'){
    if(!financeWorkspaceAccess(u,permission))return err('تأكيد إشعار الصرف مخصص للمدير المالي',403);
    const automatic=body.method==='automatic_whatsapp';
-   const config=automatic?financeWhatsAppConfig():null;
+   const {extra,contacts}=await loadNoticeContacts();
+   const roles=contacts.map(r=>r.role);
+   const config=automatic?financeWhatsAppConfig(undefined,extra):null;
+   if(!automatic&&extra&&(!Array.isArray(body.recipient_roles)||body.recipient_roles.length!==roles.length||!roles.every(role=>body.recipient_roles.includes(role))))return err('أكد إرسال الإشعار لجميع المستلمين المعتمدين',400);
    if(automatic&&!config.ready)return response({ok:true,status:'whatsapp_'+config.status});
    const run=async(phase)=>db.transaction(async()=>{
    if(!financeWorkspaceAccess(u,permission))return err('تأكيد إشعار الصرف مخصص للمدير المالي',403);
@@ -408,13 +422,13 @@ export async function POST(req){
     if(automatic&&financeNoticeConfirmed(row))throw Error('سبق توثيق إشعار هذا الراتب');
     noticeRows.push(row);
     const next=row.revision+1,updated={...d,individual_finance_revision:next,individual_finance_approved_revision:next,finance_notice_confirmed_at:now,finance_notice_confirmed_by:u.email,finance_notice_approval_at:d.individual_finance_approved_at,finance_notice_confirmed_revision:next};
-    mutations.push({row_id:row.id,expected_revision:row.revision,batch_id:b.id,batch_revision:b.revision,batch_status:b.status,updated_data:JSON.stringify(updated),audit_id:crypto.randomUUID(),audit_action:'payroll_finance_notice_confirmed',audit_details:JSON.stringify({batch_id:b.id,month:body.month,net:d.net,bank:d.bank_amount,cash:d.cash_amount,approval_revision:row.revision,confirmed_revision:next,recipient_roles:['executive','projects_director'],method:automatic?'automatic_whatsapp_accepted':'manual_whatsapp_confirmation'})});
+    mutations.push({row_id:row.id,expected_revision:row.revision,batch_id:b.id,batch_revision:b.revision,batch_status:b.status,updated_data:JSON.stringify(updated),audit_id:crypto.randomUUID(),audit_action:'payroll_finance_notice_confirmed',audit_details:JSON.stringify({batch_id:b.id,month:body.month,net:d.net,bank:d.bank_amount,cash:d.cash_amount,approval_revision:row.revision,confirmed_revision:next,recipient_roles:roles,method:automatic?'automatic_whatsapp_accepted':'manual_whatsapp_confirmation'})});
    }
    if(automatic){
     const rowIds=noticeRows.map(r=>r.id);
     const history=(await db.prepare("SELECT record_id,action,details FROM audit WHERE action IN ('payroll_finance_whatsapp_claim','payroll_finance_whatsapp_result') AND record_id IN (SELECT jsonb_array_elements_text(?::text::jsonb))").bind(JSON.stringify(rowIds)).all()).results;
     const current=history.flatMap(a=>{try{const d=typeof a.details==='string'?JSON.parse(a.details):a.details;return noticeRows.some(r=>r.id===a.record_id&&r.revision===d.revision)?[{...a,details:d}]:[];}catch{return [];}});
-    const accepted=noticeRows.every(r=>current.some(a=>a.record_id===r.id&&a.action==='payroll_finance_whatsapp_result'&&financeWhatsAppAccepted(a.details.results)));
+    const accepted=noticeRows.every(r=>current.some(a=>a.record_id===r.id&&a.action==='payroll_finance_whatsapp_result'&&financeWhatsAppAccepted(a.details.results,roles)));
     if(phase==='claim'){
      if(accepted)return {kind:'accepted'};
      if(current.length)return {kind:'previous_attempt'};
@@ -449,7 +463,7 @@ export async function POST(req){
     const results=await financeWhatsAppSubmit(config,body.month,claim.summary,fetch,claim.pdf);
     const logged=claim.rows.map(r=>({id:crypto.randomUUID(),row_id:r.id,details:JSON.stringify({revision:r.revision,operation:mutation,results})}));
     await db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT x.id,?,x.row_id,'payroll_finance_whatsapp_result',?,x.details FROM jsonb_to_recordset(?::text::jsonb) AS x(id text,row_id text,details text)").bind(u.email,nowIso(),JSON.stringify(logged)).run();
-    if(!financeWhatsAppAccepted(results))return response({ok:true,status:'whatsapp_incomplete_delivery'});
+    if(!financeWhatsAppAccepted(results,roles))return response({ok:true,status:'whatsapp_incomplete_delivery'});
    }
    return await run('finalize');
   }
