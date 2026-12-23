@@ -367,14 +367,16 @@ export async function POST(req){
   const action=managerInputs?'update':requestedAction;
   // Recipient numbers are read from the server-only Vault, never embedded in the public frontend or repository.
   const loadNoticeContacts=async()=>{
-   const stored=await db.readTransaction(()=>db.prepare('SELECT decrypted_secret AS phone FROM vault.decrypted_secrets WHERE name=? LIMIT 1').bind('maskan_finance_wa_additional_phone').first());
-   const extra=String(stored?.phone||'').trim();
-   if(stored&&!/^9665\d{8}$/.test(extra))throw Error('إعداد مستلم إشعار المالية غير صالح');
-   return {extra,contacts:financeWhatsAppContacts(undefined,extra)};
+   const names=['maskan_finance_wa_executive_phone','maskan_finance_wa_projects_phone','maskan_finance_wa_additional_phone'];
+   const stored=(await db.readTransaction(()=>db.prepare('SELECT name,decrypted_secret AS phone FROM vault.decrypted_secrets WHERE name IN (?,?,?)').bind(...names).all())).results;
+   const saved=Object.fromEntries(stored.map(r=>[r.name,String(r.phone||'').trim()]));
+   if(stored.some(r=>!/^9665\d{8}$/.test(saved[r.name])))throw Error('إعداد مستلمي إشعار المالية غير صالح');
+   const extra=saved[names[2]]||'',fallbacks={EXECUTIVE_PHONE:saved[names[0]],PROJECTS_PHONE:saved[names[1]]};
+   return {extra,fallbacks,contacts:financeWhatsAppContacts(undefined,extra,fallbacks)};
   };
   if(action==='finance_notice_recipients'){
    if(!financeWorkspaceAccess(u,permission))return err('إعداد مستلمي الإشعار مخصص للمدير المالي',403);
-   const {contacts}=await loadNoticeContacts();return response({ok:true,status:'finance_notice_recipients',contacts});
+   const {contacts,extra,fallbacks}=await loadNoticeContacts();const config=financeWhatsAppConfig(undefined,extra,fallbacks);return response({ok:true,status:'finance_notice_recipients',contacts,automatic_ready:config.ready,automatic_status:config.ready?'ready':config.status});
   }
   const previewAction=['review_preview_open','review_preview_confirm'].includes(action),previewKind=String(body.kind||'');
   const managerHandoff=['manager_review_employee','manager_submit_employee','manager_bulk_submit'].includes(action)||previewAction&&previewKind==='manager';
@@ -402,9 +404,9 @@ export async function POST(req){
   if(action==='finance_confirm_notice'){
    if(!financeWorkspaceAccess(u,permission))return err('تأكيد إشعار الصرف مخصص للمدير المالي',403);
    const automatic=body.method==='automatic_whatsapp';
-   const {extra,contacts}=await loadNoticeContacts();
+   const {extra,fallbacks,contacts}=await loadNoticeContacts();
    const roles=contacts.map(r=>r.role);
-   const config=automatic?financeWhatsAppConfig(undefined,extra):null;
+   const config=automatic?financeWhatsAppConfig(undefined,extra,fallbacks):null;
    if(!automatic&&extra&&(!Array.isArray(body.recipient_roles)||body.recipient_roles.length!==roles.length||!roles.every(role=>body.recipient_roles.includes(role))))return err('أكد إرسال الإشعار لجميع المستلمين المعتمدين',400);
    if(automatic&&!config.ready)return response({ok:true,status:'whatsapp_'+config.status});
    const run=async(phase)=>db.transaction(async()=>{
