@@ -6,6 +6,7 @@ import {approvedPaidLeaves,eligibleForPayroll,effectiveSuspensionEmployee,suspen
 import {operationalActor} from './gm-execution.mjs';
 import {financeSplitAmounts,financeNoticeConfirmed} from '../lib/finance-review.mjs';
 import {financeWorkspaceAccess} from '../lib/finance-disbursement.mjs';
+import {financeWhatsAppPdf} from '../lib/finance-whatsapp-pdf.mjs';
 import {financeWhatsAppConfig,financeWhatsAppSummary,financeWhatsAppSubmit,financeWhatsAppAccepted} from '../lib/finance-whatsapp.mjs';
 import {env} from './runtime.ts';
 import {identity} from './erp.ts';
@@ -418,9 +419,10 @@ export async function POST(req){
      if(accepted)return {kind:'accepted'};
      if(current.length)return {kind:'previous_attempt'};
      const summary=financeWhatsAppSummary(noticeRows);
+     const pdf=config.documentEnabled?await financeWhatsAppPdf(noticeRows,body.month):null;
      const claims=noticeRows.map(r=>({id:crypto.randomUUID(),row_id:r.id,details:JSON.stringify({revision:r.revision,month:body.month,operation:mutation})}));
      await db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT x.id,?,x.row_id,'payroll_finance_whatsapp_claim',?,x.details FROM jsonb_to_recordset(?::text::jsonb) AS x(id text,row_id text,details text)").bind(u.email,now,JSON.stringify(claims)).run();
-     return {kind:'send',summary,rows:noticeRows.map(r=>({id:r.id,revision:r.revision}))};
+     return {kind:'send',summary,pdf,rows:noticeRows.map(r=>({id:r.id,revision:r.revision}))};
     }
     if(!accepted)throw Error('لم يؤكد مزود واتساب قبول الإشعار للمستلمين؛ لا يمكن إتاحة الصرف آليًا');
    }
@@ -444,7 +446,7 @@ export async function POST(req){
    if(claim instanceof Response)return claim;
    if(claim.kind==='previous_attempt')return response({ok:true,status:'whatsapp_previous_attempt'});
    if(claim.kind==='send'){
-    const results=await financeWhatsAppSubmit(config,body.month,claim.summary);
+    const results=await financeWhatsAppSubmit(config,body.month,claim.summary,fetch,claim.pdf);
     const logged=claim.rows.map(r=>({id:crypto.randomUUID(),row_id:r.id,details:JSON.stringify({revision:r.revision,operation:mutation,results})}));
     await db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT x.id,?,x.row_id,'payroll_finance_whatsapp_result',?,x.details FROM jsonb_to_recordset(?::text::jsonb) AS x(id text,row_id text,details text)").bind(u.email,nowIso(),JSON.stringify(logged)).run();
     if(!financeWhatsAppAccepted(results))return response({ok:true,status:'whatsapp_incomplete_delivery'});

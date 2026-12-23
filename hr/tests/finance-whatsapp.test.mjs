@@ -11,3 +11,28 @@ test('partial provider response never qualifies as accepted; no auto retry',asyn
 import {financeNoticePath,financeNoticeUrl,appendFinanceNoticeLink} from '../lib/finance-notice-link.mjs';
 test('month link uses official portal, contains no amount and survives safe login redirects',()=>{assert.equal(financeNoticePath(null,'2026-12'),'/?payroll_month=2026-12');assert.equal(financeNoticePath('batch-123','2026-12'),'/?payroll_batch=batch-123');assert.equal(financeNoticePath(null,'https://evil.invalid'),'/');assert.equal(financeNoticeUrl('2026-13'),'');assert.match(appendFinanceNoticeLink('إجمالي 300','2026-12'),/https:\/\/maskan-hr-cloud\.vercel\.app\/\?payroll_month=2026-12/);});
 test('optional approved link template adds only validated month suffix, never an arbitrary URL',async()=>{const calls=[];const cfg=config({LINK_TEMPLATE:'finance_payroll_approved_link'});await financeWhatsAppSubmit(cfg,'2026-12','aggregate',async(url,opts)=>{calls.push(JSON.parse(opts.body));return {ok:true,status:200,json:async()=>({messages:[{id:'wamid.test'}]})};});assert.equal(calls.length,2);assert.equal(calls[0].template.name,'finance_payroll_approved_link');assert.deepEqual(calls[0].template.components[1],{type:'button',sub_type:'url',index:'0',parameters:[{type:'text',text:'2026-12'}]});await assert.rejects(financeWhatsAppSubmit(cfg,'https://evil.invalid','aggregate',()=>{throw Error('must not call');}));assert.equal(config({LINK_TEMPLATE:'bad url'}).ready,false);});
+
+import {financeWhatsAppPdf,aggregateFinancePdfRows} from '../lib/finance-whatsapp-pdf.mjs';
+const pdfRows=[{company:'مسكن الكيان',data:{bank_amount:200,cash_amount:50,net:250,employee_name:'PRIVATE-NAME',iban:'PRIVATE-IBAN'}},{company:'رياح الاعمار',data:{bank_amount:125,cash_amount:25,net:150}}];
+test('PDF includes exact aggregate, valid PDF framing, no employee names or IBAN, rejects unknown company and mismatched split',async()=>{
+ assert.deepEqual(aggregateFinancePdfRows(pdfRows).total,{bank:32500,cash:7500,net:40000});
+ const pdf=new TextDecoder().decode(await financeWhatsAppPdf(pdfRows,'2026-12'));
+ assert.match(pdf,/^%PDF-1\.4/);assert.match(pdf,/400\.00/);assert.match(pdf,/325\.00/);assert.doesNotMatch(pdf,/PRIVATE-NAME|PRIVATE-IBAN/);
+ const xref=Number(pdf.match(/startxref\n(\d+)/)[1]);assert.equal(pdf.slice(xref,xref+4),'xref');
+ assert.throws(()=>aggregateFinancePdfRows([{company:'unknown',data:{bank_amount:1,cash_amount:1,net:2}}]));
+ assert.throws(()=>aggregateFinancePdfRows([{company:'مسكن الكيان',data:{bank_amount:1,cash_amount:1,net:3}}]));
+});
+test('document mode uploads one PDF then sends two templates with document header and URL button',async()=>{
+ const cfg=config({DOCUMENT_TEMPLATE:'finance_payroll_approved_pdf'}),pdf=await financeWhatsAppPdf(pdfRows,'2026-12'),calls=[];
+ const out=await financeWhatsAppSubmit(cfg,'2026-12','aggregate',async(url,opts)=>{
+  calls.push([url,opts]);if(url.endsWith('/media')){assert.equal(opts.body.get('messaging_product'),'whatsapp');assert.equal(opts.body.get('file').type,'application/pdf');assert.equal(opts.body.get('file').size,pdf.length);return {ok:true,status:200,json:async()=>({id:'123456789'})};}
+  const message=JSON.parse(opts.body);assert.equal(message.template.name,'finance_payroll_approved_pdf');assert.deepEqual(message.template.components[0],{type:'header',parameters:[{type:'document',document:{id:'123456789',filename:'Maskan-HR-2026-12.pdf'}}]});assert.equal(message.template.components[2].sub_type,'url');return {ok:true,status:200,json:async()=>({messages:[{id:'wamid.test'+calls.length}]})};
+ },pdf);
+ assert.equal(calls.length,3);assert.equal(financeWhatsAppAccepted(out),true);
+});
+test('failed media upload prevents all message sends, and missing attachment fails closed',async()=>{
+ const cfg=config({DOCUMENT_TEMPLATE:'finance_payroll_approved_pdf'}),pdf=await financeWhatsAppPdf(pdfRows,'2026-12');let count=0;
+ const f=async(url)=>{count++;assert.match(url,/\/media$/);return {ok:false,status:500,json:async()=>({})}};
+ assert.equal(financeWhatsAppAccepted(await financeWhatsAppSubmit(cfg,'2026-12','summary',f,pdf)),false);assert.equal(count,1);
+ assert.equal(financeWhatsAppAccepted(await financeWhatsAppSubmit(cfg,'2026-12','summary',f,null)),false);assert.equal(count,1);
+});

@@ -4,12 +4,12 @@ export function financeWhatsAppConfig(get=k=>globalThis.Deno?.env?.get(k)){
  const v=k=>String(get('MASKAN_FINANCE_WA_'+k)||'').trim();
  if(v('ENABLED')!=='true')return {ready:false,status:'disabled'};
  const token=v('TOKEN'),phoneId=v('PHONE_NUMBER_ID'),version=v('GRAPH_VERSION'),template=v('TEMPLATE'),language=v('LANGUAGE');
- const linkTemplate=v('LINK_TEMPLATE');
+ const linkTemplate=v('LINK_TEMPLATE'),documentTemplate=v('DOCUMENT_TEMPLATE');
  const normalize=s=>s.replace(/^00/,'').replace(/^\+/,'');
  const executive=normalize(v('EXECUTIVE_PHONE')),projects=normalize(v('PROJECTS_PHONE'));
- if(linkTemplate&&!/^[a-z0-9_]{1,128}$/.test(linkTemplate))return {ready:false,status:'incomplete'};
+ if([linkTemplate,documentTemplate].some(t=>t&&!/^[a-z0-9_]{1,128}$/.test(t)))return {ready:false,status:'incomplete'};
  if(!token||!/^\d{5,30}$/.test(phoneId)||!/^v[1-9]\d*\.0$/.test(version)||!/^[a-z0-9_]{1,128}$/.test(template)||!/^[a-z]{2}(?:_[A-Z]{2})?$/.test(language)||!/^9665\d{8}$/.test(executive)||!/^9665\d{8}$/.test(projects)||executive===projects||v('RECIPIENT_CONSENT')!=='true')return {ready:false,status:'incomplete'};
- return {ready:true,token,phoneId,version,template:linkTemplate||template,linkEnabled:Boolean(linkTemplate),language,recipients:[{role:'executive',phone:executive},{role:'projects_director',phone:projects}]};
+ return {ready:true,token,phoneId,version,template:documentTemplate||linkTemplate||template,linkEnabled:Boolean(documentTemplate||linkTemplate),documentEnabled:Boolean(documentTemplate),language,recipients:[{role:'executive',phone:executive},{role:'projects_director',phone:projects}]};
 }
 export function financeWhatsAppSummary(rows){
  const groups=new Map(),amount=v=>Math.round(Number(v)*100),fmt=v=>(v/100).toLocaleString('en-US',{maximumFractionDigits:2});
@@ -20,15 +20,27 @@ export function financeWhatsAppSummary(rows){
  if(text.length>1000)throw Error('ملخص الشركات طويل لقالب واتساب؛ قسّم الاعتماد');
  return text;
 }
-export async function financeWhatsAppSubmit(config,month,summary,fetcher=fetch){
+export async function financeWhatsAppSubmit(config,month,summary,fetcher=fetch,pdf=null){
  if(!config.ready)throw Error('WhatsApp configuration disabled');
  if(!validPayrollNoticeMonth(month))throw Error('Invalid payroll notice month');
  const components=[{type:'body',parameters:[{type:'text',text:month},{type:'text',text:summary}]}];
  if(config.linkEnabled)components.push({type:'button',sub_type:'url',index:'0',parameters:[{type:'text',text:month}]});
+ if(config.documentEnabled){
+  const blocked=status=>config.recipients.map(r=>({role:r.role,status,stage:'media_upload'}));
+  if(!(pdf instanceof Uint8Array)||pdf.length<10||pdf.length>2000000||new TextDecoder().decode(pdf.slice(0,5))!=='%PDF-')return blocked('rejected');
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+  try{
+   const form=new FormData();form.append('messaging_product','whatsapp');form.append('type','application/pdf');form.append('file',new Blob([pdf],{type:'application/pdf'}),'Maskan-HR-'+month+'.pdf');
+   const res=await fetcher('https://graph.facebook.com/'+config.version+'/'+config.phoneId+'/media',{method:'POST',headers:{Authorization:'Bearer '+config.token},signal:controller.signal,body:form,redirect:'error'});
+   const json=await res.json().catch(()=>null),id=json?.id;
+   if(!res.ok||typeof id!=='string'||!/^\d{5,50}$/.test(id))return blocked(res.status>=400&&res.status<500?'rejected':'uncertain');
+   components.unshift({type:'header',parameters:[{type:'document',document:{id,filename:'Maskan-HR-'+month+'.pdf'}}]});
+  }catch{return blocked('uncertain');}finally{clearTimeout(timer);}
+ }
  return Promise.all(config.recipients.map(async recipient=>{
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
   try{
-   const res=await fetcher('https://graph.facebook.com/'+config.version+'/'+config.phoneId+'/messages',{method:'POST',headers:{Authorization:'Bearer '+config.token,'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',to:recipient.phone,type:'template',template:{name:config.template,language:{code:config.language},components}})});
+   const res=await fetcher('https://graph.facebook.com/'+config.version+'/'+config.phoneId+'/messages',{method:'POST',headers:{Authorization:'Bearer '+config.token,'Content-Type':'application/json'},signal:controller.signal,redirect:'error',body:JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',to:recipient.phone,type:'template',template:{name:config.template,language:{code:config.language},components}})});
    const json=await res.json().catch(()=>null),id=json?.messages?.[0]?.id;
    return {role:recipient.role,status:res.ok&&typeof id==='string'&&id.length>0&&id.length<=512?'accepted':res.status>=400&&res.status<500?'rejected':'uncertain',...(res.ok&&typeof id==='string'&&id.length<=512?{message_id:id}:{})};
   }catch{return {role:recipient.role,status:'uncertain'};}finally{clearTimeout(timer);}
