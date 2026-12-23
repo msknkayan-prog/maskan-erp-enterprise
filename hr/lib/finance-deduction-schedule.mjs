@@ -49,3 +49,15 @@ export function financeScheduleRecalculation(row,loans,scheduled,plan,record,nex
  const bank=Math.min(net,cents(oldBank));
  return {...d,...approved,advance_deduction:advance/100,advance_allocations:advances,net:net/100,bank_amount:bank/100,cash_amount:(net-bank)/100,method:bank===0?'cash':bank===net?'bank':'mixed',payout_rounding:null};
 }
+
+// One-off deduction for this payroll only. Replace the prior finance-entered amount
+// rather than accumulating it on repeated saves; preserve all original wage items.
+export function financeAdditionalDeduction(row,netCents,nextCents){
+ const d=row.data||{},previous=cents(d.finance_additional_deduction),other=cents(d.deductions);
+ if(!Number.isSafeInteger(nextCents)||nextCents<0||nextCents===previous||previous<0||previous>other||!Number.isSafeInteger(netCents)||netCents<=0)
+  throw Error('الخصم الإضافي غير صالح أو لم يتغير');
+ const net=netCents+previous-nextCents;
+ if(net<=0||Math.round(net/100)<=0)throw Error('يجب أن يبقى صافي الراتب بعد الخصم موجبًا');
+ const bank=Math.min(net,cents(d.payout_rounding?.bank_before??d.bank_amount));
+ return {...d,deductions:(other-previous+nextCents)/100,finance_additional_deduction:nextCents/100,net:net/100,bank_amount:bank/100,cash_amount:(net-bank)/100,method:bank===0?'cash':bank===net?'bank':'mixed',payout_rounding:null};
+}

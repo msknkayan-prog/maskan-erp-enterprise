@@ -51,7 +51,7 @@ import {readFileSync} from 'node:fs';
 test('finance company statement lists and their detailed employee tables mount only after opening',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
  assert.equal((ui.match(/<StatementsDisclosure /g)||[]).length,5);
- assert.equal((ui.match(/<CompanyDisclosure /g)||[]).length,5); // includes the new group review preview
+ assert.equal((ui.match(/<CompanyDisclosure /g)||[]).length,6); // includes company-grouped deduction register and group review preview
  assert.equal((ui.match(/\{expanded&&<div/g)||[]).length,2);
  assert.equal((ui.match(/onToggle=\{e=>setExpanded\(e.currentTarget.open\)\}/g)||[]).length,2);
  assert.match(ui,/openReview\(pendingRows\)/);
@@ -168,4 +168,30 @@ test('finance deduction register opens schedule and split controls; schedule sav
  assert.match(ui,/action:'finance_schedule_preview'/);assert.match(ui,/action:'finance_schedule_save'/);
  assert.match(ui,/confirm_schedule:true/);assert.match(ui,/confirmed_new_net_cents:p.net_cents/);
  assert.match(ui,/معاينة الراتب بعد التعديل/);assert.match(ui,/تأكيد وحفظ الجدولة في السلة/);
+});
+
+test('additional special monthly deduction is replaceable, preserves other deductions, and cannot exhaust salary',async()=>{
+ const {financeAdditionalDeduction}=await import('../lib/finance-deduction-schedule.mjs');
+ const row={data:{salary:5000,net:4400,bank_amount:4000,cash_amount:400,deductions:100,advance_deduction:500,advance_allocations:[{advance_id:'loan',amount:500}]}};
+ const first=financeAdditionalDeduction(row,440000,25000);
+ assert.equal(first.net,4150);assert.equal(first.cash_amount,150);assert.equal(first.bank_amount,4000);assert.equal(first.deductions,350);assert.equal(first.salary,5000);assert.deepEqual(first.advance_allocations,row.data.advance_allocations);
+ const second=financeAdditionalDeduction({data:first},415000,70000);
+ assert.equal(second.net,3700);assert.equal(second.bank_amount,3700);assert.equal(second.cash_amount,0);assert.equal(second.deductions,800);
+ const canceled=financeAdditionalDeduction({data:second},370000,0);
+ assert.equal(canceled.net,4400);assert.equal(canceled.deductions,100);
+ for(const value of [440000,-1,0])assert.throws(()=>financeAdditionalDeduction(row,440000,value));
+ const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
+ assert.match(ui,/groups\.map\(g=><CompanyDisclosure key=\{g\.company\}/);assert.match(ui,/خصم إضافي — لهذا الشهر فقط/);assert.match(ui,/confirmed_other_cents:p\.other_cents/);
+});
+
+test('approved basket keeps all approved amounts but bank/cash execution and individual action require notice for exact revision',()=>{
+ const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
+ const parent=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.match(ui,/const bank=notifiedChannel\(approvedBank\),cash=notifiedChannel\(approvedCash\)/);
+ assert.match(ui,/g.items.filter\(i=>notifiedKeys.has\(keyFor\(i.row\)\)\)/);
+ assert.match(ui,/receivedBank=sum\(reviewBank\)\+sum\(approvedBank\)/);
+ assert.match(ui,/key==='bank'\|\|key==='cash'\)\&\&count===0/);
+ assert.match(ui,/notifiedKeys.has\(keyFor\(i.row\)\)\?<button/);
+ assert.match(parent,/!financeWorkspaceAllowed\(\)\|\|financeNoticeConfirmed\(row\)/);
+ assert.match(parent,/execution\&\&group.items.some\(i=>!financeNoticeConfirmed\(i.row\)\)/);
 });

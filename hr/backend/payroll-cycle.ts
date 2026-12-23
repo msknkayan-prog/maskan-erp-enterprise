@@ -13,7 +13,7 @@ import {companies,canonicalCompany,permission,isRequestFinanceActor,payrollCompa
 import {isAuthorizedProjectManagerAccount,magdiProjectManagerName,magdiGeneralManagerEmail} from './project-manager-roster.mjs';
 import {calculatePayrollAdvances,bankAfterAdvance} from '../lib/payroll-advance-schedule.mjs';
 import {scheduledDeductionContext,scheduledDeductionSnapshot} from './scheduled-deductions.mjs';
-import {financeSchedulePlans,financeNewPlanData,financeScheduleRecalculation} from '../lib/finance-deduction-schedule.mjs';
+import {financeSchedulePlans,financeNewPlanData,financeScheduleRecalculation,financeAdditionalDeduction} from '../lib/finance-deduction-schedule.mjs';
 import {calendarPatch} from '../lib/payroll-calendar.mjs';
 import {salaryAbsenceDeduction,payrollMonthDays} from '../lib/payroll-attendance.mjs';
 import {payrollAttendanceForSalary,sentSuspensionView} from '../lib/payroll-month-bridges.mjs';
@@ -875,7 +875,34 @@ export async function POST(req){
       if(d.finance_earned_due_authorization)throw Error('أعد مستحقات الإيقاف الخاصة للمراجعة الإدارية قبل تعديل الجدولة');
       const scheduled=await scheduledDeductionSnapshot(db);
       const plans=financeSchedulePlans(selected,loans,scheduled,co=>allowed(u,co));
-      if(action==='finance_schedule_options')return response({ok:true,status:'finance_schedule_options',plans});
+      if(action==='finance_schedule_options')return response({ok:true,status:'finance_schedule_options',plans,additional_cents:cents(d.finance_additional_deduction)});
+      if(body.plan_kind==='additional'){
+       // Finance-only, one-off adjustment of this exact unpaid payroll revision.
+       // Maintain existing approved installments rather than silently reallocating them.
+       const exact=financeAdditionalDeduction(selected,exactPayoutNet(d),body.installment_cents);
+       const capAfter=cents(exact.salary)+cents(exact.bonus)+cents(exact.extra_allowance)+cents(exact.overtime)-cents(exact.absence_deduction)-cents(exact.deductions);
+       const revisedAdvances=autoAdvanceAllocations(loans,d.employee_id,month,capAfter,exact.unscheduled_advance_deduction);
+       if(!samePayrollParts(exact.advance_allocations||[],revisedAdvances)||cents(exact.advance_deduction)!==revisedAdvances.reduce((sum,item)=>sum+cents(item.amount),0))throw Error('الخصم الإضافي يتعارض مع أقساط السلف المعتمدة؛ راجع الجدولة أولًا');
+       const next={...exact,...newPayoutRounding(exact),split_confirmed:true,individual_finance_revision:selected.revision+1,
+        finance_additional_deduction_by:u.email,finance_additional_deduction_at:now,finance_additional_deduction_note:typeof body.note==='string'?body.note.trim():null,
+        individual_finance_approved_at:null,individual_finance_approved_by:null,individual_finance_approved_revision:null,
+        finance_notice_confirmed_at:null,finance_notice_confirmed_by:null,finance_notice_approval_at:null,finance_notice_confirmed_revision:null};
+       assertScheduledDeduction(await scheduledDeductionContext(db),next,month);
+       const summary={net_cents:cents(next.net),bank_cents:cents(next.bank_amount),cash_cents:cents(next.cash_amount),advance_cents:cents(next.advance_deduction),scheduled_cents:cents(next.scheduled_deduction),other_cents:cents(next.deductions),installment_cents:body.installment_cents};
+       if(action==='finance_schedule_preview')return response({ok:true,status:'finance_schedule_preview',preview:summary});
+       if(body.confirm_schedule!==true||typeof body.note!=='string'||!body.note.trim()||body.note.trim().length>300||
+          body.confirmed_new_net_cents!==summary.net_cents||body.confirmed_bank_cents!==summary.bank_cents||body.confirmed_cash_cents!==summary.cash_cents||
+          body.confirmed_advance_cents!==summary.advance_cents||body.confirmed_scheduled_cents!==summary.scheduled_cents||body.confirmed_other_cents!==summary.other_cents)
+        throw Error('أكد معاينة الخصم الإضافي والصافي والتوزيع الجديد وأدخل السبب');
+       if(exactPayoutNet(next)!==capAfter-cents(next.advance_deduction)-cents(next.scheduled_deduction)||cents(next.bank_amount)+cents(next.cash_amount)!==cents(next.net))throw Error('لم تتطابق المستحقات مع التوزيع الجديد');
+       const audit={batch_id:source.id,month,employee_id:d.employee_id,previous_additional_cents:cents(d.finance_additional_deduction),previous_net_cents:cents(d.net),...summary,note:body.note.trim(),mutation};
+       const results=await db.batch([
+        db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll' AND revision=? AND EXISTS(SELECT 1 FROM records WHERE id=? AND module='payroll_batches' AND revision=? AND status=?)").bind(JSON.stringify(next),now,mutation,selected.id,selected.revision,source.id,source.revision,source.status),
+        db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,selected.id,'finance_payroll_additional_deduction',now,JSON.stringify(audit),selected.id,mutation)
+       ]);
+       if(results.length!==2||results.some(r=>Number(r.meta?.changes)!==1))throw Error('تعارض في الخصم؛ حدث الصفحة وأعد المحاولة');
+       return response({ok:true,status:'finance_schedule_adjusted',preview:summary});
+      }
       const plan=plans.find(p=>p.id===body.plan_id&&p.kind===body.plan_kind&&p.revision===body.plan_revision);
       if(!plan||!validMonth(plan.first_month))throw Error('تغير سجل الجدولة أو لم يعد خصمه متاحًا؛ أعد فتح النافذة');
       const record=(plan.kind==='advance'?loans.loans:scheduled.requests).find(r=>r.id===plan.id);

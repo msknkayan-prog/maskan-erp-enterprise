@@ -2220,6 +2220,7 @@ function financeWorkspaceAllowed(){return financeWorkspaceAccess(user,permission
 function financePaymentEmployee(row){return financeWorkspaceAllowed()&&permittedRead(user,'employees')?employeeById.get(row.data.employee_id):null;}
 function printFinanceDisbursement(group,mode,execution){
  if(!financeWorkspaceAllowed()||!canPrintPayroll()||saving)return;
+ if(execution&&group.items.some(i=>!financeNoticeConfirmed(i.row)))return notify('أكد إرسال الإشعار للإدارتين قبل طباعة كشف الصرف');
  const html=financeDisbursementPrintHtml(group,mode,payrollMonth,{execution,date:saudiDate(),officialName:companyOfficialName(group.company,rows)});
  if(!html)return notify('لا توجد رواتب جاهزة لهذا الكشف');
  const w=window.open('','_blank');if(!w)return notify('اسمح بفتح نافذة الطباعة في المتصفح');
@@ -2298,6 +2299,7 @@ async function approveSalaryPayment(row,options={}){
 }
 async function recordSalaryPayment(row,options={}){
  if(saving||!canRecordSalaryPayment(row)||!cycleIndividualFinanceApproved(row))return;
+ if(user?.email&&financeWorkspaceAccess(user,permission)&&!financeNoticeConfirmed(row))return notify('أكد إرسال إشعار الاعتماد للإدارتين قبل توثيق الصرف');
  const b=cycleBatchFor(row),d=row.data;
  const value=n=>Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
  const reference=window.prompt('مرجع الحوالة أو سند الصرف لراتب '+d.employee_name+' عن شهر '+d.month);
@@ -2317,7 +2319,7 @@ function reviewOneSubmittedPayroll(row){openPayrollReview([row]);}
 function individualFinanceAction(row){
  if(row.data.individual_payment&&row.data.paid_at&&cycleBatchFor(row)?.status==='paid')return <strong style={{color:'#236240'}}>✓ تم الصرف</strong>;
  if(!cycleIndividualOpen(row)||row.data.excluded)return null;
- if(individualFinanceReserved(row))return <><small style={{color:'#376a4e'}}>{cycleIndividualFinanceApproved(row)?'معتمد للصرف · بانتظار الدفع الفعلي':!cycleIndividualSent(row)||row.data.individual_finance_approved_at?'تغيرت النسخة · أعد للمراجعة':'معتمد فرديًا · أرسل للمالية'}</small>{canRecordSalaryPayment(row)&&<button type="button" className="primary" disabled={saving} onClick={()=>cycleIndividualFinanceApproved(row)?recordSalaryPayment(row):approveSalaryPayment(row)}>{cycleIndividualFinanceApproved(row)?'تم الصرف':'اعتماد الصرف'}</button>}{(['admin','finance'].includes(user?.role)||isRequestFinanceActor(user))&&<button type="button" disabled={saving} onClick={()=>cycleIndividualFinance(row,true)}>إعادة الراتب للمراجعة</button>}</>;
+ if(individualFinanceReserved(row))return <><small style={{color:'#376a4e'}}>{cycleIndividualFinanceApproved(row)?'معتمد للصرف · بانتظار الدفع الفعلي':!cycleIndividualSent(row)||row.data.individual_finance_approved_at?'تغيرت النسخة · أعد للمراجعة':'معتمد فرديًا · أرسل للمالية'}</small>{canRecordSalaryPayment(row)&&(!cycleIndividualFinanceApproved(row)||!financeWorkspaceAllowed()||financeNoticeConfirmed(row))&&<button type="button" className="primary" disabled={saving} onClick={()=>cycleIndividualFinanceApproved(row)?recordSalaryPayment(row):approveSalaryPayment(row)}>{cycleIndividualFinanceApproved(row)?'تم الصرف':'اعتماد الصرف'}</button>}{(['admin','finance'].includes(user?.role)||isRequestFinanceActor(user))&&<button type="button" disabled={saving} onClick={()=>cycleIndividualFinance(row,true)}>إعادة الراتب للمراجعة</button>}</>;
  if(!generalProjectsPayrollApproval)return null;
  if(projectsBasketApproved(row,cycleBatchFor(row)))return <small>معتمد · في سلة الإرسال للمالية</small>;
  if(projectsManagerRequest(row)&&!row.data.manager_projects_sent_at)return <small>أعيد للمدير · بانتظار إعادة الإرسال</small>;
