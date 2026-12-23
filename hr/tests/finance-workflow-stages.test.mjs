@@ -278,7 +278,7 @@ test('loan review disclosure is available in deductions, company payroll registe
  assert.match(detail,/action:'finance_schedule_options',review_only:true/);
  assert.doesNotMatch(detail,/finance_schedule_save|onApprove|onRecord/);
  for(const label of ['أصل السلفة','المسدد فعليًا','الرصيد الحالي','خصم هذا المسير','الرصيد المتوقع بعد الصرف'])assert.ok(detail.includes(label));
- assert.equal((ui.match(/<FinanceAdvanceDetails /g)||[]).length,3);
+ assert.equal((ui.match(/<FinanceAdvanceDetails /g)||[]).length,5);
  assert.match(detail,/!result.complete/);
 });
 test('finance loan details do not misreport missing allocation or settle manual and deferred loans',async()=>{
@@ -421,4 +421,21 @@ test('gold table headers and per-company search are shared across ordinary state
  const modal=ui.slice(ui.indexOf('{reviewDraft&&'),ui.indexOf('{schedule&&'));
  assert.doesNotMatch(modal,/searchItems=/);
  assert.match(modal,/<tbody>\{items.map\(row=>/);
+});
+
+test('scheduled deductions have an independent read-only disclosure in the deductions and received salary tables',()=>{
+ const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
+ const detail=ui.slice(ui.indexOf('function FinanceAdvanceDetails'),ui.indexOf('function FinanceDeductionReview'));
+ const deductions=ui.slice(ui.indexOf('function FinanceDeductionReview'),ui.indexOf('export default function FinanceDisbursementWorkspace'));
+ const review=ui.slice(ui.indexOf('key="review-statements"'),ui.indexOf('{reviewDraft&&'));
+ assert.match(detail,/wantScheduled=includeScheduled\|\|scheduledOnly/);
+ assert.match(detail,/review_only:true,\.\.\.\(wantScheduled\?\{include_scheduled:true\}/);
+ assert.match(detail,/scheduledOnly\?'الخصومات المجدولة'/);
+ assert.match(detail,/result&&!scheduledOnly&&/);
+ assert.match(detail,/سجل الخصومات المجدولة/);
+ assert.match(detail,/لا توجد خصومات مجدولة معتمدة برصيد متبقٍ/);
+ assert.match(deductions,/key==='scheduled'&&<FinanceAdvanceDetails[^>]*scheduledOnly/);
+ assert.match(review,/<th>خصومات مجدولة \(ر.س\)<\/th>/);
+ assert.match(review,/data-label="خصومات مجدولة \(ر.س\)"><FinanceAdvanceDetails[^>]*scheduledOnly showAmount/);
+ assert.doesNotMatch(detail,/finance_schedule_save|onApprove|onRecord/);
 });
