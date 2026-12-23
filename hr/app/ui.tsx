@@ -31,7 +31,7 @@ import {requestApprovalStages,advanceFinanceStage,advanceDisbursementStage,reque
 import {approvedPaidLeaves,eligibleForPayroll,isFullyPaidLeave,financeHandoffActive} from '../lib/paid-leave.mjs';
 import {availableReturnLeaves,employeeOnLeave,isReturnEligibleLeave,returnToWorkRegister,payrollReturnHoldForMonth} from '../lib/return-to-work.mjs';
 import {sentSuspensionView} from '../lib/payroll-month-bridges.mjs';
-import {bankAfterAdvance} from '../lib/payroll-advance-schedule.mjs';
+import {bankAfterAdvance,advanceBalanceOwner,advanceBelongsTo} from '../lib/payroll-advance-schedule.mjs';
 import {calendarBatches} from '../lib/payroll-calendar.mjs';
 import {returnPeriodAttendance,salaryAbsenceDeduction,payrollMonthDays} from '../lib/payroll-attendance.mjs';
 import {Bell,LayoutDashboard,Users,Building2,FileText,Wallet,ShoppingCart,CalendarDays,TriangleAlert,ChartNoAxesCombined,Search,Plus,ArrowUpLeft,Cloud,ChevronLeft,Download,Upload,X,Check,ShieldCheck,LogOut,RefreshCw,ArrowRight,MapPin} from 'lucide-react';
@@ -1416,7 +1416,7 @@ function advanceReceipt(row){
  const logoPath=companyLogoPath(row.company,rows);
  const logo=logoPath?'<img style="max-width:120px;max-height:64px;object-fit:contain" src="'+safe(window.location.origin+logoPath)+'" alt="شعار الشركة"/>':'';
  const col=(name,value)=>'<tr><th>'+safe(name)+'</th><td>'+safe(value)+'</td></tr>';
- const amount=Number(row.data.amount||0);
+ const amount=Number(row.data.advance_receipt_amount??row.data.advance_original_principal??row.data.amount??0);
  const reference=row.data.advance_receipt_no||'ADV-'+(row.code||row.id);
  const html='<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>سند تسليم عهدة / سلفة - '+safe(reference)+'</title><style>@page{size:A4 portrait;margin:14mm}*{box-sizing:border-box}body{font:13px/1.8 Tahoma,Arial,sans-serif;color:#202c28;margin:0;padding:10px;direction:rtl}.top{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #ae8b3f;padding-bottom:12px}h1{font-size:21px;text-align:center;margin:20px 0 8px;color:#755b25}.ref{text-align:center;color:#666;margin-bottom:18px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #e0d5bd;padding:8px 10px;text-align:right}th{width:38%;background:#faf5e9}.statement{border:1px solid #d4bd8c;border-radius:8px;padding:13px;margin-top:18px}.signatures{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-top:30px}.signature{border-top:1px solid #b8a781;padding-top:10px;min-height:95px}.note{font-size:11px;color:#555;margin-top:15px}.print{display:block;margin:20px auto;padding:9px 30px;background:#ae8b3f;color:#fff;border:0;border-radius:6px}@media print{.print{display:none}}</style></head><body><div class="top"><div><strong>'+safe(companyName)+'</strong><div>شؤون الموظفين · الإدارة المالية</div></div>'+logo+'</div><h1>سند تسليم عهدة / سلفة موظف</h1><div class="ref">رقم السند: '+safe(reference)+'</div><table>'+
   col('الشركة',companyName)+col('اسم الموظف',employee?.data?.name||row.data.employee_name||'—')+col('الرقم الوظيفي',employee?.data?.code||row.data.employee_number||'—')+
@@ -3322,20 +3322,20 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
  const allAdvances=rows.filter(record=>record.module==='advances'&&!record.data?._deleted&&record.status!=='rejected');
  const allRepayments=rows.filter(record=>record.module==='repayments');
  const employeeAdvanceBalance=employee=>{
-  const issued=allAdvances.filter(a=>a.data?.employee_id===employee.id&&a.company===employee.company&&a.status==='paid'&&a.data?.paid_at);
+  const issued=allAdvances.filter(a=>advanceBelongsTo(a,employee)&&a.status==='paid'&&a.data?.paid_at);
   const ids=new Set(issued.map(a=>a.id));
   const totalIssued=issued.reduce((sum,a)=>sum+Number(a.data?.amount||0),0);
   const totalPaid=allRepayments.filter(p=>ids.has(p.data?.advance_id)&&!p.data?._deleted).reduce((sum,p)=>sum+Number(p.data?.amount||0),0);
   return Math.max(0,Math.round((totalIssued-totalPaid)*100)/100);
  };
  const employeesWithBalance=searchedEmployees.filter(e=>employeeAdvanceBalance(e)>0).length;
- const employeeLoans=e=>allAdvances.filter(a=>a.data?.employee_id===e.id&&a.company===e.company);
+ const employeeLoans=e=>allAdvances.filter(a=>advanceBelongsTo(a,e));
  const employeePaid=e=>{const ids=new Set(employeeLoans(e).filter(a=>a.status==='paid'&&a.data?.paid_at).map(a=>a.id));return allRepayments.filter(p=>ids.has(p.data?.advance_id)&&!p.data?._deleted).reduce((n,p)=>n+Number(p.data?.amount||0),0)};
  const matchingEmployees=searchedEmployees.filter(e=>{
   const loans=employeeLoans(e),balance=employeeAdvanceBalance(e),paid=employeePaid(e),issued=loans.some(a=>a.status==='paid'&&a.data?.paid_at);
   return (advanceBalanceFilter==='all'||(advanceBalanceFilter==='outstanding'?balance>0:balance===0))&&(advanceStatusFilter==='all'||loans.some(a=>a.status===advanceStatusFilter))&&(advancePaymentFilter==='all'||(advancePaymentFilter==='full'?issued&&balance===0:advancePaymentFilter==='partial'?paid>0&&balance>0:issued&&paid===0&&balance>0));
  });
- const summaryLoans=allAdvances.filter(a=>!company||a.company===company);
+ const summaryLoans=allAdvances.filter(a=>!company||advanceBalanceOwner(a).company===company);
  const summaryIssued=summaryLoans.filter(a=>a.status==='paid'&&a.data?.paid_at);
  const summaryIds=new Set(summaryIssued.map(a=>a.id));
  const summaryPaid=allRepayments.filter(p=>summaryIds.has(p.data?.advance_id)&&!p.data?._deleted).reduce((n,p)=>n+Number(p.data?.amount||0),0);
@@ -3367,7 +3367,7 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
   <div className="table-wrap advance-directory-table" ref={advanceTableScrollRef} dir="rtl" style={{overflowX:'auto',scrollBehavior:'smooth',scrollbarGutter:'stable'}}><table className="employee-register">
    <thead><tr><th>الشركة</th><th>الرقم الوظيفي</th><th>اسم الموظف</th><th>المشروع</th><th>عدد السلف</th><th>إجمالي السلف المسجلة</th><th>قيد الاعتماد / مسودة</th><th>معتمد بانتظار الصرف</th><th>السلف المقيدة والمصروفة</th><th>السداد الافتتاحي</th><th>إجمالي السداد</th><th>المتبقي</th><th>حالة السلف</th><th>الإجراءات</th></tr></thead>
    <tbody>{matchingEmployees.map(employee=>{
-    const loans=allAdvances.filter(advance=>advance.data?.employee_id===employee.id&&advance.company===employee.company);
+    const loans=allAdvances.filter(advance=>advanceBelongsTo(advance,employee));
     const issued=loans.filter(advance=>advance.status==='paid'&&advance.data?.paid_at);
     const pendingDisbursement=loans.filter(advance=>['approved','finance_approved'].includes(advance.status)&&!advance.data?.paid_at);
     const sumAdvanceAmounts=list=>list.reduce((sum,advance)=>sum+Math.round(Number(advance.data?.amount||0)*100),0)/100;
@@ -3386,7 +3386,7 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
      <td><span className="company-tag">{companyDisplayName(employee.company)}</span></td>
      <td>{employee.data?.code||employee.code||'—'}</td><td><strong>{employee.data?.name||'غير محدد'}</strong></td>
      <td>{project?.data?.name||employee.data?.project_name||'—'}</td>
-     <td>{loans.length}</td><td><strong>{money(totalRegistered)} ر.س</strong></td><td>{money(awaitingApproval)} ر.س</td><td><strong>{money(pendingAmount)} ر.س</strong>{pendingDisbursement.length>0&&<small style={{display:'block',color:'#936d2c'}}>بانتظار توثيق الصرف</small>}</td><td>{money(totalIssued)} ر.س</td><td>{money(openingPaid)} ر.س</td><td>{money(totalPaid)} ر.س</td><td><strong>{balanceAvailable?money(balance)+' ر.س':'—'}</strong></td><td><span className={"advance-state "+(balanceAvailable&&balance>0?"outstanding":"clear")}>{!balanceAvailable?"غير متاح":balance>0?"رصيد متبقٍ":issued.length?"مسدد بالكامل":loans.length?"طلبات مسجلة":"لا توجد سلف"}</span></td>
+     <td>{loans.length}{loans.some(a=>a.data?.advance_balance_transfer)&&<small style={{display:'block',color:'#496b52'}}>رصيد محوّل</small>}</td><td><strong>{money(totalRegistered)} ر.س</strong></td><td>{money(awaitingApproval)} ر.س</td><td><strong>{money(pendingAmount)} ر.س</strong>{pendingDisbursement.length>0&&<small style={{display:'block',color:'#936d2c'}}>بانتظار توثيق الصرف</small>}</td><td>{money(totalIssued)} ر.س</td><td>{money(openingPaid)} ر.س</td><td>{money(totalPaid)} ر.س</td><td><strong>{balanceAvailable?money(balance)+' ر.س':'—'}</strong></td><td><span className={"advance-state "+(balanceAvailable&&balance>0?"outstanding":"clear")}>{!balanceAvailable?"غير متاح":balance>0?"رصيد متبقٍ":issued.length?"مسدد بالكامل":loans.length?"طلبات مسجلة":"لا توجد سلف"}</span></td>
 
      <td style={{minWidth:350}}><div className="row-actions" style={{display:'flex',flexDirection:'row',gap:4,alignItems:'center',justifyContent:'flex-start',flexWrap:'nowrap',width:'max-content',whiteSpace:'nowrap'}}>
       {canCreate&&<button type="button" className="primary" style={{fontSize:11,padding:'5px 8px',minHeight:28}} onClick={()=>{setFormError('');setLinkedEmployee(null);setEdit({company:employee.company,data:{employee_id:employee.id,amount:'0',date:saudiDate(),installments:'1',first_month:saudiDate().slice(0,7),notes:''}})}}>+ إضافة</button>}
@@ -3401,7 +3401,7 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
     </tr>;
    })}</tbody>
   </table></div></>}
-  <details className="advance-help"><summary>تعليمات احتساب الأرصدة والسداد</summary><div className="footnote" style={{padding:'9px 14px'}}>إجمالي السلف المسجلة يشمل المسودات والطلبات قيد الاعتماد والمعتمدة والمصروفة، ويستبعد المحذوفة والمرفوضة. يستطيع المدير العام تعديل وحذف السلف غير المصروفة بعد الاعتماد. السداد الافتتاحي إجراء مالي موثق بمرجع وتاريخ، ويُخصم من السلف المعتمدة الأقدم. إجمالي السداد يشمل السداد الافتتاحي والسدادات الأخرى مرة واحدة. الرصيد المتبقي = السلف المقيدة والمصروفة − السدادات الفعلية؛ المعتمد بانتظار الصرف يظهر منفصلًا ولا يدخل جدول خصم الرواتب حتى يوثق المعتمد صرفه.</div></details>
+  <details className="advance-help"><summary>تعليمات احتساب الأرصدة والسداد</summary><div className="footnote" style={{padding:'9px 14px'}}>إجمالي السلف المسجلة يشمل المسودات والطلبات قيد الاعتماد والمعتمدة والمصروفة، ويستبعد المحذوفة والمرفوضة. يستطيع المدير العام والمالي تعديل السلفة بعد الاعتماد، وتصحيح أصل المصروفة بتسوية موثقة. الرصيد المحوّل يُعرض على الشركة المستفيدة دون تكرار، وسند الصرف والسداد السابق يبقيان محفوظين. السداد الافتتاحي إجراء مالي موثق بمرجع وتاريخ، ويُخصم من السلف المعتمدة الأقدم. إجمالي السداد يشمل السداد الافتتاحي والسدادات الأخرى مرة واحدة. الرصيد المتبقي = السلف المقيدة والمصروفة − السدادات الفعلية؛ المعتمد بانتظار الصرف يظهر منفصلًا ولا يدخل جدول خصم الرواتب حتى يوثق المعتمد صرفه.</div></details>
  </section>;
 })()}
 
@@ -3445,10 +3445,11 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
 
 {module==='advances'&&advanceManager&&(()=>{
  const employee=rows.find(r=>r.module==='employees'&&r.id===advanceManager.id);
- const employeeLoans=rows.filter(r=>r.module==='advances'&&r.data?.employee_id===advanceManager.id&&r.company===employee?.company&&!r.data?._deleted).sort((a,b)=>String(b.data?.date||b.created_at).localeCompare(String(a.data?.date||a.created_at)));
+ const employeeLoans=rows.filter(r=>r.module==='advances'&&advanceBelongsTo(r,employee)&&!r.data?._deleted).sort((a,b)=>String(b.data?.date||b.created_at).localeCompare(String(a.data?.date||a.created_at)));
  const canChange=permittedWrite(user||{},'advances')&&permission(user||{},'advances','edit');
  const canRemove=canChange&&['admin','hr'].includes(user?.role);
  const canAmendLoan=loan=>loan.status==='draft'||(user?.role==='admin'&&loan.status!=='paid');
+ const canCorrectLoan=loan=>canChange&&isRequestFinanceActor(user)&&['paid','approved','finance_approved'].includes(loan.status);
  const visibleLoans=advanceManager.mode==='delete'?employeeLoans.filter(canAmendLoan):employeeLoans;
  return <div className="modal-backdrop" onClick={()=>setAdvanceManager(null)}><section className="modal" role="dialog" aria-modal="true" dir="rtl" aria-label="إدارة سلف الموظف" onClick={e=>e.stopPropagation()} style={{maxWidth:760,width:'min(94vw,760px)',maxHeight:'85vh',overflowY:'auto'}}>
   <div className="modal-head"><div><h2>إدارة سلف الموظف — {employee?.data?.name||'الموظف'}</h2><small>{companyDisplayName(employee?.company||'')} · {employee?.data?.code||''} · {employeeLoans.filter(r=>r.status!=='rejected').length} سلفة · إجمالي المسجلة {money(employeeLoans.filter(r=>r.status!=='rejected').reduce((sum,r)=>sum+Math.round(Number(r.data?.amount||0)*100),0)/100)} ر.س</small></div><button type="button" onClick={()=>setAdvanceManager(null)} aria-label="إغلاق"><X/></button></div>
@@ -3456,14 +3457,15 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
    {[['view','عرض السلف'],['edit','تعديل السلف'],['delete','حذف السلف']].map(([mode,label])=><button key={mode} type="button" className={advanceManager.mode===mode?'primary':''} onClick={()=>setAdvanceManager({...advanceManager,mode})}>{label}</button>)}
   </div>
   {!visibleLoans.length?<div className="empty"><p>{advanceManager.mode==='delete'?'لا توجد سلف قابلة للحذف ضمن صلاحياتك. السلف المصروفة تتطلب تسوية مالية.':'لا توجد سلف مسجلة لهذا الموظف بهذه الحالة.'}</p></div>:
-   <div className="table-wrap"><table><thead><tr><th>التاريخ</th><th>المبلغ</th><th>حالة السلفة</th><th>الإجراء</th></tr></thead><tbody>{visibleLoans.map(loan=><tr key={loan.id}><td>{loan.data?.date||'—'}</td><td>{money(loan.data?.amount)} ر.س</td><td>{states[loan.status]||loan.status}</td><td><div className="row-actions" style={{display:'flex',gap:6,flexWrap:'nowrap'}}>
-    <button type="button" onClick={()=>{setAdvanceManager(null);setLinkedEmployee(null);setEdit({...loan,data:{...loan.data}})}}>{canAmendLoan(loan)&&canChange?'تعديل':'عرض'}</button>
+   <div className="table-wrap"><table><thead><tr><th>التاريخ</th><th>المبلغ</th><th>حالة السلفة</th><th>الإجراء</th></tr></thead><tbody>{visibleLoans.map(loan=><tr key={loan.id}><td>{loan.data?.date||'—'}</td><td>{money(loan.data?.amount)} ر.س{loan.data?.advance_balance_transfer&&<small style={{display:'block',color:'#496b52'}}>رصيد محوّل من {companyDisplayName(loan.company)} · {money(loan.data.advance_balance_transfer.transferred_balance)} ر.س عند النقل</small>}</td><td>{states[loan.status]||loan.status}</td><td><div className="row-actions" style={{display:'flex',gap:6,flexWrap:'nowrap'}}>
+    <button type="button" onClick={()=>{setAdvanceManager(null);setLinkedEmployee(null);setEdit({...loan,data:{...loan.data}})}}>{!canCorrectLoan(loan)&&canAmendLoan(loan)&&canChange?'تعديل':'عرض'}</button>
+    {canCorrectLoan(loan)&&<button type="button" onClick={()=>{setAdvanceManager(null);setSchedulePanel({id:loan.id,kind:'amend_principal',amount:String(loan.data.amount),mode:loan.data?.schedule_mode||'auto',month:saudiDate().slice(0,7),reason:'',settlement_reference:''})}}>تعديل أصل السلفة</button>}
     {canAmendLoan(loan)&&canRemove&&<button type="button" className="danger-action" disabled={saving} onClick={async()=>{await deleteDraftRequest(loan);setAdvanceManager(null);}}>حذف</button>}
-    {['paid','approved','finance_approved'].includes(loan.status)&&<button type="button" onClick={()=>{setAdvanceManager(null);setSchedulePanel({id:loan.id,mode:loan.data?.schedule_mode||'auto',kind:isRequestStageActor(user,'projects_director')?'set_amount':'set_mode',month:saudiDate().slice(0,7)})}}>الجدولة / التأجيل</button>}
+    {['paid','approved','finance_approved'].includes(loan.status)&&<button type="button" onClick={()=>{setAdvanceManager(null);setSchedulePanel({id:loan.id,mode:loan.data?.schedule_mode||'auto',kind:isRequestFinanceActor(user)?'set_amount':'set_mode',month:saudiDate().slice(0,7)})}}>الجدولة / التأجيل</button>}
  {['approved','finance_approved'].includes(loan.status)&&isRequestFinanceActor(user)&&<button type="button" className="primary" disabled={saving} onClick={async()=>{await gmFinalizeAdvance(loan);setAdvanceManager(null);}}>اعتماد الصرف وربطه بالرواتب</button>}
     {loan.status==='paid'&&<small>سلفة مقيدة في حساب الموظف · الخصم الشهري {money(loan.data?.monthly_deduction||loan.data?.installment_amount||0)} ر.س · بدء الجدولة {loan.data?.first_month||'—'}</small>}
     {loan.status==='paid'&&<button type="button" onClick={()=>{setAdvanceManager(null);setLinkedFinance({kind:'repayments',parentId:loan.id,amount:'',date:saudiDate(),reference:'',method:'cash',travel_amount:'0',other_amount:'0',deductions:'0',notes:''})}}>سداد / السجل</button>}
-    {!canAmendLoan(loan)&&<small>يتطلب صلاحية المدير العام أو تسوية مالية</small>}
+    {!canAmendLoan(loan)&&!canCorrectLoan(loan)&&<small>يتطلب صلاحية المدير العام أو المالي وتسوية موثقة</small>}
    </div></td></tr>)}</tbody></table></div>}
   {advanceManager.mode==='delete'&&!canRemove&&<p className="footnote">حذف المسودات يتطلب صلاحية المدير العام أو شؤون الموظفين وصلاحية التعديل.</p>}
  </section></div>;
@@ -3478,30 +3480,33 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
  const close=()=>setSchedulePanel(null);
  return <div className="modal-backdrop" onClick={()=>!saving&&close()}>
  <section className="modal" dir="rtl" role="dialog" aria-modal="true" aria-label="جدولة وتقسيط السلفة" onClick={e=>e.stopPropagation()} style={{width:'min(94vw,590px)',maxHeight:'85vh',overflow:'auto'}}>
- <div className="modal-head"><div><h2>جدولة أقساط السلفة وتأجيلها</h2><small>قيمة السلفة: {money(loan.data.amount)} ر.س · {loan.data.installments||'—'} قسط · أول قسط: {loan.data.first_month||'—'}</small></div><button type="button" onClick={close} disabled={saving} aria-label="إغلاق"><X/></button></div>
+ <div className="modal-head"><div><h2>{schedulePanel.kind==='amend_principal'?'تصحيح أصل السلفة':'جدولة أقساط السلفة وتأجيلها'}</h2><small>قيمة السلفة: {money(loan.data.amount)} ر.س · {loan.data.installments||'—'} قسط · أول قسط: {loan.data.first_month||'—'}</small></div><button type="button" onClick={close} disabled={saving} aria-label="إغلاق"><X/></button></div>
  <p>الاستقطاع الشهري المعتمد: <strong>{money(loan.data.monthly_deduction||loan.data.installment_amount)} ر.س</strong> · الترحيل الشهري إلى مسير الرواتب يعتمد على حالة صرف السلفة والرصيد المتبقي.</p>
  {!!skipped.length&&<p style={{fontSize:12}}>الأشهر المؤجلة: <strong>{skipped.join('، ')}</strong></p>}
  {!canConfigure&&<p className="review-warning-box">التعديل متاح لمسؤول النظام والمالية فقط.</p>}
  <form style={{display:'grid',gap:11}} onSubmit={async e=>{
-  e.preventDefault();if(!canConfigure||schedulePanel.kind==='set_amount'&&!isRequestStageActor(user,'projects_director'))return;
-  const request={action:'configure_advance_schedule',module:'advances',id:loan.id,revision:loan.revision,kind:schedulePanel.kind,month:schedulePanel.month,schedule_mode:schedulePanel.mode,monthly_deduction:schedulePanel.monthly_deduction??loan.data.monthly_deduction??loan.data.installment_amount};
-  if(!window.confirm(schedulePanel.kind==='set_amount'?'تأكيد تعديل القسط؟ سيتم تحديث المسير المفتوح القابل للتعديل، دون المسيرات المعتمدة أو المصروفة.':'تأكيد تحديث جدول السلفة؟'))return;
+  e.preventDefault();if(!canConfigure)return;
+  const request={action:'configure_advance_schedule',module:'advances',id:loan.id,revision:loan.revision,kind:schedulePanel.kind,month:schedulePanel.month,schedule_mode:schedulePanel.mode,monthly_deduction:schedulePanel.monthly_deduction??loan.data.monthly_deduction??loan.data.installment_amount,amount:schedulePanel.amount,reason:schedulePanel.reason,settlement_reference:schedulePanel.settlement_reference};
+  if(!window.confirm(schedulePanel.kind==='set_amount'?'تأكيد تعديل القسط؟ سيتم تحديث المسير المفتوح القابل للتعديل، دون المسيرات المعتمدة أو المصروفة.':schedulePanel.kind==='amend_principal'?'تأكيد تصحيح أصل السلفة وحفظ التسوية؟':'تأكيد تحديث جدول السلفة؟'))return;
   setSaving(true);
-  try{const result=await post(request);await refresh();close();notify('تم تحديث جدولة السلفة. '+(result.synced_months?.length?'تم تحديث المسير: '+result.synced_months.join('، ')+'. ':'')+(result.locked_months?.length?'مسيرات معتمدة لم تُعدل: '+result.locked_months.join('، ')+'. ':'')+'راجع مسير الرواتب قبل الاعتماد.')}catch(err){notify(err.message||'تعذر حفظ جدول السلفة')}finally{setSaving(false)}
+  try{const result=await post(request);await refresh();close();notify((result.unchanged?'لم يتغير مبلغ السلفة. ':schedulePanel.kind==='amend_principal'?'تم حفظ تصحيح أصل السلفة. ':'تم تحديث جدولة السلفة. ')+(result.synced_months?.length?'تم تحديث المسير: '+result.synced_months.join('، ')+'. ':'')+(result.locked_months?.length?'مسيرات معتمدة لم تُعدل: '+result.locked_months.join('، ')+'. ':'')+'راجع مسير الرواتب قبل الاعتماد.')}catch(err){notify(err.message||'تعذر حفظ جدول السلفة')}finally{setSaving(false)}
  }}>
- <label>طريقة التحصيل<select value={schedulePanel.mode} onChange={e=>setSchedulePanel(p=>({...p,mode:e.target.value,kind:'set_mode'}))}><option value="auto">خصم تلقائي من مسير الرواتب</option><option value="manual">سداد يدوي — دون خصم تلقائي</option></select></label>
- <label>الإجراء<select value={schedulePanel.kind} onChange={e=>setSchedulePanel(p=>({...p,kind:e.target.value}))}><option value="set_mode">تغيير طريقة التحصيل</option>{isRequestStageActor(user,'projects_director')&&<option value="set_amount">تعديل مبلغ الاستقطاع الشهري</option>}<option value="defer_installment">تأجيل قسط شهر واحد</option><option value="defer_loan">تأجيل السلفة بالكامل حتى نهاية الشهر المحدد</option><option value="resume">إلغاء التأجيل للأشهر من الحالي إلى المحدد</option></select></label>
+ {schedulePanel.kind!=='amend_principal'&&<><label>طريقة التحصيل<select value={schedulePanel.mode} onChange={e=>setSchedulePanel(p=>({...p,mode:e.target.value,kind:'set_mode'}))}><option value="auto">خصم تلقائي من مسير الرواتب</option><option value="manual">سداد يدوي — دون خصم تلقائي</option></select></label>
+ <label>الإجراء<select value={schedulePanel.kind} onChange={e=>setSchedulePanel(p=>({...p,kind:e.target.value}))}><option value="set_mode">تغيير طريقة التحصيل</option>{canConfigure&&<option value="set_amount">تعديل مبلغ الاستقطاع الشهري</option>}<option value="defer_installment">تأجيل قسط شهر واحد</option><option value="defer_loan">تأجيل السلفة بالكامل حتى نهاية الشهر المحدد</option><option value="resume">إلغاء التأجيل للأشهر من الحالي إلى المحدد</option></select></label>
  {!['set_mode','set_amount'].includes(schedulePanel.kind)&&<label>الشهر المستهدف<input type="month" required min={currentMonth} value={schedulePanel.month} onChange={e=>setSchedulePanel(p=>({...p,month:e.target.value}))}/></label>}
- {schedulePanel.kind==='set_amount'&&isRequestStageActor(user,'projects_director')&&<label>مبلغ الاستقطاع الشهري الجديد (ريال سعودي)<input type="number" min="0.01" max={Number(loan.data.amount||0)} step="0.01" required value={schedulePanel.monthly_deduction??loan.data.monthly_deduction??loan.data.installment_amount??''} onChange={e=>setSchedulePanel(p=>({...p,monthly_deduction:e.target.value}))}/></label>}
-  <small>تعديل القسط يحدّث المسير المفتوح القابل للتعديل ويعيده للمراجعة، ولا يغيّر المسيرات المعتمدة أو المصروفة. التأجيل يتبع ضوابط الفترة المطلوبة.</small>
- <div className="row-actions" style={{display:'flex',gap:8}}><button type="submit" className="primary" disabled={saving||!canConfigure}>حفظ الجدولة</button><button type="button" disabled={saving} onClick={close}>إغلاق</button></div>
+ {schedulePanel.kind==='set_amount'&&canConfigure&&<label>مبلغ الاستقطاع الشهري الجديد (ريال سعودي)<input type="number" min="0.01" max={Number(loan.data.amount||0)} step="0.01" required value={schedulePanel.monthly_deduction??loan.data.monthly_deduction??loan.data.installment_amount??''} onChange={e=>setSchedulePanel(p=>({...p,monthly_deduction:e.target.value}))}/></label>}
+</>}
+ {schedulePanel.kind==='amend_principal'&&<><label>أصل السلفة المصحح (ريال)<input type="number" min="0.01" step="0.01" required value={schedulePanel.amount} onChange={e=>setSchedulePanel(p=>({...p,amount:e.target.value}))}/></label>{loan.status==='paid'&&<label>مرجع التسوية المالية الموثقة (إلزامي)<input required minLength={3} maxLength={120} value={schedulePanel.settlement_reference||''} onChange={e=>setSchedulePanel(p=>({...p,settlement_reference:e.target.value}))}/></label>}<small>سند الصرف الأصلي والسدادات السابقة لا تتغير. يحفظ فرق التصحيح ومرجعه في سجل التدقيق.</small></>}
+ {['set_amount','amend_principal'].includes(schedulePanel.kind)&&<label>سبب التعديل (إلزامي)<textarea required minLength={3} maxLength={500} value={schedulePanel.reason||''} onChange={e=>setSchedulePanel(p=>({...p,reason:e.target.value}))}/></label>}
+ <small>المسير المفتوح القابل للتعديل يُعاد للمراجعة. إذا تأثر راتب مرسل أو معتمد، يجب إعادته للمراجعة أو تعديل الجدولة من نافذة المالية؛ الصرف السابق محمي.</small>
+ <div className="row-actions" style={{display:'flex',gap:8}}><button type="submit" className="primary" disabled={saving||!canConfigure}>{schedulePanel.kind==='amend_principal'?'حفظ التسوية':'حفظ الجدولة'}</button><button type="button" disabled={saving} onClick={close}>إغلاق</button></div>
  </form>
  </section></div>;
 })()}
 
 {module==='advances'&&openingForm&&(()=>{
  const employee=rows.find(r=>r.module==='employees'&&r.id===openingForm.employeeId);
- const loans=rows.filter(r=>r.module==='advances'&&r.company===employee?.company&&r.data?.employee_id===employee?.id&&['approved','paid'].includes(r.status));
+ const loans=rows.filter(r=>r.module==='advances'&&advanceBelongsTo(r,employee)&&['approved','paid'].includes(r.status));
  const loanIds=new Set(loans.map(r=>r.id));
  const repaid=rows.filter(r=>r.module==='repayments'&&loanIds.has(r.data?.advance_id)&&!r.data?._deleted).reduce((sum,r)=>sum+Number(r.data?.amount||0),0);
  const available=Math.max(0,Math.round((loans.reduce((sum,r)=>sum+Number(r.data?.amount||0),0)-repaid)*100)/100);
@@ -3679,7 +3684,7 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
  {['approved','finance_approved'].includes(row.status)&&isRequestFinanceActor(user)&&<button type="button" className="primary" disabled={saving} onClick={()=>gmFinalizeAdvance(row)}>اعتماد مبلغ الصرف وتقييده</button>}
  {row.status==='paid'&&<button type="button" onClick={()=>advanceReceipt(row)}>طباعة سند الصرف</button>}
  {row.status==='paid'&&<button type="button" onClick={()=>{setLinkedFinance({kind:'repayments',parentId:row.id,amount:'',date:saudiDate(),reference:'',method:'cash',travel_amount:'0',other_amount:'0',deductions:'0',notes:''})}}>السداد والأقساط</button>}
- {['approved','finance_approved','paid'].includes(row.status)&&isRequestStageActor(user,'projects_director')&&permission(user||{},'advances','edit')&&<button type="button" disabled={saving} onClick={()=>setSchedulePanel({id:row.id,kind:'set_amount',mode:row.data?.schedule_mode||'auto',month:saudiDate().slice(0,7),monthly_deduction:row.data?.monthly_deduction??row.data?.installment_amount??''})}>تعديل القسط</button>}
+ {['approved','finance_approved','paid'].includes(row.status)&&isRequestFinanceActor(user)&&permission(user||{},'advances','edit')&&<button type="button" disabled={saving} onClick={()=>setSchedulePanel({id:row.id,kind:'set_amount',mode:row.data?.schedule_mode||'auto',month:saudiDate().slice(0,7),monthly_deduction:row.data?.monthly_deduction??row.data?.installment_amount??''})}>تعديل القسط</button>}
  {row.status==='paid'&&isRequestStageActor(user,'projects_director')&&<button type="button" className="danger-action" disabled={saving} onClick={()=>notify('لا يمكن حذف سلفة مصروفة مباشرة؛ يلزم إجراء تسوية مالية موثقة لحماية الرصيد والسدادات السابقة')}>حذف / تسوية</button>}
  </div>}
  {['leave','advances','resignations'].includes(module)&&leaveRequestActions(row)}

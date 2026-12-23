@@ -12,7 +12,7 @@ import {env} from './runtime.ts';
 import {identity} from './erp.ts';
 import {companies,canonicalCompany,permission,isRequestFinanceActor,payrollCompanyScopeAllows,restrictedDirectorPayroll,assignedEmployeeScopeRequired} from './modules.mjs';
 import {isAuthorizedProjectManagerAccount,magdiProjectManagerName,magdiGeneralManagerEmail} from './project-manager-roster.mjs';
-import {calculatePayrollAdvances,bankAfterAdvance} from '../lib/payroll-advance-schedule.mjs';
+import {calculatePayrollAdvances,bankAfterAdvance,advanceRepaymentCompany} from '../lib/payroll-advance-schedule.mjs';
 import {scheduledDeductionContext,scheduledDeductionSnapshot} from './scheduled-deductions.mjs';
 import {financeSchedulePlans,financeAdvanceReviewDetails,financeScheduledReviewDetails,financeNewPlanData,financeScheduleRecalculation,financeAdditionalDeduction} from '../lib/finance-deduction-schedule.mjs';
 import {calendarPatch} from '../lib/payroll-calendar.mjs';
@@ -884,9 +884,9 @@ export async function POST(req){
      const loan=loans.loans.find(l=>l.id===a.advance_id);
      if(!loan||cents(a.amount)<=0||cents(a.amount)>loanBalanceCents(loan,loans))throw Error('تحقق من رصيد السلفة أولًا');
      const code='PAYROLL-'+paidId+'-'+selected.id+'-'+loan.id;
-     const entry={advance_id:loan.id,employee_id:loan.data.employee_id,payroll_employee_id:d.employee_id,amount:a.amount,date:now.slice(0,10),code,payroll_month:month,payroll_reference:reference,method:'payroll',notes:'استقطاع قسط سلفة من صرف راتب فردي',_payroll_batch_id:paidId,_payroll_row_id:selected.id};
+     const entry={advance_id:loan.id,employee_id:loan.data.employee_id,payroll_employee_id:d.employee_id,payroll_company:selected.company,advance_original_company:loan.company,amount:a.amount,date:now.slice(0,10),code,payroll_month:month,payroll_reference:reference,method:'payroll',notes:'استقطاع قسط سلفة من صرف راتب فردي',_payroll_batch_id:paidId,_payroll_row_id:selected.id};
      statements.push(db.prepare("INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation) VALUES(?,'repayments',?,?,?,'draft',1,?,?,?,?)")
-      .bind(crypto.randomUUID(),loan.company,code,JSON.stringify(entry),u.email,now,now,mutation));
+      .bind(crypto.randomUUID(),advanceRepaymentCompany(loan,d.employee_id,month),code,JSON.stringify(entry),u.email,now,now,mutation));
     }
     const audit=JSON.stringify({source_batch_id:source.id,paid_batch_id:paidId,row_id:selected.id,month,approved_revision:selected.revision,net:d.net,bank:d.bank_amount,cash:d.cash_amount,reference,installments:due.length,mutation});
     for(const id of new Set([selected.id,source.id,paidId]))statements.push(db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)")
@@ -1559,9 +1559,9 @@ export async function POST(req){
   if(action==='finance_pay'){
    for(const allocation of financeAllocations){
     const reference='PAYROLL-'+batch.id+'-'+allocation.row.id+'-'+allocation.loan.id;
-    const repayment={advance_id:allocation.loan.id,employee_id:allocation.loan.data.employee_id,payroll_employee_id:allocation.row.data.employee_id,amount:allocation.amount,date:now.slice(0,10),code:reference,payroll_month:batch.data.month,payroll_reference:String(body.reference).trim(),method:'payroll',notes:'استقطاع قسط سلفة من مسير الرواتب',_payroll_batch_id:batch.id,_payroll_row_id:allocation.row.id};
+    const repayment={advance_id:allocation.loan.id,employee_id:allocation.loan.data.employee_id,payroll_employee_id:allocation.row.data.employee_id,payroll_company:allocation.row.company,advance_original_company:allocation.loan.company,amount:allocation.amount,date:now.slice(0,10),code:reference,payroll_month:batch.data.month,payroll_reference:String(body.reference).trim(),method:'payroll',notes:'استقطاع قسط سلفة من مسير الرواتب',_payroll_batch_id:batch.id,_payroll_row_id:allocation.row.id};
     ledgerStatements.push(db.prepare("INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation) SELECT ?,'repayments',?,?,?,'draft',1,?,?,?,? WHERE EXISTS (SELECT 1 FROM records WHERE id=? AND module='payroll_batches' AND status='paid' AND mutation=?) AND NOT EXISTS(SELECT 1 FROM records WHERE module='repayments' AND code=?)")
-     .bind(crypto.randomUUID(),allocation.loan.company,reference,JSON.stringify(repayment),u.email,now,now,mutation,batch.id,mutation,reference));
+     .bind(crypto.randomUUID(),advanceRepaymentCompany(allocation.loan,allocation.row.data.employee_id,batch.data.month),reference,JSON.stringify(repayment),u.email,now,now,mutation,batch.id,mutation,reference));
    }
   }
   const guards=['finance_approve','finance_pay'].includes(action)?monthly:[];

@@ -1,3 +1,23 @@
+// Financial ownership after an explicit, audited inter-company balance transfer.
+// The original company/employee and receipt remain immutable.
+export function advanceBalanceOwner(loan){
+ const d=loan?.data||{}, t=d.advance_balance_transfer;
+ if(loan?.status==='paid'&&t?.reference&&t.from_company===loan.company&&t.from_employee_id===d.employee_id&&t.to_company===d.payroll_deduction_company&&t.to_employee_id===d.payroll_deduction_employee_id&&t.to_company&&t.to_employee_id)return {company:t.to_company,employee_id:t.to_employee_id};
+ return {company:loan?.company,employee_id:d.employee_id};
+}
+export function advanceBelongsTo(loan,employee){
+ const owner=advanceBalanceOwner(loan);
+ return !!employee && owner.company===employee.company&&owner.employee_id===employee.id;
+}
+export function advanceRepaymentCompany(loan,employeeId,month){
+ const owner=advanceBalanceOwner(loan),t=loan?.data?.advance_balance_transfer;
+ return t?.effective_month&&month>=t.effective_month&&owner.employee_id===employeeId?owner.company:loan.company;
+}
+export function advancePayrollEmployeeId(loan,month){
+ const d=loan?.data||{}, t=d.advance_balance_transfer, owner=advanceBalanceOwner(loan);
+ if(t?.reference&&owner.employee_id===t.to_employee_id&&t.effective_month&&month<t.effective_month)return t.from_employee_id;
+ return d.payroll_deduction_employee_id||d.employee_id;
+}
 // Shared deterministic installment calculation for payroll generation and refresh.
 // Only disbursed advances belong in context.loans; recording a payroll draft never settles a loan.
 export const advanceCents=value=>Math.round(Number(value||0)*100);
@@ -12,7 +32,7 @@ export function calculateScheduledAdvances(context,employeeId,month,capCents=Inf
  // Approved consolidated repayment plan: three existing advances, 500 SAR total per payroll month.
  const consolidatedIds=employeeId==='emp-40150'&&month>='2026-11'?new Set(['d315c2e3-c389-49d6-bfa2-9d3abf6e0fd8','654cd363-d2e2-4450-b90c-9ca886a72508','1b30d230-a2be-4cec-9bdf-889ce0bd99ff']):new Set();
  let consolidatedAvailable=50000;
- const loans=context.loans.filter(loan=>loan?.status==='paid'&&loan.data?.paid_at&&(loan.data.payroll_deduction_employee_id||loan.data.employee_id)===employeeId&&loan.data.schedule_mode!=='manual'&&validMonth(loanFirstMonth(loan))&&loanFirstMonth(loan)<=month)
+ const loans=context.loans.filter(loan=>loan?.status==='paid'&&loan.data?.paid_at&&advancePayrollEmployeeId(loan,month)===employeeId&&loan.data.schedule_mode!=='manual'&&validMonth(loanFirstMonth(loan))&&loanFirstMonth(loan)<=month)
   .sort((a,b)=>loanFirstMonth(a).localeCompare(loanFirstMonth(b))||String(a.data.date||'').localeCompare(String(b.data.date||''))||String(a.data.paid_at||'').localeCompare(String(b.data.paid_at||''))||String(a.id).localeCompare(String(b.id)));
  for(const loan of loans){
   if(available<=0)break;
@@ -52,7 +72,7 @@ export function calculatePayrollAdvances(context,employeeId,month,capCents=Infin
  const scheduled=calculateScheduledAdvances(context,employeeId,month,capCents);
  if(!requested)return scheduled;
  if(!validMonth(month))throw Error('شهر المسير غير صالح');
- const manual=context.loans.filter(loan=>loan?.status==='paid'&&!loan.data?._deleted&&loan.data?.schedule_mode==='manual'&&(loan.data.payroll_deduction_employee_id||loan.data.employee_id)===employeeId&&validMonth(String(loan.data.paid_at||'').slice(0,7))&&String(loan.data.paid_at).slice(0,7)<=month)
+ const manual=context.loans.filter(loan=>loan?.status==='paid'&&!loan.data?._deleted&&loan.data?.schedule_mode==='manual'&&advancePayrollEmployeeId(loan,month)===employeeId&&validMonth(String(loan.data.paid_at||'').slice(0,7))&&String(loan.data.paid_at).slice(0,7)<=month)
   .sort((a,b)=>String(a.data.paid_at).localeCompare(String(b.data.paid_at))||String(a.id).localeCompare(String(b.id)));
  const outstanding=manual.reduce((sum,loan)=>sum+advanceOutstanding(loan,context),0);
  if(requested>outstanding)throw Error('خصم السلف غير المجدولة يتجاوز الرصيد المتبقي للسلف المصروفة وغير المجدولة لهذا الموظف');
