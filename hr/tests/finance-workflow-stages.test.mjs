@@ -51,7 +51,7 @@ import {readFileSync} from 'node:fs';
 test('finance company statement lists and their detailed employee tables mount only after opening',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
  assert.equal((ui.match(/<StatementsDisclosure /g)||[]).length,4);
- assert.equal((ui.match(/<CompanyDisclosure /g)||[]).length,4);
+ assert.equal((ui.match(/<CompanyDisclosure /g)||[]).length,5); // includes the new group review preview
  assert.equal((ui.match(/\{expanded&&<div/g)||[]).length,2);
  assert.equal((ui.match(/onToggle=\{e=>setExpanded\(e.currentTarget.open\)\}/g)||[]).length,2);
  assert.match(ui,/openReview\(pendingRows\)/);
