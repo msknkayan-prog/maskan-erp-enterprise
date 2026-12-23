@@ -1,7 +1,7 @@
 // @ts-nocheck
 'use client';
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {financeWorkflowGroups} from '../lib/finance-disbursement.mjs';
+import {financeWorkflowGroups,financeReviewDeductionItems,filterFinanceReviewDeductionItems,financeDeductionTotals,payrollDeductionBreakdown} from '../lib/finance-disbursement.mjs';
 import {canonicalCompany,companyDisplayName} from '../lib/modules.mjs';
 import {executiveWhatsAppPhone} from '../lib/finance-handoff-notice.mjs';
 import {financeSplitAmounts,financeNoticeConfirmed} from '../lib/finance-review.mjs';
@@ -13,10 +13,10 @@ const sum=groups=>groups.reduce((n,g)=>n+g.total,0);
 const cardStyle={border:'1px solid #d8dfd9',borderRadius:10,padding:12,margin:'14px 0'};
 // Start collapsed and mount the detailed rows only after an explicit open.
 // Native disclosure preserves keyboard access and does not alter approval state.
-function StatementsDisclosure({title,count,total,countLabel='شركة',render}){
+function StatementsDisclosure({title,count,total,countLabel='شركة',totalLabel='الإجمالي (ر.س)',render}){
  const [expanded,setExpanded]=useState(false);
  return <details className="finance-statement-list" onToggle={e=>setExpanded(e.currentTarget.open)}>
-  <summary className="finance-statements-heading"><span className="finance-heading-text"><strong>{title}</strong><small>{count} {countLabel}</small></span><span className="finance-heading-total"><small>الإجمالي (ر.س)</small><strong dir="ltr">{financeMoney(total)}</strong></span><span className="finance-expand-mark" aria-hidden="true">{expanded?'−':'+'}</span></summary>
+  <summary className="finance-statements-heading"><span className="finance-heading-text"><strong>{title}</strong><small>{count} {countLabel}</small></span><span className="finance-heading-total"><small>{totalLabel}</small><strong dir="ltr">{financeMoney(total)}</strong></span><span className="finance-expand-mark" aria-hidden="true">{expanded?'−':'+'}</span></summary>
   {expanded&&<div className="finance-statements-body">{render()}</div>}
  </details>;
 }
@@ -60,8 +60,19 @@ const CompactStatementStyles=()=> <style>{`
 .finance-company-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:6px;margin:0 0 8px}
 .finance-company-actions button{white-space:normal;min-height:40px;font-size:13px}
 .finance-responsive td[data-label]{overflow-wrap:anywhere}
+.finance-deduction-layout{display:grid;gap:9px;min-width:0}
+.finance-deduction-totals{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.finance-deduction-totals>div{background:#f8f4e8;border:1px solid #e4d9bc;border-radius:7px;padding:8px;min-width:0;display:grid;gap:4px}
+.finance-deduction-totals small{color:#755b2e;font-size:12px}
+.finance-deduction-totals strong{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap;font-size:clamp(12px,3vw,15px)}
+.finance-deduction-totals>div:last-child{background:#e8f0eb;border-color:#cbdccf;color:#234639}
+.finance-deduction-filters{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px;align-items:end}
+.finance-deduction-filters label,.finance-deduction-filters input,.finance-deduction-filters select{min-width:0;width:100%;box-sizing:border-box}
+.finance-deduction-cell{color:#805115;font-weight:700}
 @media(max-width:760px){
- .finance-company-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .finance-company-metrics,.finance-deduction-totals{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .finance-deduction-totals>div:last-child{grid-column:1/-1}
+ .finance-deduction-filters{grid-template-columns:minmax(0,1fr)}
  .finance-statements-heading{grid-template-columns:minmax(0,1fr) auto 26px;padding:9px}
  .finance-heading-text strong{font-size:14px}
  .finance-heading-total strong{font-size:14px}
@@ -81,6 +92,22 @@ const CompactStatementStyles=()=> <style>{`
  .finance-action-bar .finance-bulk-primary,.finance-action-bar .finance-whatsapp-action{grid-column:1/-1}
 }
 `}</style>;
+const deductionMoney=c=>c===null?'يحتاج مراجعة':financeMoney(c);
+const deductionFields=[['advance','خصم السلف'],['scheduled','خصومات مجدولة'],['absence','الغياب والإيقاف'],['other','خصومات أخرى'],['total','إجمالي الخصومات']];
+// Remains a review of monthly deductions, not an independent ledger or a new approval flow.
+function FinanceDeductionReview({items,saving,openReview,onReturn}){
+ const [query,setQuery]=useState(''),[kind,setKind]=useState('');
+ const shown=useMemo(()=>filterFinanceReviewDeductionItems(items,query,kind),[items,query,kind]);
+ const totals=financeDeductionTotals(shown),ready=shown.filter(i=>i.canApprove);
+ return <section className="finance-company-contents finance-deduction-layout" aria-label="مراجعة السلف والخصومات الشهرية">
+  <p className="finance-action-help">خصومات مسير الشهر الحالي للرواتب بانتظار مراجعة المالية. لا يعرض رصيد السلف المؤجلة أو غير المخصومة في هذا الشهر.</p>
+  <div className="finance-deduction-filters"><label>بحث الموظف أو الشركة<input type="search" placeholder="الاسم أو الرقم الوظيفي أو الشركة" value={query} onChange={e=>setQuery(e.target.value)}/></label><label>نوع الخصم<select value={kind} onChange={e=>setKind(e.target.value)}><option value="">جميع الخصومات</option>{deductionFields.slice(0,4).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label></div>
+  <div className="finance-deduction-totals" aria-label="إجمالي خصومات النتائج">{deductionFields.map(([key,label])=><div key={key}><small>{label} (ر.س)</small><strong dir="ltr">{financeMoney(totals[key])}</strong></div>)}</div>
+  <div className="finance-company-actions"><strong>{shown.length} راتبًا · {ready.length} جاهزًا للاعتماد</strong><button type="button" className="primary" disabled={saving||!ready.length} onClick={()=>openReview(ready.map(i=>i.row))}>مراجعة واعتماد النتائج الجاهزة ({ready.length})</button></div>
+  {totals.invalid>0&&<p role="alert">{totals.invalid} راتبًا به خصم غير صالح؛ لا يظهر ضمن الإجماليات أو الاعتماد من هذه النافذة.</p>}
+  {shown.length?<div className="table-wrap"><table className="finance-responsive" style={{minWidth:920}}><thead><tr><th>الموظف / الرقم / الشركة</th>{deductionFields.map(([key,label])=><th key={key}>{label} (ر.س)</th>)}<th>صافي الراتب</th><th>الحالة والإجراء</th></tr></thead><tbody>{shown.map(i=><tr key={i.row.id}><td className="finance-person" data-label="الموظف / الرقم / الشركة"><strong>{i.name}</strong><small style={{display:'block'}}>{i.number||'—'} · {i.companyName}</small></td>{deductionFields.map(([key,label])=><td key={key} data-label={label+' (ر.س)'} className={key==='total'?'finance-deduction-cell':undefined}>{deductionMoney(i.deduction[key])}</td>)}<td data-label="صافي الراتب (ر.س)">{i.valid?financeMoney(i.net):'غير مطابق'}</td><td className="finance-actions" data-label="الحالة والإجراء"><small>{i.canApprove?'جاهز للاعتماد':'يتطلب مراجعة'}</small><div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{i.canApprove&&<button type="button" className="primary" disabled={saving} onClick={()=>openReview([i.row],true)}>مراجعة واعتماد فردي</button>}<button type="button" disabled={saving} onClick={()=>onReturn(i.row)}>إعادة للمراجعة</button></div></td></tr>)}</tbody></table></div>:<p>لا توجد رواتب بخصومات ضمن النتائج.</p>}
+ </section>;
+}
 export default function FinanceDisbursementWorkspace({rows,paidRows=[],company='',identity,managerFor,employeeFor,approved,eligible,saving,progress,canPrint,onApprove,onApproveGroup,onConfirmNotice,onPrint,onRecord,onReturn,onEdit,notice,onDismissNotice,onReceipt,onRegenerateNotice}){
  const [mode,setMode]=useState('review');
  const [edit,setEdit]=useState(null),[recipients,setRecipients]=useState({executive:'',projects:''});
@@ -101,6 +128,7 @@ export default function FinanceDisbursementWorkspace({rows,paidRows=[],company='
  const scopePaid=paidRows.filter(r=>!company||(canonicalCompany(r.company)||r.company)===company);
  const pendingRows=review.flatMap(g=>g.items.filter(i=>i.canApprove).map(i=>i.row));
  const reviewCount=review.reduce((n,g)=>n+g.items.length,0);
+ const deductionItems=financeReviewDeductionItems(review),deductionTotals=financeDeductionTotals(deductionItems);
  const approvedRows=execution.flatMap(g=>g.items.map(i=>i.row));
  const selectedKeys=new Set(selection);
  const selectedRows=pendingRows.filter(row=>selectedKeys.has(keyFor(row)));
@@ -143,11 +171,12 @@ export default function FinanceDisbursementWorkspace({rows,paidRows=[],company='
  {progress&&<p role="status">جارٍ اعتماد الصرف: {progress.done} من {progress.total} · {progress.failed} تعذر</p>}
  {mode==='review'&&<><h3>الكشوفات المستلمة من إدارة المشاريع</h3><p>راجع واعتمد راتبًا منفردًا أو حدد مجموعة أو جميع الرواتب الجاهزة. الاعتماد لا يسجل دفعًا فعليًا.</p>
  {blockedCount>0&&<p role="alert">{blockedCount} راتبًا يحتاج مراجعة ولن يدخل في الاعتماد. إجماليات الكشوفات تشمل التوزيعات المطابقة، بما فيها المبالغ المعلقة؛ الاعتماد يقتصر على الجاهزة.</p>}
+ <StatementsDisclosure key="deductions-review" title="الموظفون الذين عليهم سلف وخصومات" count={deductionItems.length} countLabel="راتب" totalLabel="إجمالي الخصومات (ر.س)" total={deductionTotals.total} render={()=><FinanceDeductionReview items={deductionItems} saving={saving||Boolean(edit)} openReview={openReview} onReturn={onReturn}/>}/>
  {review.length>0&&<StatementsDisclosure key="review-statements" title="كشوفات الشركات" count={review.length} total={sum(review)} render={()=>review.map(g=><CompanyDisclosure key={g.company} name={g.name} count={g.items.length} total={g.total} bank={companyChannelTotal(g,reviewBank)} cash={companyChannelTotal(g,reviewCash)} render={()=><>
  <div className="finance-company-actions">{printButtons(g,reviewBank,reviewCash,false)}<button type="button" disabled={saving||Boolean(edit)||!g.items.some(i=>i.canApprove)} onClick={()=>openReview(g.items.filter(i=>i.canApprove).map(i=>i.row))}>مراجعة واعتماد الشركة ({g.items.filter(i=>i.canApprove).length})</button><button type="button" disabled={saving||Boolean(edit)} onClick={()=>setSelection(previous=>[...new Set([...previous,...g.items.filter(i=>i.canApprove).map(i=>keyFor(i.row))])])}>تحديد موظفي الشركة</button></div>
  <div className="table-wrap"><table className="finance-responsive" style={{minWidth:850}}><thead><tr><th>تحديد</th><th>الموظف / الرقم</th><th>مدير المشروع</th><th>الصافي (ر.س)</th><th>التحويل (ر.س)</th><th>الكاش (ر.س)</th><th>الحالة</th><th>الإجراء</th></tr></thead><tbody>{g.items.map(i=>{const d=i.row.data;return <tr key={i.row.id}><td className="finance-select" data-label="تحديد"><input type="checkbox" aria-label={'تحديد '+i.name} checked={selectedKeys.has(keyFor(i.row))} disabled={saving||Boolean(edit)||!i.canApprove} onChange={()=>toggleSelected(i.row)}/></td><td className="finance-person" data-label="الموظف / الرقم">{i.name}<small style={{display:'block'}}>{i.number||'—'}</small>{i.row.data.finance_earned_due_authorization&&<small style={{display:'block',color:'#875b19'}}>مستحقات إيقاف · غير نشط</small>}</td><td data-label="مدير المشروع">{managerFor?.(i.row)||'—'}</td><td data-label="الصافي (ر.س)">{i.valid?financeMoney(i.net):'غير مطابق'}</td><td data-label="التحويل (ر.س)">{i.valid?financeMoney(amount(i.row,'bank_amount')):'—'}</td><td data-label="الكاش (ر.س)">{i.valid?financeMoney(amount(i.row,'cash_amount')):'—'}</td><td data-label="الحالة">{i.row.payroll_return_hold?'معلق مؤقتًا':!i.valid?'توزيع غير مطابق':i.net===0?'صافي صفر':i.canApprove?'جاهز للاعتماد':'يتطلب مراجعة'}</td><td className="finance-actions" data-label="الإجراءات"><div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{i.canApprove&&<button type="button" disabled={saving||Boolean(edit)} onClick={()=>setEdit({id:i.row.id,revision:i.row.revision,bank:String(d.bank_amount),note:''})}>تعديل التوزيع</button>}{i.canApprove&&<button type="button" className="primary" disabled={saving||Boolean(edit)} onClick={()=>openReview([i.row],true)}>مراجعة واعتماد فردي</button>}<button type="button" disabled={saving||Boolean(edit)} onClick={()=>onReturn(i.row)}>إعادة للمراجعة</button></div></td></tr>})}</tbody></table></div></>}/>)}/>}
  {!review.length&&<p>لا توجد رواتب بانتظار المراجعة ضمن الشركة والشهر.</p>}
- {reviewDraft&&<div className="modal-backdrop"><section className="modal" role="dialog" aria-modal="true" aria-label="معاينة واعتماد الرواتب" dir="rtl" style={{width:'min(94vw,1000px)',maxHeight:'88vh',overflowY:'auto'}}><h3>{reviewDraft.single?'مراجعة واعتماد فردي':'مراجعة واعتماد جماعي'} ({reviewDraft.keys.length})</h3>{!reviewCurrent?<p role="alert">تغيرت بيانات الراتب أو حالته. أغلق المعاينة وأعد فتحها.</p>:<><div className="payroll-own-summary"><div><small>التحويل</small><strong>{financeMoney(reviewTotal('bank_amount'))}</strong></div><div><small>الكاش</small><strong>{financeMoney(reviewTotal('cash_amount'))}</strong></div><div><small>الصافي</small><strong>{financeMoney(reviewTotal('net'))} ر.س</strong></div></div><div className="finance-preview-groups" style={{maxHeight:'48vh',overflowY:'auto'}}>{[...previewGroups].map(([name,items])=><CompanyDisclosure key={name} name={companyDisplayName(name)} count={items.length} total={items.reduce((n,r)=>n+amount(r,'net'),0)} bank={items.reduce((n,r)=>n+amount(r,'bank_amount'),0)} cash={items.reduce((n,r)=>n+amount(r,'cash_amount'),0)} render={()=><div className="table-wrap"><table className="finance-responsive" style={{minWidth:620}}><thead><tr><th>الموظف / الرقم</th><th>التحويل</th><th>الكاش</th><th>الصافي</th></tr></thead><tbody>{items.map(row=><tr key={row.id}><td className="finance-person" data-label="الموظف / الرقم">{identity(row).name}<small>{identity(row).number||'—'}</small></td><td data-label="التحويل">{financeMoney(amount(row,'bank_amount'))}</td><td data-label="الكاش">{financeMoney(amount(row,'cash_amount'))}</td><td data-label="الصافي">{financeMoney(amount(row,'net'))}</td></tr>)}</tbody></table></div>}/>)}</div><p>أقر بمراجعة المبالغ المعروضة. لا يُسجل الصرف الفعلي بهذا الاعتماد.</p><button type="button" className="primary" disabled={saving} onClick={submitReviewed}>تأكيد الاعتماد وتجهيز إشعار واتساب ({reviewItems.length})</button></>} <button type="button" disabled={saving} onClick={()=>setReviewDraft(null)}>إلغاء</button></section></div>}
+ {reviewDraft&&<div className="modal-backdrop"><section className="modal" role="dialog" aria-modal="true" aria-label="معاينة واعتماد الرواتب" dir="rtl" style={{width:'min(94vw,1000px)',maxHeight:'88vh',overflowY:'auto'}}><h3>{reviewDraft.single?'مراجعة واعتماد فردي':'مراجعة واعتماد جماعي'} ({reviewDraft.keys.length})</h3>{!reviewCurrent?<p role="alert">تغيرت بيانات الراتب أو حالته. أغلق المعاينة وأعد فتحها.</p>:<><div className="payroll-own-summary"><div><small>التحويل</small><strong>{financeMoney(reviewTotal('bank_amount'))}</strong></div><div><small>الكاش</small><strong>{financeMoney(reviewTotal('cash_amount'))}</strong></div><div><small>الصافي</small><strong>{financeMoney(reviewTotal('net'))} ر.س</strong></div></div><div className="finance-preview-groups" style={{maxHeight:'48vh',overflowY:'auto'}}>{[...previewGroups].map(([name,items])=><CompanyDisclosure key={name} name={companyDisplayName(name)} count={items.length} total={items.reduce((n,r)=>n+amount(r,'net'),0)} bank={items.reduce((n,r)=>n+amount(r,'bank_amount'),0)} cash={items.reduce((n,r)=>n+amount(r,'cash_amount'),0)} render={()=><div className="table-wrap"><table className="finance-responsive" style={{minWidth:620}}><thead><tr><th>الموظف / الرقم</th><th>خصم السلف</th><th>إجمالي الخصومات</th><th>التحويل</th><th>الكاش</th><th>الصافي</th></tr></thead><tbody>{items.map(row=><tr key={row.id}><td className="finance-person" data-label="الموظف / الرقم">{identity(row).name}<small>{identity(row).number||'—'}</small></td><td data-label="خصم السلف">{deductionMoney(payrollDeductionBreakdown(row).advance)}</td><td data-label="إجمالي الخصومات">{deductionMoney(payrollDeductionBreakdown(row).total)}</td><td data-label="التحويل">{financeMoney(amount(row,'bank_amount'))}</td><td data-label="الكاش">{financeMoney(amount(row,'cash_amount'))}</td><td data-label="الصافي">{financeMoney(amount(row,'net'))}</td></tr>)}</tbody></table></div>}/>)}</div><p>أقر بمراجعة المبالغ المعروضة. لا يُسجل الصرف الفعلي بهذا الاعتماد.</p><button type="button" className="primary" disabled={saving} onClick={submitReviewed}>تأكيد الاعتماد وتجهيز إشعار واتساب ({reviewItems.length})</button></>} <button type="button" disabled={saving} onClick={()=>setReviewDraft(null)}>إلغاء</button></section></div>}
  {edit&&<div className="modal-backdrop"><section className="modal" role="dialog" aria-modal="true" dir="rtl"><h3>تعديل توزيع مبلغ الصرف</h3>{candidate?<><p>{identity(candidate).name} · صافي الراتب {financeMoney(Math.round(Number(candidate.data.net)*100))} ر.س</p><label>مبلغ التحويل البنكي (ريال)<input type="number" min={0} max={candidate.data.net} step={Number.isInteger(Number(candidate.data.net))?1:0.01} value={edit.bank} disabled={saving} onChange={e=>setEdit(x=>({...x,bank:e.target.value}))}/></label><p>الكاش المتبقي: {preview?financeMoney(Math.round(preview.cash_amount*100)):'مبلغ غير صالح'}</p><label>سبب التعديل<textarea value={edit.note} maxLength={300} onChange={e=>setEdit(x=>({...x,note:e.target.value}))}/></label><button type="button" className="primary" disabled={saving||!preview||!edit.note.trim()} onClick={async()=>{if(await onEdit(candidate,Math.round(Number(edit.bank)*100),edit.note.trim()))setEdit(null)}}>حفظ التوزيع في السلة</button></>:<p>تغيرت نسخة الراتب؛ أعد فتح التعديل.</p>}<button type="button" disabled={saving} onClick={()=>setEdit(null)}>إلغاء</button></section></div>}
  </>}
 

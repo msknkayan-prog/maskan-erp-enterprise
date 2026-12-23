@@ -54,3 +54,46 @@ export function financeWorkflowGroups(rows,options){
  const make=rs=>Object.fromEntries(['review','bank','cash'].map(mode=>[mode,financeDisbursementGroups(rs,mode,options)]));
  return {review:make(reviewRows),execution:make(executionRows)};
 }
+
+// Monthly deduction review only uses the exact amounts on the already scoped payroll rows.
+// advance_deduction includes unscheduled_advance_deduction; never add it again.
+const deductionKeys={advance:'advance_deduction',scheduled:'scheduled_deduction',absence:'absence_deduction',other:'deductions'};
+export function payrollDeductionBreakdown(row){
+ const data=row?.data||{};
+ const parts=Object.fromEntries(Object.entries(deductionKeys).map(([kind,key])=>{
+  const v=data[key];
+  if(v==null||v==='')return [kind,0]; // legacy optional zero fields
+  const value=typeof v==='number'||typeof v==='string'&&v.trim()?cents(v):null;
+  return [kind,Number.isSafeInteger(value)?value:null];
+ }));
+ const valid=Object.values(parts).every(Number.isSafeInteger);
+ const sum=valid?Object.values(parts).reduce((n,v)=>n+v,0):null;
+ const total=Number.isSafeInteger(sum)?sum:null;
+ return {...parts,total,valid:total!==null};
+}
+export function financeReviewDeductionItems(reviewGroups){
+ const result=[],seen=new Set();
+ for(const group of reviewGroups||[])for(const item of group.items||[]){
+  const row=item.row,d=row?.data||{};
+  if(!row?.id||seen.has(row.id)||item.approved||row.status==='paid'||d.paid_at||d.excluded||d._deleted||d._archived||!d.individual_finance_sent_at)continue;
+  seen.add(row.id);
+  const deduction=payrollDeductionBreakdown(row);
+  if(deduction.total===0)continue;
+  result.push({...item,companyName:group.name,deduction,canApprove:item.canApprove&&deduction.valid});
+ }
+ return result;
+}
+const normalizeDeductionSearch=value=>String(value??'').normalize('NFKC').toLocaleLowerCase('ar').replace(/[\u064b-\u065f\u0670\u0640]/g,'').replace(/[أإآٱ]/g,'ا').replace(/[ى]/g,'ي').replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-0x660)).replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-0x6f0));
+export function filterFinanceReviewDeductionItems(items,query='',kind=''){
+ const terms=normalizeDeductionSearch(query).trim().split(/\s+/).filter(Boolean);
+ return items.filter(i=>{
+  if(kind&&(!Object.hasOwn(deductionKeys,kind)||i.deduction[kind]===0))return false;
+  const haystack=normalizeDeductionSearch([i.name,i.number,i.companyName].join(' '));
+  return terms.every(term=>haystack.includes(term));
+ });
+}
+export function financeDeductionTotals(items){
+ const totals={advance:0,scheduled:0,absence:0,other:0,total:0,invalid:0};
+ for(const i of items){if(!i.deduction.valid){totals.invalid++;continue;}for(const k of ['advance','scheduled','absence','other','total'])totals[k]+=i.deduction[k];}
+ return totals;
+}
