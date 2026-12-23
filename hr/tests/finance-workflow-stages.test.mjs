@@ -305,3 +305,19 @@ test('shared review selections cover deductions and company lists, exclude block
 test('individual preview opens the employee company automatically, includes exact deduction categories, and loads read-only scheduled records within the modal',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8'),modal=ui.slice(ui.lastIndexOf('{reviewDraft&&'),ui.lastIndexOf('{schedule&&'));assert.match(modal,/initiallyExpanded=\{reviewDraft.single\|\|previewGroups.size===1\}/);assert.match(modal,/deductionFields.slice\(0,4\)/);assert.match(modal,/includeScheduled autoOpen=\{reviewDraft.single\}/);assert.match(ui,/include_scheduled:true/);assert.match(ui,/سجل الخصومات المجدولة/);assert.match(ui,/لم تتطابق تفاصيل الجدولة/);
 });
+
+test('finance review toolbar belongs only to review basket while the approval notification stays inside approved payout',()=>{
+ const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
+ const start=ui.indexOf("{mode==='review'&&"),end=ui.indexOf("{mode==='execution'&&");
+ const review=ui.slice(start,end),execution=ui.slice(end,ui.indexOf("{mode==='bank'&&",end));
+ for(const label of ['مراجعة واعتماد جماعي','مراجعة واعتماد المحدد','تحديد جميع الرواتب الجاهزة','إلغاء التحديد']){assert.ok(review.includes(label));assert.ok(!ui.slice(ui.indexOf('return <div dir="rtl" className="finance-disbursement-workspace"'),start).includes(label));}
+ assert.match(review,/className="finance-review-pane"/);
+ assert.match(review,/aria-label="إجراءات سلة المراجعة"/);
+ assert.match(review,/aria-pressed=\{pendingRows.length>0&&selectedRows.length===pendingRows.length\}/);
+ assert.match(execution,/معاينة إشعار واتساب/);
+ assert.match(execution,/ref=\{noticeRef\}/);
+ assert.match(ui,/aria-pressed=\{mode===key\}/);
+ assert.match(ui,/background:mode===key\?'#345b45':'#edf3ee'/);
+ assert.match(ui,/\.finance-statement-list\[open\]>.finance-statements-heading/);
+ assert.match(ui,/\.finance-company-statement\[open\]>.finance-company-heading/);
+});
