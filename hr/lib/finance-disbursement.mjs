@@ -113,3 +113,12 @@ export function financeDeductionTotals(items){
  for(const i of items){if(!i.deduction.valid){totals.invalid++;continue;}for(const k of ['advance','scheduled','absence','other','total'])totals[k]+=i.deduction[k];}
  return totals;
 }
+
+// Selection is keyed by the exact still-reviewable payroll revision, never by employee name.
+export function financeReviewSelectionKey(row){return row.id+'@'+row.revision;}
+export function updateFinanceReviewSelection(previous,items,checked){
+ const keys=new Set(previous),eligible=new Set((items||[]).filter(i=>i.canApprove&&i.row?.id&&Number.isSafeInteger(i.row.revision)).map(i=>financeReviewSelectionKey(i.row)));
+ for(const key of eligible)checked?keys.add(key):keys.delete(key);
+ return [...keys];
+}
+export function selectedFinanceReviewItems(items,selection){const keys=selection instanceof Set?selection:new Set(selection);return (items||[]).filter(i=>i.canApprove&&i.row?.id&&keys.has(financeReviewSelectionKey(i.row)));}
