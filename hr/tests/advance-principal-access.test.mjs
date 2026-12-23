@@ -27,3 +27,24 @@ test('principal-only correction does not reopen unaffected payroll and never ski
  assert.ok(backend.includes('principal<repaid'));
  assert.ok(backend.includes('advance_principal_adjustments'));
 });
+
+test('empty employee advance editor offers authorized creation without changing existing records',()=>{
+ const section=source.slice(source.indexOf("{module==='advances'&&advanceManager&&"),source.indexOf("{module==='advances'&&schedulePanel&&"));
+ assert.ok(section.includes("advanceManager.mode!=='delete'&&canCreateLoan"));
+ assert.ok(section.includes('onClick={openNewEmployeeLoan}'));
+ assert.ok(section.includes('لا توجد سلفة مسجلة لهذا الموظف للتعديل.'));
+ const expression=section.match(/const canCreateLoan=(.*);/)[1];
+ const handler=section.match(/const openNewEmployeeLoan=(.*);/)[1];
+ const run=(employee,allowed)=>{
+  const calls=[];
+  const canCreateLoan=Function('employee','user','permittedWrite','return '+expression)(employee,{},()=>allowed);
+  Function('canCreateLoan','employee','setFormError','setAdvanceManager','setLinkedEmployee','setEdit','saudiDate','return '+handler)(canCreateLoan,employee,v=>calls.push(['error',v]),v=>calls.push(['manager',v]),v=>calls.push(['linked',v]),v=>calls.push(['edit',v]),()=> '2026-12-23')();
+  return calls;
+ };
+ const employee={id:'example-employee',company:'example-company',data:{}};
+ const calls=run(employee,true);
+ assert.deepEqual(calls[3],['edit',{company:'example-company',data:{employee_id:'example-employee',amount:'0',date:'2026-12-23',installments:'1',first_month:'2026-12',notes:''}}]);
+ assert.deepEqual(run(employee,false),[]);
+ assert.deepEqual(run({...employee,data:{_archived:true}},true),[]);
+ assert.deepEqual(run(undefined,true),[]);
+});
