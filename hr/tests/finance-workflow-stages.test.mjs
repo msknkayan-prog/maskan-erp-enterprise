@@ -223,3 +223,21 @@ test('finance schedule panel always exposes the scheduled tab even with no appli
  assert.match(save,/result.some\(r=>Number\(r.meta\?\.changes\)!==1\)/);
  assert.match(parent,/if\(request.action==='finance_schedule_save'\)\{[\s\S]*?await refresh\(false,true\)/);
  });
+
+test('every configured company retains a distinct legible summary color across statement types',async()=>{
+ const {financeCompanyColor}=await import('../lib/finance-disbursement.mjs');
+ const {companies,companyDisplayName}=await import('../lib/modules.mjs');
+ const colors=companies.map(financeCompanyColor);
+ assert.equal(new Set(colors).size,companies.length);
+ for(const c of companies){
+  const color=financeCompanyColor(c);assert.equal(color,financeCompanyColor(companyDisplayName(c)));
+  const rgb=color.slice(1).match(/../g).map(v=>parseInt(v,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+  assert.ok(1.05/(.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2]+.05)>=4.5,'white text contrast '+c);
+ }
+ const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
+ assert.match(ui,/financeCompanyColor\(company\|\|name\)/);
+ assert.equal((ui.match(/<CompanyDisclosure key=\{[^}]+\} company=/g)||[]).length,6);
+ assert.match(ui,/grid-template-columns:minmax\(170px,1fr\) minmax\(0,auto\) 24px/);
+ assert.match(ui,/\[?\s*\.finance-company-metrics\{display:flex/);
+ assert.match(ui,/\.finance-deduction-layout>\.finance-company-statement\{margin:0\}/);
+});

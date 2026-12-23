@@ -1,4 +1,20 @@
 import {canonicalCompany,companyDisplayName,requestApprovalOwners,isRequestFinanceActor} from './modules.mjs';
+// Stable company identity, independent of the current filter, ordering, or statement type.
+// Dark shades retain sufficient contrast with white summary text.
+const financeCompanyColors=Object.freeze({
+ 'مسكن الكيان':'#22513e',
+ 'رياح الاعمار':'#315581',
+ 'شركة البلد المتحدة':'#755126',
+ 'شركة احواض الطاقة':'#17565e',
+ 'سمارت برووف':'#5c4379',
+ 'مشاريع حصن الحضارة':'#773e50',
+ 'المعايير العصرية':'#535e2d',
+ 'بيت الكيان':'#465469'
+});
+export function financeCompanyColor(value){
+ const company=canonicalCompany(value);
+ return Object.hasOwn(financeCompanyColors,company)?financeCompanyColors[company]:'#3d4b56';
+}
 export function financeWorkspaceAccess(user,permission){
  return Boolean(user&&user.is_active!==false&&String(user.email||'').trim().toLowerCase()===requestApprovalOwners.finance.email&&isRequestFinanceActor(user)&&[['salary_data','view'],['payroll','view'],['payroll_batches','view'],['payroll','pay'],['payroll_batches','pay']].every(([m,p])=>permission(user,m,p)));
 }
