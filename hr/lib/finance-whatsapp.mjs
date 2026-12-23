@@ -1,15 +1,23 @@
 import {validPayrollNoticeMonth} from './finance-notice-link.mjs';
 // Server only. No credentials or phone numbers in the client bundle.
-export function financeWhatsAppConfig(get=k=>globalThis.Deno?.env?.get(k)){
+const baseRoles=['executive','projects_director'];
+const phone=value=>String(value||'').trim().replace(/^00/,'').replace(/^\+/,'');
+const validPhone=value=>/^9665\d{8}$/.test(value);
+export function financeWhatsAppContacts(get=k=>globalThis.Deno?.env?.get(k),additionalPhone=''){
+ const v=k=>phone(get('MASKAN_FINANCE_WA_'+k));
+ const contacts=[{role:'executive',phone:v('EXECUTIVE_PHONE')},{role:'projects_director',phone:v('PROJECTS_PHONE')}];
+ if(additionalPhone)contacts.push({role:'additional_recipient',phone:phone(additionalPhone)});
+ return contacts.map(r=>({...r,phone:validPhone(r.phone)?r.phone:''}));
+}
+export function financeWhatsAppConfig(get=k=>globalThis.Deno?.env?.get(k),additionalPhone=''){
  const v=k=>String(get('MASKAN_FINANCE_WA_'+k)||'').trim();
  if(v('ENABLED')!=='true')return {ready:false,status:'disabled'};
  const token=v('TOKEN'),phoneId=v('PHONE_NUMBER_ID'),version=v('GRAPH_VERSION'),template=v('TEMPLATE'),language=v('LANGUAGE');
  const linkTemplate=v('LINK_TEMPLATE'),documentTemplate=v('DOCUMENT_TEMPLATE');
- const normalize=s=>s.replace(/^00/,'').replace(/^\+/,'');
- const executive=normalize(v('EXECUTIVE_PHONE')),projects=normalize(v('PROJECTS_PHONE'));
+ const recipients=financeWhatsAppContacts(get,additionalPhone);
  if([linkTemplate,documentTemplate].some(t=>t&&!/^[a-z0-9_]{1,128}$/.test(t)))return {ready:false,status:'incomplete'};
- if(!token||!/^\d{5,30}$/.test(phoneId)||!/^v[1-9]\d*\.0$/.test(version)||!/^[a-z0-9_]{1,128}$/.test(template)||!/^[a-z]{2}(?:_[A-Z]{2})?$/.test(language)||!/^9665\d{8}$/.test(executive)||!/^9665\d{8}$/.test(projects)||executive===projects||v('RECIPIENT_CONSENT')!=='true')return {ready:false,status:'incomplete'};
- return {ready:true,token,phoneId,version,template:documentTemplate||linkTemplate||template,linkEnabled:Boolean(documentTemplate||linkTemplate),documentEnabled:Boolean(documentTemplate),language,recipients:[{role:'executive',phone:executive},{role:'projects_director',phone:projects}]};
+ if(!token||!/^\d{5,30}$/.test(phoneId)||!/^v[1-9]\d*\.0$/.test(version)||!/^[a-z0-9_]{1,128}$/.test(template)||!/^[a-z]{2}(?:_[A-Z]{2})?$/.test(language)||recipients.some(r=>!validPhone(r.phone))||new Set(recipients.map(r=>r.phone)).size!==recipients.length||v('RECIPIENT_CONSENT')!=='true')return {ready:false,status:'incomplete'};
+ return {ready:true,token,phoneId,version,template:documentTemplate||linkTemplate||template,linkEnabled:Boolean(documentTemplate||linkTemplate),documentEnabled:Boolean(documentTemplate),language,recipients};
 }
 export function financeWhatsAppSummary(rows){
  const groups=new Map(),amount=v=>Math.round(Number(v)*100),fmt=v=>(v/100).toLocaleString('en-US',{maximumFractionDigits:2});
@@ -46,4 +54,4 @@ export async function financeWhatsAppSubmit(config,month,summary,fetcher=fetch,p
   }catch{return {role:recipient.role,status:'uncertain'};}finally{clearTimeout(timer);}
  }));
 }
-export function financeWhatsAppAccepted(results){return Array.isArray(results)&&results.length===2&&['executive','projects_director'].every(role=>results.some(r=>r.role===role&&r.status==='accepted'&&typeof r.message_id==='string'&&r.message_id.length>0));}
+export function financeWhatsAppAccepted(results,roles=baseRoles){return Array.isArray(results)&&results.length===roles.length&&new Set(roles).size===roles.length&&roles.every(role=>results.some(r=>r.role===role&&r.status==='accepted'&&typeof r.message_id==='string'&&r.message_id.length>0));}
