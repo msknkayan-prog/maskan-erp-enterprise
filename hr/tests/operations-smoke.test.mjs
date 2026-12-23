@@ -2853,12 +2853,10 @@ test('advance amount and installment count immediately populate monthly deductio
 });
 
 
-test('payroll project allocation is validated at review and approval and apportions cents exactly',()=>{
+test('payroll project allocation is validated at review and approval and apportions cents exactly',async()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const backend=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
- const extract=(name,next)=>ui.slice(ui.indexOf('function '+name+'('),ui.indexOf('function '+next+'('));
- const validate=Function(extract('validProjectAllocation','apportionCost')+';return validProjectAllocation')();
- const apportion=Function(extract('apportionCost','salaryCompanyAllocation')+';return apportionCost')();
+ const {validProjectAllocation:validate,apportionCost:apportion}=await import('../lib/project-cost-register.mjs');
  const parts=[{project_id:'a',percent:33.33},{project_id:'b',percent:33.33},{project_id:'c',percent:33.34}];
  assert.equal(validate(parts),true);
  assert.equal(validate([{project_id:'a',percent:99}]),false);

@@ -7,3 +7,46 @@ test('three contracts with one name retain three independent choices and codes',
 test('payroll costs never merge by name or prior reporting group',()=>{const items=projects.map((p,i)=>({project_id:p.id,company,employee_ids:['same'],net:i+1,gross:i+2,bank:i+1,remaining:0}));const result=summarizeUnifiedCosts(items,projects);assert.equal(result.length,3);assert.equal(result.reduce((a,r)=>a+r.net,0),6);assert.equal(result.every(r=>r.count===1),true);assert.deepEqual(result.map(r=>r.contract_no),['contract-0','contract-1','contract-2'])});
 test('classification uses explicit fields, leaves unknown legacy records unclassified',()=>{assert.equal(projectWorkScope({data:{department:'القسم الانشائي'}}),'structural');assert.equal(projectWorkScope({data:{name:'مشروع'}}),'');assert.equal(projectWorkScope({data:{department:'قسم التشطيبات'}}),'finishing');assert.equal(projectWorkScope({data:{department:'السباكة والكهرباء'}}),'mep')});
 for(const [side,m] of [['client',front],['server',back]])test(side+' stores independent scope and contract without changing identity',()=>{const data=m.normalize('projects',{company,data:{name:'مشروع',code:'1002',work_scope:'mep',contract_no:'A-02'}});assert.equal(data.work_scope,'mep');assert.equal(data.contract_no,'A-02');assert.equal(data.code,'1002');assert.throws(()=>m.normalize('projects',{company,data:{name:'مشروع',code:'1002',work_scope:'bad'}}))});
+
+import {projectCostRegister,visibleProjectCostTotals} from '../lib/project-cost-register.mjs';
+import {readFileSync} from 'node:fs';
+const month='2026-12',batch=(id='b',status='draft',m=month)=>({id,module:'payroll_batches',company,status,data:{month:m}});
+const payroll=(id,patch={},props={})=>({id,module:'payroll',company,status:'draft',payroll_employee_eligible:true,assigned_for_review:true,data:{batch_id:'b',month,employee_id:id,employee_name:id,salary:1200,net:1000.42,bank_amount:1000.42,cash_amount:0,project_id:'project-0',...patch},...props});
+test('cost register uses rounded monthly payout, exact gross shares and de-duplicates employee count across projects',()=>{
+ const row=payroll('e',{cost_allocations:[{project_id:'project-0',percent:33.33},{project_id:'project-1',percent:66.67}]});
+ const result=projectCostRegister([batch(),row,row],month);
+ assert.equal(result.availableRows,1);assert.equal(result.byProject.get('project-0').net,333.3);
+ assert.equal(result.byProject.get('project-1').net,666.7);
+ assert.equal(result.byProject.get('project-0').details[0].percent,33.33);
+ assert.deepEqual(visibleProjectCostTotals(projects,result.byProject),{gross:1200,net:1000,loaded:2,employees:1});
+});
+test('paid snapshot preserves historical project and exact historical amount even when employee inactive',()=>{
+ const row=payroll('paid',{batch_id:'prior',month:'2026-11',cost_project_id:'project-1',working_company:'new',cost_company:'old'},{payroll_employee_eligible:false});
+ const employee={id:'paid',module:'employees',data:{project_id:'project-2'}};
+ const result=projectCostRegister([batch('prior','paid','2026-11'),row,employee],'2026-11');
+ assert.equal(result.byProject.get('project-1').net,1000.42);
+ assert.equal(result.byProject.get('project-1').details[0].company,'old');
+ assert.equal(result.byProject.has('project-2'),false);
+});
+test('no excluded, held, archived, deleted or unassigned manager rows in open month',()=>{
+ const rows=[batch(),payroll('normal'),payroll('excluded',{excluded:true}),payroll('held',{}, {payroll_return_hold:{}}),payroll('inactive',{}, {payroll_employee_eligible:false}),payroll('archived',{_archived:true}),payroll('deleted',{_deleted:true}),payroll('other',{}, {assigned_for_review:false}),payroll('last-month',{month:'2026-11'})];
+ const result=projectCostRegister(rows,month,{assignedOnly:true});assert.equal(result.availableRows,1);assert.equal(result.byProject.get('project-0').count,1);
+});
+test('no batch means no costs, and invalid/absent data never fabricates totals',()=>{
+ assert.equal(projectCostRegister([payroll('e')],month).availableRows,0);
+ const result=projectCostRegister([batch(),payroll('bad',{salary:null}),payroll('unlinked',{project_id:''}),payroll('fallback',{cost_allocations:[null]})],month);
+ assert.equal(result.incomplete,1);assert.equal(result.unallocated,1);
+ assert.equal(result.byProject.get('project-0').count,1);assert.equal(result.byProject.get('project-0').details[0].allocationReview,true);
+});
+test('selected company or search totals include only shown independent centers',()=>{
+ const result=projectCostRegister([batch(),payroll('e',{cost_allocations:[{project_id:'project-0',percent:60},{project_id:'project-1',percent:40}]})],month);
+ assert.deepEqual(visibleProjectCostTotals([projects[1]],result.byProject),{gross:480,net:400,loaded:1,employees:1});
+});
+test('project register protects financial summaries and export with all three existing read grants',()=>{
+ const source=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const component=source.slice(source.indexOf('function UnifiedProjectList('),source.indexOf('function CustomerProjectRegister('));
+ assert.match(component,/permittedRead\(user,'payroll'\)&&permittedRead\(user,'payroll_batches'\)&&permission\(user,'salary_data','view'\)/);
+ assert.match(component,/canViewCosts\?projectCostRegister/);
+ assert.match(component,/canViewCosts\?\['شهر المسير'/);
+ assert.match(component,/canViewCosts&&costDetail/);
+});
