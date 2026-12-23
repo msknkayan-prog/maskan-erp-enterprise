@@ -1,12 +1,15 @@
+import {validPayrollNoticeMonth} from './finance-notice-link.mjs';
 // Server only. No credentials or phone numbers in the client bundle.
 export function financeWhatsAppConfig(get=k=>globalThis.Deno?.env?.get(k)){
  const v=k=>String(get('MASKAN_FINANCE_WA_'+k)||'').trim();
  if(v('ENABLED')!=='true')return {ready:false,status:'disabled'};
  const token=v('TOKEN'),phoneId=v('PHONE_NUMBER_ID'),version=v('GRAPH_VERSION'),template=v('TEMPLATE'),language=v('LANGUAGE');
+ const linkTemplate=v('LINK_TEMPLATE');
  const normalize=s=>s.replace(/^00/,'').replace(/^\+/,'');
  const executive=normalize(v('EXECUTIVE_PHONE')),projects=normalize(v('PROJECTS_PHONE'));
+ if(linkTemplate&&!/^[a-z0-9_]{1,128}$/.test(linkTemplate))return {ready:false,status:'incomplete'};
  if(!token||!/^\d{5,30}$/.test(phoneId)||!/^v[1-9]\d*\.0$/.test(version)||!/^[a-z0-9_]{1,128}$/.test(template)||!/^[a-z]{2}(?:_[A-Z]{2})?$/.test(language)||!/^9665\d{8}$/.test(executive)||!/^9665\d{8}$/.test(projects)||executive===projects||v('RECIPIENT_CONSENT')!=='true')return {ready:false,status:'incomplete'};
- return {ready:true,token,phoneId,version,template,language,recipients:[{role:'executive',phone:executive},{role:'projects_director',phone:projects}]};
+ return {ready:true,token,phoneId,version,template:linkTemplate||template,linkEnabled:Boolean(linkTemplate),language,recipients:[{role:'executive',phone:executive},{role:'projects_director',phone:projects}]};
 }
 export function financeWhatsAppSummary(rows){
  const groups=new Map(),amount=v=>Math.round(Number(v)*100),fmt=v=>(v/100).toLocaleString('en-US',{maximumFractionDigits:2});
@@ -19,10 +22,13 @@ export function financeWhatsAppSummary(rows){
 }
 export async function financeWhatsAppSubmit(config,month,summary,fetcher=fetch){
  if(!config.ready)throw Error('WhatsApp configuration disabled');
+ if(!validPayrollNoticeMonth(month))throw Error('Invalid payroll notice month');
+ const components=[{type:'body',parameters:[{type:'text',text:month},{type:'text',text:summary}]}];
+ if(config.linkEnabled)components.push({type:'button',sub_type:'url',index:'0',parameters:[{type:'text',text:month}]});
  return Promise.all(config.recipients.map(async recipient=>{
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
   try{
-   const res=await fetcher('https://graph.facebook.com/'+config.version+'/'+config.phoneId+'/messages',{method:'POST',headers:{Authorization:'Bearer '+config.token,'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',to:recipient.phone,type:'template',template:{name:config.template,language:{code:config.language},components:[{type:'body',parameters:[{type:'text',text:month},{type:'text',text:summary}]}]}})});
+   const res=await fetcher('https://graph.facebook.com/'+config.version+'/'+config.phoneId+'/messages',{method:'POST',headers:{Authorization:'Bearer '+config.token,'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',to:recipient.phone,type:'template',template:{name:config.template,language:{code:config.language},components}})});
    const json=await res.json().catch(()=>null),id=json?.messages?.[0]?.id;
    return {role:recipient.role,status:res.ok&&typeof id==='string'&&id.length>0&&id.length<=512?'accepted':res.status>=400&&res.status<500?'rejected':'uncertain',...(res.ok&&typeof id==='string'&&id.length<=512?{message_id:id}:{})};
   }catch{return {role:recipient.role,status:'uncertain'};}finally{clearTimeout(timer);}

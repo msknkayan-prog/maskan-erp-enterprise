@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useState,type FormEvent} from 'react';
+import {financeNoticePath} from '../../lib/finance-notice-link.mjs';
 import AuthShell from '../auth-shell';
 import {releaseVersion} from '../../lib/release-version.mjs';
 
@@ -25,8 +26,8 @@ export default function Login(){
       if(savePassword&&typeof window!=='undefined'&&(window as any).PasswordCredential&&navigator.credentials?.store){
         try{const credential=new (window as any).PasswordCredential({id:email.trim(),password:String(form.get('password')||''),name:'Maskan HR'});await navigator.credentials.store(credential);}catch{/* Browser/password manager controls saving and permissions. */}
       }
-      const batch=new URLSearchParams(window.location.search).get('payroll_batch');
-      window.location.href=batch&&/^[a-zA-Z0-9_-]{1,100}$/.test(batch)?'/?payroll_batch='+encodeURIComponent(batch):'/';
+      const query=new URLSearchParams(window.location.search);
+      window.location.href=financeNoticePath(query.get('payroll_batch'),query.get('payroll_month'));
     }catch(err){setError(err instanceof Error?err.message:'تعذر تسجيل الدخول');}
     finally{setBusy(false);}
   }

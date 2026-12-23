@@ -9,6 +9,7 @@ import {managerPayrollMonthlyEditKeys,managerPayrollMonthlyViewAccess} from '../
 import {ManagerEmployeeProfileEditor,ManagerBulkSelectionPanel,UnifiedPayrollBasket,ManagerGroupReviewPanel} from './manager-actions';
 import {PayrollSubmissionNotices} from './payroll-submission-notices';
 import FinanceDisbursementWorkspace,{UnpaidPayrollRegister} from './finance-disbursement';
+import {financeNoticePath,validPayrollNoticeMonth,appendFinanceNoticeLink} from '../lib/finance-notice-link.mjs';
 import {financeApprovalMessage,financeNoticeConfirmed,financeScheduleSaveVerified} from '../lib/finance-review.mjs';
 import {financeWorkspaceAccess,financeDisbursementPrintHtml} from '../lib/finance-disbursement.mjs';
 import {payrollSubmissionNotices} from '../lib/payroll-submission-notices.mjs';
@@ -746,7 +747,7 @@ async function refresh(background=false,approvalOnly=false,verification=null){
   const res=await fetch(url,{cache:'no-store',...(verification?.signal?{signal:verification.signal}:{})});
   const d=await res.json();
   if(generation!==refreshGeneration.current)return;
-  if(res.status===401){const batch=new URLSearchParams(location.search).get('payroll_batch');location.href=batch&&/^[a-zA-Z0-9_-]{1,100}$/.test(batch)?'/login?payroll_batch='+encodeURIComponent(batch):'/login';return}
+  if(res.status===401){const query=new URLSearchParams(location.search);location.href='/login'+financeNoticePath(query.get('payroll_batch'),query.get('payroll_month')).slice(1);return}
   if(!res.ok)throw Error(d.error||'تعذر تحديث البيانات');
   if(background&&(syncPaused.current||document.visibilityState!=='visible'))return;
   if(token&&d.unchanged===true&&d.syncVersion===token){setSyncWarning(false);return;}
@@ -782,7 +783,7 @@ async function refresh(background=false,approvalOnly=false,verification=null){
   }
   if(generation!==refreshGeneration.current||(background&&syncPaused.current))return;
   if(verification?.acceptRows&&!verification.acceptRows(d.rows))return d.rows;
-  if(!payrollDeepLinkHandled.current){payrollDeepLinkHandled.current=true;const batchId=new URLSearchParams(window.location.search).get('payroll_batch');if(batchId){const batch=d.rows.find(r=>r.module==='payroll_batches'&&r.id===batchId&&['draft','manager_review','projects_review','finance_review','finance_approved','paid'].includes(r.status)&&!r.data?._deleted&&!r.data?._archived);if(batch&&permittedRead(d.user,'payroll')&&permittedRead(d.user,'payroll_batches')&&permission(d.user,'salary_data','view')){setPayrollMonth(batch.data.month);setPayrollCompany(batch.company);setCompany(batch.company);setPayrollStage('__all__');setPayrollManageBatchId(batch.id);setModule('payroll');}else notify('المسير غير متاح ضمن صلاحيات حسابك');}}
+  if(!payrollDeepLinkHandled.current){payrollDeepLinkHandled.current=true;const batchId=new URLSearchParams(window.location.search).get('payroll_batch');if(batchId){const batch=d.rows.find(r=>r.module==='payroll_batches'&&r.id===batchId&&['draft','manager_review','projects_review','finance_review','finance_approved','paid'].includes(r.status)&&!r.data?._deleted&&!r.data?._archived);if(batch&&permittedRead(d.user,'payroll')&&permittedRead(d.user,'payroll_batches')&&permission(d.user,'salary_data','view')){setPayrollMonth(batch.data.month);setPayrollCompany(batch.company);setCompany(batch.company);setPayrollStage('__all__');setPayrollManageBatchId(batch.id);setModule('payroll');}else notify('المسير غير متاح ضمن صلاحيات حسابك');}else{const month=new URLSearchParams(window.location.search).get('payroll_month');if(validPayrollNoticeMonth(month)){if(permittedRead(d.user,'payroll')&&permittedRead(d.user,'payroll_batches')&&permission(d.user,'salary_data','view')){setPayrollMonth(month);setPayrollCompany('__all__');setCompany('');setPayrollStage('__all__');setModule('payroll');}else notify('المسير غير متاح ضمن صلاحيات حسابك');}}}
   calendarSyncPending.current=Boolean(canSyncCalendar&&calendarBatches(d.rows).length);
   workspaceSyncToken.current=typeof d.syncVersion==='string'?d.syncVersion:null;
   setRows(previous=>retainUnchangedProjection(previous,d.rows));setUser(previous=>retainUnchangedProjection(previous,d.user));setJobClassification(previous=>retainUnchangedProjection(previous,d.jobClassification||{rules:[],revision:0}));setLastSync(new Date().toISOString());setSyncWarning(payrollSyncFailed);return d.rows;
@@ -2264,13 +2265,13 @@ function regenerateFinanceFinalNotice(items){
  if(!financeWorkspaceAllowed()||saving)return;
  const current=items.filter(row=>financeBasketVisible.some(r=>r.id===row.id&&r.revision===row.revision)&&canRecordSalaryPayment(row)&&cycleIndividualFinanceApproved(row));
  const summary=financeApprovalMessage(current,payrollMonth,companyDisplayName);
- if(summary)setFinanceFinalNotice({month:payrollMonth,text:summary,count:current.length,approvalKeys:current.map(r=>r.id+'@'+r.revision)});else notify('لا توجد رواتب معتمدة صالحة للإشعار في النطاق المختار');
+ if(summary)setFinanceFinalNotice({month:payrollMonth,text:appendFinanceNoticeLink(summary,payrollMonth),count:current.length,approvalKeys:current.map(r=>r.id+'@'+r.revision)});else notify('لا توجد رواتب معتمدة صالحة للإشعار في النطاق المختار');
 }
 async function prepareFinanceFinalNotice(latest,selected){
  if(!financeWorkspaceAllowed()||!latest)return;
  const changed=selected.map(row=>latest.find(r=>r.id===row.id&&r.module==='payroll'&&r.data?.individual_finance_approved_at&&Number(r.data.individual_finance_approved_revision)===Number(r.revision)&&Number(r.revision)===Number(row.revision)+1&&r.company===row.company&&r.data?.month===payrollMonth)).filter(Boolean);
  const summary=financeApprovalMessage(changed,payrollMonth,companyDisplayName);
- if(summary){const notice={month:payrollMonth,text:summary,count:changed.length,approvalKeys:changed.map(r=>r.id+'@'+r.revision)};setFinanceFinalNotice(notice);try{const payload=changed.map(row=>({row_id:row.id,revision:row.revision,batch_id:row.data.batch_id,batch_revision:latest.find(b=>b.id===row.data.batch_id&&b.module==='payroll_batches').revision}));const result=await cyclePost({action:'finance_confirm_notice',method:'automatic_whatsapp',month:payrollMonth,items:payload,confirm_notice:true});if(result.status==='finance_notice_confirmed'){const confirmed=await refresh(false,true);if(confirmed&&changed.every(row=>confirmed.some(r=>r.id===row.id&&financeNoticeConfirmed(r)))){setFinanceFinalNotice(null);notify('قبل واتساب إشعار الاعتماد للمستلمين؛ الصرف الفردي متاح بعد التحقق.');}else notify('تم تأكيد الإشعار من الخادم؛ حدّث المسير للتحقق قبل إعادة الإرسال.');}else if(!['whatsapp_disabled','whatsapp_incomplete'].includes(result.status))notify('لم يكتمل الإرسال الآلي. تحقق من واتساب قبل استخدام الإرسال اليدوي لتجنب التكرار.');}catch{notify('تعذر تأكيد الإرسال الآلي؛ راجع حالة الإشعار قبل إعادة الإرسال.');}}
+ if(summary){const notice={month:payrollMonth,text:appendFinanceNoticeLink(summary,payrollMonth),count:changed.length,approvalKeys:changed.map(r=>r.id+'@'+r.revision)};setFinanceFinalNotice(notice);try{const payload=changed.map(row=>({row_id:row.id,revision:row.revision,batch_id:row.data.batch_id,batch_revision:latest.find(b=>b.id===row.data.batch_id&&b.module==='payroll_batches').revision}));const result=await cyclePost({action:'finance_confirm_notice',method:'automatic_whatsapp',month:payrollMonth,items:payload,confirm_notice:true});if(result.status==='finance_notice_confirmed'){const confirmed=await refresh(false,true);if(confirmed&&changed.every(row=>confirmed.some(r=>r.id===row.id&&financeNoticeConfirmed(r)))){setFinanceFinalNotice(null);notify('قبل واتساب إشعار الاعتماد للمستلمين؛ الصرف الفردي متاح بعد التحقق.');}else notify('تم تأكيد الإشعار من الخادم؛ حدّث المسير للتحقق قبل إعادة الإرسال.');}else if(['whatsapp_disabled','whatsapp_incomplete'].includes(result.status))notify('تم اعتماد الرواتب. الإرسال الآلي غير مفعّل أو إعداداته غير مكتملة؛ الإشعار جاهز للإرسال اليدوي.');else notify('لم يكتمل الإرسال الآلي. تحقق من واتساب قبل استخدام الإرسال اليدوي لتجنب التكرار.');}catch{notify('تعذر تأكيد الإرسال الآلي؛ راجع حالة الإشعار قبل إعادة الإرسال.');}}
 }
 async function confirmFinanceNotice(notice,method='manual_whatsapp_confirmation'){
  if(!financeWorkspaceAllowed()||saving||!notice?.approvalKeys?.length||notice.month!==payrollMonth)return false;
