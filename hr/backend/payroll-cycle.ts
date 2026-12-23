@@ -656,7 +656,6 @@ export async function POST(req){
      return err(message,409);
     }
     const d=row.data;
-    if(basketSend&&d.month>='2026-12'&&!wholeRiyalPayout(d,true))throw Error('يوجد راتب به كسور؛ أعد الراتب للمراجعة واعتمده مجددًا قبل الإرسال');
     let attendancePatch={};
     try{attendancePatch=reject||unstage?{}:await validateFinanceHandoff(row,freshBatch,employeeAttendance,shared);if(basketSend){if(!financeHandoffActive(row,masterById.get(d.employee_id),shared.paidIds,employeeAttendance,body.month))throw Error('موظف غير نشط أو موقوف؛ لا يمكن إرسال راتبه للمالية');await verifyEarnedDueAudit(row,masterById.get(d.employee_id),shared.paidIds,employeeAttendance,body.month);}}catch(error){if(!groupApprove&&!combinedReview)throw error;blocked.push({id:raw.id,name:raw.data.employee_name||raw.data.employee_number||'',reasons:[String(error.message||'تحتاج مراجعة')]});continue;}
     // Approval records the exact reviewed snapshot; rejection never changes salary or employee allocation.
