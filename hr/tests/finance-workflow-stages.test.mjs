@@ -195,3 +195,14 @@ test('approved basket keeps all approved amounts but bank/cash execution and ind
  assert.match(parent,/!financeWorkspaceAllowed\(\)\|\|financeNoticeConfirmed\(row\)/);
  assert.match(parent,/execution\&\&group.items.some\(i=>!financeNoticeConfirmed\(i.row\)\)/);
 });
+
+test('finance schedule panel always exposes the scheduled tab even with no applied plans',()=>{
+ const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
+ assert.match(ui,/planId:first\?\.id\|\|'scheduled-overview'/);
+ assert.match(ui,/عرض وتعديل الخصم المجدول/);
+ assert.match(ui,/الخصم المجدول الحالي/);
+ assert.match(ui,/schedule\.plans\.length===0\?<p role="status"/);
+ assert.match(ui,/\(additional\|\|plan\)\&\&<>/);
+ const settled={...loanContext,sums:new Map([[loanPlan.id,270000]])};
+ assert.equal(financeSchedulePlans({...planRow,data:{...planRow.data,advance_allocations:[]}},settled,noScheduled,()=>true).length,0);
+});
