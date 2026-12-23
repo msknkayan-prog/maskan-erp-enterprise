@@ -3,18 +3,18 @@ import {validPayrollNoticeMonth} from './finance-notice-link.mjs';
 const baseRoles=['executive','projects_director'];
 const phone=value=>String(value||'').trim().replace(/^00/,'').replace(/^\+/,'');
 const validPhone=value=>/^9665\d{8}$/.test(value);
-export function financeWhatsAppContacts(get=k=>globalThis.Deno?.env?.get(k),additionalPhone=''){
- const v=k=>phone(get('MASKAN_FINANCE_WA_'+k));
+export function financeWhatsAppContacts(get=k=>globalThis.Deno?.env?.get(k),additionalPhone='',fallbacks={}){
+ const v=k=>phone(get('MASKAN_FINANCE_WA_'+k)||fallbacks[k]);
  const contacts=[{role:'executive',phone:v('EXECUTIVE_PHONE')},{role:'projects_director',phone:v('PROJECTS_PHONE')}];
  if(additionalPhone)contacts.push({role:'additional_recipient',phone:phone(additionalPhone)});
  return contacts.map(r=>({...r,phone:validPhone(r.phone)?r.phone:''}));
 }
-export function financeWhatsAppConfig(get=k=>globalThis.Deno?.env?.get(k),additionalPhone=''){
+export function financeWhatsAppConfig(get=k=>globalThis.Deno?.env?.get(k),additionalPhone='',fallbacks={}){
  const v=k=>String(get('MASKAN_FINANCE_WA_'+k)||'').trim();
  if(v('ENABLED')!=='true')return {ready:false,status:'disabled'};
  const token=v('TOKEN'),phoneId=v('PHONE_NUMBER_ID'),version=v('GRAPH_VERSION'),template=v('TEMPLATE'),language=v('LANGUAGE');
  const linkTemplate=v('LINK_TEMPLATE'),documentTemplate=v('DOCUMENT_TEMPLATE');
- const recipients=financeWhatsAppContacts(get,additionalPhone);
+ const recipients=financeWhatsAppContacts(get,additionalPhone,fallbacks);
  if([linkTemplate,documentTemplate].some(t=>t&&!/^[a-z0-9_]{1,128}$/.test(t)))return {ready:false,status:'incomplete'};
  if(!token||!/^\d{5,30}$/.test(phoneId)||!/^v[1-9]\d*\.0$/.test(version)||!/^[a-z0-9_]{1,128}$/.test(template)||!/^[a-z]{2}(?:_[A-Z]{2})?$/.test(language)||recipients.some(r=>!validPhone(r.phone))||new Set(recipients.map(r=>r.phone)).size!==recipients.length||v('RECIPIENT_CONSENT')!=='true')return {ready:false,status:'incomplete'};
  return {ready:true,token,phoneId,version,template:documentTemplate||linkTemplate||template,linkEnabled:Boolean(documentTemplate||linkTemplate),documentEnabled:Boolean(documentTemplate),language,recipients};
