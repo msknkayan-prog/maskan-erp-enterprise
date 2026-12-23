@@ -1,4 +1,4 @@
-import {advanceCents as cents,calculatePayrollAdvances,loanFirstMonth,advancePayrollEmployeeId} from './payroll-advance-schedule.mjs';
+import {advanceCents as cents,calculatePayrollAdvances,loanFirstMonth,advancePayrollEmployeeId,advanceCostAllocation} from './payroll-advance-schedule.mjs';
 import {scheduledPayrollDeductions} from './payroll-scheduled-deductions.mjs';
 
 const usable=(row,employee,companyAllowed)=>row&&companyAllowed(row.company)&&!row.data?._deleted&&!row.data?._archived&&row.data?.employee_id===employee;
@@ -52,7 +52,8 @@ export function financeAdvanceReviewDetails(row,context,companyAllowed){
   const first=loanFirstMonth(loan),manual=l.schedule_mode==='manual';
   const state=current>0?'applied':Array.isArray(l.deferred_months)&&l.deferred_months.includes(d.month)?'deferred':first&&first>d.month?'future':manual?'manual':'not_applied';
   const end=current<=balance?balance-current:null;
-  details.push({id:loan.id,document:l.document_no||loan.code||'',date:String(l.date||l.paid_at).slice(0,10),first_month:first,original_cents:original,repaid_cents:paid,balance_cents:balance,current_cents:current,projected_balance_cents:end,state});
+  const cost=advanceCostAllocation(loan);
+  details.push({id:loan.id,...(companyAllowed(cost.company)?{cost_company:cost.company,cost_project_code:cost.project_code,cost_project_name:cost.project_name}:{}),document:l.document_no||loan.code||'',date:String(l.date||l.paid_at).slice(0,10),first_month:first,original_cents:original,repaid_cents:paid,balance_cents:balance,current_cents:current,projected_balance_cents:end,state});
  }
  const allocated=details.reduce((sum,p)=>sum+p.current_cents,0);
  if(allocated!==expected)complete=false;

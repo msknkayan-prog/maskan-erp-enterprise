@@ -23,7 +23,7 @@ import {validatedProjectAllocation} from './project-allocation.mjs';
 import {modules,companies,canonicalCompany,normalize,leaveChargedDays,workflow,canWrite,canRead,operationalModules,relationModules,visible,permission,saudiDate,permittedRead,permittedWrite,isRequestStageActor,isRequestFinanceActor,requestApprovalOwners,assignedPayrollScopeRequired,restrictedDirectorPayroll,assignedEmployeeScopeRequired,payrollCompanyScopeAllows} from './modules.mjs';
 import {isReturnEligibleLeave,employeeOnLeave,payrollReturnHoldIndex,payrollReturnHoldForMonth,payrollRowReturnHold,payrollReturnHold} from '../lib/return-to-work.mjs';
 import {employeeStatusLockReason,managerEmployeeStatusPatch,manualEmployeeStatusPayrollReview} from '../lib/manager-employee-status.mjs';
-import {calculateScheduledAdvances,calculatePayrollAdvances,advanceCents,bankAfterAdvance,advanceBelongsTo} from '../lib/payroll-advance-schedule.mjs';
+import {calculateScheduledAdvances,calculatePayrollAdvances,advanceCents,bankAfterAdvance,advanceBelongsTo,advanceCostAllocationPatch} from '../lib/payroll-advance-schedule.mjs';
 import {returnPeriodAttendance,salaryAbsenceDeduction,payrollMonthDays} from '../lib/payroll-attendance.mjs';
 import {employeeDirectManagerOptions,managerOptionMatchesName,resolveDirectManagerChoice,normalizeManagerName,magdiGeneralManagerEmail,magdiProjectManagerName,isMagdiGeneralManagerAccount,isAuthorizedProjectManagerAccount,preferredManagerForName,managerAccountDisplayName} from './project-manager-roster.mjs';
 export const dynamic='force-dynamic';
@@ -1282,8 +1282,17 @@ if(body.action==='configure_advance_schedule'){
  const syncStatements:any[]=[],syncedMonths:string[]=[],lockedMonths:string[]=[],changedRows:any[]=[];
  const deductionEmployee=String(data.payroll_deduction_employee_id||data.employee_id||'');
  const previousAmount=data.monthly_deduction??data.installment_amount??0;
- if(!['set_mode','set_amount','amend_principal','defer_installment','defer_loan','resume'].includes(kind))throw Error('إجراء الجدولة غير صالح');
- if(kind==='set_amount'||kind==='amend_principal'){
+ let costAdjustment:any=null;
+ if(!['set_mode','set_amount','amend_principal','change_cost_allocation','defer_installment','defer_loan','resume'].includes(kind))throw Error('إجراء الجدولة غير صالح');
+ if(kind==='change_cost_allocation'){
+   const company=String(body.cost_company||'').trim(),projectId=String(body.cost_project_id||'').trim();
+   if(!companies.includes(company)||!projectId||!payrollCompanyScopeAllows(u,company)||!permittedRead(u,'projects'))throw Error('حدد شركة ومركز تكلفة ضمن صلاحياتك');
+   const rawProject=await db.prepare("SELECT * FROM records WHERE module='projects' AND id=? FOR SHARE").bind(projectId).first<any>();
+   const project=rawProject?parse(rawProject):null;
+   costAdjustment=advanceCostAllocationPatch(parse(locked),project,company,reason,settlementReference,u.email,now,co=>payrollCompanyScopeAllows(u,co));
+   if(!costAdjustment)return json({ok:true,unchanged:true});
+   data.advance_cost_allocation=costAdjustment.adjustment;
+ }else if(kind==='set_amount'||kind==='amend_principal'){
    if(reason.length<3||reason.length>500)throw Error('أدخل سبب التعديل (3 إلى 500 حرف)');
    const repayments=(await db.prepare("SELECT p.* FROM records p WHERE p.module='repayments' AND (p.data::jsonb->>'advance_id'=? OR EXISTS(SELECT 1 FROM records a WHERE a.module='advances' AND a.status='paid' AND a.id=p.data::jsonb->>'advance_id' AND (a.data::jsonb->>'employee_id'=? OR a.data::jsonb->>'payroll_deduction_employee_id'=?)))").bind(old.id,deductionEmployee,deductionEmployee).all()).results.map(parse).filter((r:any)=>!r.data?._deleted);
    const sums=new Map();
@@ -1373,7 +1382,7 @@ if(body.action==='configure_advance_schedule'){
  const res=await db.batch([
   db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='advances' AND revision=? AND status IN ('paid','approved','finance_approved')").bind(JSON.stringify(data),now,mutation,old.id,old.revision),
   ...syncStatements,
-  db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,old.id,kind==='amend_principal'?'advance_principal_amendment':'advance_schedule_change',now,JSON.stringify({kind,month:month||null,schedule_mode:data.schedule_mode,previous_monthly_deduction:previousAmount,monthly_deduction:data.monthly_deduction,previous_principal:previousPrincipal/100,corrected_principal:data.amount,reason:reason||null,settlement_reference:settlementReference||null,deferred_months:data.deferred_months||[],synced_months:syncedMonths,locked_months:lockedMonths}),old.id,mutation)
+  db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,old.id,kind==='change_cost_allocation'?'advance_cost_allocation_change':kind==='amend_principal'?'advance_principal_amendment':'advance_schedule_change',now,JSON.stringify({kind,month:month||null,schedule_mode:data.schedule_mode,previous_monthly_deduction:previousAmount,monthly_deduction:data.monthly_deduction,previous_principal:previousPrincipal/100,corrected_principal:data.amount,reason:reason||null,settlement_reference:settlementReference||null,deferred_months:data.deferred_months||[],synced_months:syncedMonths,locked_months:lockedMonths,...(costAdjustment?{previous_cost_allocation:costAdjustment.previous,new_cost_allocation:costAdjustment.adjustment}:{} )}),old.id,mutation)
  ]);
  if(!res[0].meta.changes||res.slice(1,-1).some((r:any)=>!r.meta.changes))throw Error('تم تعديل السلفة من مستخدم آخر؛ حدث الصفحة');
  // Read back the committed revisions in the same transaction; the client merges

@@ -210,7 +210,7 @@ function FinanceAdvanceDetails({row,onLoad,saving,enabled=true,showAmount=false,
     {result.details.length===0?<small>{result.complete?'لا توجد سلف مصروفة برصيد متبقٍ لهذا الموظف ضمن نطاقك.':'تعذر تحديد السلف المرتبطة بهذا المسير.'}</small>:<>
       {result.details.map((p,i)=><div key={p.id} className="finance-advance-card"><div className="finance-advance-title"><strong>{p.document||'سلفة '+(i+1)}</strong><small>{p.date||''} · {loanStates[p.state]||'للمراجعة'}</small></div>
        <div className="finance-advance-grid">{[['أصل السلفة',p.original_cents],['المسدد فعليًا',p.repaid_cents],['الرصيد الحالي',p.balance_cents],['خصم هذا المسير',p.current_cents],['الرصيد المتوقع بعد الصرف',p.projected_balance_cents]].map(([label,cents])=><div key={label}><small>{label}</small><strong dir="ltr">{loanMoney(cents)}</strong></div>)}</div>
-       {p.first_month&&<small>بداية الاستقطاع: {p.first_month}</small>}
+       {p.cost_company&&<small style={{display:'block'}}>شركة تحميل السلفة الحالية: {companyDisplayName(p.cost_company)}{[p.cost_project_code,p.cost_project_name].filter(Boolean).length?' · '+[p.cost_project_code,p.cost_project_name].filter(Boolean).join(' — '):''}</small>}{p.first_month&&<small>بداية الاستقطاع: {p.first_month}</small>}
       </div>)}
       <small>الرصيد المتوقع لا يعد سدادًا فعليًا قبل توثيق صرف الراتب.</small>
     </>}
