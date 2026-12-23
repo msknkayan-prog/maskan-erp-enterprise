@@ -69,11 +69,12 @@ function fixture(actor=baseActor){
 // This small D1-shaped adapter evaluates the handoff's compare-and-swap and
 // audit guards. Unknown write shapes fail the test rather than being accepted.
 function database(records,{conflict='',auditFailure=false,additionalPhone='',executivePhone='',projectsPhone=''}={}){
- let stored=clone(records);
+ let stored=clone(records),recipientSettings=null;
  const audit=[],writes=[],queries=[];
  const packed=row=>row?{...clone(row),data:JSON.stringify(row.data)}:null;
  const select=(sql,args)=>{
   queries.push({sql,args});
+  if(sql==='SELECT id,decrypted_secret AS settings FROM vault.decrypted_secrets WHERE name=?'){assert.equal(args[0],'maskan_finance_wa_recipients_v2');return recipientSettings?[{id:'11111111-1111-1111-1111-111111111111',settings:recipientSettings}]:[];}
   if(sql==='SELECT name,decrypted_secret AS phone FROM vault.decrypted_secrets WHERE name IN (?,?,?)'){assert.deepEqual(args,['maskan_finance_wa_executive_phone','maskan_finance_wa_projects_phone','maskan_finance_wa_additional_phone']);return [executivePhone,projectsPhone,additionalPhone].flatMap((phone,i)=>phone?[{name:args[i],phone}]:[]);}
   if(sql.startsWith('SELECT p.data FROM records p JOIN records b')){
    return stored.filter(row=>row.module==='payroll'&&Array.isArray(row.data.scheduled_deduction_allocations)&&stored.some(batch=>batch.module==='payroll_batches'&&batch.id===row.data.batch_id&&batch.status==='paid')).map(packed);
@@ -116,11 +117,11 @@ function database(records,{conflict='',auditFailure=false,additionalPhone='',exe
   record:id=>clone(stored.find(row=>row.id===id)),
   replace:row=>{stored=stored.map(item=>item.id===row.id?clone(row):item);},
   transaction:async fn=>{
-   const before=clone(stored),auditCount=audit.length,writeCount=writes.length;
+   const before=clone(stored),beforeSettings=recipientSettings,auditCount=audit.length,writeCount=writes.length;
    db.transactions++;db.transactionDepth++;
-   try{return await fn();}catch(error){stored=before;audit.length=auditCount;writes.length=writeCount;db.rollbacks++;throw error;}finally{db.transactionDepth--;}
+   try{return await fn();}catch(error){stored=before;recipientSettings=beforeSettings;audit.length=auditCount;writes.length=writeCount;db.rollbacks++;throw error;}finally{db.transactionDepth--;}
   },
-  prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this;},async first(){if(sql.startsWith("SELECT nextval('hr.project_code_seq')"))return {serial:'987654'};if(sql==='SELECT details FROM audit WHERE id=? AND record_id=? AND action=?'){const [id,record_id,action]=this.args;const entry=audit.find(x=>x.id===id&&x.record_id===record_id&&x.action===action);return entry?{details:JSON.stringify(entry.details)}:null;}if(sql.startsWith('WITH input AS (')){
+  prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this;},async first(){if(sql==='SELECT vault.create_secret(?,?,?,NULL) AS id'||sql==='SELECT vault.update_secret(?::uuid,?,NULL,NULL,NULL)'){assert.ok(db.transactionDepth>0);if(sql.includes('create_secret')){assert.equal(recipientSettings,null);assert.equal(this.args[1],'maskan_finance_wa_recipients_v2');recipientSettings=this.args[0];}else{assert.ok(recipientSettings);recipientSettings=this.args[1];}writes.push({sql,transactionDepth:db.transactionDepth});return {id:'11111111-1111-1111-1111-111111111111'};}if(sql.startsWith("SELECT nextval('hr.project_code_seq')"))return {serial:'987654'};if(sql==='SELECT details FROM audit WHERE id=? AND record_id=? AND action=?'){const [id,record_id,action]=this.args;const entry=audit.find(x=>x.id===id&&x.record_id===record_id&&x.action===action);return entry?{details:JSON.stringify(entry.details)}:null;}if(sql.startsWith('WITH input AS (')){
     assert.match(sql,/p\.revision=i\.expected_revision/);assert.match(sql,/b\.revision=i\.batch_revision AND b\.status=i\.batch_status/);assert.match(sql,/FROM changed c JOIN input i/);
     assert.match(sql,/jsonb_to_recordset\(\?::text::jsonb\)/,'postgres.js must bind a JSON.stringify payload as text to prevent a JSON scalar');
     const [payload,updated_at,mutation,actor,at]=this.args;assert.equal(typeof payload,'string');const decoded=JSON.parse(payload);assert.ok(Array.isArray(decoded));let updated=0,audited=0;
@@ -192,7 +193,7 @@ function database(records,{conflict='',auditFailure=false,additionalPhone='',exe
      const allowed=!!row&&liveRevision===revision&&!!batch&&(handoffUpdate?liveBatchRevision===batchCondition&&(exactBatchStatus?liveBatchStatus===batchStatus:['draft','manager_review'].includes(liveBatchStatus)):liveBatchStatus===batchCondition);
      if(allowed){row.data=JSON.parse(data);row.revision++;row.updated_at=updated_at;row.mutation=mutation;writes.push({sql,args:clone(args),transactionDepth:db.transactionDepth});}
      results.push({meta:{changes:allowed?1:0}});
-    }else if(sql==="INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)"&&args[3]==='finance_payroll_schedule_adjust'){
+    }else if(sql==="INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)"&&['finance_payroll_schedule_adjust','finance_notice_recipients_updated'].includes(args[3])){
      const [id,actor,record_id,action,at,details]=args;
      assert.ok(db.transactionDepth>0);
      if(!auditFailure)audit.push({id,actor,record_id,action,at,details:JSON.parse(details)});
@@ -1603,4 +1604,24 @@ test('finance approval preview loads scoped loan and scheduled-deduction details
  records.push(plan,{...plan,id:'wrong-employee',data:{...plan.data,employee_id:'other'}},{...plan,id:'other-company',company:otherCompany},{...plan,id:'pending',status:'draft'},{...plan,id:'deleted',data:{...plan.data,_deleted:true}},{id:'paid-prev-batch',module:'payroll_batches',company:row.company,status:'paid',revision:1,data:{month:'2026-11'}},{id:'paid-prev-row',module:'payroll',company:row.company,status:'paid',revision:1,data:{month:'2026-11',batch_id:'paid-prev-batch',employee_id:row.data.employee_id,scheduled_deduction_allocations:[{deduction_id:plan.id,amount:150}]}});
  const h=harness(actor,records),payload={...item,confirmed_net_cents:385000,review_only:true,include_scheduled:true};const result=await h.request('finance_schedule_options',payload);assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.body.advance_review.details.length,0);const review=result.body.scheduled_review;assert.equal(review.complete,true);assert.equal(review.details.length,1);const d=review.details[0];assert.deepEqual([d.original_cents,d.repaid_cents,d.balance_cents,d.current_cents,d.projected_balance_cents],[60000,15000,45000,15000,30000]);assert.equal(d.notes,'سبب تجريبي');assert.equal(h.db.transactions,0);assert.equal(h.db.readTransactions,1);assert.equal(h.db.writes.length,0);assert.equal(h.db.audit.length,0);
  await expectDenied(h,'finance_schedule_options',{...payload,revision:row.revision-1});await expectDenied(harness(generalActor,records),'finance_schedule_options',payload,403);
+});
+
+test('finance recipient settings save all three with validation, revision checks, audit and no payroll mutation',async()=>{
+ const actor={...generalActor,role:'finance',email:'altoom1900@gmail.com',permissions:{'salary_data:view':true,'payroll:view':true,'payroll_batches:view':true,'payroll:pay':true,'payroll_batches:pay':true}};
+ const {records}=preparedBulk(generalActor),options={additionalPhone:'966500000003',executivePhone:'966500000001',projectsPhone:'966500000002'};
+ const h=harness(actor,records,options),read=await h.request('finance_notice_recipients');
+ assert.equal(read.status,200);assert.equal(read.body.contacts.length,3);assert.equal(read.body.contacts[0].name,'المدير التنفيذي');
+ const payload={contacts:read.body.contacts.map((c,i)=>i===2?{...c,name:'مستلم جديد',phone:'٠٥٠٠٠٠٠٠٠٤'}:c),recipient_version:read.body.recipient_version,confirm_save:true};
+ await expectDenied(harness(generalActor,records,options),'finance_notice_recipients_save',payload,403);
+ await expectDenied(h,'finance_notice_recipients_save',{...payload,contacts:payload.contacts.map((c,i)=>i===2?{...c,phone:payload.contacts[0].phone}:c)},400);
+ await expectDenied(h,'finance_notice_recipients_save',{...payload,contacts:payload.contacts.slice(0,2)},400);
+ const saved=await h.request('finance_notice_recipients_save',payload);assert.equal(saved.status,200,JSON.stringify(saved));
+ assert.notEqual(saved.body.recipient_version,read.body.recipient_version);
+ assert.equal(saved.body.contacts[2].phone,'966500000004');assert.equal(saved.body.contacts[2].name,'مستلم جديد');
+ assert.deepEqual(h.db.records(),records);assert.equal(h.db.audit.at(-1).action,'finance_notice_recipients_updated');
+ assert.deepEqual(h.db.audit.at(-1).details.changed_roles,['additional_recipient']);assert.doesNotMatch(JSON.stringify(h.db.audit.at(-1)),/966500000004/);
+ const reread=await h.request('finance_notice_recipients');assert.deepEqual(reread.body.contacts,saved.body.contacts);
+ await expectDenied(h,'finance_notice_recipients_save',payload,409);
+ const next=await h.request('finance_notice_recipients_save',{...payload,recipient_version:saved.body.recipient_version,contacts:saved.body.contacts.map((c,i)=>i===0?{...c,name:'الاسم المعدل'}:c)});
+ assert.equal(next.status,200,JSON.stringify(next));assert.equal(next.body.contacts[0].name,'الاسم المعدل');
 });

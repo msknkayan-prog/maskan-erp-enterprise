@@ -44,3 +44,18 @@ test('additional private contact joins the existing two recipients; three accept
 });
 
 test('private configured fallback contacts populate all three numbers while existing official environment settings take precedence',()=>{const get=k=>({...settings,EXECUTIVE_PHONE:'',PROJECTS_PHONE:''})[k.replace('MASKAN_FINANCE_WA_','')];const cfg=financeWhatsAppConfig(get,'966500000003',{EXECUTIVE_PHONE:'966500000001',PROJECTS_PHONE:'966500000002'});assert.equal(cfg.ready,true);assert.deepEqual(cfg.recipients.map(r=>r.phone),['966500000001','966500000002','966500000003']);assert.equal(financeWhatsAppConfig(k=>settings[k.replace('MASKAN_FINANCE_WA_','')],'966500000003',{EXECUTIVE_PHONE:'966500000004'}).recipients[0].phone,'966500000001');});
+
+import {financeRecipientSettings,financeRecipientVersion} from '../lib/finance-whatsapp.mjs';
+test('saved names and normalized phones override legacy environment values without duplicate recipients',async()=>{
+ const roles=['executive','projects_director','additional_recipient'];
+ const contacts=financeRecipientSettings(roles.map((role,i)=>({role,name:'مستلم '+i,phone:['٠٥٠٠٠٠٠٠٠١','+966 50 000 0002','00966500000003'][i]})),roles);
+ assert.deepEqual(contacts.map(r=>r.phone),['966500000001','966500000002','966500000003']);
+ assert.equal((await financeRecipientVersion(contacts)).length,64);
+ assert.notEqual(await financeRecipientVersion(contacts),await financeRecipientVersion(contacts.map((c,i)=>i===0?{...c,name:'اسم جديد'}:c)));
+ assert.throws(()=>financeRecipientSettings(contacts.map((c,i)=>i===1?{...c,phone:contacts[0].phone}:c),roles));
+ assert.throws(()=>financeRecipientSettings(contacts.slice(0,2),roles));
+ const changed=contacts.map((c,i)=>i===0?{...c,phone:'966500000004'}:c);
+ const cfg=financeWhatsAppConfig(k=>settings[k.replace('MASKAN_FINANCE_WA_','')],'966500000003',{},changed);assert.equal(cfg.ready,true);assert.deepEqual(cfg.recipients,changed);
+ const calls=[];await financeWhatsAppSubmit(cfg,'2026-12','test',async(url,opts)=>{calls.push(JSON.parse(opts.body).to);return {ok:true,status:200,json:async()=>({messages:[{id:'fake'}]})};});
+ assert.deepEqual(calls,changed.map(c=>c.phone));
+});

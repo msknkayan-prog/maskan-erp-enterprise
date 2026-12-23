@@ -1,6 +1,8 @@
 import {validPayrollNoticeMonth} from './finance-notice-link.mjs';
 // Server only. No credentials or phone numbers in the client bundle.
 const baseRoles=['executive','projects_director'];
+const recipientLabels={executive:'المدير التنفيذي',projects_director:'مدير عام المشاريع',additional_recipient:'المستلم الإضافي'};
+export const financeRecipientDefaultName=role=>recipientLabels[role]||'';
 const phone=value=>String(value||'').trim().replace(/^00/,'').replace(/^\+/,'');
 const validPhone=value=>/^9665\d{8}$/.test(value);
 export function financeWhatsAppContacts(get=k=>globalThis.Deno?.env?.get(k),additionalPhone='',fallbacks={}){
@@ -9,12 +11,12 @@ export function financeWhatsAppContacts(get=k=>globalThis.Deno?.env?.get(k),addi
  if(additionalPhone)contacts.push({role:'additional_recipient',phone:phone(additionalPhone)});
  return contacts.map(r=>({...r,phone:validPhone(r.phone)?r.phone:''}));
 }
-export function financeWhatsAppConfig(get=k=>globalThis.Deno?.env?.get(k),additionalPhone='',fallbacks={}){
+export function financeWhatsAppConfig(get=k=>globalThis.Deno?.env?.get(k),additionalPhone='',fallbacks={},overrideContacts=null){
  const v=k=>String(get('MASKAN_FINANCE_WA_'+k)||'').trim();
  if(v('ENABLED')!=='true')return {ready:false,status:'disabled'};
  const token=v('TOKEN'),phoneId=v('PHONE_NUMBER_ID'),version=v('GRAPH_VERSION'),template=v('TEMPLATE'),language=v('LANGUAGE');
  const linkTemplate=v('LINK_TEMPLATE'),documentTemplate=v('DOCUMENT_TEMPLATE');
- const recipients=financeWhatsAppContacts(get,additionalPhone,fallbacks);
+ const recipients=overrideContacts||financeWhatsAppContacts(get,additionalPhone,fallbacks);
  if([linkTemplate,documentTemplate].some(t=>t&&!/^[a-z0-9_]{1,128}$/.test(t)))return {ready:false,status:'incomplete'};
  if(!token||!/^\d{5,30}$/.test(phoneId)||!/^v[1-9]\d*\.0$/.test(version)||!/^[a-z0-9_]{1,128}$/.test(template)||!/^[a-z]{2}(?:_[A-Z]{2})?$/.test(language)||recipients.some(r=>!validPhone(r.phone))||new Set(recipients.map(r=>r.phone)).size!==recipients.length||v('RECIPIENT_CONSENT')!=='true')return {ready:false,status:'incomplete'};
  return {ready:true,token,phoneId,version,template:documentTemplate||linkTemplate||template,linkEnabled:Boolean(documentTemplate||linkTemplate),documentEnabled:Boolean(documentTemplate),language,recipients};
@@ -55,3 +57,23 @@ export async function financeWhatsAppSubmit(config,month,summary,fetcher=fetch,p
  }));
 }
 export function financeWhatsAppAccepted(results,roles=baseRoles){return Array.isArray(results)&&results.length===roles.length&&new Set(roles).size===roles.length&&roles.every(role=>results.some(r=>r.role===role&&r.status==='accepted'&&typeof r.message_id==='string'&&r.message_id.length>0));}
+
+// Fixed recipient roles protect the required approval recipients. Names and
+// Saudi mobile numbers may be updated only as a complete, validated list.
+export function financeRecipientSettings(input,roles){
+ if(!Array.isArray(input)||!Array.isArray(roles)||input.length!==roles.length||new Set(roles).size!==roles.length||!roles.every(r=>Object.hasOwn(recipientLabels,r))||new Set(input.map(x=>x?.role)).size!==roles.length)throw Error('يجب حفظ بيانات جميع المستلمين المعتمدين');
+ const normalize=value=>{let digits=String(value||'').trim().replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).replace(/[۰-۹]/g,c=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).replace(/[\s()\-]/g,'').replace(/^\+/,'').replace(/^00/,'');if(/^05\d{8}$/.test(digits))digits='966'+digits.slice(1);if(/^5\d{8}$/.test(digits))digits='966'+digits;return digits;};
+ const contacts=roles.map(role=>{
+  const r=input.find(c=>c?.role===role);if(!r||typeof r.name!=='string'||typeof r.phone!=='string')throw Error('أدخل الاسم ورقم الجوال لكل مستلم');
+  const name=r.name.trim(),phone=normalize(r.phone);
+  if(!name||name.length>100||/[\u0000-\u001f\u007f]/.test(name))throw Error('أدخل اسمًا صالحًا لكل مستلم');
+  if(!validPhone(phone))throw Error('رقم الجوال السعودي غير صالح: '+financeRecipientDefaultName(role));
+  return {role,name,phone};
+ });
+ if(new Set(contacts.map(c=>c.phone)).size!==contacts.length)throw Error('لا يمكن تكرار رقم الجوال بين المستلمين');
+ return contacts;
+}
+export async function financeRecipientVersion(contacts){
+ const content=JSON.stringify(contacts.map(r=>[r.role,r.name,r.phone]));const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(content));
+ return Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
+}
