@@ -271,3 +271,25 @@ test('quiet company headers and distinct subdued deduction cards retain compact 
  assert.match(ui,/border-inline-start:4px solid var\(--company-color/);
  for(const n of [1,2,3,4])assert.ok(ui.includes('finance-deduction-totals>div:nth-child('+n+')'));
 });
+
+test('loan review disclosure is available in deductions, company payroll register and approval preview without a write action',()=>{
+ const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
+ const detail=ui.slice(ui.indexOf('function FinanceAdvanceDetails'),ui.indexOf('function FinanceDeductionReview'));
+ assert.match(detail,/action:'finance_schedule_options',review_only:true/);
+ assert.doesNotMatch(detail,/finance_schedule_save|onApprove|onRecord/);
+ for(const label of ['أصل السلفة','المسدد فعليًا','الرصيد الحالي','خصم هذا المسير','الرصيد المتوقع بعد الصرف'])assert.ok(detail.includes(label));
+ assert.equal((ui.match(/<FinanceAdvanceDetails /g)||[]).length,3);
+ assert.match(detail,/!result.complete/);
+});
+test('finance loan details do not misreport missing allocation or settle manual and deferred loans',async()=>{
+ const {financeAdvanceReviewDetails}=await import('../lib/finance-deduction-schedule.mjs');
+ const row={data:{employee_id:'e',month:'2026-12',advance_deduction:500,advance_allocations:[{advance_id:'manual',amount:500}]}};
+ const loan=(id,extra={},company='allowed')=>({id,company,status:'paid',data:{employee_id:'e',amount:1000,paid_at:'2026-11-01',...extra}});
+ const context={loans:[loan('manual',{schedule_mode:'manual'}),loan('deferred',{deferred_months:['2026-12']}),loan('private',{},'denied'),loan('unrelated',{employee_id:'other'})],sums:new Map([['manual',25000]])};
+ const r=financeAdvanceReviewDetails(row,context,c=>c==='allowed');
+ assert.equal(r.complete,true);assert.equal(r.details.length,2);assert.equal(r.details[0].id,'manual');assert.equal(r.details[0].projected_balance_cents,25000);
+ assert.equal(r.details.find(p=>p.id==='deferred').current_cents,0);
+ assert.equal(financeAdvanceReviewDetails({...row,data:{...row.data,advance_deduction:501}},context,c=>c==='allowed').complete,false);
+ assert.equal(financeAdvanceReviewDetails(row,context,()=>false).complete,false);
+ assert.equal(context.sums.get('manual'),25000);assert.equal(row.data.advance_deduction,500);
+});
