@@ -172,6 +172,15 @@ const loanStates={applied:'خصم هذا المسير',deferred:'مؤجلة هذ
 function FinanceEmployeeCheckbox({name,number,company,checked,disabled,onChange}){
  return <label className="finance-employee-choice"><input type="checkbox" aria-label={'تحديد '+name} checked={checked} disabled={disabled} onChange={onChange}/><span><strong>{name}</strong><small>{number||'—'}{company?' · '+company:''}</small></span></label>;
 }
+function FinanceLoanTotals({review,loading=false}){
+ const totals=review?.totals,valid=Boolean(review?.complete&&totals);
+ return <section aria-label="إجمالي السلف المصروفة والمسدد والمتبقي" style={{margin:'8px 0'}}>
+ <div className="finance-deduction-totals" style={{gridTemplateColumns:'repeat(3,minmax(0,1fr))'}}>
+ {[[ 'إجمالي السلف المصروفة',totals?.original_cents],['إجمالي المسدد فعليًا',totals?.repaid_cents],['الرصيد المتبقي',totals?.balance_cents]].map(([label,value])=><div key={label}><small>{label}</small><strong dir="ltr">{valid?loanMoney(value):'—'}</strong></div>)}
+ </div>
+ {loading?<small role="status">جارٍ التحقق من إجمالي السلف…</small>:valid?<small>{totals.open_count} سلفة برصيد قائم من أصل {totals.total_count} سلفة مصروفة. قسط المسير لا يعتبر سدادًا قبل الصرف.</small>:<small role="status">تعذر التحقق من إجمالي السلف؛ أعد تحميل البيانات.</small>}
+ </section>;
+}
 function FinanceAdvanceDetails({row,onLoad,saving,enabled=true,showAmount=false,includeScheduled=false,scheduledOnly=false,autoOpen=false}){
  const [open,setOpen]=useState(false),[result,setResult]=useState(null),[scheduledResult,setScheduledResult]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(false);
  const busy=useRef(false),autoStarted=useRef(false);
@@ -196,7 +205,7 @@ function FinanceAdvanceDetails({row,onLoad,saving,enabled=true,showAmount=false,
    {loading&&<small role="status">جارٍ تحميل سجل {detailLabel}…</small>}
    {error&&<p role="alert">{error}</p>}
    {result&&!scheduledOnly&&<>
-    {includeScheduled&&<strong>سجل السلف</strong>}
+    {includeScheduled&&<strong>سجل السلف</strong>}<FinanceLoanTotals review={result}/>
     {!result.complete&&<p role="alert">لم تتطابق تفاصيل السلف المتاحة مع مبلغ خصم المسير. راجع سجل السلف قبل الاعتماد.</p>}
     {result.details.length===0?<small>{result.complete?'لا توجد سلف مصروفة برصيد متبقٍ لهذا الموظف ضمن نطاقك.':'تعذر تحديد السلف المرتبطة بهذا المسير.'}</small>:<>
       {result.details.map((p,i)=><div key={p.id} className="finance-advance-card"><div className="finance-advance-title"><strong>{p.document||'سلفة '+(i+1)}</strong><small>{p.date||''} · {loanStates[p.state]||'للمراجعة'}</small></div>
@@ -276,7 +285,7 @@ export default function FinanceDisbursementWorkspace({rows,paidRows=[],company='
  };
  const workflow=useMemo(()=>financeWorkflowGroups(rows,{identity,employeeFor,approved,eligible}),[rows,identity,employeeFor,approved,eligible]);
  const within=groups=>company?groups.filter(g=>g.company===company):groups;
- const review=within(workflow.review.review),execution=within(workflow.execution.review);
+ const review=useMemo(()=>within(workflow.review.review),[company,workflow]),execution=useMemo(()=>within(workflow.execution.review),[company,workflow]);
  const reviewBank=within(workflow.review.bank),reviewCash=within(workflow.review.cash);
  const approvedBank=within(workflow.execution.bank),approvedCash=within(workflow.execution.cash);
  const notifiedChannel=groups=>groups.map(g=>{const items=g.items.filter(i=>notifiedKeys.has(keyFor(i.row)));return {...g,items,total:items.reduce((n,i)=>n+(i.valid?i.amount:0),0),approvedTotal:items.reduce((n,i)=>n+(i.approved?i.amount:0),0),executableTotal:items.reduce((n,i)=>n+(i.executable?i.amount:0),0)};}).filter(g=>g.items.length);
@@ -286,7 +295,7 @@ export default function FinanceDisbursementWorkspace({rows,paidRows=[],company='
  const scopePaid=paidRows.filter(r=>!company||(canonicalCompany(r.company)||r.company)===company);
  const pendingRows=review.flatMap(g=>g.items.filter(i=>i.canApprove).map(i=>i.row));
  const reviewCount=review.reduce((n,g)=>n+g.items.length,0);
- const deductionItems=financeReviewDeductionItems(review),deductionTotals=financeDeductionTotals(deductionItems);
+ const deductionItems=useMemo(()=>financeReviewDeductionItems(review),[review]),deductionTotals=useMemo(()=>financeDeductionTotals(deductionItems),[deductionItems]);
  const approvedRows=execution.flatMap(g=>g.items.map(i=>i.row));
  const selectedKeys=new Set(selection);
  const previewKeys=new Set(reviewDraft?.keys||[]);
@@ -311,25 +320,28 @@ export default function FinanceDisbursementWorkspace({rows,paidRows=[],company='
  const loadSchedule=async row=>{
   if(scheduleOperation.current)return;
   scheduleOperation.current=true;
-  setSchedule({id:row.id,revision:row.revision,plans:[],additionalCents:Math.round(Number(row.data.finance_additional_deduction||0)*100),planId:'scheduled-overview',amount:'',note:'',preview:null,loading:true,error:''});
+  setSchedule({id:row.id,revision:row.revision,plans:[],advanceReview:null,busy:false,additionalCents:Math.round(Number(row.data.finance_additional_deduction||0)*100),planId:'scheduled-overview',amount:'',note:'',preview:null,loading:true,error:''});
   try{
    const response=await onSchedule(row,{action:'finance_schedule_options'});
-   if(!response||response.error){setSchedule(x=>x?({...x,loading:false,error:response?.error||'تعذر تحميل الجدولة. حاول مرة أخرى.'}):x);return;}
+   if(!response||response.error||!response.advance_review){setSchedule(x=>x&&x.id===row.id&&x.revision===row.revision?({...x,loading:false,error:response?.error||'تعذر تحميل الجدولة. حاول مرة أخرى.'}):x);return;}
    const plans=response.plans||[],first=plans[0];
-   setSchedule(x=>x&&x.id===row.id?({...x,loading:false,plans,additionalCents:response.additional_cents||0,planId:first?.id||'scheduled-overview',amount:first?String(first.monthly/100):'',error:''}):x);
-  }finally{scheduleOperation.current=false;}
+   setSchedule(x=>x&&x.id===row.id&&x.revision===row.revision?({...x,loading:false,plans,advanceReview:response.advance_review||null,additionalCents:response.additional_cents||0,planId:first?.id||'scheduled-overview',amount:first?String(first.monthly/100):'',error:''}):x);
+  }catch(e){setSchedule(x=>x&&x.id===row.id?({...x,loading:false,error:e.message||'تعذر تحميل الجدولة'}):x);}
+  finally{scheduleOperation.current=false;}
  };
  const openSchedule=row=>{if(saving||edit||schedule||!onSchedule)return;void loadSchedule(row);};
  const scheduleCents=Math.round(Number(schedule?.amount)*100);
  const scheduleValueValid=Boolean(scheduleCandidate&&schedule?.amount.trim()&&Number.isSafeInteger(scheduleCents)&&Math.abs(Number(schedule.amount)*100-scheduleCents)<0.000001&&(additional?scheduleCents>=0:plan&&scheduleCents>0&&scheduleCents<=plan.balance));
  const scheduleUnchanged=scheduleValueValid&&scheduleCents===(additional?schedule.additionalCents:plan.monthly);
  const scheduleReady=scheduleValueValid&&!scheduleUnchanged;
+ const scheduleBusy=Boolean(saving||schedule?.busy);
  const previewMatches=Boolean(schedule?.preview&&schedule.preview.installment_cents===scheduleCents);
  const schedulePayload=()=>additional?({plan_kind:'additional',installment_cents:scheduleCents}):({plan_id:plan.id,plan_kind:plan.kind,plan_revision:plan.revision,installment_cents:scheduleCents});
  const previewSchedule=async()=>{
   if(!scheduleReady||saving||scheduleOperation.current)return;
   scheduleOperation.current=true;
-  try{setSchedule(x=>({...x,error:'',preview:null}));const r=await onSchedule(scheduleCandidate,{action:'finance_schedule_preview',...schedulePayload()});setSchedule(x=>x?({...x,preview:r?.preview||null,error:r?.preview?'':r?.error||'تعذر معاينة الراتب؛ حدّث المسير وحاول مرة أخرى.'}):x);}
+  try{setSchedule(x=>({...x,busy:true,error:'',preview:null}));const r=await onSchedule(scheduleCandidate,{action:'finance_schedule_preview',...schedulePayload()});setSchedule(x=>x&&x.id===schedule.id&&x.revision===schedule.revision?({...x,busy:false,preview:r?.preview||null,error:r?.preview?'':r?.error||'تعذر معاينة الراتب؛ حدّث المسير وحاول مرة أخرى.'}):x);}
+  catch(e){setSchedule(x=>x&&x.id===schedule.id?({...x,busy:false,error:e.message||'تعذر المعاينة'}):x);}
   finally{scheduleOperation.current=false;}
  };
  const saveSchedule=async()=>{
@@ -382,26 +394,27 @@ export default function FinanceDisbursementWorkspace({rows,paidRows=[],company='
  {reviewDraft&&<div className="modal-backdrop"><section className="modal" role="dialog" aria-modal="true" aria-label="معاينة واعتماد الرواتب" dir="rtl" style={{width:'min(94vw,1000px)',maxHeight:'88vh',overflowY:'auto'}}><h3>{reviewDraft.single?'مراجعة واعتماد فردي':'مراجعة واعتماد جماعي'} ({reviewDraft.keys.length})</h3>{!reviewCurrent?<p role="alert">تغيرت بيانات الراتب أو حالته. أغلق المعاينة وأعد فتحها.</p>:<><div className="payroll-own-summary"><div><small>التحويل</small><strong>{financeMoney(reviewTotal('bank_amount'))}</strong></div><div><small>الكاش</small><strong>{financeMoney(reviewTotal('cash_amount'))}</strong></div><div><small>الصافي</small><strong>{financeMoney(reviewTotal('net'))} ر.س</strong></div></div><div className="finance-preview-groups" style={{overflowY:'visible'}}>{[...previewGroups].map(([name,items])=><CompanyDisclosure key={name} company={name} name={companyDisplayName(name)} count={items.length} total={items.reduce((n,r)=>n+amount(r,'net'),0)} bank={items.reduce((n,r)=>n+amount(r,'bank_amount'),0)} cash={items.reduce((n,r)=>n+amount(r,'cash_amount'),0)} initiallyExpanded={reviewDraft.single||previewGroups.size===1} render={()=><div className="table-wrap"><table className="finance-responsive" style={{minWidth:620}}><thead><tr><th>الموظف / الرقم</th><th>مراجعة السلف والخصومات</th><th>إجمالي الخصومات</th><th>التحويل</th><th>الكاش</th><th>الصافي</th></tr></thead><tbody>{items.map(row=><tr key={row.id}><td className="finance-person" data-label="الموظف / الرقم">{identity(row).name}<small>{identity(row).number||'—'}</small></td><td className="finance-review-deductions finance-advance-cell" data-label="مراجعة السلف والخصومات"><div className="finance-review-breakdown">{deductionFields.slice(0,4).map(([key,label])=><div key={key}><small>{label}</small><strong dir="ltr">{loanMoney(payrollDeductionBreakdown(row)[key])}</strong></div>)}</div>{Number(row.data.absence_days)>0&&<small>أيام الغياب: {row.data.absence_days}</small>}{Number(row.data.finance_additional_deduction)>0&&<small>الخصم الإضافي ضمن الخصومات الأخرى: {loanMoney(Math.round(Number(row.data.finance_additional_deduction)*100))}</small>}{row.data.notes&&<small>بيان الخصميات: {String(row.data.notes).slice(0,1000)}</small>}<FinanceAdvanceDetails key={keyFor(row)} row={row} onLoad={onSchedule} saving={saving} includeScheduled autoOpen={reviewDraft.single}/></td><td data-label="إجمالي الخصومات">{deductionMoney(payrollDeductionBreakdown(row).total)}</td><td data-label="التحويل">{financeMoney(amount(row,'bank_amount'))}</td><td data-label="الكاش">{financeMoney(amount(row,'cash_amount'))}</td><td data-label="الصافي">{financeMoney(amount(row,'net'))}</td></tr>)}</tbody></table></div>}/>)}</div><p>أقر بمراجعة المبالغ المعروضة. لا يُسجل الصرف الفعلي بهذا الاعتماد.</p><button type="button" className="primary" disabled={saving} onClick={submitReviewed}>تأكيد الاعتماد وتجهيز إشعار واتساب ({reviewItems.length})</button></>} <button type="button" disabled={saving} onClick={()=>setReviewDraft(null)}>إلغاء</button></section></div>}
  {schedule&&<div className="modal-backdrop"><section className="modal" role="dialog" aria-modal="true" aria-label="تعديل جدولة الخصومات أو خصم إضافي" dir="rtl" style={{width:'min(94vw,740px)',maxHeight:'88vh',overflowY:'auto'}}><h3>تعديل جدولة الخصومات أو خصم إضافي</h3>{!scheduleCandidate?<p role="alert">تغيرت بيانات الراتب؛ أغلق النافذة وأعد فتحها.</p>:<><p><strong>{identity(scheduleCandidate).name}</strong> · {identity(scheduleCandidate).number||'—'} · صافي الراتب الحالي {financeMoney(amount(scheduleCandidate,'net'))} ر.س</p>
  <div className="finance-deduction-totals" aria-label="خصومات الراتب الحالية"><div><small>قسط السلفة الحالي</small><strong>{deductionMoney(payrollDeductionBreakdown(scheduleCandidate).advance)} ر.س</strong></div><div><small>الخصم المجدول الحالي</small><strong>{deductionMoney(payrollDeductionBreakdown(scheduleCandidate).scheduled)} ر.س</strong></div><div><small>الخصم الإضافي للشهر</small><strong>{financeMoney(schedule.additionalCents)} ر.س</strong></div></div>
- {schedule.loading?<p role="status" aria-live="polite">جارٍ تحميل الجدولة الحالية…</p>:schedule.error&&!schedule.plans.length&&schedule.planId==='scheduled-overview'&&schedule.amount===''?<div><p role="alert">{schedule.error}</p><button type="button" disabled={saving} onClick={()=>loadSchedule(scheduleCandidate)}>إعادة تحميل الجدولة</button></div>:<>
+ <FinanceLoanTotals review={schedule.advanceReview} loading={schedule.loading}/>
+ {schedule.loading?<p role="status" aria-live="polite">جارٍ تحميل الجدولة الحالية…</p>:schedule.error&&!schedule.plans.length&&schedule.planId==='scheduled-overview'&&schedule.amount===''?<div><p role="alert">{schedule.error}</p><button type="button" disabled={scheduleBusy} onClick={()=>loadSchedule(scheduleCandidate)}>إعادة تحميل الجدولة</button></div>:<>
  <div className="finance-company-actions" aria-label="نوع التعديل" style={{marginTop:12}}>
- <button type="button" className={!additional?'primary':''} aria-pressed={!additional} disabled={saving} onClick={()=>{const p=schedule.plans[0];setSchedule(x=>({...x,planId:p?.id||'scheduled-overview',amount:p?String(p.monthly/100):'',preview:null,note:'',error:''}))}}>عرض وتعديل الخصم المجدول ({schedule.plans.length})</button>
- <button type="button" className={additional?'primary':''} aria-pressed={additional} disabled={saving} onClick={()=>setSchedule(x=>({...x,planId:'additional',amount:String(x.additionalCents/100),preview:null,note:'',error:''}))}>خصم إضافي — لهذا الشهر فقط</button>
+ <button type="button" className={!additional?'primary':''} aria-pressed={!additional} disabled={scheduleBusy} onClick={()=>{const p=schedule.plans[0];setSchedule(x=>({...x,planId:p?.id||'scheduled-overview',amount:p?String(p.monthly/100):'',preview:null,note:'',error:''}))}}>عرض وتعديل الخصم المجدول ({schedule.plans.length})</button>
+ <button type="button" className={additional?'primary':''} aria-pressed={additional} disabled={scheduleBusy} onClick={()=>setSchedule(x=>({...x,planId:'additional',amount:String(x.additionalCents/100),preview:null,note:'',error:''}))}>خصم إضافي — لهذا الشهر فقط</button>
  </div>
  {!additional&&<section style={{margin:'8px 0',padding:10,border:'1px solid #d6ded7',borderRadius:8}} aria-label="الخصومات المجدولة المتاحة للتعديل"><strong>الجدولات المطبقة في مسير هذا الشهر</strong>
- {schedule.plans.length===0?<p role="status" style={{margin:'8px 0',color:'#805115'}}>لا توجد أقساط سلف أو خصومات مجدولة مطبقة ومتاحة للتعديل في هذا المسير. الأقساط المسددة أو المؤجلة أو طلبات الخصم غير المعتمدة لا يمكن تعديلها من هنا.</p>:<div style={{display:'grid',gap:6,marginTop:8}}>{schedule.plans.map(p=><button type="button" key={p.id} disabled={saving} aria-pressed={schedule.planId===p.id} className={schedule.planId===p.id?'primary':''} style={{textAlign:'right',display:'flex',flexWrap:'wrap',gap:12,justifyContent:'space-between'}} onClick={()=>setSchedule(x=>({...x,planId:p.id,amount:String(p.monthly/100),preview:null,note:'',error:''}))}><span>{p.kind==='advance'?'جدولة سلفة':'جدولة خصم'} · {p.document||p.id.slice(0,8)}</span><span>القسط {financeMoney(p.monthly)} ر.س · المتبقي {financeMoney(p.balance)} ر.س</span></button>)}</div>}
+ {schedule.plans.length===0?<p role="status" style={{margin:'8px 0',color:'#805115'}}>لا توجد أقساط سلف أو خصومات مجدولة مطبقة ومتاحة للتعديل في هذا المسير. الأقساط المسددة أو المؤجلة أو طلبات الخصم غير المعتمدة لا يمكن تعديلها من هنا.</p>:<div style={{display:'grid',gap:6,marginTop:8}}>{schedule.plans.map(p=><button type="button" key={p.id} disabled={scheduleBusy} aria-pressed={schedule.planId===p.id} className={schedule.planId===p.id?'primary':''} style={{textAlign:'right',display:'flex',flexWrap:'wrap',gap:12,justifyContent:'space-between'}} onClick={()=>setSchedule(x=>({...x,planId:p.id,amount:String(p.monthly/100),preview:null,note:'',error:''}))}><span>{p.kind==='advance'?'جدولة سلفة':'جدولة خصم'} · {p.document||p.id.slice(0,8)}</span><span>القسط {financeMoney(p.monthly)} ر.س · المتبقي {financeMoney(p.balance)} ر.س</span></button>)}</div>}
  </section>}
  {additional?<p>يمكن تعديل الخصم الإضافي لهذا المسير أو إلغاؤه بإدخال صفر. تبقى الأقساط المعتمدة والخصومات الأصلية دون تغيير.</p>:plan&&<div className="finance-deduction-totals"><div><small>أصل المبلغ</small><strong>{financeMoney(plan.amount)} ر.س</strong></div><div><small>الرصيد المتبقي</small><strong>{financeMoney(plan.balance)} ر.س</strong></div><div><small>قسط هذا الشهر</small><strong>{financeMoney(plan.current)} ر.س</strong></div></div>}
- {(additional||plan)&&<><label>{additional?'الخصم الإضافي لهذا الشهر (ريال)':'القسط الشهري الجديد (ريال)'}<input type="number" inputMode="decimal" min={additional?0:0.01} max={additional?undefined:plan?.balance/100} step="0.01" disabled={saving} value={schedule.amount} onChange={e=>setSchedule(x=>({...x,amount:e.target.value,preview:null,error:''}))}/></label>
- <button type="button" disabled={saving||!scheduleReady} onClick={previewSchedule}>معاينة الراتب بعد التعديل</button></>}
+ {(additional||plan)&&<><label>{additional?'الخصم الإضافي لهذا الشهر (ريال)':'القسط الشهري الجديد (ريال)'}<input type="number" inputMode="decimal" min={additional?0:0.01} max={additional?undefined:plan?.balance/100} step="0.01" disabled={scheduleBusy} value={schedule.amount} onChange={e=>setSchedule(x=>({...x,amount:e.target.value,preview:null,error:''}))}/></label>
+ <button type="button" disabled={scheduleBusy||!scheduleReady} onClick={previewSchedule}>{schedule.busy?'جارٍ معاينة الراتب…':'معاينة الراتب بعد التعديل'}</button></>}
  {schedule.preview&&<><div className="finance-deduction-totals">{!additional&&<><div><small>الأقساط المتبقية</small><strong>{schedule.preview.remaining_installments}</strong></div><div><small>القسط الأخير</small><strong>{financeMoney(schedule.preview.final_installment_cents)} ر.س</strong></div></>}{additional&&<div><small>إجمالي الخصومات الأخرى</small><strong>{financeMoney(schedule.preview.other_cents)} ر.س</strong></div>}<div><small>التحويل البنكي</small><strong>{financeMoney(schedule.preview.bank_cents)} ر.س</strong></div><div><small>الكاش</small><strong>{financeMoney(schedule.preview.cash_cents)} ر.س</strong></div><div><small>صافي الراتب الجديد</small><strong>{financeMoney(schedule.preview.net_cents)} ر.س</strong></div></div>
  </>}
- {(additional||plan)&&<><label>سبب التعديل<textarea maxLength={300} disabled={saving} value={schedule.note} onChange={e=>setSchedule(x=>({...x,note:e.target.value}))}/></label>
+ {(additional||plan)&&<><label>سبب التعديل<textarea maxLength={300} disabled={scheduleBusy} value={schedule.note} onChange={e=>setSchedule(x=>({...x,note:e.target.value}))}/></label>
  <p>{additional?'يحفظ الخصم لهذا الشهر فقط.':plan?.kind==='advance'?'يحفظ القسط الجديد في سجل السلف ومسير هذا الشهر معًا، ويطبق على الأقساط المقبلة دون تغيير السدادات السابقة.':'يحفظ القسط الجديد في سجل الخصومات المجدولة ومسير هذا الشهر معًا.'} ويبقى الراتب في سلة المراجعة حتى اعتماد الصرف.</p>
  <small role="status">{scheduleUnchanged?'المبلغ الحالي محفوظ بالفعل؛ يمكنك تأكيده وإغلاق النافذة دون تعديل.':!scheduleValueValid?'أدخل مبلغًا صالحًا ضمن الرصيد المتبقي.':!previewMatches?'اضغط حفظ لمعاينة الراتب أولًا دون تعديل البيانات.':!schedule.note.trim()?'أدخل سبب التعديل لتأكيد الحفظ.':'راجع المبالغ أعلاه ثم أكد الحفظ.'}</small>
  {schedule.error&&<p role="alert" style={{color:'#9a3730',padding:8,background:'#fff1ef',borderRadius:6}}>{schedule.error}</p>}
- <div className="finance-company-actions" aria-label="حفظ تعديل الجدولة" style={{marginTop:8}}><button type="button" className="primary" disabled={saving||!scheduleValueValid||!scheduleUnchanged&&previewMatches&&!schedule.note.trim()} onClick={saveSchedule}>{saving?'جارٍ التحقق…':scheduleUnchanged?'تأكيد المبلغ الحالي':previewMatches?'تأكيد وحفظ التعديل':additional?'حفظ الخصم الإضافي':'حفظ تعديل الجدولة'}</button></div></>}
+ <div className="finance-company-actions" aria-label="حفظ تعديل الجدولة" style={{marginTop:8}}><button type="button" className="primary" disabled={scheduleBusy||!scheduleValueValid||!scheduleUnchanged&&previewMatches&&!schedule.note.trim()} onClick={saveSchedule}>{scheduleBusy?'جارٍ التحقق…':scheduleUnchanged?'تأكيد المبلغ الحالي':previewMatches?'تأكيد وحفظ التعديل':additional?'حفظ الخصم الإضافي':'حفظ تعديل الجدولة'}</button></div></>}
  </>}
- </>}<button type="button" disabled={saving} onClick={()=>setSchedule(null)}>إغلاق</button></section></div>}
+ </>}<button type="button" disabled={scheduleBusy} onClick={()=>setSchedule(null)}>إغلاق</button></section></div>}
  {edit&&<div className="modal-backdrop"><section className="modal" role="dialog" aria-modal="true" dir="rtl"><h3>تعديل توزيع مبلغ الصرف</h3>{candidate?<><p>{identity(candidate).name} · صافي الراتب {financeMoney(Math.round(Number(candidate.data.net)*100))} ر.س</p><label>مبلغ التحويل البنكي (ريال)<input type="number" min={0} max={candidate.data.net} step={Number.isInteger(Number(candidate.data.net))?1:0.01} value={edit.bank} disabled={saving} onChange={e=>setEdit(x=>({...x,bank:e.target.value}))}/></label><p>الكاش المتبقي: {preview?financeMoney(Math.round(preview.cash_amount*100)):'مبلغ غير صالح'}</p><label>سبب التعديل<textarea value={edit.note} maxLength={300} onChange={e=>setEdit(x=>({...x,note:e.target.value}))}/></label><button type="button" className="primary" disabled={saving||!preview||!edit.note.trim()} onClick={async()=>{if(await onEdit(candidate,Math.round(Number(edit.bank)*100),edit.note.trim()))setEdit(null)}}>حفظ التوزيع في السلة</button></>:<p>تغيرت نسخة الراتب؛ أعد فتح التعديل.</p>}<button type="button" disabled={saving} onClick={()=>setEdit(null)}>إلغاء</button></section></div>}
  </section>}
 

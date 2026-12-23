@@ -39,3 +39,15 @@ export function financeScheduleSaveVerified(records,previous,request,result){
  const plan=records.find(r=>r.module===(request.plan_kind==='advance'?'advances':'scheduled_deductions')&&r.id===request.plan_id);
  return Boolean(plan&&Number(plan.revision)===Number(request.plan_revision)+1&&finiteCents(plan.data?.monthly_deduction)===request.installment_cents&&finiteCents(plan.data?.installment_amount)===request.installment_cents&&Number(plan.data?.remaining_installments)===p.remaining_installments&&finiteCents(plan.data?.final_installment)===p.final_installment_cents);
 }
+
+// Patch exact committed revisions without reloading the full workspace. Never replace
+// newer rows from another tab or add out-of-scope records absent from the register.
+export function mergeFinanceScheduleRecords(records,patches){
+ if(!Array.isArray(records)||!Array.isArray(patches))return records;
+ const map=new Map(patches.map(p=>[p.id,p]));
+ return records.map(row=>{
+  const p=map.get(row.id);
+  if(!p||p.module!==row.module||p.company!==row.company||Number(p.revision)!==Number(row.revision)+1)return row;
+  return {...row,...p,data:{...row.data,...p.data}};
+ });
+}

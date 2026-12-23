@@ -117,7 +117,7 @@ test('deductions window is review-only, lazy, and opens the existing revision-bo
  assert.ok(review.indexOf('key="deductions-review"')>=0);
  assert.ok(review.indexOf('key="deductions-review"')<review.indexOf('key="review-statements"'));
  assert.match(review,/render=\{\(\)=><FinanceDeductionReview/);
- assert.match(ui,/const deductionItems=financeReviewDeductionItems\(review\)/);
+ assert.match(ui,/const deductionItems=useMemo\(\(\)=>financeReviewDeductionItems\(review\),\[review\]\)/);
  assert.match(ui,/openReview\(groupReady.map\(i=>i.row\)\)/);
  assert.match(ui,/openReview\(\[i.row\],true\)/);
  assert.match(ui,/reviewItems.length===reviewDraft.keys.length/);
@@ -210,7 +210,7 @@ test('finance schedule panel always exposes the scheduled tab even with no appli
  test('schedule save remains visible before preview, and saving requires matching preview plus reason',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
  assert.match(ui,/\{\(additional\|\|plan\)&&<><label>سبب التعديل/);
- assert.match(ui,/disabled=\{saving\|\|!scheduleValueValid\|\|!scheduleUnchanged&&previewMatches&&!schedule.note.trim\(\)\} onClick=\{saveSchedule\}/);
+ assert.match(ui,/disabled=\{scheduleBusy\|\|!scheduleValueValid\|\|!scheduleUnchanged&&previewMatches&&!schedule.note.trim\(\)\} onClick=\{saveSchedule\}/);
  assert.match(ui,/if\(scheduleUnchanged\)\{setSchedule\(null\);return;\}/);
  assert.match(ui,/if\(!previewMatches\)\{await previewSchedule\(\);return;\}/);
  assert.match(ui,/يحفظ القسط الجديد في سجل السلف ومسير هذا الشهر معًا/);
@@ -223,7 +223,10 @@ test('finance schedule panel always exposes the scheduled tab even with no appli
  assert.match(save,/JSON.stringify\(next\).*selected.id,selected.revision/);
  assert.match(save,/await db.batch\(statements\)/);
  assert.match(save,/result.some\(r=>Number\(r.meta\?\.changes\)!==1\)/);
- assert.match(parent,/if\(request.action==='finance_schedule_save'\)\{[\s\S]*?await refresh\(false,true\)/);
+ assert.match(save,/financeScheduleReadback\(\[\{previous:record,next:nextPlan\},\{previous:selected,next\}\],mutation\)/);
+ assert.match(parent,/financeScheduleSaveVerified\(result.records,row,request,result\)/);
+ assert.match(parent,/mergeFinanceScheduleRecords\(previous,result.records\)/);
+ assert.match(parent,/else\{const latest=await refresh\(false,true\)/);
  });
 
 test('every configured company retains a distinct legible summary color across statement types',async()=>{
@@ -438,4 +441,43 @@ test('scheduled deductions have an independent read-only disclosure in the deduc
  assert.match(review,/<th>خصومات مجدولة \(ر.س\)<\/th>/);
  assert.match(review,/data-label="خصومات مجدولة \(ر.س\)"><FinanceAdvanceDetails[^>]*scheduledOnly showAmount/);
  assert.doesNotMatch(detail,/finance_schedule_save|onApprove|onRecord/);
+});
+
+
+test('finance loan totals include settled loans, current advance is not counted as repaid, and transfer is scoped',async()=>{
+ const {financeAdvanceReviewDetails}=await import('../lib/finance-deduction-schedule.mjs');
+ const row={data:{employee_id:'e',month:'2026-12',advance_deduction:1000,advance_allocations:[{advance_id:'live',amount:1000}]}};
+ const loan=(id,amount,owner='e')=>({id,company:'A',status:'paid',data:{employee_id:owner,amount,paid_at:'2026-11-01'}});
+ const current=loan('live',31093),settled=loan('settled',2000),foreign=loan('different',5000,'other');
+ const context={loans:[current,settled,foreign],sums:new Map([['live',400000],['settled',200000]])};
+ const review=financeAdvanceReviewDetails(row,context,()=>true);
+ assert.equal(review.complete,true);assert.equal(review.details.length,1);
+ assert.deepEqual(review.totals,{original_cents:3309300,repaid_cents:600000,balance_cents:2709300,open_count:1,total_count:2,current_cents:100000});
+ assert.equal(review.details[0].projected_balance_cents,2609300);
+ const moved={...current,data:{...current.data,payroll_deduction_employee_id:'e2',payroll_deduction_company:'B',advance_balance_transfer:{reference:'X',from_company:'A',from_employee_id:'e',to_company:'B',to_employee_id:'e2',effective_month:'2026-12'}}};
+ const target={data:{...row.data,employee_id:'e2'}};
+ const targetReview=financeAdvanceReviewDetails(target,{loans:[moved],sums:context.sums},()=>true);
+ assert.equal(targetReview.totals.balance_cents,2709300);
+ assert.equal(financeAdvanceReviewDetails({...row,data:{...row.data,advance_deduction:0,advance_allocations:[]}},{loans:[moved],sums:context.sums},()=>true).totals.total_count,0);
+});
+test('committed finance patches preserve unrelated fields and reject stale or out-of-scope rows',async()=>{
+ const {mergeFinanceScheduleRecords}=await import('../lib/finance-review.mjs');
+ const current={id:'p',module:'payroll',company:'A',revision:5,data:{net:5000,employee_name:'Original',notes:'keep'}};
+ const other={id:'q',module:'payroll',company:'A',revision:9,data:{net:7000}};
+ const patch={id:'p',module:'payroll',company:'A',revision:6,data:{net:4900}};
+ const merged=mergeFinanceScheduleRecords([current,other],[patch,{id:'outside',module:'payroll',company:'A',revision:1,data:{net:1}}]);
+ assert.equal(merged.length,2);assert.equal(merged[0].data.net,4900);assert.equal(merged[0].data.notes,'keep');assert.equal(merged[1],other);
+ assert.equal(mergeFinanceScheduleRecords(merged,[patch])[0],merged[0]);
+ assert.equal(mergeFinanceScheduleRecords([current],[{...patch,company:'B'}])[0],current);
+});
+test('finance options and preview use scoped read-only paths and the modal displays totals in both modes',()=>{
+ const backend=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
+ const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
+ const options=backend.slice(backend.indexOf("if(action==='finance_schedule_options'){"),backend.indexOf("if(['pay_employee_finance','approve_employee_finance','finance_adjust_split','finance_schedule_options'"));
+ assert.match(options,/db.readTransaction/);assert.match(options,/financeEmployeeLoanContext\(d.employee_id,selected.id\)/);assert.match(options,/plans,advance_review/);assert.doesNotMatch(options,/await paidLoanContext\(/);
+ assert.match(backend,/action==='finance_schedule_preview'\?db.readTransaction:db.transaction/);
+ assert.match(backend,/action==='finance_schedule_save'\?' FOR UPDATE':''/);
+ const editor=ui.slice(ui.indexOf('{schedule&&<div className="modal-backdrop">'),ui.indexOf('{edit&&<div className="modal-backdrop">'));
+ assert.match(editor,/<FinanceLoanTotals review=\{schedule.advanceReview\} loading=\{schedule.loading\}/);
+ assert.ok(editor.indexOf('<FinanceLoanTotals')<editor.indexOf('!additional&&<section'));
 });

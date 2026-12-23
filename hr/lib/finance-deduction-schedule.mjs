@@ -1,4 +1,4 @@
-import {advanceCents as cents,calculatePayrollAdvances,loanFirstMonth} from './payroll-advance-schedule.mjs';
+import {advanceCents as cents,calculatePayrollAdvances,loanFirstMonth,advancePayrollEmployeeId} from './payroll-advance-schedule.mjs';
 import {scheduledPayrollDeductions} from './payroll-scheduled-deductions.mjs';
 
 const usable=(row,employee,companyAllowed)=>row&&companyAllowed(row.company)&&!row.data?._deleted&&!row.data?._archived&&row.data?.employee_id===employee;
@@ -7,7 +7,7 @@ export function financeSchedulePlans(row,loans,scheduled,companyAllowed){
  const d=row.data,plans=[];
  for(const part of d.advance_allocations||[]){
   const loan=loans.loans.find(l=>l.id===part.advance_id);
-  if(!loan||!companyAllowed(loan.company)||loan.data._deleted||loan.data._archived||loan.status!=='paid'||!loan.data.paid_at||loan.data.schedule_mode==='manual'||(loan.data.payroll_deduction_employee_id||loan.data.employee_id)!==d.employee_id)continue;
+  if(!loan||!companyAllowed(loan.company)||loan.data._deleted||loan.data._archived||loan.status!=='paid'||!loan.data.paid_at||loan.data.schedule_mode==='manual'||advancePayrollEmployeeId(loan,d.month)!==d.employee_id)continue;
   const balance=cents(loan.data.amount)-(loans.sums.get(loan.id)||0);
   if(balance<=0||cents(part.amount)<=0)continue;
   // Consolidated plans are governed by a separate fixed total; changing an individual component would be misleading.
@@ -32,6 +32,7 @@ export function financeAdvanceReviewDetails(row,context,companyAllowed){
  const money=value=>{const n=Number(value);return value!=null&&value!==''&&Number.isFinite(n)&&n>=0&&Number.isSafeInteger(Math.round(n*100))?Math.round(n*100):null;};
  const expected=money(d.advance_deduction??0);
  let complete=expected!==null&&Boolean(employee);
+ const totals={original_cents:0,repaid_cents:0,balance_cents:0,open_count:0,total_count:0,current_cents:0};
  if(!Array.isArray(d.advance_allocations??[]))complete=false;
  for(const part of Array.isArray(d.advance_allocations)?d.advance_allocations:[]){
   const id=part?.advance_id,current=money(part?.amount);
@@ -40,11 +41,12 @@ export function financeAdvanceReviewDetails(row,context,companyAllowed){
  }
  for(const loan of context.loans||[]){
   const l=loan.data||{};
-  if(!employee||!companyAllowed(loan.company)||loan.status!=='paid'||!l.paid_at||l._deleted||l._archived||(l.payroll_deduction_employee_id||l.employee_id)!==employee)continue;
+  if(!employee||!companyAllowed(loan.company)||loan.status!=='paid'||!l.paid_at||l._deleted||l._archived||advancePayrollEmployeeId(loan,d.month)!==employee)continue;
   if(seen.has(loan.id)){complete=false;continue;}seen.add(loan.id);
   const original=money(l.amount),paid=context.sums.get(loan.id)??0,current=allocations.get(loan.id)??0;
   if(original===null||!Number.isSafeInteger(paid)||paid<0||paid>original){complete=false;continue;}
   const balance=original-paid;
+  totals.original_cents+=original;totals.repaid_cents+=paid;totals.balance_cents+=balance;totals.total_count++;if(balance>0)totals.open_count++;totals.current_cents+=current;
   if(!balance&&!current)continue;
   if(current>balance)complete=false;
   const first=loanFirstMonth(loan),manual=l.schedule_mode==='manual';
@@ -55,7 +57,7 @@ export function financeAdvanceReviewDetails(row,context,companyAllowed){
  const allocated=details.reduce((sum,p)=>sum+p.current_cents,0);
  if(allocated!==expected)complete=false;
  details.sort((a,b)=>b.current_cents-a.current_cents||a.date.localeCompare(b.date)||String(a.id).localeCompare(String(b.id)));
- return {details,expected_cents:expected,allocated_cents:allocated,complete};
+ return {details,totals,expected_cents:expected,allocated_cents:allocated,complete};
 }
 
 // Read-only scheduled deduction ledger, using the same paid-allocation snapshot as the scheduler.

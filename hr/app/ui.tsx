@@ -10,7 +10,7 @@ import {ManagerEmployeeProfileEditor,ManagerBulkSelectionPanel,UnifiedPayrollBas
 import {PayrollSubmissionNotices} from './payroll-submission-notices';
 import FinanceDisbursementWorkspace,{UnpaidPayrollRegister} from './finance-disbursement';
 import {financeNoticePath,validPayrollNoticeMonth,appendFinanceNoticeLink} from '../lib/finance-notice-link.mjs';
-import {financeApprovalMessage,financeNoticeConfirmed,financeScheduleSaveVerified} from '../lib/finance-review.mjs';
+import {financeApprovalMessage,financeNoticeConfirmed,financeScheduleSaveVerified,mergeFinanceScheduleRecords} from '../lib/finance-review.mjs';
 import {financeWorkspaceAccess,financeDisbursementPrintHtml} from '../lib/finance-disbursement.mjs';
 import {payrollSubmissionNotices} from '../lib/payroll-submission-notices.mjs';
 import {isEmployeeSave,postEmployeeSave} from '../lib/employee-save-transport.mjs';
@@ -2252,15 +2252,24 @@ async function financeScheduleAction(row,request){
  if(!financeWorkspaceAllowed()||saving||!canRecordSalaryPayment(row)||row.data.individual_finance_approved_at||!['finance_schedule_options','finance_schedule_preview','finance_schedule_save'].includes(request?.action))return null;
  const b=cycleBatchFor(row);
  if(!b||!financeBasketVisible.some(r=>r.id===row.id&&r.revision===row.revision)){notify('تغير الراتب؛ حدّث الصفحة');return null;}
- setSaving(true);
+ const isWrite=request.action==='finance_schedule_save';
+ if(isWrite)setSaving(true);
  try{
   const result=await cyclePost({...request,batch_id:b.id,batch_revision:b.revision,row_id:row.id,revision:row.revision,confirmed_net_cents:Math.round(Number(row.data.net)*100)});
   if(request.action==='finance_schedule_save'){
    if(result.status!=='finance_schedule_adjusted')throw Error('لم يتم تأكيد تعديل الجدولة');
-   const latest=await refresh(false,true);const verified=financeScheduleSaveVerified(latest,row,request,result);notify(verified?'تم حفظ التعديل والتحقق من تحديث سجل الرواتب والسلف أو الخصومات':'أكد الخادم الحفظ؛ تعذر التحقق من السجلين. حدّث الصفحة قبل أي تعديل آخر');return {...result,verified};
+   let verified=financeScheduleSaveVerified(result.records,row,request,result);
+   if(verified){
+    // Server readback is from the committed transaction; invalidate older in-flight
+    // snapshots and patch only the touched records. Normal background sync reconciles the rest.
+    ++refreshGeneration.current;workspaceSyncToken.current=null;
+    setRows(previous=>mergeFinanceScheduleRecords(previous,result.records));
+    setLastSync(new Date().toISOString());
+   }else{const latest=await refresh(false,true);verified=financeScheduleSaveVerified(latest,row,request,result);}
+   notify(verified?'تم حفظ التعديل والتحقق من تحديث سجل الرواتب والسلف أو الخصومات':'أكد الخادم الحفظ؛ تعذر التحقق من السجلين. حدّث الصفحة قبل أي تعديل آخر');return {...result,verified};
   }else if(result.status!==request.action)throw Error('لم تكتمل معاينة الجدولة');
   return result;
- }catch(e){notify(e.message);return {error:e.message};}finally{setSaving(false);}
+ }catch(e){notify(e.message);return {error:e.message};}finally{if(isWrite)setSaving(false);}
 }
 function regenerateFinanceFinalNotice(items){
  if(!financeWorkspaceAllowed()||saving)return;

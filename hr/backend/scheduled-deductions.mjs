@@ -21,11 +21,11 @@ export async function scheduledDeductionSnapshot(db){
  return {requests,paid};
 }
 
-export async function scheduledDeductionContext(db,newlyApproved=[]){
- const {requests,paid}=await scheduledDeductionSnapshot(db);
- requests.push(...newlyApproved);
- requests.sort((a,b)=>a.id.localeCompare(b.id));
+export function scheduledDeductionCalculator(snapshot,newlyApproved=[]){
+ const requests=[...snapshot.requests,...newlyApproved].sort((a,b)=>a.id.localeCompare(b.id)),paid=snapshot.paid;
  // Recover approved installments from total eligible net wages. The payout calculation
  // uses cash first and reduces the bank only for the uncovered approved installment.
  return (employee,month,net)=>scheduledPayrollDeductions(requests,paid,employee,month,Math.max(0,cents(net))/100);
 }
+
+export async function scheduledDeductionContext(db,newlyApproved=[]){return scheduledDeductionCalculator(await scheduledDeductionSnapshot(db),newlyApproved);}

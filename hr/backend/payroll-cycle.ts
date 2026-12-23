@@ -13,7 +13,7 @@ import {identity} from './erp.ts';
 import {companies,canonicalCompany,permission,isRequestFinanceActor,payrollCompanyScopeAllows,restrictedDirectorPayroll,assignedEmployeeScopeRequired} from './modules.mjs';
 import {isAuthorizedProjectManagerAccount,magdiProjectManagerName,magdiGeneralManagerEmail} from './project-manager-roster.mjs';
 import {calculatePayrollAdvances,bankAfterAdvance,advanceRepaymentCompany} from '../lib/payroll-advance-schedule.mjs';
-import {scheduledDeductionContext,scheduledDeductionSnapshot} from './scheduled-deductions.mjs';
+import {scheduledDeductionContext,scheduledDeductionSnapshot,scheduledDeductionCalculator} from './scheduled-deductions.mjs';
 import {financeSchedulePlans,financeAdvanceReviewDetails,financeScheduledReviewDetails,financeNewPlanData,financeScheduleRecalculation,financeAdditionalDeduction} from '../lib/finance-deduction-schedule.mjs';
 import {calendarPatch} from '../lib/payroll-calendar.mjs';
 import {salaryAbsenceDeduction,payrollMonthDays} from '../lib/payroll-attendance.mjs';
@@ -128,6 +128,30 @@ const paidLoanContext=async()=>{
  const sums=new Map();
  for(const payment of payments)sums.set(payment.data.advance_id,(sums.get(payment.data.advance_id)||0)+cents(payment.data.amount));
  return {loans,payments,sums};
+};
+// Finance single-employee options/preview/save use the exact ledger, including transferred
+// loans and their original-company repayments. Never fetch every employee's loan data.
+const financeEmployeeLoanContext=async(employeeId,rowId)=>{
+ const loans=(await db.prepare("SELECT * FROM records WHERE module='advances' AND status='paid' AND (data::jsonb->>'employee_id'=? OR data::jsonb->>'payroll_deduction_employee_id'=?)").bind(employeeId,employeeId).all()).results.map(parse).filter(r=>!r.data?._deleted);
+ const payments=(await db.prepare("SELECT p.* FROM records p WHERE p.module='repayments' AND (p.data::jsonb->>'_payroll_row_id'=? OR EXISTS(SELECT 1 FROM records a WHERE a.module='advances' AND a.status='paid' AND a.id=p.data::jsonb->>'advance_id' AND (a.data::jsonb->>'employee_id'=? OR a.data::jsonb->>'payroll_deduction_employee_id'=?)))").bind(rowId,employeeId,employeeId).all()).results.map(parse).filter(r=>!r.data?._deleted);
+ const sums=new Map();
+ for(const payment of payments)sums.set(payment.data.advance_id,(sums.get(payment.data.advance_id)||0)+cents(payment.data.amount));
+ return {loans,payments,sums};
+};
+// Read after the guarded updates inside the same transaction. Return only updated
+// fields and finance verification fields, not an unfiltered record or entire workspace.
+const financeScheduleReadback=async(changes,mutation)=>{
+ const out=[];
+ const verifyKeys=['month','net','bank_amount','cash_amount','advance_deduction','scheduled_deduction','deductions','finance_additional_deduction','individual_finance_revision','individual_finance_approved_at','paid_at','split_confirmed','monthly_deduction','installment_amount','remaining_installments','final_installment'];
+ const result=await db.batch(changes.map(({previous})=>db.prepare("SELECT * FROM records WHERE id=? AND module=?").bind(previous.id,previous.module)));
+ for(let i=0;i<changes.length;i++){
+  const {previous,next}=changes[i],raw=result[i]?.results?.[0],stored=raw?parse(raw):null;
+  if(!stored||stored.revision!==previous.revision+1||stored.mutation!==mutation||stored.company!==previous.company||stored.status!==previous.status)throw Error('تعذر مطابقة السجل المحفوظ؛ لم تحفظ التغييرات');
+  const keys=new Set([...verifyKeys,...Object.keys(next).filter(k=>JSON.stringify(next[k])!==JSON.stringify(previous.data[k]))]);
+  const data=Object.fromEntries([...keys].filter(k=>Object.prototype.hasOwnProperty.call(stored.data,k)).map(k=>[k,stored.data[k]]));
+  out.push({id:stored.id,module:stored.module,company:stored.company,status:stored.status,revision:stored.revision,updated_at:stored.updated_at,mutation:stored.mutation,data});
+ }
+ return out;
 };
 // PostgreSQL jsonb reorders object keys. Compare flat payroll entries by key/value,
 // preserving types, duplicates and every field, independently of serialization order.
@@ -709,14 +733,15 @@ export async function POST(req){
     }
     // The detail view is scoped to this exact unpaid salary revision, with no write path.
     if(body.review_only===true){
-     const advance_review=financeAdvanceReviewDetails(selected,await paidLoanContext(),co=>allowed(u,co));
+     const advance_review=financeAdvanceReviewDetails(selected,await financeEmployeeLoanContext(d.employee_id,selected.id),co=>allowed(u,co));
      const scheduled_review=body.include_scheduled===true?financeScheduledReviewDetails(selected,await scheduledDeductionSnapshot(db),co=>allowed(u,co)):undefined;
      return response({ok:true,status:'finance_schedule_options',advance_review,...(scheduled_review?{scheduled_review}:{})});
     }
     if(d.finance_earned_due_authorization)throw Error('أعد مستحقات الإيقاف الخاصة للمراجعة الإدارية قبل تعديل الجدولة');
-    const loans=await paidLoanContext(),scheduled=await scheduledDeductionSnapshot(db);
+    const loans=await financeEmployeeLoanContext(d.employee_id,selected.id),scheduled=await scheduledDeductionSnapshot(db);
     const plans=financeSchedulePlans(selected,loans,scheduled,co=>allowed(u,co));
-    return response({ok:true,status:'finance_schedule_options',plans,additional_cents:cents(d.finance_additional_deduction)});
+    const advance_review=financeAdvanceReviewDetails(selected,loans,co=>allowed(u,co));
+    return response({ok:true,status:'finance_schedule_options',plans,advance_review,additional_cents:cents(d.finance_additional_deduction)});
    });
   }
   if(['pay_employee_finance','approve_employee_finance','finance_adjust_split','finance_schedule_options','finance_schedule_preview','finance_schedule_save'].includes(action)){
@@ -728,18 +753,20 @@ export async function POST(req){
    const reference=typeof body.reference==='string'?body.reference.trim():'';
    if(approving&&body.confirm_approval!==true)throw Error('أكد اعتماد الصرف دون تسجيل الدفع');
    if(!approving&&!adjusting&&(body.confirm_payment!==true||!reference||reference.length>200))throw Error('أكد الصرف الفعلي وأدخل مرجع الحوالة أو سند الصرف');
-   return await db.transaction(async()=>{
+   return await (action==='finance_schedule_preview'?db.readTransaction:db.transaction)(async()=>{
     const source=financeShared?.batches.get(body.batch_id)??await batchOf(String(body.batch_id||'')),month=source.data.month;
     if(!allowed(u,source.company)||!permission(u,'payroll','view')||!validMonth(month)||source.revision!==body.batch_revision||
        !['draft','manager_review','projects_review'].includes(source.status)||source.data._deleted||source.data._archived||source.data.paid_at)
      throw Error('تغير المسير أو انتقل إلى الصرف الجماعي؛ حدّث الصفحة');
-    const items=financeShared?.itemsByBatch.get(source.id)??(await db.prepare("SELECT * FROM records WHERE module='payroll' AND company=? AND data::jsonb->>'batch_id'=? FOR UPDATE").bind(source.company,source.id).all()).results.map(parse);
-    const selected=items.find(item=>item.id===body.row_id);
+    const items=scheduling?[]:financeShared?.itemsByBatch.get(source.id)??(await db.prepare("SELECT * FROM records WHERE module='payroll' AND company=? AND data::jsonb->>'batch_id'=? FOR UPDATE").bind(source.company,source.id).all()).results.map(parse);
+    const selectedRaw=scheduling?await db.prepare("SELECT * FROM records WHERE module='payroll' AND id=? AND company=? AND data::jsonb->>'batch_id'=?"+(action==='finance_schedule_save'?' FOR UPDATE':'')).bind(String(body.row_id||''),source.company,source.id).first():null;
+    const selected=scheduling?(selectedRaw?parse(selectedRaw):null):items.find(item=>item.id===body.row_id);
+    const itemCount=scheduling?Number((await db.prepare("SELECT count(*) AS n FROM records WHERE module='payroll' AND company=? AND data::jsonb->>'batch_id'=?").bind(source.company,source.id).first())?.n):items.length;
     if(assignedEmployeeScopeRequired(u)){
      const directory=financeShared?.directory??(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse);
      if(!selected||!managerPayrollScope(u,directory).includes(selected))return err('الموظف خارج تخصيصك',403);
     }
-    if(!selected||items.length!==Number(source.data.employee_count)||selected.revision!==body.revision||
+    if(!selected||itemCount!==Number(source.data.employee_count)||selected.revision!==body.revision||
        selected.status==='paid'||selected.data.paid_at||selected.data.excluded||selected.data._deleted||selected.data._archived||
        selected.data.month!==month||selected.data.batch_id!==source.id||!selected.data.employee_id||
        !selected.data.individual_finance_sent_at||!selected.data.individual_finance_sent_by||Number(selected.data.individual_finance_revision)!==selected.revision)
@@ -747,7 +774,7 @@ export async function POST(req){
     if((approving||adjusting)&&approvedRow(selected)||adjusting&&selected.data.individual_finance_approved_at)throw Error('سبق اعتماد الصرف لهذه النسخة');
     if(!approving&&!adjusting&&!approvedRow(selected))throw Error('يجب اعتماد الصرف أولاً لهذه النسخة من الراتب');
     if(!approving&&!adjusting&&financeWorkspaceAccess(u,permission)&&!financeNoticeConfirmed(selected))throw Error('أكد إرسال إشعار الاعتماد للمستلمين قبل توثيق الصرف');
-    const history=financeShared?.history??(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions','employees')").all()).results.map(parse);
+    const history=financeShared?.history??(scheduling?(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions') OR (module='employees' AND id=?)").bind(selected.data.employee_id).all()).results.map(parse):(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions','employees')").all()).results.map(parse));
     const d=sentSuspensionView(selected,history).data;
     if(payrollReturnHold(history,d.employee_id,month))throw Error(payrollHoldReason(payrollReturnHold(history,d.employee_id,month)));
     const active=financeShared?(financeShared.activeByEmployee.get(d.employee_id)||[]):(await db.prepare("SELECT id,data FROM records WHERE module='payroll' AND data::jsonb->>'employee_id'=? AND data::jsonb->>'month'=?").bind(d.employee_id,month).all()).results.map(parse).filter(r=>!r.data.excluded&&!r.data._deleted);
@@ -758,16 +785,18 @@ export async function POST(req){
        cents(d.salary)+cents(d.bonus)+cents(d.extra_allowance)+cents(d.overtime)-cents(d.deductions)-cents(d.scheduled_deduction)-cents(d.advance_deduction)-cents(d.absence_deduction)!==exactPayoutNet(d))
       throw Error('راجع صافي الراتب وتوزيعه قبل توثيق الصرف');
     checkSuspensionForApproval(d,history,month);
-    const rawMaster=financeShared?null:await db.prepare("SELECT * FROM records WHERE module='employees' AND id=?").bind(d.employee_id).first();
-    const master=financeShared?financeShared.masters.get(d.employee_id):(rawMaster?parse(rawMaster):null),company=canonicalCompany(source.company);
+    const rawMaster=financeShared||scheduling?null:await db.prepare("SELECT * FROM records WHERE module='employees' AND id=?").bind(d.employee_id).first();
+    const master=financeShared?financeShared.masters.get(d.employee_id):scheduling?history.find(r=>r.module==='employees'&&r.id===d.employee_id):(rawMaster?parse(rawMaster):null),company=canonicalCompany(source.company);
     const paidIds=financeShared?.paidIds??new Set(approvedPaidLeaves(history,month).map(r=>r.data.employee_id));
     if(!master||!eligibleForPayroll(master,paidIds,history,month)||
        canonicalCompany(master.data.working_company||master.company)!==company||canonicalCompany(d.cost_company||source.company)!==company)
      throw Error('راجع حالة الموظف وشركة تحميل الراتب');
     await verifyEarnedDueAudit(selected,master,paidIds,history,month);
     await validatedProjectAllocation(db,d.cost_allocations,payrollAllocationPrimary(d,master.data),company,financeShared?.projectMap??null,payrollAllocationEmployee(d,master.data));
-    assertScheduledDeduction(financeShared?.calculateScheduled??await scheduledDeductionContext(db),d,month);
-    const loans=financeShared?.loans??await paidLoanContext();
+    const scheduleSnapshot=scheduling?await scheduledDeductionSnapshot(db):null;
+    const calculateScheduled=financeShared?.calculateScheduled??(scheduleSnapshot?scheduledDeductionCalculator(scheduleSnapshot):await scheduledDeductionContext(db));
+    assertScheduledDeduction(calculateScheduled,d,month);
+    const loans=financeShared?.loans??(scheduling?await financeEmployeeLoanContext(d.employee_id,selected.id):await paidLoanContext());
     const cap=Math.max(0,cents(d.salary)+cents(d.bonus)+cents(d.extra_allowance)+cents(d.overtime)-cents(d.absence_deduction)-cents(d.deductions));
     const due=autoAdvanceAllocations(loans,d.employee_id,month,cap,d.unscheduled_advance_deduction);
     if(!samePayrollParts(d.advance_allocations||[],due)||cents(d.advance_deduction)!==due.reduce((s,a)=>s+cents(a.amount),0)||
@@ -776,7 +805,7 @@ export async function POST(req){
       // Special Finance route: adjust a disbursed/approved repayment plan; never approve or settle payroll.
       if(!financeWorkspaceAccess(u,permission))return err('جدولة الخصومات متاحة لحساب المدير المالي فقط',403);
       if(d.finance_earned_due_authorization)throw Error('أعد مستحقات الإيقاف الخاصة للمراجعة الإدارية قبل تعديل الجدولة');
-      const scheduled=await scheduledDeductionSnapshot(db);
+      const scheduled=scheduleSnapshot;
       const plans=financeSchedulePlans(selected,loans,scheduled,co=>allowed(u,co));
       if(action==='finance_schedule_options')return response({ok:true,status:'finance_schedule_options',plans,additional_cents:cents(d.finance_additional_deduction)});
       if(body.plan_kind==='additional'){
@@ -790,7 +819,7 @@ export async function POST(req){
         finance_additional_deduction_by:u.email,finance_additional_deduction_at:now,finance_additional_deduction_note:typeof body.note==='string'?body.note.trim():null,
         individual_finance_approved_at:null,individual_finance_approved_by:null,individual_finance_approved_revision:null,
         finance_notice_confirmed_at:null,finance_notice_confirmed_by:null,finance_notice_approval_at:null,finance_notice_confirmed_revision:null};
-       assertScheduledDeduction(await scheduledDeductionContext(db),next,month);
+       assertScheduledDeduction(calculateScheduled,next,month);
        const summary={net_cents:cents(next.net),bank_cents:cents(next.bank_amount),cash_cents:cents(next.cash_amount),advance_cents:cents(next.advance_deduction),scheduled_cents:cents(next.scheduled_deduction),other_cents:cents(next.deductions),installment_cents:body.installment_cents};
        if(action==='finance_schedule_preview')return response({ok:true,status:'finance_schedule_preview',preview:summary});
        if(body.confirm_schedule!==true||typeof body.note!=='string'||!body.note.trim()||body.note.trim().length>300||
@@ -804,7 +833,8 @@ export async function POST(req){
         db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,selected.id,'finance_payroll_additional_deduction',now,JSON.stringify(audit),selected.id,mutation)
        ]);
        if(results.length!==2||results.some(r=>Number(r.meta?.changes)!==1))throw Error('تعارض في الخصم؛ حدث الصفحة وأعد المحاولة');
-       return response({ok:true,status:'finance_schedule_adjusted',preview:summary});
+       const records=await financeScheduleReadback([{previous:selected,next}],mutation);
+       return response({ok:true,status:'finance_schedule_adjusted',preview:summary,records});
       }
       const plan=plans.find(p=>p.id===body.plan_id&&p.kind===body.plan_kind&&p.revision===body.plan_revision);
       if(!plan||!validMonth(plan.first_month))throw Error('تغير سجل الجدولة أو لم يعد خصمه متاحًا؛ أعد فتح النافذة');
@@ -834,7 +864,8 @@ export async function POST(req){
        ...[record.id,selected.id].map(id=>db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),u.email,id,'finance_payroll_schedule_adjust',now,JSON.stringify(audit)))
       ];
       const result=await db.batch(statements);if(result.length!==statements.length||result.some(r=>Number(r.meta?.changes)!==1))throw Error('تعارض في الجدولة؛ لم تحفظ التغييرات، حدّث الصفحة');
-      return response({ok:true,status:'finance_schedule_adjusted',preview:summary});
+      const records=await financeScheduleReadback([{previous:record,next:nextPlan},{previous:selected,next}],mutation);
+      return response({ok:true,status:'finance_schedule_adjusted',preview:summary,records});
     }
     if(adjusting){
      if(typeof body.note!=='string'||!body.note.trim()||body.note.trim().length>300)throw Error('أدخل سبب تعديل توزيع الصرف');
