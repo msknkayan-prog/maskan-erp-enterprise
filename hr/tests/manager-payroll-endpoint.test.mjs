@@ -68,13 +68,13 @@ function fixture(actor=baseActor){
 
 // This small D1-shaped adapter evaluates the handoff's compare-and-swap and
 // audit guards. Unknown write shapes fail the test rather than being accepted.
-function database(records,{conflict='',auditFailure=false,additionalPhone=''}={}){
+function database(records,{conflict='',auditFailure=false,additionalPhone='',executivePhone='',projectsPhone=''}={}){
  let stored=clone(records);
  const audit=[],writes=[],queries=[];
  const packed=row=>row?{...clone(row),data:JSON.stringify(row.data)}:null;
  const select=(sql,args)=>{
   queries.push({sql,args});
-  if(sql==='SELECT decrypted_secret AS phone FROM vault.decrypted_secrets WHERE name=? LIMIT 1'){assert.deepEqual(args,['maskan_finance_wa_additional_phone']);return additionalPhone?[{phone:additionalPhone}]:[];}
+  if(sql==='SELECT name,decrypted_secret AS phone FROM vault.decrypted_secrets WHERE name IN (?,?,?)'){assert.deepEqual(args,['maskan_finance_wa_executive_phone','maskan_finance_wa_projects_phone','maskan_finance_wa_additional_phone']);return [executivePhone,projectsPhone,additionalPhone].flatMap((phone,i)=>phone?[{name:args[i],phone}]:[]);}
   if(sql.startsWith('SELECT p.data FROM records p JOIN records b')){
    return stored.filter(row=>row.module==='payroll'&&Array.isArray(row.data.scheduled_deduction_allocations)&&stored.some(batch=>batch.module==='payroll_batches'&&batch.id===row.data.batch_id&&batch.status==='paid')).map(packed);
   }
@@ -1588,8 +1588,8 @@ test('finance loan review is scoped and read-only, reports actual repayment sepa
  const actor={...generalActor,role:'finance',email:'altoom1900@gmail.com',permissions:{'salary_data:view':true,'payroll:view':true,'payroll_batches:view':true,'payroll:pay':true,'payroll_batches:pay':true}};
  const records=fixture(actor),row=records.find(r=>r.id==='salary');
  Object.assign(row.data,{individual_finance_sent_at:'2026-12-22',individual_finance_sent_by:'admin',individual_finance_revision:row.revision,individual_finance_approved_at:'2026-12-23',individual_finance_approved_revision:row.revision,individual_finance_approved_by:actor.email});
- const options={additionalPhone:'966500000003'},h=harness(actor,records,options),roles=['executive','projects_director','additional_recipient'];
- const contacts=await h.request('finance_notice_recipients');assert.equal(contacts.status,200,JSON.stringify(contacts));assert.deepEqual(contacts.body.contacts.map(r=>r.role),roles);assert.equal(contacts.body.contacts[2].phone,options.additionalPhone);assert.equal(h.db.writes.length,0);assert.equal(h.db.transactions,0);
+ const options={additionalPhone:'966500000003',executivePhone:'966500000001',projectsPhone:'966500000002'},h=harness(actor,records,options),roles=['executive','projects_director','additional_recipient'];
+ const contacts=await h.request('finance_notice_recipients');assert.equal(contacts.status,200,JSON.stringify(contacts));assert.deepEqual(contacts.body.contacts.map(r=>r.role),roles);assert.deepEqual(contacts.body.contacts.map(c=>c.phone),[options.executivePhone,options.projectsPhone,options.additionalPhone]);assert.equal(h.db.writes.length,0);assert.equal(h.db.transactions,0);
  await expectDenied(harness(generalActor,records,options),'finance_notice_recipients',{},403);
  const payload={month,confirm_notice:true,items:[{row_id:row.id,batch_id:'batch',batch_revision:7,revision:row.revision}]};
  await expectDenied(h,'finance_confirm_notice',{...payload,recipient_roles:roles.slice(0,2)},400);
