@@ -324,8 +324,9 @@ test('received company statements have two compact disclosure sections and no gl
  assert.match(list,/openReview\(groupSelected.map\(i=>i.row\)\)/);
  assert.match(list,/openReview\(groupReady.map\(i=>i.row\)\)/);
  assert.match(list,/aria-pressed=\{groupAll\}/);
- assert.match(execution,/معاينة إشعار واتساب/);
- assert.match(execution,/ref=\{noticeRef\}/);
+ assert.doesNotMatch(execution,/onClick=\{openPendingNotice\}|ref=\{noticeRef\}/);
+ assert.match(ui.slice(ui.indexOf('className="finance-notice-toolbar"'),start),/معاينة إشعار واتساب/);
+ assert.match(ui.slice(0,start),/ref=\{noticeRef\}/);
  assert.match(ui,/aria-pressed=\{mode===key\}/);
  assert.match(ui,/background:mode===key\?'#80632e':'#f5eedc'/);
  assert.match(ui,/\.finance-statement-list\[open\]>.finance-statements-heading/);
@@ -368,4 +369,19 @@ test('finance primary tabs and disclosures use calm gold, secondary company rows
  for(const [fg,bg] of [['5d4722','f5eedc'],['573e17','eadbb6'],['29483b','eaf3ec'],['204732','d2e6d6'],['ffffff','80632e']]){
   const a=lum(fg),b=lum(bg);assert.ok((Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5);
  }
+});
+
+test('WhatsApp preview and recipient settings share a compact toolbar outside every finance basket',()=>{
+ const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
+ const toolbar=ui.slice(ui.indexOf('className="finance-notice-toolbar"'),ui.indexOf('{recipientSettingsOpen&&'));
+ const preview=ui.indexOf('{notice&&<section ref={noticeRef}'),review=ui.indexOf("{mode==='review'&&"),execution=ui.indexOf("{mode==='execution'&&");
+ assert.match(toolbar,/إعدادات مستلمي إشعار الرواتب/);
+ assert.match(toolbar,/onClick=\{openPendingNotice\}>معاينة إشعار واتساب \(\{needsNotice.length\} راتب\)/);
+ assert.match(toolbar,/disabled=\{saving\|\|recipientSaving\|\|recipientSettingsOpen\|\|Boolean\(edit\|\|schedule\|\|reviewDraft\)\|\|!needsNotice.length\}/);
+ assert.equal((ui.match(/onClick=\{openPendingNotice\}/g)||[]).length,1);
+ assert.ok(preview>0&&preview<review&&review<execution);
+ assert.match(ui,/const needsNotice=approvedRows.filter\(row=>!notifiedKeys.has\(keyFor\(row\)\)\)/);
+ assert.match(ui,/onRegenerateNotice\(needsNotice\)/);
+ assert.doesNotMatch(ui.slice(execution),/className="finance-whatsapp-action"|ref=\{noticeRef\}/);
+ assert.match(ui,/notifiedKeys.has\(keyFor\(i.row\)\)\?<button/);
 });
