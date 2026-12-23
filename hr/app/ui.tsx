@@ -3456,8 +3456,10 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
 {module==='advances'&&advanceManager&&(()=>{
  const employee=rows.find(r=>r.module==='employees'&&r.id===advanceManager.id);
  const employeeLoans=rows.filter(r=>r.module==='advances'&&advanceBelongsTo(r,employee)&&!r.data?._deleted).sort((a,b)=>String(b.data?.date||b.created_at).localeCompare(String(a.data?.date||a.created_at)));
+ const canCreateLoan=!!employee&&!employee.data?._archived&&permittedWrite(user||{},'advances');
  const canChange=permittedWrite(user||{},'advances')&&permission(user||{},'advances','edit');
  const canRemove=canChange&&['admin','hr'].includes(user?.role);
+ const openNewEmployeeLoan=()=>{if(!canCreateLoan)return;setFormError('');setAdvanceManager(null);setLinkedEmployee(null);setEdit({company:employee.company,data:{employee_id:employee.id,amount:'0',date:saudiDate(),installments:'1',first_month:saudiDate().slice(0,7),notes:''}});};
  const canAmendLoan=loan=>loan.status==='draft'||(user?.role==='admin'&&loan.status!=='paid');
  const canCorrectLoan=loan=>canChange&&isRequestFinanceActor(user)&&['paid','approved','finance_approved'].includes(loan.status);
  const visibleLoans=advanceManager.mode==='delete'?employeeLoans.filter(canAmendLoan):employeeLoans;
@@ -3468,7 +3470,7 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
   <div className="row-actions" style={{display:'flex',flexDirection:'row',gap:6,flexWrap:'wrap',marginBottom:12}}>
    {[['view','عرض السلف'],['edit','تعديل السلف'],['delete','حذف السلف']].map(([mode,label])=><button key={mode} type="button" className={advanceManager.mode===mode?'primary':''} onClick={()=>setAdvanceManager({...advanceManager,mode})}>{label}</button>)}
   </div>
-  {!visibleLoans.length?<div className="empty"><p>{advanceManager.mode==='delete'?'لا توجد سلف قابلة للحذف ضمن صلاحياتك. السلف المصروفة تتطلب تسوية مالية.':'لا توجد سلف مسجلة لهذا الموظف بهذه الحالة.'}</p></div>:
+  {!visibleLoans.length?<div className="empty"><p>{advanceManager.mode==='delete'?'لا توجد سلف قابلة للحذف ضمن صلاحياتك. السلف المصروفة تتطلب تسوية مالية.':'لا توجد سلفة مسجلة لهذا الموظف للتعديل.'}</p>{advanceManager.mode!=='delete'&&canCreateLoan&&<><p>يمكنك تسجيل سلفة جديدة مرتبطة بالموظف ثم حفظها وإكمال اعتمادها حسب مسار الصلاحيات.</p><button type="button" className="primary" disabled={saving} onClick={openNewEmployeeLoan}>+ إضافة سلفة للموظف</button></>}</div>:
    <div className="table-wrap"><table><thead><tr><th>التاريخ</th><th>أصل السلفة</th><th>المسدد فعليًا</th><th>الرصيد المتبقي</th><th>حالة السلفة</th><th>الإجراء</th></tr></thead><tbody>{visibleLoans.map(loan=><tr key={loan.id}><td>{loan.data?.date||'—'}</td><td>{money(loan.data?.amount)} ر.س{loan.data?.advance_balance_transfer&&<small style={{display:'block',color:'#496b52'}}>رصيد محوّل من {companyDisplayName(loan.company)} · {money(loan.data.advance_balance_transfer.transferred_balance)} ر.س عند النقل</small>}</td><td>{readRepayments&&loan.status==='paid'?money(paidFor(loan))+' ر.س':'—'}</td><td>{readRepayments&&loan.status==='paid'?money(Math.max(0,Number(loan.data.amount||0)-paidFor(loan)))+' ر.س':'—'}</td><td>{states[loan.status]||loan.status}</td><td><div className="row-actions" style={{display:'flex',gap:6,flexWrap:'nowrap'}}>
     <button type="button" onClick={()=>{setAdvanceManager(null);setLinkedEmployee(null);setEdit({...loan,data:{...loan.data}})}}>{!canCorrectLoan(loan)&&canAmendLoan(loan)&&canChange?'تعديل':'عرض'}</button>
     {canCorrectLoan(loan)&&<button type="button" onClick={()=>{setAdvanceManager(null);setSchedulePanel({id:loan.id,kind:'amend_principal',amount:String(loan.data.amount),mode:loan.data?.schedule_mode||'auto',month:saudiDate().slice(0,7),reason:'',settlement_reference:''})}}>تعديل أصل السلفة</button>}
