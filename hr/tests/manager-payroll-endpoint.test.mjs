@@ -18,7 +18,7 @@ import {operationalActor} from '../backend/gm-execution.mjs';
 import {calculateScheduledAdvances,calculatePayrollAdvances,bankAfterAdvance} from '../lib/payroll-advance-schedule.mjs';
 import {payrollMonthDays,salaryAbsenceDeduction} from '../lib/payroll-attendance.mjs';
 import {mayAssignEmployee} from '../backend/manager-project-assignment.mjs';
-import {scheduledDeductionContext,scheduledDeductionSnapshot} from '../backend/scheduled-deductions.mjs';
+import {scheduledDeductionContext,scheduledDeductionSnapshot,scheduledDeductionCalculator} from '../backend/scheduled-deductions.mjs';
 import {financeSchedulePlans,financeAdvanceReviewDetails,financeScheduledReviewDetails,financeNewPlanData,financeScheduleRecalculation,financeAdditionalDeduction} from '../lib/finance-deduction-schedule.mjs';
 import {validatedProjectAllocation} from '../backend/project-allocation.mjs';
 import {calendarPatch} from '../lib/payroll-calendar.mjs';
@@ -32,7 +32,7 @@ import * as financeWhatsApp from '../lib/finance-whatsapp.mjs';
 const source=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
 const erpSource=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
 const executable=stripTypeScriptTypes(source.replace(/^import\b[^;\n]*;\r?\n/gm,'').replace(/^export /gm,''),{mode:'strip'});
-const dependencies={...financeWhatsApp,...modules,...roster,...handoff,...monthlyInputs,...scope,...employeeAssignment,...paidLeave,...returnToWork,...monthBridges,operationalActor,calculateScheduledAdvances,calculatePayrollAdvances,bankAfterAdvance,payrollMonthDays,salaryAbsenceDeduction,scheduledDeductionContext,scheduledDeductionSnapshot,financeSchedulePlans,financeAdvanceReviewDetails,financeScheduledReviewDetails,financeNewPlanData,financeScheduleRecalculation,financeAdditionalDeduction,validatedProjectAllocation,calendarPatch,financeWorkspaceAccess,financeNoticeConfirmed,financeSplitAmounts,crypto:webcrypto};
+const dependencies={...financeWhatsApp,...modules,...roster,...handoff,...monthlyInputs,...scope,...employeeAssignment,...paidLeave,...returnToWork,...monthBridges,operationalActor,calculateScheduledAdvances,calculatePayrollAdvances,bankAfterAdvance,payrollMonthDays,salaryAbsenceDeduction,scheduledDeductionContext,scheduledDeductionSnapshot,scheduledDeductionCalculator,financeSchedulePlans,financeAdvanceReviewDetails,financeScheduledReviewDetails,financeNewPlanData,financeScheduleRecalculation,financeAdditionalDeduction,validatedProjectAllocation,calendarPatch,financeWorkspaceAccess,financeNoticeConfirmed,financeSplitAmounts,crypto:webcrypto};
 const handlerFactory=new Function(...Object.keys(dependencies),'env','identity',executable+'\nreturn POST;');
 const clone=value=>structuredClone(value);
 const company='مسكن الكيان',otherCompany='بيت الكيان',month='2026-12';
@@ -90,6 +90,12 @@ function database(records,{conflict='',auditFailure=false,additionalPhone='',exe
   if(sql==="SELECT * FROM records WHERE module='payroll_batches' AND id IN (SELECT jsonb_array_elements_text(?::text::jsonb)) ORDER BY id FOR UPDATE")return stored.filter(r=>r.module==='payroll_batches'&&JSON.parse(args[0]).includes(r.id)).map(packed);
   if(sql==="SELECT * FROM records WHERE module='payroll' AND data::jsonb->>'batch_id' IN (SELECT jsonb_array_elements_text(?::text::jsonb)) ORDER BY id FOR UPDATE")return stored.filter(r=>r.module==='payroll'&&JSON.parse(args[0]).includes(r.data.batch_id)).map(packed);
   if(sql==="SELECT id,data FROM records WHERE module='payroll' AND data::jsonb->>'month'=?")return stored.filter(r=>r.module==='payroll'&&r.data.month===args[0]).map(packed);
+  if(sql.startsWith("SELECT * FROM records WHERE module='payroll' AND id=? AND company=? AND data::jsonb->>'batch_id'=?"))return stored.filter(r=>r.module==='payroll'&&r.id===args[0]&&r.company===args[1]&&r.data.batch_id===args[2]).map(packed);
+  if(sql==="SELECT count(*) AS n FROM records WHERE module='payroll' AND company=? AND data::jsonb->>'batch_id'=?")return [{n:stored.filter(r=>r.module==='payroll'&&r.company===args[0]&&r.data.batch_id===args[1]).length}];
+  if(sql==="SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions') OR (module='employees' AND id=?)")return stored.filter(r=>['leave','returns','work_suspensions'].includes(r.module)||r.module==='employees'&&r.id===args[0]).map(packed);
+  if(sql.startsWith("SELECT * FROM records WHERE module='advances' AND status='paid' AND ("))return stored.filter(r=>r.module==='advances'&&r.status==='paid'&&(r.data.employee_id===args[0]||r.data.payroll_deduction_employee_id===args[1])).map(packed);
+  if(sql.startsWith("SELECT p.* FROM records p WHERE p.module='repayments' AND ("))return stored.filter(p=>p.module==='repayments'&&(p.data._payroll_row_id===args[0]||stored.some(a=>a.module==='advances'&&a.status==='paid'&&a.id===p.data.advance_id&&(a.data.employee_id===args[1]||a.data.payroll_deduction_employee_id===args[2])))).map(packed);
+  if(sql==="SELECT * FROM records WHERE id=? AND module=?")return stored.filter(r=>r.id===args[0]&&r.module===args[1]).map(packed);
   if(sql==="SELECT * FROM records WHERE module='payroll' AND company=? AND data::jsonb->>'batch_id'=? FOR UPDATE")return stored.filter(r=>r.module==='payroll'&&r.company===args[0]&&r.data.batch_id===args[1]).map(packed);
   if(sql==="SELECT * FROM records WHERE module='payroll_batches' OR (module='payroll' AND data::jsonb->>'month'=?)")return stored.filter(r=>r.module==='payroll_batches'||r.module==='payroll'&&r.data.month===args[0]).map(packed);
   let selected=stored;
@@ -136,7 +142,8 @@ function database(records,{conflict='',auditFailure=false,additionalPhone='',exe
    const results=[];
    for(const statement of statements){
     const {sql,args}=statement;
-    if(sql.startsWith('UPDATE records SET data=?,revision=revision+1')&&sql.includes("module='payroll_batches' AND status='draft'")){
+    if(sql==="SELECT * FROM records WHERE id=? AND module=?"){results.push({results:select(sql,args)});}
+    else if(sql.startsWith('UPDATE records SET data=?,revision=revision+1')&&sql.includes("module='payroll_batches' AND status='draft'")){
      const [data,updated_at,mutation,id,revision]=args;
      const batch=stored.find(row=>row.id===id&&row.module==='payroll_batches');
      const allowed=!!batch&&batch.status==='draft'&&batch.revision===revision&&conflict!=='missing batch revision';
@@ -1511,15 +1518,16 @@ test('real finance schedule route: authorized finance previews, revises a loan a
  Object.assign(row.data,{advance_deduction:1000,advance_allocations:[{advance_id:'finance-loan',amount:1000}],net:3000,bank_amount:2500,cash_amount:500,individual_finance_sent_at:'2026-12-22',individual_finance_sent_by:'admin',individual_finance_revision:row.revision});
  records.push({id:'finance-loan',module:'advances',company:row.company,status:'paid',revision:4,data:{employee_id:row.data.employee_id,amount:1000,first_month:month,paid_at:'2026-12-01T00:00:00Z',schedule_mode:'auto',installments:1,monthly_deduction:1000}});
  const h=harness(actor,records);const payload={...item,confirmed_net_cents:300000};
- const options=await h.request('finance_schedule_options',payload);assert.equal(options.status,200,JSON.stringify(options));assert.equal(options.body.plans.length,1);assert.equal(options.body.plans[0].balance,100000);assert.equal(h.db.writes.length,0);
+ const options=await h.request('finance_schedule_options',payload);assert.equal(options.status,200,JSON.stringify(options));assert.equal(options.body.plans.length,1);assert.equal(options.body.plans[0].balance,100000);assert.equal(options.body.advance_review.totals.original_cents,100000);assert.equal(options.body.advance_review.totals.balance_cents,100000);assert.equal(h.db.writes.length,0);
  const request={...payload,plan_id:'finance-loan',plan_kind:'advance',plan_revision:4,installment_cents:30000};
- const preview=await h.request('finance_schedule_preview',request);assert.equal(preview.status,200,JSON.stringify(preview));assert.equal(preview.body.preview.net_cents,370000);assert.equal(h.db.writes.length,0);
+ const preview=await h.request('finance_schedule_preview',request);assert.equal(preview.status,200,JSON.stringify(preview));assert.equal(preview.body.preview.net_cents,370000);assert.equal(h.db.writes.length,0);assert.equal(h.db.transactions,0);assert.equal(h.db.readTransactions,2);
  const p=preview.body.preview,save={...request,note:'مراجعة مالية',confirm_schedule:true,confirmed_new_net_cents:p.net_cents,confirmed_bank_cents:p.bank_cents,confirmed_cash_cents:p.cash_cents,confirmed_advance_cents:p.advance_cents,confirmed_scheduled_cents:p.scheduled_cents};
  await expectDenied(h,'finance_schedule_save',{...save,confirmed_new_net_cents:1});
  await expectDenied(harness(generalActor,records),'finance_schedule_options',payload,403);
  await expectDenied(harness(actor,records,{conflict:'plan revision'}),'finance_schedule_save',save);
  await expectDenied(harness(actor,records,{auditFailure:true}),'finance_schedule_save',save);
  const saved=await h.request('finance_schedule_save',save);assert.equal(saved.status,200,JSON.stringify(saved));
+ assert.equal(saved.body.records.length,2);assert.equal(saved.body.records.find(r=>r.id===row.id).data.net,3700);assert.equal(saved.body.records.find(r=>r.id==='finance-loan').data.monthly_deduction,300);
  const updated=h.db.record(row.id);assert.equal(updated.data.net,3700);assert.equal(updated.data.cash_amount,1200);assert.equal(updated.data.bank_amount,2500);assert.equal(updated.data.advance_deduction,300);assert.equal(updated.data.individual_finance_revision,updated.revision);assert.equal(updated.data.individual_finance_approved_at,null);assert.equal(updated.data.paid_at,undefined);
  assert.equal(h.db.record('finance-loan').data.amount,1000);assert.equal(h.db.record('finance-loan').data.monthly_deduction,300);assert.equal(h.db.record('finance-loan').data.final_installment,100);assert.equal(h.db.audit.length,2);
  assert.deepEqual(h.db.records().filter(r=>![row.id,'finance-loan'].includes(r.id)),records.filter(r=>![row.id,'finance-loan'].includes(r.id)));
@@ -1538,7 +1546,7 @@ test('finance staff can preview and save a one-off deduction only against the cu
  await expectDenied(h,'finance_schedule_save',{...save,confirmed_other_cents:1});
  await expectDenied(harness(generalActor,records),'finance_schedule_preview',payload,403);
  await expectDenied(harness(actor,records,{auditFailure:true}),'finance_schedule_save',save);
- const result=await h.request('finance_schedule_save',save);assert.equal(result.status,200,JSON.stringify(result));const updated=h.db.record(row.id);assert.equal(updated.data.net,3400);assert.equal(updated.data.finance_additional_deduction,600);assert.equal(updated.data.deductions,600);assert.equal(updated.data.individual_finance_revision,updated.revision);assert.equal(updated.data.individual_finance_approved_at,null);assert.equal(updated.data.paid_at,undefined);assert.equal(h.db.audit.at(-1).action,'finance_payroll_additional_deduction');
+ const result=await h.request('finance_schedule_save',save);assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.body.records.length,1);assert.equal(result.body.records[0].data.finance_additional_deduction,600);const updated=h.db.record(row.id);assert.equal(updated.data.net,3400);assert.equal(updated.data.finance_additional_deduction,600);assert.equal(updated.data.deductions,600);assert.equal(updated.data.individual_finance_revision,updated.revision);assert.equal(updated.data.individual_finance_approved_at,null);assert.equal(updated.data.paid_at,undefined);assert.equal(h.db.audit.at(-1).action,'finance_payroll_additional_deduction');
  await expectDenied(h,'finance_schedule_save',save);
  assert.deepEqual(h.db.records().filter(r=>r.id!==row.id),records.filter(r=>r.id!==row.id));
 });
