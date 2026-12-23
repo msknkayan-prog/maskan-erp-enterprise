@@ -12,7 +12,8 @@ import {identity} from './erp.ts';
 import {companies,canonicalCompany,permission,isRequestFinanceActor,payrollCompanyScopeAllows,restrictedDirectorPayroll,assignedEmployeeScopeRequired} from './modules.mjs';
 import {isAuthorizedProjectManagerAccount,magdiProjectManagerName,magdiGeneralManagerEmail} from './project-manager-roster.mjs';
 import {calculatePayrollAdvances,bankAfterAdvance} from '../lib/payroll-advance-schedule.mjs';
-import {scheduledDeductionContext} from './scheduled-deductions.mjs';
+import {scheduledDeductionContext,scheduledDeductionSnapshot} from './scheduled-deductions.mjs';
+import {financeSchedulePlans,financeNewPlanData,financeScheduleRecalculation} from '../lib/finance-deduction-schedule.mjs';
 import {calendarPatch} from '../lib/payroll-calendar.mjs';
 import {salaryAbsenceDeduction,payrollMonthDays} from '../lib/payroll-attendance.mjs';
 import {payrollAttendanceForSalary,sentSuspensionView} from '../lib/payroll-month-bridges.mjs';
@@ -368,14 +369,14 @@ export async function POST(req){
    if(restrictedDirectorPayroll(u)&&!managerHandoff&&!managerInputs)return err('هذه العملية تتطلب صلاحية اعتماد إدارة المشاريع العامة؛ استخدم مدخلات الموظف المخصص ومراجعته وإرساله',403);
   // Project managers submit only explicitly granted monthly inputs through ERP.
   // A separately designated finance actor retains its existing finance actions.
-  if(u.role==='project_manager'&&!managerHandoff&&!managerInputs&&!(isFinance(u)&&['finance_approve','approve_employee_finance','finance_confirm_notice','finance_adjust_split','finance_pay','return','return_employee_finance','pay_employee_finance'].includes(action)))return err('هذه العملية ليست ضمن صلاحيات مدير المشروع',403);
-  if(assignedEmployeeScopeRequired(u)&&!managerHandoff&&!managerInputs&&!(isFinance(u)&&['approve_employee_finance','finance_confirm_notice','finance_adjust_split','return_employee_finance','pay_employee_finance'].includes(action)))return err('إجراء المسير العام ليس ضمن تخصيص مدير المشروع',403);
+  if(u.role==='project_manager'&&!managerHandoff&&!managerInputs&&!(isFinance(u)&&['finance_approve','approve_employee_finance','finance_confirm_notice','finance_adjust_split','finance_schedule_options','finance_schedule_preview','finance_schedule_save','finance_pay','return','return_employee_finance','pay_employee_finance'].includes(action)))return err('هذه العملية ليست ضمن صلاحيات مدير المشروع',403);
+  if(assignedEmployeeScopeRequired(u)&&!managerHandoff&&!managerInputs&&!(isFinance(u)&&['approve_employee_finance','finance_confirm_notice','finance_adjust_split','finance_schedule_options','finance_schedule_preview','finance_schedule_save','return_employee_finance','pay_employee_finance'].includes(action)))return err('إجراء المسير العام ليس ضمن تخصيص مدير المشروع',403);
   const perms=typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{};
   const restrictedSubmit=action==='submit'&&u.role==='administrative_assistant'&&perms['monthly_submit:approve']===true&&permission(u,'payroll_batches','view');
   if(!restrictedSubmit&&!(managerHandoff&&managerPayrollHandoffAccess(u,permission))&&!(managerInputs&&managerPayrollMonthlyEditKeys(u,permission).length)&&(!permission(u,'salary_data','view')||!permission(u,'payroll','view')))return err('غير مخول بالوصول إلى الرواتب',403);
   // Conservative restriction until non-cost payroll operations are individually classified.
   const costRestricted=!permission(u,'cost_changes','edit');
-  const financeDecision=isFinance(u)&&permission(u,'payroll','pay')&&permission(u,'payroll_batches','pay')&&['finance_approve','approve_employee_finance','finance_confirm_notice','finance_adjust_split','finance_pay','return','return_employee_finance','pay_employee_finance'].includes(action);
+  const financeDecision=isFinance(u)&&permission(u,'payroll','pay')&&permission(u,'payroll_batches','pay')&&['finance_approve','approve_employee_finance','finance_confirm_notice','finance_adjust_split','finance_schedule_options','finance_schedule_preview','finance_schedule_save','finance_pay','return','return_employee_finance','pay_employee_finance'].includes(action);
   const singleSubmittedReview=action==='review_matching'&&typeof body.row_id==='string'&&Boolean(body.row_id);
   const directorDecision=isProjectsDirector(u)&&permission(u,'payroll','approve')&&(['review_preview_open','review_preview_confirm','projects_approve','send_employee_finance','projects_bulk_send_finance','projects_stage_approve','projects_stage_selected','projects_review_stage_selected','projects_return_manager','projects_unstage','projects_basket_send_finance','projects_basket_approve_send','projects_manager_group_approve','projects_manager_group_reject','return'].includes(action)||singleSubmittedReview&&permission(u,'payroll_batches','approve'));
   const monthlyFields={overtime_hours:'monthly_overtime:edit',absence_days:'monthly_absence:edit',bonus:'monthly_bonus:edit',extra_allowance:'monthly_allowance:edit',deductions:'monthly_deductions:edit',unscheduled_advance_deduction:'monthly_deductions:edit'};
@@ -816,8 +817,9 @@ export async function POST(req){
   if(['submit','projects_approve'].includes(action)&&monthly.some(individualFinanceReserved))throw Error('يوجد راتب محال للمالية فردياً؛ استخدم الإرسال الفردي الجماعي لبقية الموظفين أو أعد الراتب للمراجعة');
   if(['update','exclude','restore'].includes(action)&&monthly.some(r=>r.id===body.row_id&&projectsBasketStamped(r)))throw Error('أعد الراتب من سلة الاعتماد للمراجعة قبل التعديل');
   if(['update','exclude','restore'].includes(action)&&monthly.some(r=>r.id===body.row_id&&individualFinanceReserved(r)))throw Error('أعد الراتب المحال للمالية للمراجعة أولاً');
-  if(['pay_employee_finance','approve_employee_finance','finance_adjust_split'].includes(action)){
-   const adjusting=action==='finance_adjust_split',approving=action==='approve_employee_finance';
+  if(['pay_employee_finance','approve_employee_finance','finance_adjust_split','finance_schedule_options','finance_schedule_preview','finance_schedule_save'].includes(action)){
+   const scheduling=['finance_schedule_options','finance_schedule_preview','finance_schedule_save'].includes(action);
+   const adjusting=action==='finance_adjust_split'||scheduling,approving=action==='approve_employee_finance';
    if(adjusting&&!financeWorkspaceAccess(u,permission))return err('تعديل توزيع الصرف متاح لحساب المدير المالي فقط',403);
    if(!isFinance(u)||!permission(u,'payroll','pay')||!permission(u,'payroll_batches','pay'))
     return err('توثيق صرف الراتب متاح للمالية أو المدير العام فقط',403);
@@ -867,6 +869,43 @@ export async function POST(req){
     const due=autoAdvanceAllocations(loans,d.employee_id,month,cap,d.unscheduled_advance_deduction);
     if(!samePayrollParts(d.advance_allocations||[],due)||cents(d.advance_deduction)!==due.reduce((s,a)=>s+cents(a.amount),0)||
        loans.payments.some(p=>p.data._payroll_row_id===selected.id))throw Error('تغيرت أقساط السلف أو سبق تسجيلها؛ راجع الراتب');
+    if(scheduling){
+      // Special Finance route: adjust a disbursed/approved repayment plan; never approve or settle payroll.
+      if(!financeWorkspaceAccess(u,permission))return err('جدولة الخصومات متاحة لحساب المدير المالي فقط',403);
+      if(d.finance_earned_due_authorization)throw Error('أعد مستحقات الإيقاف الخاصة للمراجعة الإدارية قبل تعديل الجدولة');
+      const scheduled=await scheduledDeductionSnapshot(db);
+      const plans=financeSchedulePlans(selected,loans,scheduled,co=>allowed(u,co));
+      if(action==='finance_schedule_options')return response({ok:true,status:'finance_schedule_options',plans});
+      const plan=plans.find(p=>p.id===body.plan_id&&p.kind===body.plan_kind&&p.revision===body.plan_revision);
+      if(!plan||!validMonth(plan.first_month))throw Error('تغير سجل الجدولة أو لم يعد خصمه متاحًا؛ أعد فتح النافذة');
+      const record=(plan.kind==='advance'?loans.loans:scheduled.requests).find(r=>r.id===plan.id);
+      // Never silently change a second payroll, including a later paid month. An earlier
+      // paid payroll stays historical. Other open periods must be reconciled first.
+      const overlapping=(await db.prepare("SELECT * FROM records WHERE module='payroll' AND data::jsonb->>'employee_id'=? AND data::jsonb->>'month'>=?").bind(d.employee_id,plan.first_month).all()).results.map(parse)
+       .some(r=>r.id!==selected.id&&!r.data.excluded&&!r.data._deleted&&!r.data._archived&&(r.data.month>month||r.status!=='paid'&&!r.data.paid_at));
+      if(overlapping)throw Error('للموظف مسير آخر ضمن فترة الجدولة؛ راجع المسير الآخر قبل تعديل القسط');
+      const nextPlan=financeNewPlanData(record,plan,body.installment_cents,u.email,now);
+      const exact=financeScheduleRecalculation(selected,loans,scheduled,plan,record,nextPlan);
+      const next={...exact,...newPayoutRounding(exact),split_confirmed:true,individual_finance_revision:selected.revision+1,
+       finance_schedule_edited_at:now,finance_schedule_edited_by:u.email,finance_schedule_edit_note:typeof body.note==='string'?body.note.trim():null,
+       individual_finance_approved_at:null,individual_finance_approved_by:null,individual_finance_approved_revision:null,
+       finance_notice_confirmed_at:null,finance_notice_confirmed_by:null,finance_notice_approval_at:null,finance_notice_confirmed_revision:null};
+      const summary={net_cents:cents(next.net),bank_cents:cents(next.bank_amount),cash_cents:cents(next.cash_amount),advance_cents:cents(next.advance_deduction),scheduled_cents:cents(next.scheduled_deduction),remaining_installments:nextPlan.remaining_installments,final_installment_cents:cents(nextPlan.final_installment),installment_cents:body.installment_cents};
+      if(action==='finance_schedule_preview')return response({ok:true,status:'finance_schedule_preview',preview:summary});
+      if(body.confirm_schedule!==true||typeof body.note!=='string'||!body.note.trim()||body.note.trim().length>300||
+         body.confirmed_new_net_cents!==summary.net_cents||body.confirmed_bank_cents!==summary.bank_cents||body.confirmed_cash_cents!==summary.cash_cents||
+         body.confirmed_advance_cents!==summary.advance_cents||body.confirmed_scheduled_cents!==summary.scheduled_cents)
+       throw Error('راجع القسط وصافي الراتب والتوزيع الجديد، وأكد المعاينة وأدخل سبب التعديل');
+      if(exactPayoutNet(next)!==cents(next.salary)+cents(next.bonus)+cents(next.extra_allowance)+cents(next.overtime)-cents(next.absence_deduction)-cents(next.deductions)-cents(next.advance_deduction)-cents(next.scheduled_deduction)||cents(next.bank_amount)+cents(next.cash_amount)!==cents(next.net))throw Error('لم تتطابق المستحقات مع التوزيع الجديد');
+      const audit={batch_id:source.id,month,employee_id:d.employee_id,plan_id:plan.id,kind:plan.kind,previous_monthly_cents:plan.monthly,new_monthly_cents:body.installment_cents,balance_cents:plan.balance,previous_net_cents:cents(d.net),...summary,note:body.note.trim(),mutation};
+      const statements=[
+       db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND module=? AND status=?").bind(JSON.stringify(nextPlan),now,mutation,record.id,record.revision,record.module,record.status),
+       db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll' AND revision=? AND EXISTS(SELECT 1 FROM records WHERE id=? AND module='payroll_batches' AND revision=? AND status=?)").bind(JSON.stringify(next),now,mutation,selected.id,selected.revision,source.id,source.revision,source.status),
+       ...[record.id,selected.id].map(id=>db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),u.email,id,'finance_payroll_schedule_adjust',now,JSON.stringify(audit)))
+      ];
+      const result=await db.batch(statements);if(result.length!==statements.length||result.some(r=>Number(r.meta?.changes)!==1))throw Error('تعارض في الجدولة؛ لم تحفظ التغييرات، حدّث الصفحة');
+      return response({ok:true,status:'finance_schedule_adjusted',preview:summary});
+    }
     if(adjusting){
      if(typeof body.note!=='string'||!body.note.trim()||body.note.trim().length>300)throw Error('أدخل سبب تعديل توزيع الصرف');
      const split=financeSplitAmounts(d,body.bank_cents);

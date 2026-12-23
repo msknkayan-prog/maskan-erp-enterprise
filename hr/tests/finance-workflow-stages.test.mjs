@@ -123,3 +123,49 @@ test('deductions window is review-only, lazy, and opens the existing revision-bo
  assert.match(ui,/reviewItems.length===reviewDraft.keys.length/);
  assert.match(review,/payrollDeductionBreakdown\(row\).total/);
 });
+
+import {financeSchedulePlans,financeNewPlanData,financeScheduleRecalculation} from '../lib/finance-deduction-schedule.mjs';
+import {scheduledPayrollDeductions} from '../lib/payroll-scheduled-deductions.mjs';
+import {calculatePayrollAdvances} from '../lib/payroll-advance-schedule.mjs';
+const planRow=mk('finance-review','مسكن الكيان',0,1800,{employee_id:'test-employee',month:'2026-12',salary:4500,advance_deduction:2700,advance_allocations:[{advance_id:'loan-plan',amount:2700}],scheduled_deduction:0,scheduled_deduction_allocations:[]});
+const loanPlan={id:'loan-plan',module:'advances',company:planRow.company,status:'paid',revision:4,data:{employee_id:'test-employee',amount:2700,paid_at:'2026-12-20',first_month:'2026-12',schedule_mode:'auto',installments:1,monthly_deduction:2700}};
+const loanContext={loans:[loanPlan],sums:new Map(),payments:[]};
+const noScheduled={requests:[],paid:new Map()};
+test('finance can replan exact paid advance with preserved principal and repayment ledger, recalculating the current payroll and last installment',()=>{
+ const before=JSON.stringify([planRow,loanPlan]),plans=financeSchedulePlans(planRow,loanContext,noScheduled,()=>true);
+ assert.equal(plans.length,1);assert.equal(plans[0].balance,270000);
+ const patch=financeNewPlanData(loanPlan,plans[0],50000,'finance','2026-12-23');
+ assert.equal(patch.amount,2700);assert.equal(patch.monthly_deduction,500);assert.equal(patch.remaining_installments,6);assert.equal(patch.final_installment,200);
+ const result=financeScheduleRecalculation(planRow,loanContext,noScheduled,plans[0],loanPlan,patch);
+ assert.equal(result.advance_deduction,500);assert.equal(result.net,4000);assert.equal(result.cash_amount,4000);assert.equal(result.bank_amount,0);
+ let sums=new Map();const coverage=[];for(const month of ['2026-12','2027-01','2027-02','2027-03','2027-04','2027-05','2027-06']){const due=calculatePayrollAdvances({loans:[{...loanPlan,data:patch}],sums},'test-employee',month);const n=due.reduce((a,x)=>a+x.amount,0);coverage.push(n);sums.set(loanPlan.id,(sums.get(loanPlan.id)||0)+n*100)}
+ assert.deepEqual(coverage,[500,500,500,500,500,200,0]);assert.equal(JSON.stringify([planRow,loanPlan]),before);
+});
+test('approved scheduled deduction is revised only for balance remaining; paid amounts and other deductions are untouched',()=>{
+ const req={id:'ded-plan',module:'scheduled_deductions',status:'approved',revision:7,company:planRow.company,data:{employee_id:'test-employee',amount:1000,monthly_deduction:250,installments:4,first_month:'2026-11',projects_approval_at:'2026-11-01',projects_approval_decision:'approve'}};
+ const context={requests:[req],paid:new Map([[req.id,{total:25000,latest:'2026-11'}]])};
+ const row={...planRow,data:{...planRow.data,advance_allocations:[],advance_deduction:0,scheduled_deduction:250,scheduled_deduction_allocations:[{deduction_id:req.id,amount:250}],deductions:50,net:4200,bank_amount:4000,cash_amount:200}};
+ const [plan]=financeSchedulePlans(row,{loans:[],sums:new Map()},context,()=>true);assert.equal(plan.balance,75000);
+ const patch=financeNewPlanData(req,plan,30000,'finance','2026-12-23');
+ assert.equal(patch.amount,1000);assert.equal(patch.final_installment,150);assert.equal(patch.remaining_installments,3);
+ const next=financeScheduleRecalculation(row,{loans:[],sums:new Map()},context,plan,req,patch);
+ assert.equal(next.scheduled_deduction,300);assert.equal(next.deductions,50);assert.equal(next.net,4150);assert.equal(next.bank_amount,4000);assert.equal(next.cash_amount,150);
+ assert.equal(scheduledPayrollDeductions([{...req,data:patch}],new Map([[req.id,{total:85000,latest:'2027-01'}]]),'test-employee','2027-02',4500).scheduled_deduction,150);
+ assert.equal(context.paid.get(req.id).total,25000);
+});
+test('scope, revision, monetary caps, and unscheduled advances cannot be bypassed by finance plan options',()=>{
+ assert.equal(financeSchedulePlans(planRow,loanContext,noScheduled,()=>false).length,0);
+ assert.equal(financeSchedulePlans(planRow,{...loanContext,loans:[{...loanPlan,data:{...loanPlan.data,schedule_mode:'manual'}}]},noScheduled,()=>true).length,0);
+ const [plan]=financeSchedulePlans(planRow,loanContext,noScheduled,()=>true);
+ for(const value of [0,-1,270001,1,50000.1,270000])assert.throws(()=>financeNewPlanData(loanPlan,plan,value,'finance','now'));
+ assert.throws(()=>financeNewPlanData({...loanPlan,revision:5},plan,50000,'finance','now'));
+ const patch=financeNewPlanData(loanPlan,plan,50000,'finance','now');
+ assert.throws(()=>financeScheduleRecalculation({...planRow,data:{...planRow.data,salary:400}},loanContext,noScheduled,plan,loanPlan,patch));
+});
+test('finance deduction register opens schedule and split controls; schedule saving requires explicit server preview',()=>{
+ const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
+ assert.match(ui,/onEditSchedule\(i.row\)/);assert.match(ui,/onEditSplit\(i.row\)/);
+ assert.match(ui,/action:'finance_schedule_preview'/);assert.match(ui,/action:'finance_schedule_save'/);
+ assert.match(ui,/confirm_schedule:true/);assert.match(ui,/confirmed_new_net_cents:p.net_cents/);
+ assert.match(ui,/معاينة الراتب بعد التعديل/);assert.match(ui,/تأكيد وحفظ الجدولة في السلة/);
+});

@@ -1,0 +1,51 @@
+import {advanceCents as cents,calculatePayrollAdvances,loanFirstMonth} from './payroll-advance-schedule.mjs';
+import {scheduledPayrollDeductions} from './payroll-scheduled-deductions.mjs';
+
+const usable=(row,employee,companyAllowed)=>row&&companyAllowed(row.company)&&!row.data?._deleted&&!row.data?._archived&&row.data?.employee_id===employee;
+// Only offer the actual allocated, approved plan records in the exact authorized payroll.
+export function financeSchedulePlans(row,loans,scheduled,companyAllowed){
+ const d=row.data,plans=[];
+ for(const part of d.advance_allocations||[]){
+  const loan=loans.loans.find(l=>l.id===part.advance_id);
+  if(!loan||!companyAllowed(loan.company)||loan.data._deleted||loan.data._archived||loan.status!=='paid'||!loan.data.paid_at||loan.data.schedule_mode==='manual'||(loan.data.payroll_deduction_employee_id||loan.data.employee_id)!==d.employee_id)continue;
+  const balance=cents(loan.data.amount)-(loans.sums.get(loan.id)||0);
+  if(balance<=0||cents(part.amount)<=0)continue;
+  // Consolidated plans are governed by a separate fixed total; changing an individual component would be misleading.
+  if(d.employee_id==='emp-40150'&&['d315c2e3-c389-49d6-bfa2-9d3abf6e0fd8','654cd363-d2e2-4450-b90c-9ca886a72508','1b30d230-a2be-4cec-9bdf-889ce0bd99ff'].includes(loan.id))continue;
+  plans.push({id:loan.id,kind:'advance',revision:loan.revision,document:loan.data.document_no||loan.code||'',first_month:loanFirstMonth(loan),amount:cents(loan.data.amount),balance,monthly:cents(loan.data.monthly_deduction||loan.data.installment_amount||part.amount),current:cents(part.amount)});
+ }
+ for(const part of d.scheduled_deduction_allocations||[]){
+  const req=scheduled.requests.find(r=>r.id===part.deduction_id);
+  if(!usable(req,d.employee_id,companyAllowed)||req.status!=='approved'||req.data.projects_approval_decision!=='approve')continue;
+  const balance=cents(req.data.amount)-(scheduled.paid.get(req.id)?.total||0);
+  if(balance<=0||cents(part.amount)<=0)continue;
+  plans.push({id:req.id,kind:'scheduled',revision:req.revision,document:req.data.document_no||req.code||'',first_month:req.data.first_month,amount:cents(req.data.amount),balance,monthly:cents(req.data.monthly_deduction||part.amount),current:cents(part.amount)});
+ }
+ return plans;
+}
+export function financeNewPlanData(record,plan,nextCents,actor,now){
+ if(record.id!==plan.id||record.revision!==plan.revision||!Number.isSafeInteger(nextCents)||nextCents<=0||nextCents>plan.balance||nextCents===plan.monthly)throw Error('القسط الجديد غير صالح أو لم يتغير، أو يتجاوز الرصيد المتبقي');
+ const count=Math.ceil(plan.balance/nextCents);
+ if(count>120)throw Error('عدد الأقساط المتبقية يتجاوز 120 قسطًا');
+ return {...record.data,monthly_deduction:nextCents/100,installment_amount:nextCents/100,remaining_installments:count,final_installment:(plan.balance-nextCents*(count-1))/100,...(plan.amount===plan.balance?{installments:count}:{}),installment_amount_revised_at:now,installment_amount_revised_by:actor};
+}
+export function financeScheduleRecalculation(row,loans,scheduled,plan,record,nextData){
+ const d=row.data;
+ const newLoans={...loans,loans:loans.loans.map(l=>plan.kind==='advance'&&l.id===record.id?{...l,data:nextData}:l)};
+ const newRequests=scheduled.requests.map(r=>plan.kind==='scheduled'&&r.id===record.id?{...r,data:nextData}:r);
+ const cap=cents(d.salary)+cents(d.bonus)+cents(d.extra_allowance)+cents(d.overtime)-cents(d.absence_deduction)-cents(d.deductions);
+ if(cap<=0)throw Error('لا توجد مستحقات كافية للخصم');
+ const advances=calculatePayrollAdvances(newLoans,d.employee_id,d.month,cap,d.unscheduled_advance_deduction);
+ const advance=advances.reduce((n,a)=>n+cents(a.amount),0);
+ const approved=scheduledPayrollDeductions(newRequests,scheduled.paid,d.employee_id,d.month,(cap-advance)/100);
+ const newParts=plan.kind==='advance'?advances:approved.scheduled_deduction_allocations;
+ const key=plan.kind==='advance'?'advance_id':'deduction_id';
+ const applied=newParts.find(p=>p[key]===plan.id);
+ if(!applied||cents(applied.amount)!==cents(nextData.monthly_deduction))throw Error('القسط الجديد لا يتسع في مسير هذا الشهر؛ راجع مبلغ القسط');
+ const net=cap-advance-cents(approved.scheduled_deduction);
+ if(net<=0)throw Error('يجب أن يبقى صافي الراتب موجبًا؛ راجع قيمة القسط');
+ // Preserve the current channel allocation where possible: reductions consume cash before bank.
+ const oldBank=d.payout_rounding?.bank_before??d.bank_amount;
+ const bank=Math.min(net,cents(oldBank));
+ return {...d,...approved,advance_deduction:advance/100,advance_allocations:advances,net:net/100,bank_amount:bank/100,cash_amount:(net-bank)/100,method:bank===0?'cash':bank===net?'bank':'mixed',payout_rounding:null};
+}

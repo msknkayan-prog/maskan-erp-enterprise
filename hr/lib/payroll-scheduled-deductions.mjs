@@ -10,7 +10,7 @@ export function scheduledPayrollDeductions(requests, paid, employeeId, month, av
   const total=cents(data.amount);
   const settled=paid.get(id)||{total:0,latest:''};
   if(settled.latest>=month)continue;
-  const installment=settled.total>=cents(data.monthly_deduction)*(Number(data.installments)-1)
+  const installment=data.installment_amount_revised_at?cents(data.monthly_deduction):settled.total>=cents(data.monthly_deduction)*(Number(data.installments)-1)
    ?total-settled.total:cents(data.monthly_deduction);
   const amount=Math.min(available,total-settled.total,installment);
   if(amount<=0)continue;

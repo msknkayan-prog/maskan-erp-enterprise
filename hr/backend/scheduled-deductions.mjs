@@ -3,10 +3,9 @@ import {advanceCents as cents} from '../lib/payroll-advance-schedule.mjs';
 
 const parse=row=>({...row,data:JSON.parse(row.data)});
 
-export async function scheduledDeductionContext(db, newlyApproved=[]){
+export async function scheduledDeductionSnapshot(db){
  const requests=(await db.prepare("SELECT * FROM records WHERE module='scheduled_deductions' AND status='approved' ").all()).results.map(parse)
   .filter(r=>!r.data._deleted&&!r.data._archived&&r.data.projects_approval_decision==='approve');
- requests.push(...newlyApproved);
  requests.sort((a,b)=>a.id.localeCompare(b.id));
  const paid=new Map();
  if(requests.length){
@@ -19,6 +18,13 @@ export async function scheduledDeductionContext(db, newlyApproved=[]){
    }
   }
  }
+ return {requests,paid};
+}
+
+export async function scheduledDeductionContext(db,newlyApproved=[]){
+ const {requests,paid}=await scheduledDeductionSnapshot(db);
+ requests.push(...newlyApproved);
+ requests.sort((a,b)=>a.id.localeCompare(b.id));
  // Recover approved installments from total eligible net wages. The payout calculation
  // uses cash first and reduces the bank only for the uncovered approved installment.
  return (employee,month,net)=>scheduledPayrollDeductions(requests,paid,employee,month,Math.max(0,cents(net))/100);
