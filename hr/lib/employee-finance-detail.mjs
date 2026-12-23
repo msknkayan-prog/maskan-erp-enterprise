@@ -68,3 +68,9 @@ export function employeeFinancialRecords(rows,employeeId,access={}){
  const settlements=access.settlements?rows.filter(r=>r.module==='settlements'&&live(r)&&r.data.employee_id===employeeId):[];
  return {employee,payroll,loans,scheduled,dues,settlements};
 }
+
+// Additional finance deduction is already included in deductions; display its remainder separately.
+export function financeReviewAmounts(row){
+ const m=payrollFinancialBreakdown(row),other=m.deductions.deductions;
+ return {...m,otherOnly:other!==null&&m.additional!==null&&m.additional<=other?other-m.additional:null};
+}
