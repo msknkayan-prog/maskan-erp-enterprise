@@ -19,7 +19,7 @@ import {calculateScheduledAdvances,calculatePayrollAdvances,bankAfterAdvance} fr
 import {payrollMonthDays,salaryAbsenceDeduction} from '../lib/payroll-attendance.mjs';
 import {mayAssignEmployee} from '../backend/manager-project-assignment.mjs';
 import {scheduledDeductionContext,scheduledDeductionSnapshot} from '../backend/scheduled-deductions.mjs';
-import {financeSchedulePlans,financeAdvanceReviewDetails,financeNewPlanData,financeScheduleRecalculation,financeAdditionalDeduction} from '../lib/finance-deduction-schedule.mjs';
+import {financeSchedulePlans,financeAdvanceReviewDetails,financeScheduledReviewDetails,financeNewPlanData,financeScheduleRecalculation,financeAdditionalDeduction} from '../lib/finance-deduction-schedule.mjs';
 import {validatedProjectAllocation} from '../backend/project-allocation.mjs';
 import {calendarPatch} from '../lib/payroll-calendar.mjs';
 import {financeWorkspaceAccess} from '../lib/finance-disbursement.mjs';
@@ -32,7 +32,7 @@ import * as financeWhatsApp from '../lib/finance-whatsapp.mjs';
 const source=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
 const erpSource=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
 const executable=stripTypeScriptTypes(source.replace(/^import\b[^;\n]*;\r?\n/gm,'').replace(/^export /gm,''),{mode:'strip'});
-const dependencies={...financeWhatsApp,...modules,...roster,...handoff,...monthlyInputs,...scope,...employeeAssignment,...paidLeave,...returnToWork,...monthBridges,operationalActor,calculateScheduledAdvances,calculatePayrollAdvances,bankAfterAdvance,payrollMonthDays,salaryAbsenceDeduction,scheduledDeductionContext,scheduledDeductionSnapshot,financeSchedulePlans,financeAdvanceReviewDetails,financeNewPlanData,financeScheduleRecalculation,financeAdditionalDeduction,validatedProjectAllocation,calendarPatch,financeWorkspaceAccess,financeNoticeConfirmed,financeSplitAmounts,crypto:webcrypto};
+const dependencies={...financeWhatsApp,...modules,...roster,...handoff,...monthlyInputs,...scope,...employeeAssignment,...paidLeave,...returnToWork,...monthBridges,operationalActor,calculateScheduledAdvances,calculatePayrollAdvances,bankAfterAdvance,payrollMonthDays,salaryAbsenceDeduction,scheduledDeductionContext,scheduledDeductionSnapshot,financeSchedulePlans,financeAdvanceReviewDetails,financeScheduledReviewDetails,financeNewPlanData,financeScheduleRecalculation,financeAdditionalDeduction,validatedProjectAllocation,calendarPatch,financeWorkspaceAccess,financeNoticeConfirmed,financeSplitAmounts,crypto:webcrypto};
 const handlerFactory=new Function(...Object.keys(dependencies),'env','identity',executable+'\nreturn POST;');
 const clone=value=>structuredClone(value);
 const company='مسكن الكيان',otherCompany='بيت الكيان',month='2026-12';
@@ -1595,3 +1595,12 @@ test('finance loan review is scoped and read-only, reports actual repayment sepa
  await expectDenied(h,'finance_confirm_notice',{...payload,recipient_roles:roles.slice(0,2)},400);
  const result=await h.request('finance_confirm_notice',{...payload,recipient_roles:roles});assert.equal(result.status,200,JSON.stringify(result));assert.deepEqual(h.db.audit.at(-1).details.recipient_roles,roles);assert.equal(h.db.record(row.id).data.paid_at,undefined);
  });
+
+test('finance approval preview loads scoped loan and scheduled-deduction details read-only for the same payroll revision',async()=>{
+ const actor={...generalActor,role:'finance',email:'altoom1900@gmail.com',companies:JSON.stringify([company]),permissions:{'salary_data:view':true,'payroll:view':true,'payroll_batches:view':true,'payroll:pay':true,'payroll_batches:pay':true}};
+ const {records,items}=preparedBulk(generalActor),item=items[0],row=records.find(r=>r.id===item.row_id);Object.assign(row.data,{advance_deduction:0,advance_allocations:[],scheduled_deduction:150,scheduled_deduction_allocations:[{deduction_id:'review-deduction',amount:150}],net:3850,bank_amount:2500,cash_amount:1350,individual_finance_sent_at:'2026-12-22',individual_finance_sent_by:'admin',individual_finance_revision:row.revision});
+ const plan={id:'review-deduction',module:'scheduled_deductions',company:row.company,status:'approved',revision:4,data:{employee_id:row.data.employee_id,document_no:'SD-TEST',amount:600,monthly_deduction:150,first_month:'2026-11',date:'2026-11-01',projects_approval_decision:'approve',notes:'سبب تجريبي'}};
+ records.push(plan,{...plan,id:'wrong-employee',data:{...plan.data,employee_id:'other'}},{...plan,id:'other-company',company:otherCompany},{...plan,id:'pending',status:'draft'},{...plan,id:'deleted',data:{...plan.data,_deleted:true}},{id:'paid-prev-batch',module:'payroll_batches',company:row.company,status:'paid',revision:1,data:{month:'2026-11'}},{id:'paid-prev-row',module:'payroll',company:row.company,status:'paid',revision:1,data:{month:'2026-11',batch_id:'paid-prev-batch',employee_id:row.data.employee_id,scheduled_deduction_allocations:[{deduction_id:plan.id,amount:150}]}});
+ const h=harness(actor,records),payload={...item,confirmed_net_cents:385000,review_only:true,include_scheduled:true};const result=await h.request('finance_schedule_options',payload);assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.body.advance_review.details.length,0);const review=result.body.scheduled_review;assert.equal(review.complete,true);assert.equal(review.details.length,1);const d=review.details[0];assert.deepEqual([d.original_cents,d.repaid_cents,d.balance_cents,d.current_cents,d.projected_balance_cents],[60000,15000,45000,15000,30000]);assert.equal(d.notes,'سبب تجريبي');assert.equal(h.db.transactions,0);assert.equal(h.db.readTransactions,1);assert.equal(h.db.writes.length,0);assert.equal(h.db.audit.length,0);
+ await expectDenied(h,'finance_schedule_options',{...payload,revision:row.revision-1});await expectDenied(harness(generalActor,records),'finance_schedule_options',payload,403);
+});
