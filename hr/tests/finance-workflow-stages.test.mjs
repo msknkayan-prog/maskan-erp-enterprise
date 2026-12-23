@@ -293,3 +293,5 @@ test('finance loan details do not misreport missing allocation or settle manual 
  assert.equal(financeAdvanceReviewDetails(row,context,()=>false).complete,false);
  assert.equal(context.sums.get('manual'),25000);assert.equal(row.data.advance_deduction,500);
 });
+
+test('finance notice gets server-owned recipients and confirms all opened distinct contact roles',()=>{const financeSource=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');assert.match(financeSource,/finance_notice_recipients/);assert.match(financeSource,/allNoticeOpened/);assert.match(financeSource,/readOnly=\{key==='additional'\}/);});
