@@ -23,6 +23,41 @@ export function financeSchedulePlans(row,loans,scheduled,companyAllowed){
  }
  return plans;
 }
+
+// Finance read-only review: the loan ledger is authoritative for prior repayments.
+// A payroll allocation is only a planned deduction until the salary is actually paid.
+export function financeAdvanceReviewDetails(row,context,companyAllowed){
+ const d=row.data||{},employee=d.employee_id;
+ const allocations=new Map(),seen=new Set(),details=[];
+ const money=value=>{const n=Number(value);return value!=null&&value!==''&&Number.isFinite(n)&&n>=0&&Number.isSafeInteger(Math.round(n*100))?Math.round(n*100):null;};
+ const expected=money(d.advance_deduction??0);
+ let complete=expected!==null&&Boolean(employee);
+ if(!Array.isArray(d.advance_allocations??[]))complete=false;
+ for(const part of Array.isArray(d.advance_allocations)?d.advance_allocations:[]){
+  const id=part?.advance_id,current=money(part?.amount);
+  if(typeof id!=='string'||!id||current===null||current<=0||allocations.has(id)){complete=false;continue;}
+  allocations.set(id,current);
+ }
+ for(const loan of context.loans||[]){
+  const l=loan.data||{};
+  if(!employee||!companyAllowed(loan.company)||loan.status!=='paid'||!l.paid_at||l._deleted||l._archived||(l.payroll_deduction_employee_id||l.employee_id)!==employee)continue;
+  if(seen.has(loan.id)){complete=false;continue;}seen.add(loan.id);
+  const original=money(l.amount),paid=context.sums.get(loan.id)??0,current=allocations.get(loan.id)??0;
+  if(original===null||!Number.isSafeInteger(paid)||paid<0||paid>original){complete=false;continue;}
+  const balance=original-paid;
+  if(!balance&&!current)continue;
+  if(current>balance)complete=false;
+  const first=loanFirstMonth(loan),manual=l.schedule_mode==='manual';
+  const state=current>0?'applied':Array.isArray(l.deferred_months)&&l.deferred_months.includes(d.month)?'deferred':first&&first>d.month?'future':manual?'manual':'not_applied';
+  const end=current<=balance?balance-current:null;
+  details.push({id:loan.id,document:l.document_no||loan.code||'',date:String(l.date||l.paid_at).slice(0,10),first_month:first,original_cents:original,repaid_cents:paid,balance_cents:balance,current_cents:current,projected_balance_cents:end,state});
+ }
+ const allocated=details.reduce((sum,p)=>sum+p.current_cents,0);
+ if(allocated!==expected)complete=false;
+ details.sort((a,b)=>b.current_cents-a.current_cents||a.date.localeCompare(b.date)||String(a.id).localeCompare(String(b.id)));
+ return {details,expected_cents:expected,allocated_cents:allocated,complete};
+}
+
 export function financeNewPlanData(record,plan,nextCents,actor,now){
  if(record.id!==plan.id||record.revision!==plan.revision||!Number.isSafeInteger(nextCents)||nextCents<=0||nextCents>plan.balance||nextCents===plan.monthly)throw Error('القسط الجديد غير صالح أو لم يتغير، أو يتجاوز الرصيد المتبقي');
  const count=Math.ceil(plan.balance/nextCents);
