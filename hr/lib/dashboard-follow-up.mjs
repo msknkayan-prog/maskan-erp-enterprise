@@ -49,3 +49,15 @@ export function payrollBatchNeedsAction(batch,items,isEligible){
 export function unpaidPayrollRows(rows,isEligible=()=>true){
  const seen=new Set();return rows.filter(row=>{const d=row?.data||{};if(!row?.id||seen.has(row.id)||d.excluded||d._deleted||d._archived||d.paid_at||row.status==='paid'||row.payroll_return_hold||row.payroll_employee_eligible===false||!(Number(d.net)>0)||!isEligible(row))return false;seen.add(row.id);return true;});
 }
+
+// Reporting only: current financial approval, never an execution or payment action.
+export function financeApprovedUnpaidRows(rows,batchFor){
+ return unpaidPayrollRows(rows).filter(row=>{
+  const data=row.data,batch=batchFor(row),bd=batch?.data||{};
+  if(!batch||batch.status==='paid'||bd.paid_at||bd._deleted||bd._archived)return false;
+  const currentRevision=(approval,revision)=>approval!=null&&revision!=null&&String(approval).trim()!==''&&String(revision).trim()!==''&&Number.isSafeInteger(Number(revision))&&Number(approval)===Number(revision);
+  const individual=Boolean(data.individual_finance_approved_at)&&currentRevision(data.individual_finance_approved_revision,row.revision);
+  const wholeBatch=batch.status==='finance_approved'&&Boolean(bd.finance_approved_at)&&currentRevision(bd.finance_approved_revision,batch.revision);
+  return individual||wholeBatch;
+ });
+}
