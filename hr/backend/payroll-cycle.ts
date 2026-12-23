@@ -624,10 +624,6 @@ export async function POST(req){
    }
    return response({ok:true,submitted:groupApprove?selected.length-blocked.length:selected.length,companies:companies.size,status:stage?'basket_approved':reject?'returned_to_manager':unstage?'returned_to_projects':'finance_sent',row_patches:patches,...(groupApprove?{blocked}:{})});
   });
-  if(action==='sync_calendar'){
-   if(!prepAllowed||!permission(u,'payroll','edit')||!permission(u,'payroll_batches','view'))
-    return err('مزامنة أيام الاستحقاق تتطلب صلاحية إعداد المسير',403);
-   return await db.transaction(async()=>{
     // Finance approval packets share one locked snapshot and one transaction.
   // Reuse the exact individual approval path; no new payment or bypass route.
   if(action==='finance_approve_selected'){
@@ -655,6 +651,25 @@ export async function POST(req){
    });
   }
   const approvedRow=r=>Boolean(r.data.individual_finance_approved_at)&&Number(r.data.individual_finance_approved_revision)===r.revision;
+  // Opening the editor is read-only: never queue behind the global write lock.
+  // Full payroll, allocation, deductions and eligibility checks still run on preview/save.
+  if(action==='finance_schedule_options'){
+   if(!financeWorkspaceAccess(u,permission)||!isFinance(u)||!permission(u,'payroll','pay')||!permission(u,'payroll_batches','pay'))return err('جدولة الخصومات متاحة لحساب المدير المالي فقط',403);
+   return await db.readTransaction(async()=>{
+    const source=await batchOf(String(body.batch_id||''));
+    if(!allowed(u,source.company)||!validMonth(source.data.month)||source.revision!==body.batch_revision||!['draft','manager_review','projects_review'].includes(source.status)||source.data._deleted||source.data._archived||source.data.paid_at)throw Error('تغير المسير؛ حدّث الصفحة');
+    const raw=await db.prepare("SELECT * FROM records WHERE id=? AND module='payroll'").bind(String(body.row_id||'')).first(),selected=raw?parse(raw):null,d=selected?.data;
+    if(!selected||selected.company!==source.company||selected.revision!==body.revision||selected.status==='paid'||d.paid_at||d.excluded||d._deleted||d._archived||d.month!==source.data.month||d.batch_id!==source.id||!d.employee_id||!d.individual_finance_sent_at||!d.individual_finance_sent_by||Number(d.individual_finance_revision)!==selected.revision||d.individual_finance_approved_at||!d.split_confirmed||cents(d.net)!==body.confirmed_net_cents)throw Error('تغير الراتب أو لم يعد متاحًا للتعديل؛ حدّث المسير');
+    if(assignedEmployeeScopeRequired(u)){
+     const directory=(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse);
+     if(!managerPayrollScope(u,directory).includes(selected))return err('الموظف خارج تخصيصك',403);
+    }
+    if(d.finance_earned_due_authorization)throw Error('أعد مستحقات الإيقاف الخاصة للمراجعة الإدارية قبل تعديل الجدولة');
+    const loans=await paidLoanContext(),scheduled=await scheduledDeductionSnapshot(db);
+    const plans=financeSchedulePlans(selected,loans,scheduled,co=>allowed(u,co));
+    return response({ok:true,status:'finance_schedule_options',plans,additional_cents:cents(d.finance_additional_deduction)});
+   });
+  }
   if(['pay_employee_finance','approve_employee_finance','finance_adjust_split','finance_schedule_options','finance_schedule_preview','finance_schedule_save'].includes(action)){
    const scheduling=['finance_schedule_options','finance_schedule_preview','finance_schedule_save'].includes(action);
    const adjusting=action==='finance_adjust_split'||scheduling,approving=action==='approve_employee_finance';
@@ -832,6 +847,10 @@ export async function POST(req){
     return response({ok:true,paid_batch_id:paidId,paid_row_id:selected.id,status:'paid'});
    });
   }
+  if(action==='sync_calendar'){
+   if(!prepAllowed||!permission(u,'payroll','edit')||!permission(u,'payroll_batches','view'))
+    return err('مزامنة أيام الاستحقاق تتطلب صلاحية إعداد المسير',403);
+   return await db.transaction(async()=>{
   const batch=await batchOf(String(body.batch_id||''));
     if(!allowed(u,batch.company))return err('الشركة خارج نطاق الصلاحيات',403);
     if(!['draft','manager_review'].includes(batch.status)||batch.data._deleted||batch.data._archived||

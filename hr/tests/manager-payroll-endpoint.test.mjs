@@ -85,6 +85,9 @@ function database(records,{conflict='',auditFailure=false}={}){
   if(sql.includes("jsonb_array_elements_text(")){assert.match(sql,/jsonb_array_elements_text\(\?::text::jsonb\)/,'JSON.stringify input must be bound as text, not serialized again as jsonb');assert.equal(typeof args[0],'string');const ids=JSON.parse(args[0]);assert.ok(Array.isArray(ids));return stored.filter(r=>['payroll','payroll_batches'].includes(r.module)&&ids.includes(r.id)).map(packed);}
   if(sql==="SELECT * FROM records WHERE module='payroll' AND data::jsonb->>'employee_id'=? AND data::jsonb->>'month'>=?")return stored.filter(r=>r.module==='payroll'&&r.data.employee_id===args[0]&&r.data.month>=args[1]).map(packed);
   if(sql==="SELECT id,data FROM records WHERE module='payroll' AND data::jsonb->>'employee_id'=? AND data::jsonb->>'month'=?")return stored.filter(r=>r.module==='payroll'&&r.data.employee_id===args[0]&&r.data.month===args[1]).map(packed);
+  if(sql==="SELECT * FROM records WHERE module='payroll_batches' AND id IN (SELECT jsonb_array_elements_text(?::text::jsonb)) ORDER BY id FOR UPDATE")return stored.filter(r=>r.module==='payroll_batches'&&JSON.parse(args[0]).includes(r.id)).map(packed);
+  if(sql==="SELECT * FROM records WHERE module='payroll' AND data::jsonb->>'batch_id' IN (SELECT jsonb_array_elements_text(?::text::jsonb)) ORDER BY id FOR UPDATE")return stored.filter(r=>r.module==='payroll'&&JSON.parse(args[0]).includes(r.data.batch_id)).map(packed);
+  if(sql==="SELECT id,data FROM records WHERE module='payroll' AND data::jsonb->>'month'=?")return stored.filter(r=>r.module==='payroll'&&r.data.month===args[0]).map(packed);
   if(sql==="SELECT * FROM records WHERE module='payroll' AND company=? AND data::jsonb->>'batch_id'=? FOR UPDATE")return stored.filter(r=>r.module==='payroll'&&r.company===args[0]&&r.data.batch_id===args[1]).map(packed);
   if(sql==="SELECT * FROM records WHERE module='payroll_batches' OR (module='payroll' AND data::jsonb->>'month'=?)")return stored.filter(r=>r.module==='payroll_batches'||r.module==='payroll'&&r.data.month===args[0]).map(packed);
   let selected=stored;
@@ -1536,4 +1539,24 @@ test('finance staff can preview and save a one-off deduction only against the cu
  const result=await h.request('finance_schedule_save',save);assert.equal(result.status,200,JSON.stringify(result));const updated=h.db.record(row.id);assert.equal(updated.data.net,3400);assert.equal(updated.data.finance_additional_deduction,600);assert.equal(updated.data.deductions,600);assert.equal(updated.data.individual_finance_revision,updated.revision);assert.equal(updated.data.individual_finance_approved_at,null);assert.equal(updated.data.paid_at,undefined);assert.equal(h.db.audit.at(-1).action,'finance_payroll_additional_deduction');
  await expectDenied(h,'finance_schedule_save',save);
  assert.deepEqual(h.db.records().filter(r=>r.id!==row.id),records.filter(r=>r.id!==row.id));
+});
+
+test('finance approval packet checks every row and rolls back earlier decisions if the last row is stale',async()=>{
+ const actor={...generalActor,role:'finance',email:'altoom1900@gmail.com',permissions:{'salary_data:view':true,'payroll:view':true,'payroll_batches:view':true,'payroll:pay':true,'payroll_batches:pay':true}};
+ const {records,items}=preparedBulk(generalActor);
+ for(const i of items){const r=records.find(x=>x.id===i.row_id);Object.assign(r.data,{individual_finance_sent_at:'2026-12-22',individual_finance_sent_by:'admin',individual_finance_revision:r.revision});}
+ const selected=items.map(i=>({...i,confirmed_net_cents:400000}));
+ await expectDenied(harness(actor,records),'finance_approve_selected',{month,items:[selected[0],{...selected[1],revision:selected[1].revision-1}],confirm_approval:true});
+ const h=harness(actor,records),approved=await h.request('finance_approve_selected',{month,items:selected,confirm_approval:true});
+ assert.equal(approved.status,200,JSON.stringify(approved));assert.equal(approved.body.approved,2);
+ for(const i of selected){const r=h.db.record(i.row_id);assert.equal(r.revision,i.revision+1);assert.ok(r.data.individual_finance_approved_at);assert.equal(r.data.paid_at,undefined);}
+ assert.equal(h.db.audit.filter(a=>a.action==='payroll_employee_finance_approve').length,2);
+ await expectDenied(harness(baseActor,records),'finance_approve_selected',{month,items:selected,confirm_approval:true},403);
+});
+test('opening the schedule reads only and avoids the write transaction and full attendance scan',async()=>{
+ const actor={...generalActor,role:'finance',email:'altoom1900@gmail.com',permissions:{'salary_data:view':true,'payroll:view':true,'payroll_batches:view':true,'payroll:pay':true,'payroll_batches:pay':true}};
+ const {records,items}=preparedBulk(generalActor),item=items[0],row=records.find(r=>r.id===item.row_id);
+ Object.assign(row.data,{individual_finance_sent_at:'2026-12-22',individual_finance_sent_by:'admin',individual_finance_revision:row.revision});
+ const h=harness(actor,records),result=await h.request('finance_schedule_options',{...item,confirmed_net_cents:400000});
+ assert.equal(result.status,200,JSON.stringify(result));assert.equal(h.db.transactions,0);assert.equal(h.db.readTransactions,1);assert.equal(h.db.writes.length,0);assert.equal(h.db.audit.length,0);
 });
