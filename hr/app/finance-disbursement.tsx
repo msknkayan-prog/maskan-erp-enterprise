@@ -33,21 +33,21 @@ const CompactStatementStyles=()=> <style>{`
 .finance-statement-list summary,.finance-company-statement summary{list-style:none;cursor:pointer}
 .finance-statement-list summary::-webkit-details-marker,.finance-company-statement summary::-webkit-details-marker{display:none}
 .finance-statement-list>summary::marker,.finance-company-statement>summary::marker{content:""}
-.finance-statements-heading{display:grid;grid-template-columns:minmax(0,1fr) auto 24px;gap:8px;align-items:center;background:#234639;color:#fff;padding:7px 10px;min-height:40px}
+.finance-statements-heading{display:grid;grid-template-columns:minmax(0,1fr) auto 24px;gap:8px;align-items:center;background:#edf2ee;color:#29483b;border-inline-start:4px solid #78957e;padding:6px 10px;min-height:36px}
 .finance-heading-text,.finance-heading-total{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}
 .finance-heading-total{justify-content:flex-end;text-align:left}
-.finance-heading-text small,.finance-heading-total small{color:#e1eee6;font-size:12px}
+.finance-heading-text small,.finance-heading-total small{color:#52685b;font-size:12px}
 .finance-heading-total strong,.finance-company-metrics strong{font-variant-numeric:tabular-nums;white-space:nowrap}
 .finance-expand-mark{display:grid;place-items:center;border:1px solid currentColor;border-radius:5px;width:22px;height:22px;line-height:1;font-size:16px;font-weight:600}
 .finance-statements-body{padding:5px;display:grid;gap:4px}
 .finance-statements-body>.finance-company-statement,.finance-deduction-layout>.finance-company-statement{margin:0}
-.finance-company-statement>.finance-company-heading{display:grid;grid-template-columns:minmax(170px,1fr) minmax(0,auto) 24px;align-items:center;gap:8px;padding:6px 10px;min-height:40px;box-sizing:border-box;background:var(--company-color,#234639);color:#fff;font-size:13px;line-height:1.35}
+.finance-company-statement>.finance-company-heading{display:grid;grid-template-columns:minmax(170px,1fr) minmax(0,auto) 24px;align-items:center;gap:8px;padding:5px 10px;min-height:35px;box-sizing:border-box;background:#f2f5f3;background:color-mix(in srgb,var(--company-color,#234639) 10%,white);border-inline-start:4px solid var(--company-color,#234639);color:#243c33;font-size:13px;line-height:1.35}
 .finance-company-title{display:block;min-width:0;font-weight:750;line-height:1.35;font-size:13px;overflow-wrap:anywhere;color:inherit}
 .finance-company-metrics{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:5px;min-width:0}
-.finance-company-metrics>div{display:flex;align-items:center;justify-content:space-between;gap:8px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.32);border-radius:5px;padding:3px 7px;min-width:0;max-width:100%;box-sizing:border-box}
-.finance-company-metrics small{font-size:11px;color:#fff;line-height:1.3}
-.finance-company-metrics strong{font-size:13px;line-height:1.35;color:#fff;text-align:left}
-.finance-company-metrics>div:last-child{background:#fff;border-color:#fff;color:var(--company-color,#234639)}
+.finance-company-metrics>div{display:flex;align-items:center;justify-content:space-between;gap:8px;background:rgba(255,255,255,.65);border:1px solid rgba(67,85,74,.16);border-radius:5px;padding:3px 7px;min-width:0;max-width:100%;box-sizing:border-box}
+.finance-company-metrics small{font-size:11px;color:#52685b;line-height:1.3}
+.finance-company-metrics strong{font-size:13px;line-height:1.35;color:#243c33;text-align:left}
+.finance-company-metrics>div:last-child{background:rgba(255,255,255,.8);border-color:rgba(67,85,74,.19);color:var(--company-color,#234639)}
 .finance-company-metrics>div:last-child small,.finance-company-metrics>div:last-child strong{color:inherit}
 .finance-company-toggle{justify-self:end}
 .finance-company-contents{padding:6px;min-width:0;max-width:100%}
@@ -70,8 +70,13 @@ const CompactStatementStyles=()=> <style>{`
 .finance-responsive td[data-label]{overflow-wrap:anywhere}
 .finance-deduction-layout{display:grid;gap:5px;min-width:0}
 .finance-deduction-totals{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
-.finance-deduction-totals>div{background:#f8f4e8;border:1px solid #e4d9bc;border-radius:6px;padding:5px 7px;min-width:0;display:grid;gap:2px}
-.finance-deduction-totals small{color:#755b2e;font-size:12px}
+.finance-deduction-totals>div{background:#f5f6f3;border:1px solid #dce3dc;border-radius:6px;padding:5px 7px;min-width:0;display:grid;gap:2px}
+.finance-deduction-totals small{color:#52685b;font-size:12px}
+.finance-deduction-totals>div:nth-child(1){background:#eef4f1;border-color:#d7e4db}
+.finance-deduction-totals>div:nth-child(2){background:#eef2f7;border-color:#dce2eb}
+.finance-deduction-totals>div:nth-child(3){background:#f7f1e9;border-color:#e9dfd0}
+.finance-deduction-totals>div:nth-child(4){background:#f3f0f5;border-color:#e5dfeb}
+.finance-deduction-layout .finance-company-actions .primary{background:#e5eee7;color:#274a37;border-color:#b9cfc0;font-weight:700}
 .finance-deduction-totals strong{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap;font-size:clamp(12px,3vw,15px)}
 .finance-deduction-totals>div:last-child{background:#e8f0eb;border-color:#cbdccf;color:#234639}
 .finance-deduction-filters{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px;align-items:end}
@@ -129,7 +134,7 @@ export default function FinanceDisbursementWorkspace({rows,paidRows=[],company='
  const [edit,setEdit]=useState(null),[recipients,setRecipients]=useState({executive:'',projects:''});
  const [opened,setOpened]=useState({executive:false,projects:false});
  const [selection,setSelection]=useState([]),[reviewDraft,setReviewDraft]=useState(null);
- const [schedule,setSchedule]=useState(null);
+ const [schedule,setSchedule]=useState(null),scheduleOperation=useRef(false);
  const keyFor=row=>row.id+'@'+row.revision;
  const notifiedKeys=new Set(rows.filter(financeNoticeConfirmed).map(keyFor));
  const noticeValid=Boolean(notice?.approvalKeys?.length);
@@ -170,12 +175,29 @@ export default function FinanceDisbursementWorkspace({rows,paidRows=[],company='
  const scheduleCandidate=schedule&&pendingRows.find(r=>r.id===schedule.id&&r.revision===schedule.revision);
  const additional=schedule?.planId==='additional';
  const plan=schedule?.plans.find(p=>p.id===schedule.planId);
- const openSchedule=async row=>{if(saving||edit||schedule||!onSchedule)return;const response=await onSchedule(row,{action:'finance_schedule_options'});if(!response)return;const plans=response.plans||[],first=plans[0];setSchedule({id:row.id,revision:row.revision,plans,additionalCents:response.additional_cents||0,planId:first?.id||'scheduled-overview',amount:first?String(first.monthly/100):'',note:'',preview:null});};
+ const openSchedule=async row=>{if(saving||edit||schedule||!onSchedule)return;const response=await onSchedule(row,{action:'finance_schedule_options'});if(!response||response.error)return;const plans=response.plans||[],first=plans[0];setSchedule({id:row.id,revision:row.revision,plans,additionalCents:response.additional_cents||0,planId:first?.id||'scheduled-overview',amount:first?String(first.monthly/100):'',note:'',preview:null});};
  const scheduleCents=Math.round(Number(schedule?.amount)*100);
- const scheduleReady=Boolean(scheduleCandidate&&schedule?.amount.trim()&&Number.isSafeInteger(scheduleCents)&&Math.abs(Number(schedule.amount)*100-scheduleCents)<0.000001&&(additional?scheduleCents>=0&&scheduleCents!==schedule.additionalCents:plan&&scheduleCents>0&&scheduleCents<=plan.balance&&scheduleCents!==plan.monthly));
+ const scheduleValueValid=Boolean(scheduleCandidate&&schedule?.amount.trim()&&Number.isSafeInteger(scheduleCents)&&Math.abs(Number(schedule.amount)*100-scheduleCents)<0.000001&&(additional?scheduleCents>=0:plan&&scheduleCents>0&&scheduleCents<=plan.balance));
+ const scheduleUnchanged=scheduleValueValid&&scheduleCents===(additional?schedule.additionalCents:plan.monthly);
+ const scheduleReady=scheduleValueValid&&!scheduleUnchanged;
+ const previewMatches=Boolean(schedule?.preview&&schedule.preview.installment_cents===scheduleCents);
  const schedulePayload=()=>additional?({plan_kind:'additional',installment_cents:scheduleCents}):({plan_id:plan.id,plan_kind:plan.kind,plan_revision:plan.revision,installment_cents:scheduleCents});
- const previewSchedule=async()=>{if(!scheduleReady||saving)return;const r=await onSchedule(scheduleCandidate,{action:'finance_schedule_preview',...schedulePayload()});if(r?.preview)setSchedule(x=>({...x,preview:r.preview}));};
- const saveSchedule=async()=>{if(!scheduleReady||saving||!schedule.preview||!schedule.note.trim()||schedule.preview.installment_cents!==scheduleCents)return;const p=schedule.preview;const r=await onSchedule(scheduleCandidate,{action:'finance_schedule_save',...schedulePayload(),confirm_schedule:true,note:schedule.note.trim(),confirmed_new_net_cents:p.net_cents,confirmed_bank_cents:p.bank_cents,confirmed_cash_cents:p.cash_cents,confirmed_advance_cents:p.advance_cents,confirmed_scheduled_cents:p.scheduled_cents,confirmed_other_cents:p.other_cents});if(r?.status==='finance_schedule_adjusted')setSchedule(null);};
+ const previewSchedule=async()=>{
+  if(!scheduleReady||saving||scheduleOperation.current)return;
+  scheduleOperation.current=true;
+  try{setSchedule(x=>({...x,error:'',preview:null}));const r=await onSchedule(scheduleCandidate,{action:'finance_schedule_preview',...schedulePayload()});setSchedule(x=>x?({...x,preview:r?.preview||null,error:r?.preview?'':r?.error||'تعذر معاينة الراتب؛ حدّث المسير وحاول مرة أخرى.'}):x);}
+  finally{scheduleOperation.current=false;}
+ };
+ const saveSchedule=async()=>{
+  if(saving||scheduleOperation.current||!scheduleValueValid)return;
+  // Confirm the existing value without changing the financial record or audit history.
+  if(scheduleUnchanged){setSchedule(null);return;}
+  if(!previewMatches){await previewSchedule();return;}
+  if(!schedule.note.trim())return;
+  scheduleOperation.current=true;
+  try{const p=schedule.preview;const r=await onSchedule(scheduleCandidate,{action:'finance_schedule_save',...schedulePayload(),confirm_schedule:true,note:schedule.note.trim(),confirmed_new_net_cents:p.net_cents,confirmed_bank_cents:p.bank_cents,confirmed_cash_cents:p.cash_cents,confirmed_advance_cents:p.advance_cents,confirmed_scheduled_cents:p.scheduled_cents,confirmed_other_cents:p.other_cents});if(r?.status==='finance_schedule_adjusted')setSchedule(null);else setSchedule(x=>x?({...x,error:r?.error||'تعذر حفظ التعديل؛ راجع البيانات وأعد المعاينة.'}):x);}
+  finally{scheduleOperation.current=false;}
+ };
  const editSplit=row=>setEdit({id:row.id,revision:row.revision,bank:String(row.data.bank_amount),note:''});
  let preview=null;if(candidate&&edit.bank.trim()!=='')try{preview=financeSplitAmounts(candidate.data,Math.round(Number(edit.bank)*100));}catch{}
  const printButtons=(g,bankGroups,cashGroups,execution)=>canPrint&&[['bank',bankGroups],['cash',cashGroups]].map(([method,groups])=>{const group=groups.find(x=>x.company===g.company);return group&&(!execution||allNotified(group))&&<button type="button" key={method} disabled={saving||Boolean(edit||schedule)} onClick={()=>onPrint(group,method,execution)}>طباعة كشف {method==='bank'?'التحويل البنكي':'الكاش'} {execution?'المعتمد':'للمراجعة'}</button>});
@@ -210,21 +232,22 @@ export default function FinanceDisbursementWorkspace({rows,paidRows=[],company='
  {schedule&&<div className="modal-backdrop"><section className="modal" role="dialog" aria-modal="true" aria-label="تعديل جدولة الخصومات أو خصم إضافي" dir="rtl" style={{width:'min(94vw,740px)',maxHeight:'88vh',overflowY:'auto'}}><h3>تعديل جدولة الخصومات أو خصم إضافي</h3>{!scheduleCandidate?<p role="alert">تغيرت بيانات الراتب؛ أغلق النافذة وأعد فتحها.</p>:<><p><strong>{identity(scheduleCandidate).name}</strong> · {identity(scheduleCandidate).number||'—'} · صافي الراتب الحالي {financeMoney(amount(scheduleCandidate,'net'))} ر.س</p>
  <div className="finance-deduction-totals" aria-label="خصومات الراتب الحالية"><div><small>قسط السلفة الحالي</small><strong>{deductionMoney(payrollDeductionBreakdown(scheduleCandidate).advance)} ر.س</strong></div><div><small>الخصم المجدول الحالي</small><strong>{deductionMoney(payrollDeductionBreakdown(scheduleCandidate).scheduled)} ر.س</strong></div><div><small>الخصم الإضافي للشهر</small><strong>{financeMoney(schedule.additionalCents)} ر.س</strong></div></div>
  <div className="finance-company-actions" aria-label="نوع التعديل" style={{marginTop:12}}>
- <button type="button" className={!additional?'primary':''} aria-pressed={!additional} disabled={saving} onClick={()=>{const p=schedule.plans[0];setSchedule(x=>({...x,planId:p?.id||'scheduled-overview',amount:p?String(p.monthly/100):'',preview:null,note:''}))}}>عرض وتعديل الخصم المجدول ({schedule.plans.length})</button>
- <button type="button" className={additional?'primary':''} aria-pressed={additional} disabled={saving} onClick={()=>setSchedule(x=>({...x,planId:'additional',amount:String(x.additionalCents/100),preview:null,note:''}))}>خصم إضافي — لهذا الشهر فقط</button>
+ <button type="button" className={!additional?'primary':''} aria-pressed={!additional} disabled={saving} onClick={()=>{const p=schedule.plans[0];setSchedule(x=>({...x,planId:p?.id||'scheduled-overview',amount:p?String(p.monthly/100):'',preview:null,note:'',error:''}))}}>عرض وتعديل الخصم المجدول ({schedule.plans.length})</button>
+ <button type="button" className={additional?'primary':''} aria-pressed={additional} disabled={saving} onClick={()=>setSchedule(x=>({...x,planId:'additional',amount:String(x.additionalCents/100),preview:null,note:'',error:''}))}>خصم إضافي — لهذا الشهر فقط</button>
  </div>
  {!additional&&<section style={{margin:'8px 0',padding:10,border:'1px solid #d6ded7',borderRadius:8}} aria-label="الخصومات المجدولة المتاحة للتعديل"><strong>الجدولات المطبقة في مسير هذا الشهر</strong>
- {schedule.plans.length===0?<p role="status" style={{margin:'8px 0',color:'#805115'}}>لا توجد أقساط سلف أو خصومات مجدولة مطبقة ومتاحة للتعديل في هذا المسير. الأقساط المسددة أو المؤجلة أو طلبات الخصم غير المعتمدة لا يمكن تعديلها من هنا.</p>:<div style={{display:'grid',gap:6,marginTop:8}}>{schedule.plans.map(p=><button type="button" key={p.id} disabled={saving} aria-pressed={schedule.planId===p.id} className={schedule.planId===p.id?'primary':''} style={{textAlign:'right',display:'flex',flexWrap:'wrap',gap:12,justifyContent:'space-between'}} onClick={()=>setSchedule(x=>({...x,planId:p.id,amount:String(p.monthly/100),preview:null,note:''}))}><span>{p.kind==='advance'?'جدولة سلفة':'جدولة خصم'} · {p.document||p.id.slice(0,8)}</span><span>القسط {financeMoney(p.monthly)} ر.س · المتبقي {financeMoney(p.balance)} ر.س</span></button>)}</div>}
+ {schedule.plans.length===0?<p role="status" style={{margin:'8px 0',color:'#805115'}}>لا توجد أقساط سلف أو خصومات مجدولة مطبقة ومتاحة للتعديل في هذا المسير. الأقساط المسددة أو المؤجلة أو طلبات الخصم غير المعتمدة لا يمكن تعديلها من هنا.</p>:<div style={{display:'grid',gap:6,marginTop:8}}>{schedule.plans.map(p=><button type="button" key={p.id} disabled={saving} aria-pressed={schedule.planId===p.id} className={schedule.planId===p.id?'primary':''} style={{textAlign:'right',display:'flex',flexWrap:'wrap',gap:12,justifyContent:'space-between'}} onClick={()=>setSchedule(x=>({...x,planId:p.id,amount:String(p.monthly/100),preview:null,note:'',error:''}))}><span>{p.kind==='advance'?'جدولة سلفة':'جدولة خصم'} · {p.document||p.id.slice(0,8)}</span><span>القسط {financeMoney(p.monthly)} ر.س · المتبقي {financeMoney(p.balance)} ر.س</span></button>)}</div>}
  </section>}
  {additional?<p>يمكن تعديل الخصم الإضافي لهذا المسير أو إلغاؤه بإدخال صفر. تبقى الأقساط المعتمدة والخصومات الأصلية دون تغيير.</p>:plan&&<div className="finance-deduction-totals"><div><small>أصل المبلغ</small><strong>{financeMoney(plan.amount)} ر.س</strong></div><div><small>الرصيد المتبقي</small><strong>{financeMoney(plan.balance)} ر.س</strong></div><div><small>قسط هذا الشهر</small><strong>{financeMoney(plan.current)} ر.س</strong></div></div>}
- {(additional||plan)&&<><label>{additional?'الخصم الإضافي لهذا الشهر (ريال)':'القسط الشهري الجديد (ريال)'}<input type="number" inputMode="decimal" min={additional?0:0.01} max={additional?undefined:plan?.balance/100} step="0.01" disabled={saving} value={schedule.amount} onChange={e=>setSchedule(x=>({...x,amount:e.target.value,preview:null}))}/></label>
+ {(additional||plan)&&<><label>{additional?'الخصم الإضافي لهذا الشهر (ريال)':'القسط الشهري الجديد (ريال)'}<input type="number" inputMode="decimal" min={additional?0:0.01} max={additional?undefined:plan?.balance/100} step="0.01" disabled={saving} value={schedule.amount} onChange={e=>setSchedule(x=>({...x,amount:e.target.value,preview:null,error:''}))}/></label>
  <button type="button" disabled={saving||!scheduleReady} onClick={previewSchedule}>معاينة الراتب بعد التعديل</button></>}
  {schedule.preview&&<><div className="finance-deduction-totals">{!additional&&<><div><small>الأقساط المتبقية</small><strong>{schedule.preview.remaining_installments}</strong></div><div><small>القسط الأخير</small><strong>{financeMoney(schedule.preview.final_installment_cents)} ر.س</strong></div></>}{additional&&<div><small>إجمالي الخصومات الأخرى</small><strong>{financeMoney(schedule.preview.other_cents)} ر.س</strong></div>}<div><small>التحويل البنكي</small><strong>{financeMoney(schedule.preview.bank_cents)} ر.س</strong></div><div><small>الكاش</small><strong>{financeMoney(schedule.preview.cash_cents)} ر.س</strong></div><div><small>صافي الراتب الجديد</small><strong>{financeMoney(schedule.preview.net_cents)} ر.س</strong></div></div>
  </>}
  {(additional||plan)&&<><label>سبب التعديل<textarea maxLength={300} disabled={saving} value={schedule.note} onChange={e=>setSchedule(x=>({...x,note:e.target.value}))}/></label>
  <p>{additional?'يحفظ الخصم لهذا الشهر فقط.':plan?.kind==='advance'?'يحفظ القسط الجديد في سجل السلف ومسير هذا الشهر معًا، ويطبق على الأقساط المقبلة دون تغيير السدادات السابقة.':'يحفظ القسط الجديد في سجل الخصومات المجدولة ومسير هذا الشهر معًا.'} ويبقى الراتب في سلة المراجعة حتى اعتماد الصرف.</p>
- <small role="status">{!scheduleReady?'أدخل مبلغًا جديدًا صالحًا لتفعيل المعاينة والحفظ.':!schedule.preview?'اضغط معاينة الراتب للتحقق من القسط والصافي الجديد.':!schedule.note.trim()?'أدخل سبب التعديل لتفعيل زر الحفظ.':'راجع المبالغ أعلاه ثم احفظ التعديل.'}</small>
- <div className="finance-company-actions" aria-label="حفظ تعديل الجدولة" style={{marginTop:8}}><button type="button" className="primary" disabled={saving||!scheduleReady||!schedule.preview||schedule.preview.installment_cents!==scheduleCents||!schedule.note.trim()} onClick={saveSchedule}>{additional?'حفظ الخصم الإضافي':'حفظ تعديل الجدولة'}</button></div></>}
+ <small role="status">{scheduleUnchanged?'المبلغ الحالي محفوظ بالفعل؛ يمكنك تأكيده وإغلاق النافذة دون تعديل.':!scheduleValueValid?'أدخل مبلغًا صالحًا ضمن الرصيد المتبقي.':!previewMatches?'اضغط حفظ لمعاينة الراتب أولًا دون تعديل البيانات.':!schedule.note.trim()?'أدخل سبب التعديل لتأكيد الحفظ.':'راجع المبالغ أعلاه ثم أكد الحفظ.'}</small>
+ {schedule.error&&<p role="alert" style={{color:'#9a3730',padding:8,background:'#fff1ef',borderRadius:6}}>{schedule.error}</p>}
+ <div className="finance-company-actions" aria-label="حفظ تعديل الجدولة" style={{marginTop:8}}><button type="button" className="primary" disabled={saving||!scheduleValueValid||!scheduleUnchanged&&previewMatches&&!schedule.note.trim()} onClick={saveSchedule}>{saving?'جارٍ التحقق…':scheduleUnchanged?'تأكيد المبلغ الحالي':previewMatches?'تأكيد وحفظ التعديل':additional?'حفظ الخصم الإضافي':'حفظ تعديل الجدولة'}</button></div></>}
  </>}<button type="button" disabled={saving} onClick={()=>setSchedule(null)}>إغلاق</button></section></div>}
  {edit&&<div className="modal-backdrop"><section className="modal" role="dialog" aria-modal="true" dir="rtl"><h3>تعديل توزيع مبلغ الصرف</h3>{candidate?<><p>{identity(candidate).name} · صافي الراتب {financeMoney(Math.round(Number(candidate.data.net)*100))} ر.س</p><label>مبلغ التحويل البنكي (ريال)<input type="number" min={0} max={candidate.data.net} step={Number.isInteger(Number(candidate.data.net))?1:0.01} value={edit.bank} disabled={saving} onChange={e=>setEdit(x=>({...x,bank:e.target.value}))}/></label><p>الكاش المتبقي: {preview?financeMoney(Math.round(preview.cash_amount*100)):'مبلغ غير صالح'}</p><label>سبب التعديل<textarea value={edit.note} maxLength={300} onChange={e=>setEdit(x=>({...x,note:e.target.value}))}/></label><button type="button" className="primary" disabled={saving||!preview||!edit.note.trim()} onClick={async()=>{if(await onEdit(candidate,Math.round(Number(edit.bank)*100),edit.note.trim()))setEdit(null)}}>حفظ التوزيع في السلة</button></>:<p>تغيرت نسخة الراتب؛ أعد فتح التعديل.</p>}<button type="button" disabled={saving} onClick={()=>setEdit(null)}>إلغاء</button></section></div>}
  </>}

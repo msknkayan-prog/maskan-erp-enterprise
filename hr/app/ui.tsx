@@ -9,7 +9,7 @@ import {managerPayrollMonthlyEditKeys,managerPayrollMonthlyViewAccess} from '../
 import {ManagerEmployeeProfileEditor,ManagerBulkSelectionPanel,UnifiedPayrollBasket,ManagerGroupReviewPanel} from './manager-actions';
 import {PayrollSubmissionNotices} from './payroll-submission-notices';
 import FinanceDisbursementWorkspace,{UnpaidPayrollRegister} from './finance-disbursement';
-import {financeApprovalMessage,financeNoticeConfirmed} from '../lib/finance-review.mjs';
+import {financeApprovalMessage,financeNoticeConfirmed,financeScheduleSaveVerified} from '../lib/finance-review.mjs';
 import {financeWorkspaceAccess,financeDisbursementPrintHtml} from '../lib/finance-disbursement.mjs';
 import {payrollSubmissionNotices} from '../lib/payroll-submission-notices.mjs';
 import {isEmployeeSave,postEmployeeSave} from '../lib/employee-save-transport.mjs';
@@ -1833,7 +1833,7 @@ function closePayrollManagement(){
   }
  }catch{/* The dialog remains closed even if history cannot be updated. */}
 }
-async function cyclePost(payload,signal){const response=await fetch('/api/payroll-cycle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,workflow_version:3}),...(signal?{signal}:{})});const result=await response.json().catch(()=>{throw Object.assign(Error('تعذر قراءة استجابة خدمة المسير'),{status:response.status||503,temporary:true});});if(!response.ok){const error=Error(result.error||'تعذر تنفيذ طلب المسير');error.blocked=result.blocked;error.status=response.status;throw error;}if(['pay_employee_finance','finance_pay'].includes(payload.action)){try{localStorage.setItem('maskan:payroll-changed',String(Date.now())+Math.random())}catch{}}return result;}
+async function cyclePost(payload,signal){const response=await fetch('/api/payroll-cycle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,workflow_version:3}),...(signal?{signal}:{})});const result=await response.json().catch(()=>{throw Object.assign(Error('تعذر قراءة استجابة خدمة المسير'),{status:response.status||503,temporary:true});});if(!response.ok){const error=Error(result.error||'تعذر تنفيذ طلب المسير');error.blocked=result.blocked;error.status=response.status;throw error;}if(['pay_employee_finance','finance_pay'].includes(payload.action)||['finance_schedule_adjusted','finance_split_adjusted','finance_approved','finance_selected_approved','finance_notice_confirmed'].includes(result.status)){try{localStorage.setItem('maskan:payroll-changed',String(Date.now())+Math.random())}catch{}}return result;}
 async function loadMissingPayroll(scope){
  setMissingPayrollBusy(true);setMissingPayrollError('');setMissingPayrollRows([]);setMissingPayrollSelected([]);
  try{
@@ -2234,7 +2234,7 @@ async function adjustFinanceSplit(row,bankCents,note){
  try{
   const result=await cyclePost({action:'finance_adjust_split',batch_id:b.id,batch_revision:b.revision,row_id:row.id,revision:row.revision,confirmed_net_cents:Math.round(Number(row.data.net)*100),bank_cents:bankCents,note});
   if(result.status!=='finance_split_adjusted')throw Error('لم يتم تأكيد حفظ التوزيع');
-  await refresh(false,true);notify('تم حفظ توزيع الصرف في السلة دون تغيير الصافي');return true;
+  const latest=await refresh(false,true),current=latest?.find(r=>r.module==='payroll'&&r.id===row.id);const verified=current&&Number(current.revision)===Number(row.revision)+1&&Math.round(Number(current.data.bank_amount)*100)===bankCents&&Math.round(Number(current.data.cash_amount)*100)+bankCents===Math.round(Number(row.data.net)*100)&&Math.round(Number(current.data.net)*100)===Math.round(Number(row.data.net)*100);notify(verified?'تم حفظ توزيع الصرف والتحقق من تحديث سجل الرواتب':'أكد الخادم الحفظ؛ حدّث الصفحة للتحقق من التوزيع قبل أي تعديل آخر');return true;
  }catch(e){notify(e.message);return false;}finally{setSaving(false);}
 }
 async function financeScheduleAction(row,request){
@@ -2246,10 +2246,10 @@ async function financeScheduleAction(row,request){
   const result=await cyclePost({...request,batch_id:b.id,batch_revision:b.revision,row_id:row.id,revision:row.revision,confirmed_net_cents:Math.round(Number(row.data.net)*100)});
   if(request.action==='finance_schedule_save'){
    if(result.status!=='finance_schedule_adjusted')throw Error('لم يتم تأكيد تعديل الجدولة');
-   await refresh(false,true);notify('تم حفظ الجدولة وتحديث صافي الراتب؛ بانتظار المراجعة والاعتماد');
+   const latest=await refresh(false,true);const verified=financeScheduleSaveVerified(latest,row,request,result);notify(verified?'تم حفظ التعديل والتحقق من تحديث سجل الرواتب والسلف أو الخصومات':'أكد الخادم الحفظ؛ تعذر التحقق من السجلين. حدّث الصفحة قبل أي تعديل آخر');return {...result,verified};
   }else if(result.status!==request.action)throw Error('لم تكتمل معاينة الجدولة');
   return result;
- }catch(e){notify(e.message);return null;}finally{setSaving(false);}
+ }catch(e){notify(e.message);return {error:e.message};}finally{setSaving(false);}
 }
 function regenerateFinanceFinalNotice(items){
  if(!financeWorkspaceAllowed()||saving)return;
@@ -2261,7 +2261,7 @@ async function prepareFinanceFinalNotice(latest,selected){
  if(!financeWorkspaceAllowed()||!latest)return;
  const changed=selected.map(row=>latest.find(r=>r.id===row.id&&r.module==='payroll'&&r.data?.individual_finance_approved_at&&Number(r.data.individual_finance_approved_revision)===Number(r.revision)&&Number(r.revision)===Number(row.revision)+1&&r.company===row.company&&r.data?.month===payrollMonth)).filter(Boolean);
  const summary=financeApprovalMessage(changed,payrollMonth,companyDisplayName);
- if(summary){const notice={month:payrollMonth,text:summary,count:changed.length,approvalKeys:changed.map(r=>r.id+'@'+r.revision)};setFinanceFinalNotice(notice);try{const payload=changed.map(row=>({row_id:row.id,revision:row.revision,batch_id:row.data.batch_id,batch_revision:latest.find(b=>b.id===row.data.batch_id&&b.module==='payroll_batches').revision}));const result=await cyclePost({action:'finance_confirm_notice',method:'automatic_whatsapp',month:payrollMonth,items:payload,confirm_notice:true});if(result.status==='finance_notice_confirmed'){await refresh(false,true);setFinanceFinalNotice(null);notify('قبل واتساب إشعار الاعتماد للمستلمين؛ الصرف الفردي متاح بعد التحقق.');}else if(!['whatsapp_disabled','whatsapp_incomplete'].includes(result.status))notify('لم يكتمل الإرسال الآلي. تحقق من واتساب قبل استخدام الإرسال اليدوي لتجنب التكرار.');}catch{notify('تعذر تأكيد الإرسال الآلي؛ راجع حالة الإشعار قبل إعادة الإرسال.');}}
+ if(summary){const notice={month:payrollMonth,text:summary,count:changed.length,approvalKeys:changed.map(r=>r.id+'@'+r.revision)};setFinanceFinalNotice(notice);try{const payload=changed.map(row=>({row_id:row.id,revision:row.revision,batch_id:row.data.batch_id,batch_revision:latest.find(b=>b.id===row.data.batch_id&&b.module==='payroll_batches').revision}));const result=await cyclePost({action:'finance_confirm_notice',method:'automatic_whatsapp',month:payrollMonth,items:payload,confirm_notice:true});if(result.status==='finance_notice_confirmed'){const confirmed=await refresh(false,true);if(confirmed&&changed.every(row=>confirmed.some(r=>r.id===row.id&&financeNoticeConfirmed(r)))){setFinanceFinalNotice(null);notify('قبل واتساب إشعار الاعتماد للمستلمين؛ الصرف الفردي متاح بعد التحقق.');}else notify('تم تأكيد الإشعار من الخادم؛ حدّث المسير للتحقق قبل إعادة الإرسال.');}else if(!['whatsapp_disabled','whatsapp_incomplete'].includes(result.status))notify('لم يكتمل الإرسال الآلي. تحقق من واتساب قبل استخدام الإرسال اليدوي لتجنب التكرار.');}catch{notify('تعذر تأكيد الإرسال الآلي؛ راجع حالة الإشعار قبل إعادة الإرسال.');}}
 }
 async function confirmFinanceNotice(notice,method='manual_whatsapp_confirmation'){
  if(!financeWorkspaceAllowed()||saving||!notice?.approvalKeys?.length||notice.month!==payrollMonth)return false;
@@ -2275,27 +2275,27 @@ async function approveFinanceCompanyGroup(items,options={}){
  if(selected.length!==items.length)return notify('تغيرت حالة بعض الرواتب؛ حدّث المسير قبل الاعتماد');
  if(!options.reviewConfirmed&&!window.confirm('اعتماد الصرف الكامل لعدد '+selected.length+' راتبًا محددًا؟ يشمل الاعتماد جزأي التحويل والكاش لكل موظف، دون تسجيل أي دفع فعلي.'))return;
  setSaving(true);setFinanceBulkProgress({done:0,total:selected.length,failed:0});
- let done=0,failed=0;
+ let done=0,failed=0,problem='';
  try{
-  for(const row of selected){
-   const b=cycleBatchFor(row),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
-   try{const result=await cyclePost({action:'approve_employee_finance',batch_id:b.id,batch_revision:b.revision,row_id:row.id,revision:row.revision,confirmed_net_cents:Math.round(Number(row.data.net)*100),confirm_approval:true},controller.signal);if(result.status!=='finance_approved')throw Error('لم يتأكد الاعتماد');done++;}
-   catch(e){failed++;if(e.name==='AbortError'||e instanceof TypeError){setFinanceBulkProgress({done,total:selected.length,failed});break;}}
+  for(let offset=0;offset<selected.length;offset+=12){
+   const packet=selected.slice(offset,offset+12),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),60000);
+   try{const items=packet.map(row=>{const b=cycleBatchFor(row);if(!b)throw Error('تغير المسير');return {batch_id:b.id,batch_revision:b.revision,row_id:row.id,revision:row.revision,confirmed_net_cents:Math.round(Number(row.data.net)*100)};});const result=await cyclePost({action:'finance_approve_selected',month:payrollMonth,items,confirm_approval:true},controller.signal);if(result.status!=='finance_selected_approved'||result.approved!==packet.length)throw Error('لم يتأكد اعتماد المجموعة');done+=packet.length;}
+   catch(e){failed+=packet.length;problem=e.message||'تعذر اعتماد المجموعة';setFinanceBulkProgress({done,total:selected.length,failed});break;}
    finally{clearTimeout(timer);}
    setFinanceBulkProgress({done,total:selected.length,failed});
   }
   const latest=await refresh(false,true);
   if(!latest)return notify('تعذر التحقق؛ حدّث المسير قبل إعادة الاعتماد.');
-  const confirmed=selected.filter(row=>latest.some(r=>r.id===row.id&&r.data?.individual_finance_approved_at&&Number(r.data.individual_finance_approved_revision)===Number(r.revision))).length;
+  const confirmed=selected.filter(row=>latest.some(r=>r.id===row.id&&Number(r.revision)===Number(row.revision)+1&&r.data?.individual_finance_approved_at&&Number(r.data.individual_finance_approved_revision)===Number(r.revision))).length;
   await prepareFinanceFinalNotice(latest,selected);
-  notify('تم التحقق من اعتماد '+confirmed+' من '+selected.length+' راتبًا. المتبقي يحتاج مراجعة. لم يسجل أي صرف فعلي.');
+  notify('تم التحقق من اعتماد '+confirmed+' من '+selected.length+' راتبًا. لم يسجل أي صرف فعلي.'+(problem?' سبب تعذر الباقي: '+problem:''));
  }finally{setFinanceBulkProgress(null);setSaving(false);}
 }
 async function approveSalaryPayment(row,options={}){
  if(saving||!canRecordSalaryPayment(row)||cycleIndividualFinanceApproved(row))return;
  const b=cycleBatchFor(row),d=row.data;
  if(!options.reviewConfirmed&&!window.confirm('اعتماد صرف راتب '+d.employee_name+' بقيمة '+money(d.net)+' ريال؟ هذا اعتماد فقط ولا يسجل دفعاً فعلياً.'))return;
- setSaving(true);try{await cyclePost({action:'approve_employee_finance',batch_id:b.id,batch_revision:b.revision,row_id:row.id,revision:row.revision,confirmed_net_cents:Math.round(Number(d.net)*100),confirm_approval:true});const latest=await refresh(false,true);await prepareFinanceFinalNotice(latest,[row]);notify('تم اعتماد الصرف؛ بانتظار الدفع الفعلي');}catch(e){notify(e.message)}finally{setSaving(false)}
+ setSaving(true);try{const result=await cyclePost({action:'approve_employee_finance',batch_id:b.id,batch_revision:b.revision,row_id:row.id,revision:row.revision,confirmed_net_cents:Math.round(Number(d.net)*100),confirm_approval:true});if(result.status!=='finance_approved')throw Error('لم يتأكد الاعتماد');const latest=await refresh(false,true);const current=latest?.find(r=>r.id===row.id&&Number(r.revision)===Number(row.revision)+1&&r.data?.individual_finance_approved_at&&Number(r.data.individual_finance_approved_revision)===Number(r.revision));if(!current)return notify('أكد الخادم الاعتماد؛ حدّث المسير للتحقق قبل إعادة الطلب');await prepareFinanceFinalNotice(latest,[row]);notify('تم التحقق من اعتماد الصرف؛ بانتظار الدفع الفعلي');}catch(e){notify(e.message)}finally{setSaving(false)}
 }
 async function recordSalaryPayment(row,options={}){
  if(saving||!canRecordSalaryPayment(row)||!cycleIndividualFinanceApproved(row))return;
@@ -2310,7 +2310,9 @@ async function recordSalaryPayment(row,options={}){
  setSaving(true);
  try{
   const result=await cyclePost({action:'pay_employee_finance',batch_id:b.id,batch_revision:b.revision,row_id:row.id,revision:row.revision,confirmed_net_cents:Math.round(Number(d.net)*100),confirm_payment:true,reference:reference.trim()});
-  await refresh();
+  if(result.status!=='paid'||result.paid_row_id!==row.id||!result.paid_batch_id)throw Error('لم يتأكد توثيق الصرف؛ حدّث المسير قبل إعادة الطلب');
+  const latest=await refresh(false,true);const paid=latest?.find(r=>r.id===row.id&&r.status==='paid'&&r.data?.paid_at&&r.data?.batch_id===result.paid_batch_id);
+  if(!paid)return notify('أكد الخادم تسجيل الصرف؛ حدّث المسير للتحقق قبل إعادة الطلب');
   if(!options.stayInFinance&&payrollManageCloseGeneration.current===closeGeneration&&result.paid_batch_id&&result.paid_row_id===row.id)setPayrollManageBatchId(result.paid_batch_id);
   notify('تم توثيق صرف راتب '+d.employee_name+' وأصبح سند الاستلام متاحًا');
  }catch(e){notify(e.message)}finally{setSaving(false)}

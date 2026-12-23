@@ -25,3 +25,17 @@ export function financeApprovalMessage(rows,month,companyName){
 export function financeNoticeConfirmed(row){
  const d=row?.data||{};return Boolean(d.individual_finance_approved_at&&d.finance_notice_confirmed_at&&d.finance_notice_confirmed_by&&d.finance_notice_approval_at===d.individual_finance_approved_at&&Number(d.finance_notice_confirmed_revision)===Number(row.revision)&&Number(d.individual_finance_approved_revision)===Number(row.revision)&&Number(d.individual_finance_revision)===Number(row.revision)&&!d.paid_at&&row.status!=='paid'&&!d.excluded&&!d._deleted&&!d._archived);
 }
+
+// Client verification of committed changes against the authorized refreshed registers.
+// The server still performs the actual revision-checked transaction and audit.
+const finiteCents=value=>value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value))?Math.round(Number(value)*100):null;
+export function financeScheduleSaveVerified(records,previous,request,result){
+ if(!Array.isArray(records)||result?.status!=='finance_schedule_adjusted'||!result.preview)return false;
+ const row=records.find(r=>r.module==='payroll'&&r.id===previous.id),p=result.preview,d=row?.data||{};
+ if(!row||Number(row.revision)!==Number(previous.revision)+1||Number(d.individual_finance_revision)!==Number(row.revision)||d.individual_finance_approved_at||d.paid_at||row.status==='paid'||!d.split_confirmed||d.month!==previous.data.month||row.company!==previous.company)return false;
+ for(const [field,key] of [['net','net_cents'],['bank_amount','bank_cents'],['cash_amount','cash_cents'],['advance_deduction','advance_cents'],['scheduled_deduction','scheduled_cents']])if(finiteCents(d[field])!==p[key])return false;
+ if(request.plan_kind==='additional')return finiteCents(d.finance_additional_deduction??0)===request.installment_cents&&finiteCents(d.deductions)===p.other_cents;
+ if(!['advance','scheduled'].includes(request.plan_kind))return false;
+ const plan=records.find(r=>r.module===(request.plan_kind==='advance'?'advances':'scheduled_deductions')&&r.id===request.plan_id);
+ return Boolean(plan&&Number(plan.revision)===Number(request.plan_revision)+1&&finiteCents(plan.data?.monthly_deduction)===request.installment_cents&&finiteCents(plan.data?.installment_amount)===request.installment_cents&&Number(plan.data?.remaining_installments)===p.remaining_installments&&finiteCents(plan.data?.final_installment)===p.final_installment_cents);
+}

@@ -210,7 +210,9 @@ test('finance schedule panel always exposes the scheduled tab even with no appli
  test('schedule save remains visible before preview, and saving requires matching preview plus reason',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
  assert.match(ui,/\{\(additional\|\|plan\)&&<><label>سبب التعديل/);
- assert.match(ui,/disabled=\{saving\|\|!scheduleReady\|\|!schedule.preview\|\|schedule.preview.installment_cents!==scheduleCents\|\|!schedule.note.trim\(\)\} onClick=\{saveSchedule\}/);
+ assert.match(ui,/disabled=\{saving\|\|!scheduleValueValid\|\|!scheduleUnchanged&&previewMatches&&!schedule.note.trim\(\)\} onClick=\{saveSchedule\}/);
+ assert.match(ui,/if\(scheduleUnchanged\)\{setSchedule\(null\);return;\}/);
+ assert.match(ui,/if\(!previewMatches\)\{await previewSchedule\(\);return;\}/);
  assert.match(ui,/يحفظ القسط الجديد في سجل السلف ومسير هذا الشهر معًا/);
  });
  test('finance saves the original loan and payroll atomically and refreshes register data',()=>{
@@ -243,3 +245,29 @@ test('every configured company retains a distinct legible summary color across s
 });
 
 test('finance execution tab clearly names its approved payout basket',()=>{const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');assert.ok(ui.includes("['execution','سلة المعتمد للصرف',approvedRows.length]"));});
+
+test('schedule verification requires the actual refreshed payroll and exact linked loan revision',async()=>{
+ const {financeScheduleSaveVerified}=await import('../lib/finance-review.mjs');
+ const previous={id:'pay',revision:7,module:'payroll',company:'مسكن الكيان',data:{month:'2026-12'}};
+ const result={status:'finance_schedule_adjusted',preview:{net_cents:450000,bank_cents:400000,cash_cents:50000,advance_cents:50000,scheduled_cents:0,other_cents:0,remaining_installments:8,final_installment_cents:50000}};
+ const request={plan_kind:'advance',plan_id:'loan',plan_revision:5,installment_cents:50000};
+ const payroll={...previous,revision:8,data:{...previous.data,individual_finance_revision:8,split_confirmed:true,net:4500,bank_amount:4000,cash_amount:500,advance_deduction:500,scheduled_deduction:0}};
+ const loan={id:'loan',module:'advances',revision:6,data:{monthly_deduction:500,installment_amount:500,remaining_installments:8,final_installment:500}};
+ assert.equal(financeScheduleSaveVerified([payroll,loan],previous,request,result),true);
+ assert.equal(financeScheduleSaveVerified([payroll],previous,request,result),false);
+ assert.equal(financeScheduleSaveVerified([payroll,{...loan,revision:5}],previous,request,result),false);
+ assert.equal(financeScheduleSaveVerified([{...payroll,data:{...payroll.data,net:5000}},loan],previous,request,result),false);
+});
+test('finance approval packets are bounded, transactionally reuse the individual approval path and never pay',()=>{
+ const backend=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
+ const parent=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const branch=backend.slice(backend.indexOf("if(action==='finance_approve_selected')"),backend.indexOf('const approvedRow='));
+ assert.match(branch,/db.transaction/);assert.match(branch,/execute\(\{action:'approve_employee_finance'/);assert.match(branch,/finance_selected_approved/);assert.doesNotMatch(branch,/action:'pay_employee_finance'/);
+ assert.match(parent,/offset\+=12/);assert.match(parent,/action:'finance_approve_selected'/);
+});
+test('quiet company headers and distinct subdued deduction cards retain compact contrast',()=>{
+ const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
+ assert.match(ui,/color-mix\(in srgb,var\(--company-color,#234639\) 10%,white\)/);
+ assert.match(ui,/border-inline-start:4px solid var\(--company-color/);
+ for(const n of [1,2,3,4])assert.ok(ui.includes('finance-deduction-totals>div:nth-child('+n+')'));
+});
