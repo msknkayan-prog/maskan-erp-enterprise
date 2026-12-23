@@ -239,7 +239,7 @@ test('every configured company retains a distinct legible summary color across s
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
  assert.match(ui,/financeCompanyColor\(company\|\|name\)/);
  assert.equal((ui.match(/<CompanyDisclosure key=\{[^}]+\} company=/g)||[]).length,6);
- assert.match(ui,/grid-template-columns:minmax\(170px,1fr\) minmax\(0,auto\) 24px/);
+ assert.match(ui,/grid-template-columns:minmax\(170px,1fr\) minmax\(0,auto\) 20px/);
  assert.match(ui,/\[?\s*\.finance-company-metrics\{display:flex/);
  assert.match(ui,/\.finance-deduction-layout>\.finance-company-statement\{margin:0\}/);
 });
@@ -267,8 +267,8 @@ test('finance approval packets are bounded, transactionally reuse the individual
 });
 test('quiet company headers and distinct subdued deduction cards retain compact contrast',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
- assert.match(ui,/color-mix\(in srgb,var\(--company-color,#234639\) 10%,white\)/);
- assert.match(ui,/border-inline-start:4px solid var\(--company-color/);
+ assert.match(ui,/background:#eaf3ec;border-inline-start:3px solid #9bbca3/);
+ assert.match(ui,/border-inline-start-color:color-mix\(in srgb,var\(--company-color,#234639\) 25%,#9bbca3\)/);
  for(const n of [1,2,3,4])assert.ok(ui.includes('finance-deduction-totals>div:nth-child('+n+')'));
 });
 
@@ -327,7 +327,7 @@ test('received company statements have two compact disclosure sections and no gl
  assert.match(execution,/معاينة إشعار واتساب/);
  assert.match(execution,/ref=\{noticeRef\}/);
  assert.match(ui,/aria-pressed=\{mode===key\}/);
- assert.match(ui,/background:mode===key\?'#345b45':'#edf3ee'/);
+ assert.match(ui,/background:mode===key\?'#80632e':'#f5eedc'/);
  assert.match(ui,/\.finance-statement-list\[open\]>.finance-statements-heading/);
  assert.match(ui,/\.finance-company-statement\[open\]>.finance-company-heading/);
 });
@@ -352,4 +352,20 @@ test('deduction review selection and approval actions appear only inside expande
  assert.match(summary,/ready.length/);
  assert.match(company,/render=\{\(\)=>/);
  for(const label of ['تحديد موظفي الشركة','مراجعة واعتماد المحدد بالشركة','مراجعة واعتماد الشركة'])assert.ok(company.includes(label));
+});
+
+test('finance primary tabs and disclosures use calm gold, secondary company rows use light green, and compact states stay distinct',()=>{
+ const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
+ assert.match(ui,/background:mode===key\?'#80632e':'#f5eedc'/);
+ assert.match(ui,/minHeight:39/);
+ assert.match(ui,/\.finance-statements-heading\{[^}]*background:#f5eedc[^}]*min-height:30px/);
+ assert.match(ui,/\.finance-statement-list\[open\]>.finance-statements-heading\{background:#eadbb6/);
+ assert.match(ui,/\.finance-company-statement>\.finance-company-heading\{[^}]*min-height:30px[^}]*background:#eaf3ec/);
+ assert.match(ui,/\.finance-company-statement\[open\]>.finance-company-heading\{background:#d2e6d6/);
+ assert.match(ui,/table\.finance-responsive td\{[^}]*padding:3px 5px!important/);
+ // Contrast ratios for the shared closed/open states and active primary tab.
+ const lum=hex=>hex.match(/\w\w/g).map(x=>parseInt(x,16)/255).map(x=>x<=0.04045?x/12.92:((x+0.055)/1.055)**2.4).reduce((n,x,i)=>n+x*[.2126,.7152,.0722][i],0);
+ for(const [fg,bg] of [['5d4722','f5eedc'],['573e17','eadbb6'],['29483b','eaf3ec'],['204732','d2e6d6'],['ffffff','80632e']]){
+  const a=lum(fg),b=lum(bg);assert.ok((Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5);
+ }
 });

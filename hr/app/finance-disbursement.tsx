@@ -29,11 +29,11 @@ function CompanyDisclosure({company,name,count,total,bank,cash,totalLabel='ال�
  </details>;
 }
 const CompactStatementStyles=()=> <style>{`
- .finance-employee-choice{display:flex!important;align-items:center;gap:8px;min-width:0;text-align:start;cursor:pointer}
+ .finance-employee-choice{display:flex!important;align-items:center;gap:5px;min-width:0;text-align:start;cursor:pointer}
  .finance-employee-choice>input[type=checkbox]{appearance:auto!important;accent-color:#234639;width:22px!important;height:22px!important;min-width:22px;min-height:22px;flex:0 0 auto;margin:0!important}
- .finance-employee-choice>span{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+ .finance-employee-choice>span{display:grid;gap:1px;min-width:0;overflow-wrap:anywhere}
  .finance-employee-choice>span>small{display:block}
- .finance-selection-controls{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+ .finance-selection-controls{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
  .finance-review-breakdown{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;min-width:0}
  .finance-review-breakdown>div{display:grid;gap:2px;background:#f1f5f2;border:1px solid #d5e1d7;border-radius:6px;padding:6px;min-width:0}
  .finance-review-breakdown>div strong{font-variant-numeric:tabular-nums}
@@ -51,56 +51,63 @@ const CompactStatementStyles=()=> <style>{`
  .finance-advance-cell:has(.finance-advance-panel){min-width:240px}
  @media(max-width:760px){.finance-company-contents .finance-responsive td.finance-advance-cell:has(.finance-advance-panel){grid-column:1/-1;min-width:0!important}}
 
-.finance-statement-list,.finance-company-statement{border:1px solid #cad9ce;border-radius:8px;margin:4px 0;background:#fff;min-width:0;max-width:100%;overflow:hidden}
-.finance-statement-list summary,.finance-company-statement summary{list-style:none;cursor:pointer}
+.finance-statement-list,.finance-company-statement{border:1px solid #cfddd0;border-radius:6px;margin:3px 0;background:#fff;min-width:0;max-width:100%;overflow:hidden}
+.finance-statement-list{border-color:#d9c799}
+.finance-statement-list summary,.finance-company-statement summary{list-style:none;cursor:pointer;box-sizing:border-box}
 .finance-statement-list summary::-webkit-details-marker,.finance-company-statement summary::-webkit-details-marker{display:none}
 .finance-statement-list>summary::marker,.finance-company-statement>summary::marker{content:""}
-.finance-statements-heading{display:grid;grid-template-columns:minmax(0,1fr) auto 24px;gap:8px;align-items:center;background:#edf2ee;color:#29483b;border-inline-start:4px solid #78957e;padding:6px 10px;min-height:36px}
-.finance-heading-text,.finance-heading-total{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}
+.finance-statements-heading{display:grid;grid-template-columns:minmax(0,1fr) auto 20px;gap:6px;align-items:center;background:#f5eedc;color:#5d4722;border-inline-start:3px solid #b29a5e;padding:3px 8px;min-height:30px;font-size:12px;line-height:1.3}
+.finance-heading-text,.finance-heading-total{display:flex;align-items:center;flex-wrap:wrap;gap:4px;min-width:0}
 .finance-heading-total{justify-content:flex-end;text-align:left}
-.finance-heading-text small,.finance-heading-total small{color:#52685b;font-size:12px}
+.finance-heading-text small,.finance-heading-total small{color:#6f5d3d;font-size:11px}
 .finance-heading-total strong,.finance-company-metrics strong{font-variant-numeric:tabular-nums;white-space:nowrap}
-.finance-expand-mark{display:grid;place-items:center;border:1px solid currentColor;border-radius:5px;width:22px;height:22px;line-height:1;font-size:16px;font-weight:600}
-.finance-statements-body{padding:5px;display:grid;gap:4px}
+.finance-expand-mark{display:grid;place-items:center;border:1px solid currentColor;border-radius:4px;width:18px;height:18px;line-height:1;font-size:14px;font-weight:600}
+.finance-statements-body{padding:4px;display:grid;gap:3px}
 .finance-statements-body>.finance-company-statement,.finance-deduction-layout>.finance-company-statement{margin:0}
-.finance-company-statement>.finance-company-heading{display:grid;grid-template-columns:minmax(170px,1fr) minmax(0,auto) 24px;align-items:center;gap:8px;padding:5px 10px;min-height:35px;box-sizing:border-box;background:#f2f5f3;background:color-mix(in srgb,var(--company-color,#234639) 10%,white);border-inline-start:4px solid var(--company-color,#234639);color:#243c33;font-size:13px;line-height:1.35}
-.finance-company-title{display:block;min-width:0;font-weight:750;line-height:1.35;font-size:13px;overflow-wrap:anywhere;color:inherit}
-.finance-company-metrics{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:5px;min-width:0}
-.finance-company-metrics>div{display:flex;align-items:center;justify-content:space-between;gap:8px;background:rgba(255,255,255,.65);border:1px solid rgba(67,85,74,.16);border-radius:5px;padding:3px 7px;min-width:0;max-width:100%;box-sizing:border-box}
+.finance-company-statement>.finance-company-heading{display:grid;grid-template-columns:minmax(170px,1fr) minmax(0,auto) 20px;align-items:center;gap:6px;padding:3px 8px;min-height:30px;box-sizing:border-box;background:#eaf3ec;border-inline-start:3px solid #9bbca3;border-inline-start-color:color-mix(in srgb,var(--company-color,#234639) 25%,#9bbca3);color:#29483b;font-size:12px;line-height:1.3}
+.finance-company-title{display:block;min-width:0;font-weight:700;line-height:1.3;font-size:12px;overflow-wrap:anywhere;color:inherit}
+.finance-company-metrics{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:4px;min-width:0}
+.finance-company-metrics>div{display:flex;align-items:center;justify-content:space-between;gap:5px;background:rgba(255,255,255,.68);border:1px solid #d2e1d5;border-radius:4px;padding:1px 5px;min-width:0;max-width:100%;box-sizing:border-box}
 .finance-company-metrics small{font-size:11px;color:#52685b;line-height:1.3}
-.finance-company-metrics strong{font-size:13px;line-height:1.35;color:#243c33;text-align:left}
-.finance-company-metrics>div:last-child{background:rgba(255,255,255,.8);border-color:rgba(67,85,74,.19);color:var(--company-color,#234639)}
+.finance-company-metrics strong{font-size:12px;line-height:1.3;color:#243c33;text-align:left}
+.finance-company-metrics>div:last-child{background:#f5faf6;border-color:#c5d9c8;color:#29483b}
 .finance-company-metrics>div:last-child small,.finance-company-metrics>div:last-child strong{color:inherit}
 .finance-company-toggle{justify-self:end}
-.finance-company-contents{padding:6px;min-width:0;max-width:100%}
-.finance-company-contents .table-wrap{overflow-x:auto;max-width:100%;margin-top:5px}
-.finance-company-contents table.finance-responsive th,.finance-company-contents table.finance-responsive td{height:auto!important;min-height:0!important;padding:5px 7px!important;line-height:1.35!important;vertical-align:middle!important;font-size:12px!important}
+.finance-company-contents{padding:4px;min-width:0;max-width:100%}
+.finance-company-contents .table-wrap{overflow-x:auto;max-width:100%;margin-top:3px}
+.finance-company-contents table.finance-responsive th,.finance-company-contents table.finance-responsive td{height:auto!important;min-height:0!important;padding:3px 5px!important;line-height:1.3!important;vertical-align:middle!important;font-size:12px!important}
 .finance-company-contents table.finance-responsive tr{height:auto!important;min-height:0!important}
 .finance-company-contents table.finance-responsive td:not(.finance-person):not(.finance-actions){font-variant-numeric:tabular-nums}
 .finance-company-contents table.finance-responsive tbody tr:nth-child(even){background:#f6f8f7}
 .finance-company-contents table.finance-responsive tbody tr:hover{background:#edf3ef}
 .finance-company-contents table.finance-responsive td small{font-size:11px;line-height:1.3}
-.finance-company-contents table.finance-responsive button{min-height:30px!important;padding:4px 7px!important;line-height:1.3!important;font-size:12px!important;white-space:normal}
+.finance-company-contents table.finance-responsive button{min-height:28px!important;padding:2px 5px!important;line-height:1.3!important;font-size:12px!important;white-space:normal}
 .finance-statement-list summary:focus-visible,.finance-company-statement summary:focus-visible{outline:3px solid #c9ad65;outline-offset:-3px}
-.finance-statement-list[open]>.finance-statements-heading{background:#d9e8dd;border-inline-start-color:#41674d;box-shadow:inset 0 -1px #b5cbbc;color:#193c2c}
-.finance-company-statement[open]>.finance-company-heading{background:#dce8df;background:color-mix(in srgb,var(--company-color,#234639) 22%,white);box-shadow:inset 0 -1px #b5cbbc;color:#1b392a}
-.finance-statement-list[open]>.finance-statements-heading .finance-expand-mark,.finance-company-statement[open]>.finance-company-heading .finance-expand-mark{background:#42614d;color:#fff;border-color:#42614d}
-.finance-disbursement-workspace .finance-review-pane{border:1px solid #d9e3da;border-radius:10px;padding:10px;margin:8px 0;background:#fff;min-width:0}
-.finance-disbursement-workspace .finance-review-heading{font-size:15px;line-height:1.35;margin:0 0 8px;color:#234639}
-.finance-disbursement-workspace .finance-review-pane>.finance-statement-list{margin:0 0 5px}
+.finance-statement-list[open]>.finance-statements-heading{background:#eadbb6;border-inline-start-color:#9c7d3b;box-shadow:inset 0 -1px #d0bb85;color:#573e17}
+.finance-company-statement[open]>.finance-company-heading{background:#d2e6d6;box-shadow:inset 0 -1px #b5cdb8;color:#204732}
+.finance-statement-list[open]>.finance-statements-heading .finance-expand-mark{background:#80632e;color:#fff;border-color:#80632e}
+.finance-company-statement[open]>.finance-company-heading .finance-expand-mark{background:#50765b;color:#fff;border-color:#50765b}
+.finance-disbursement-workspace .finance-review-pane{border:1px solid #ded4b9;border-radius:8px;padding:6px;margin:5px 0;background:#fff;min-width:0}
+.finance-disbursement-workspace .finance-review-heading{font-size:14px;line-height:1.3;margin:0 0 5px;color:#6b5126}
+.finance-disbursement-workspace .finance-review-pane>.finance-statement-list{margin:0 0 3px}
 .finance-disbursement-workspace .finance-phase-tabs button[aria-pressed="true"] .payroll-tab-count{background:rgba(255,255,255,.2);color:#fff}
-.finance-disbursement-workspace .finance-phase-tabs button[aria-pressed="false"] .payroll-tab-count{background:#dfe9e1;color:#294b38}
+.finance-disbursement-workspace .finance-phase-tabs button[aria-pressed="false"] .payroll-tab-count{background:#e9dbb9;color:#5d4722}
+.finance-disbursement-workspace .finance-phase-tabs button{padding:5px 8px;line-height:1.3;font-size:12px}
+.finance-disbursement-workspace>.payroll-own-summary{gap:6px;margin:5px 0}
+.finance-disbursement-workspace>.payroll-own-summary>div{padding:6px 9px;min-height:0;gap:3px;background:#eaf3ec;border-color:#cfddd0}
+.finance-disbursement-workspace>.payroll-own-summary>div small{font-size:12px}
+.finance-disbursement-workspace>.payroll-own-summary>div strong{font-size:14px}
 .finance-action-bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:8px;margin:12px 0;align-items:stretch}
 .finance-action-bar button{min-height:44px;line-height:1.35;white-space:normal}
 .finance-action-bar .finance-whatsapp-action{background:#234639;color:#fff;border-color:#234639;font-weight:700}
 .finance-action-bar .finance-whatsapp-action:disabled{opacity:.55;cursor:not-allowed}
 .finance-action-help{color:#52685b;font-size:12px;margin:4px 0 8px}
 .finance-company-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:5px;margin:0 0 5px}
-.finance-company-actions button{white-space:normal;min-height:34px;font-size:12px}
+.finance-company-actions button{white-space:normal;min-height:29px;padding:3px 6px;font-size:12px}
 .finance-responsive td[data-label]{overflow-wrap:anywhere}
 .finance-deduction-layout{display:grid;gap:5px;min-width:0}
 .finance-deduction-totals{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
-.finance-deduction-totals>div{background:#f5f6f3;border:1px solid #dce3dc;border-radius:6px;padding:5px 7px;min-width:0;display:grid;gap:2px}
+.finance-deduction-totals>div{background:#f5f6f3;border:1px solid #dce3dc;border-radius:6px;padding:3px 5px;min-width:0;display:grid;gap:1px}
 .finance-deduction-totals small{color:#52685b;font-size:12px}
 .finance-deduction-totals>div:nth-child(1){background:#eef4f1;border-color:#d7e4db}
 .finance-deduction-totals>div:nth-child(2){background:#eef2f7;border-color:#dce2eb}
@@ -115,7 +122,7 @@ const CompactStatementStyles=()=> <style>{`
 .finance-deduction-filters label,.finance-deduction-filters input,.finance-deduction-filters select{min-width:0;width:100%;box-sizing:border-box}
 .finance-deduction-cell{color:#805115;font-weight:700}
 @media(max-width:920px){
- .finance-company-statement>.finance-company-heading{grid-template-columns:minmax(0,1fr) 24px;gap:5px;padding:6px 8px}
+ .finance-company-statement>.finance-company-heading{grid-template-columns:minmax(0,1fr) 20px;gap:3px;padding:4px 7px}
  .finance-company-title{grid-column:1;grid-row:1}
  .finance-company-toggle{grid-column:2;grid-row:1}
  .finance-company-metrics{grid-column:1/-1;grid-row:2;justify-content:flex-start}
@@ -125,9 +132,9 @@ const CompactStatementStyles=()=> <style>{`
  .finance-deduction-totals{grid-template-columns:repeat(2,minmax(0,1fr))}
  .finance-deduction-totals>div:last-child{grid-column:1/-1}
  .finance-deduction-filters{grid-template-columns:minmax(0,1fr)}
- .finance-statements-heading{grid-template-columns:minmax(0,1fr) auto 22px;padding:6px 8px}
- .finance-heading-text strong{font-size:14px}
- .finance-heading-total strong{font-size:14px}
+ .finance-statements-heading{grid-template-columns:minmax(0,1fr) auto 20px;padding:4px 7px}
+ .finance-heading-text strong{font-size:12px}
+ .finance-heading-total strong{font-size:12px}
  .finance-company-metrics strong{font-size:12px}
  .finance-company-contents .finance-responsive{display:block;width:100%!important;min-width:0!important;border:0}
  .finance-company-contents .finance-responsive thead{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
@@ -139,7 +146,8 @@ const CompactStatementStyles=()=> <style>{`
  .finance-company-contents .finance-responsive td.finance-select{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:space-between;background:#edf4ef;border-radius:6px}
  .finance-company-contents .finance-responsive td.finance-select input{width:20px;height:20px;min-width:20px;margin:0}
  .finance-company-contents .finance-responsive td.finance-actions>div{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr));gap:6px}
- .finance-company-contents .finance-responsive td.finance-actions button{width:100%}
+ .finance-company-contents .finance-responsive td.finance-actions button{width:100%;min-height:36px!important}
+ .finance-company-actions button{min-height:36px}
  .finance-action-bar{grid-template-columns:1fr 1fr;gap:6px}
  .finance-action-bar .finance-whatsapp-action{grid-column:1/-1}
 }
@@ -330,8 +338,8 @@ export default function FinanceDisbursementWorkspace({rows,paidRows=[],company='
  const receivedBank=sum(reviewBank)+sum(approvedBank),receivedCash=sum(reviewCash)+sum(approvedCash),receivedTotal=sum(review)+sum(execution);
  return <div dir="rtl" className="finance-disbursement-workspace"><CompactStatementStyles/>
  <div className="payroll-own-summary" aria-label="إجماليات الرواتب المحالة للمالية وغير المصروفة"><div><small>إجمالي التحويل البنكي</small><strong>{financeMoney(receivedBank)} ر.س</strong></div><div><small>إجمالي الكاش</small><strong>{financeMoney(receivedCash)} ر.س</strong></div><div><small>إجمالي المبالغ غير المصروفة</small><strong>{financeMoney(receivedTotal)} ر.س</strong></div><div><small>الشركات</small><strong>{receivedCompanyCount}</strong></div></div>
- <nav className="payroll-workspace-tabs finance-phase-tabs" aria-label="مراحل المراجعة المالية" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,165px),1fr))',gap:8,margin:'12px 0'}}>
- { [['review','سلة المراجعة',reviewCount],['execution','سلة المعتمد للصرف',approvedRows.length],['bank','التحويل البنكي',bank.reduce((n,g)=>n+g.items.length,0)],['cash','الصرف النقدي',cash.reduce((n,g)=>n+g.items.length,0)],['unpaid','لم يستلموا رواتبهم',scopedUnpaid.length],['paid','سجل الصرف والمستندات',scopePaid.length]].map(([key,label,count])=><button key={key} type="button" aria-pressed={mode===key} style={{background:mode===key?'#345b45':'#edf3ee',color:mode===key?'#fff':'#2a4836',border:mode===key?'2px solid #b8a568':'2px solid #cfdfd1',borderRadius:10,minHeight:52,fontWeight:700,boxShadow:mode===key?'0 3px 0 #b8a568':'none'}} disabled={saving||recipientSettingsOpen||Boolean(edit||schedule||reviewDraft)||(key==='bank'||key==='cash')&&count===0} title={(key==='bank'||key==='cash')&&count===0?'تتاح نافذة الصرف بعد تأكيد الإرسال للمستلمين المعتمدين':undefined} onClick={()=>setMode(key)}><span>{label}</span><span className="payroll-tab-count">{count}</span></button>)}
+ <nav className="payroll-workspace-tabs finance-phase-tabs" aria-label="مراحل المراجعة المالية" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,165px),1fr))',gap:5,margin:'7px 0'}}>
+ { [['review','سلة المراجعة',reviewCount],['execution','سلة المعتمد للصرف',approvedRows.length],['bank','التحويل البنكي',bank.reduce((n,g)=>n+g.items.length,0)],['cash','الصرف النقدي',cash.reduce((n,g)=>n+g.items.length,0)],['unpaid','لم يستلموا رواتبهم',scopedUnpaid.length],['paid','سجل الصرف والمستندات',scopePaid.length]].map(([key,label,count])=><button key={key} type="button" aria-pressed={mode===key} style={{background:mode===key?'#80632e':'#f5eedc',color:mode===key?'#fff':'#5d4722',border:mode===key?'1px solid #80632e':'1px solid #d9c799',borderRadius:7,minHeight:39,fontWeight:700,boxShadow:mode===key?'0 2px 0 #c1aa73':'none'}} disabled={saving||recipientSettingsOpen||Boolean(edit||schedule||reviewDraft)||(key==='bank'||key==='cash')&&count===0} title={(key==='bank'||key==='cash')&&count===0?'تتاح نافذة الصرف بعد تأكيد الإرسال للمستلمين المعتمدين':undefined} onClick={()=>setMode(key)}><span>{label}</span><span className="payroll-tab-count">{count}</span></button>)}
  </nav>
 
  <div style={{display:'flex',justifyContent:'flex-end',margin:'6px 0'}}><button type="button" aria-haspopup="dialog" disabled={saving||recipientSaving||Boolean(edit||schedule||reviewDraft)} onClick={openRecipientSettings}>إعدادات مستلمي إشعار الرواتب</button></div>
