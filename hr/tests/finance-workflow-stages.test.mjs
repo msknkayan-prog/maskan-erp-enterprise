@@ -118,7 +118,7 @@ test('deductions window is review-only, lazy, and opens the existing revision-bo
  assert.ok(review.indexOf('key="deductions-review"')<review.indexOf('key="review-statements"'));
  assert.match(review,/render=\{\(\)=><FinanceDeductionReview/);
  assert.match(ui,/const deductionItems=financeReviewDeductionItems\(review\)/);
- assert.match(ui,/openReview\(ready.map\(i=>i.row\)\)/);
+ assert.match(ui,/openReview\(groupReady.map\(i=>i.row\)\)/);
  assert.match(ui,/openReview\(\[i.row\],true\)/);
  assert.match(ui,/reviewItems.length===reviewDraft.keys.length/);
  assert.match(review,/payrollDeductionBreakdown\(row\).total/);
