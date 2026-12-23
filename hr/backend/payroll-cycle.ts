@@ -14,7 +14,7 @@ import {companies,canonicalCompany,permission,isRequestFinanceActor,payrollCompa
 import {isAuthorizedProjectManagerAccount,magdiProjectManagerName,magdiGeneralManagerEmail} from './project-manager-roster.mjs';
 import {calculatePayrollAdvances,bankAfterAdvance} from '../lib/payroll-advance-schedule.mjs';
 import {scheduledDeductionContext,scheduledDeductionSnapshot} from './scheduled-deductions.mjs';
-import {financeSchedulePlans,financeNewPlanData,financeScheduleRecalculation,financeAdditionalDeduction} from '../lib/finance-deduction-schedule.mjs';
+import {financeSchedulePlans,financeAdvanceReviewDetails,financeNewPlanData,financeScheduleRecalculation,financeAdditionalDeduction} from '../lib/finance-deduction-schedule.mjs';
 import {calendarPatch} from '../lib/payroll-calendar.mjs';
 import {salaryAbsenceDeduction,payrollMonthDays} from '../lib/payroll-attendance.mjs';
 import {payrollAttendanceForSalary,sentSuspensionView} from '../lib/payroll-month-bridges.mjs';
@@ -665,6 +665,11 @@ export async function POST(req){
     if(assignedEmployeeScopeRequired(u)){
      const directory=(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse);
      if(!managerPayrollScope(u,directory).includes(selected))return err('الموظف خارج تخصيصك',403);
+    }
+    // The detail view is scoped to this exact unpaid salary revision, with no write path.
+    if(body.review_only===true){
+     const advance_review=financeAdvanceReviewDetails(selected,await paidLoanContext(),co=>allowed(u,co));
+     return response({ok:true,status:'finance_schedule_options',advance_review});
     }
     if(d.finance_earned_due_authorization)throw Error('أعد مستحقات الإيقاف الخاصة للمراجعة الإدارية قبل تعديل الجدولة');
     const loans=await paidLoanContext(),scheduled=await scheduledDeductionSnapshot(db);
