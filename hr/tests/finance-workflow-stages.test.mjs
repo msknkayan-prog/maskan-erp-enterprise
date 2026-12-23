@@ -167,7 +167,7 @@ test('finance deduction register opens schedule and split controls; schedule sav
  assert.match(ui,/onEditSchedule\(i.row\)/);assert.match(ui,/onEditSplit\(i.row\)/);
  assert.match(ui,/action:'finance_schedule_preview'/);assert.match(ui,/action:'finance_schedule_save'/);
  assert.match(ui,/confirm_schedule:true/);assert.match(ui,/confirmed_new_net_cents:p.net_cents/);
- assert.match(ui,/معاينة الراتب بعد التعديل/);assert.match(ui,/تأكيد وحفظ الجدولة في السلة/);
+ assert.match(ui,/معاينة الراتب بعد التعديل/);assert.match(ui,/حفظ تعديل الجدولة/);
 });
 
 test('additional special monthly deduction is replaceable, preserves other deductions, and cannot exhaust salary',async()=>{
@@ -206,3 +206,20 @@ test('finance schedule panel always exposes the scheduled tab even with no appli
  const settled={...loanContext,sums:new Map([[loanPlan.id,270000]])};
  assert.equal(financeSchedulePlans({...planRow,data:{...planRow.data,advance_allocations:[]}},settled,noScheduled,()=>true).length,0);
 });
+
+ test('schedule save remains visible before preview, and saving requires matching preview plus reason',()=>{
+ const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
+ assert.match(ui,/\{\(additional\|\|plan\)&&<><label>سبب التعديل/);
+ assert.match(ui,/disabled=\{saving\|\|!scheduleReady\|\|!schedule.preview\|\|schedule.preview.installment_cents!==scheduleCents\|\|!schedule.note.trim\(\)\} onClick=\{saveSchedule\}/);
+ assert.match(ui,/يحفظ القسط الجديد في سجل السلف ومسير هذا الشهر معًا/);
+ });
+ test('finance saves the original loan and payroll atomically and refreshes register data',()=>{
+ const backend=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
+ const parent=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const save=backend.slice(backend.indexOf('const audit={batch_id:source.id,month,employee_id:d.employee_id,plan_id:plan.id'),backend.indexOf('if(adjusting){',backend.indexOf('const audit={batch_id:source.id,month,employee_id:d.employee_id,plan_id:plan.id')));
+ assert.match(save,/JSON.stringify\(nextPlan\).*record.id,record.revision,record.module,record.status/);
+ assert.match(save,/JSON.stringify\(next\).*selected.id,selected.revision/);
+ assert.match(save,/await db.batch\(statements\)/);
+ assert.match(save,/result.some\(r=>Number\(r.meta\?\.changes\)!==1\)/);
+ assert.match(parent,/if\(request.action==='finance_schedule_save'\)\{[\s\S]*?await refresh\(false,true\)/);
+ });
