@@ -54,7 +54,7 @@ test('finance company statement lists and their detailed employee tables mount o
  assert.equal((ui.match(/<CompanyDisclosure /g)||[]).length,6); // includes company-grouped deduction register and group review preview
  assert.equal((ui.match(/\{expanded&&<div/g)||[]).length,2);
  assert.equal((ui.match(/onToggle=\{e=>setExpanded\(e.currentTarget.open\)\}/g)||[]).length,2);
- assert.match(ui,/openReview\(pendingRows\)/);
+ assert.match(ui,/openReview\(pendingRows,false,'all'\)/);
  assert.match(ui,/notifiedKeys.has\(keyFor\(i.row\)\)\?<button/);
 });
 
