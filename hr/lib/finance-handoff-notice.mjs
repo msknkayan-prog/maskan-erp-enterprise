@@ -9,6 +9,20 @@ export function executiveWhatsAppPhone(value){
  if(/^05[0-9]{8}$/.test(phone))phone='966'+phone.slice(1);
  return /^[1-9][0-9]{7,14}$/.test(phone)?phone:'';
 }
+// The editable recipient form must match the last server-confirmed version
+// before any manual or automatic send can use it.
+export function noticeRecipientDraftMatches(contacts,draft){
+ if(!Array.isArray(contacts)||!Array.isArray(draft)||!contacts.length||contacts.length!==draft.length)return false;
+ const roleName=role=>({executive:'المدير التنفيذي',projects_director:'مدير عام المشاريع',additional_recipient:'المستلم الإضافي'}[role]||'المستلم');
+ const roles=new Set(contacts.map(c=>c.role));
+ if(roles.size!==contacts.length||new Set(draft.map(c=>c.role)).size!==draft.length)return false;
+ return contacts.every(c=>{
+  const item=draft.find(r=>r.role===c.role),phone=executiveWhatsAppPhone(c.phone);
+  const draftPhone=item?executiveWhatsAppPhone(item.phone):'';
+  const samePhone=phone?phone===draftPhone:!draftPhone&&String(c.phone||'').trim().replace(/^\+/,'')===String(item?.phone||'').trim().replace(/^\+/,'');
+  return Boolean(item&&samePhone&&String(c.name||roleName(c.role)).trim()===String(item.name||'').trim());
+ });
+}
 export function financeHandoffNotice(rows,scope){return composeFinanceNotice(rows,scope,true);}
 export function financeHandoffDraft(rows,scope){return composeFinanceNotice(rows,scope,false);}
 function composeFinanceNotice(rows,scope,confirmed){

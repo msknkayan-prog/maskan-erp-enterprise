@@ -27,5 +27,5 @@ test('employee records scoped to exact identifier, planned deductions not consid
 });
 test('all financial review uses a view-only modal with no mutation or hidden network access',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8'),f=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8'),d=readFileSync(new URL('../app/employee-financial-details.tsx',import.meta.url),'utf8');
- assert.match(ui,/financeEmployeeDetails&&financialDetailsAllowed\(\)/);assert.match(f,/البيانات المالية للموظفين/);assert.match(d,/صافي الراتب المحفوظ/);assert.doesNotMatch(d,/fetch\(|onSubmit=|method:\s*['"]POST/);
+ assert.match(ui,/financeEmployeeDetails&&financialDetailsAllowed\(\)/);assert.doesNotMatch(f.slice(f.indexOf('className="finance-notice-toolbar"'),f.indexOf('{noticeWorkspaceOpen&&')),/البيانات المالية للموظفين/);assert.match(f,/onFinancialDetails\(row\)/);assert.match(d,/صافي الراتب المحفوظ/);assert.doesNotMatch(d,/fetch\(|onSubmit=|method:\s*['"]POST/);
 });

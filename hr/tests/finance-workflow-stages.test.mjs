@@ -297,7 +297,18 @@ test('finance loan details do not misreport missing allocation or settle manual 
  assert.equal(context.sums.get('manual'),25000);assert.equal(row.data.advance_deduction,500);
 });
 
-test('finance notice gets server-owned recipients and confirms all opened distinct contact roles',()=>{const financeSource=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');assert.match(financeSource,/finance_notice_recipients/);assert.match(financeSource,/allNoticeOpened/);assert.match(financeSource,/readOnly placeholder="عدّل الرقم من إعدادات المستلمين"/);assert.match(financeSource,/recipientSettingsOpen&&<div className="modal-backdrop"/);assert.match(financeSource,/finance_notice_recipients_save/);assert.match(financeSource,/حفظ أسماء وأرقام المستلمين/);assert.doesNotMatch(financeSource,/<section aria-label="مستلمو إشعار اعتماد الرواتب" className="finance-notice-recipients"/);assert.match(financeSource,/مستلمو إشعار اعتماد الرواتب/);assert.match(financeSource,/معاينة إشعار واتساب \(\{needsNotice\.length\} راتب\)/);});
+test('finance notice loads server-owned recipients in the same dialog, saves settings and confirms distinct opened contacts only',()=>{
+ const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
+ assert.match(ui,/finance_notice_recipients/);assert.match(ui,/allNoticeOpened/);
+ assert.match(ui,/noticeWorkspaceOpen&&<div className="modal-backdrop"/);
+ assert.match(ui,/finance_notice_recipients_save/);assert.match(ui,/حفظ أسماء وأرقام المستلمين/);
+ assert.match(ui,/مستلمو إشعار اعتماد الرواتب/);
+ assert.match(ui,/recipientDirty\|\|!noticeValid\|\|!allNoticeOpened/);
+ assert.match(ui,/recipientDirty\|\|!noticeValid\|\|!automaticReady\|\|!recipientVersion/);
+ assert.match(ui,/recipientDirty\|\|!noticeValid\|\|!recipientVersion\|\|!phone/);
+ assert.match(ui,/new Set\(phones\).size===phones.length/);
+ assert.match(ui,/notice.approvalKeys.every\(key=>pendingNoticeKeys.has\(key\)\)/);
+});
 
 test('shared review selections cover deductions and company lists, exclude blocked and stale rows, and scope bulk approval to visible selected results',async()=>{
  const {financeReviewSelectionKey,updateFinanceReviewSelection,selectedFinanceReviewItems}=await import('../lib/finance-disbursement.mjs');
@@ -327,9 +338,9 @@ test('received company statements have two compact disclosure sections and no gl
  assert.match(list,/openReview\(groupSelected.map\(i=>i.row\)\)/);
  assert.match(list,/openReview\(groupReady.map\(i=>i.row\)\)/);
  assert.match(list,/aria-pressed=\{groupAll\}/);
- assert.doesNotMatch(execution,/onClick=\{openPendingNotice\}|ref=\{noticeRef\}/);
- assert.match(ui.slice(ui.indexOf('className="finance-notice-toolbar"'),start),/معاينة إشعار واتساب/);
- assert.match(ui.slice(0,start),/ref=\{noticeRef\}/);
+ assert.doesNotMatch(execution,/onClick=\{openNoticeWorkspace\}|finance-notice-workspace/);
+ assert.match(ui.slice(ui.indexOf('className="finance-notice-toolbar"'),start),/إشعار الرواتب ومستلموه/);
+ assert.match(ui.slice(0,start),/className="modal finance-notice-workspace"/);
  assert.match(ui,/aria-pressed=\{mode===key\}/);
  assert.match(ui,/background:mode===key\?'#725724':'#80632e'/);
  assert.match(ui,/\.finance-statement-list\[open\]>.finance-statements-heading/);
@@ -374,19 +385,36 @@ test('finance primary tabs and disclosures use calm gold, secondary company rows
  }
 });
 
-test('WhatsApp preview and recipient settings share a compact toolbar outside every finance basket',()=>{
+test('one notification toolbar button opens a combined recipients and WhatsApp preview dialog even with no pending payroll',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
- const toolbar=ui.slice(ui.indexOf('className="finance-notice-toolbar"'),ui.indexOf('{recipientSettingsOpen&&'));
- const preview=ui.indexOf('{notice&&<section ref={noticeRef}'),review=ui.indexOf("{mode==='review'&&"),execution=ui.indexOf("{mode==='execution'&&");
- assert.match(toolbar,/إعدادات مستلمي إشعار الرواتب/);
- assert.match(toolbar,/onClick=\{openPendingNotice\}>معاينة إشعار واتساب \(\{needsNotice.length\} راتب\)/);
- assert.match(toolbar,/disabled=\{saving\|\|recipientSaving\|\|recipientSettingsOpen\|\|Boolean\(edit\|\|schedule\|\|reviewDraft\)\|\|!needsNotice.length\}/);
- assert.equal((ui.match(/onClick=\{openPendingNotice\}/g)||[]).length,1);
- assert.ok(preview>0&&preview<review&&review<execution);
+ const toolbarStart=ui.indexOf('className="finance-notice-toolbar"'),modalStart=ui.indexOf('{noticeWorkspaceOpen&&'),review=ui.indexOf("{mode==='review'&&"),execution=ui.indexOf("{mode==='execution'&&");
+ const toolbar=ui.slice(toolbarStart,modalStart),modal=ui.slice(modalStart,review);
+ assert.match(toolbar,/onClick=\{openNoticeWorkspace\}>إشعار الرواتب ومستلموه \(\{needsNotice.length\} راتب\)/);
+ assert.match(toolbar,/disabled=\{saving\|\|recipientSaving\|\|Boolean\(edit\|\|schedule\|\|reviewDraft\)\}/);
+ assert.equal((toolbar.match(/<button /g)||[]).length,1);
+ assert.doesNotMatch(toolbar,/البيانات المالية للموظفين|إعدادات مستلمي إشعار الرواتب/);
+ assert.ok(modalStart>toolbarStart&&modalStart<review&&review<execution);
+ assert.equal((modal.match(/className="modal-backdrop"/g)||[]).length,1);
+ assert.match(modal,/معاينة إشعار واتساب/);assert.match(modal,/مستلمو إشعار اعتماد الرواتب/);
+ assert.match(modal,/لا توجد رواتب معتمدة بانتظار تأكيد الإشعار/);
+ assert.match(ui,/const noticeWorkspaceOpen=recipientSettingsOpen\|\|Boolean\(notice\)/);
+ assert.match(ui,/if\(!notice&&needsNotice.length\)onRegenerateNotice\(needsNotice\)/);
  assert.match(ui,/const needsNotice=approvedRows.filter\(row=>!notifiedKeys.has\(keyFor\(row\)\)\)/);
- assert.match(ui,/onRegenerateNotice\(needsNotice\)/);
- assert.doesNotMatch(ui.slice(execution),/className="finance-whatsapp-action"|ref=\{noticeRef\}/);
+ assert.doesNotMatch(ui.slice(execution),/className="finance-whatsapp-action"|finance-notice-workspace/);
  assert.match(ui,/notifiedKeys.has\(keyFor\(i.row\)\)\?<button/);
+});
+test('unsaved or invalid recipient edits cannot be used for notification sending',async()=>{
+ const {noticeRecipientDraftMatches}=await import('../lib/finance-handoff-notice.mjs');
+ const saved=[{role:'executive',name:'المدير التنفيذي',phone:'966500000001'},{role:'projects_director',name:'مدير المشاريع',phone:'966500000002'}];
+ const draft=saved.map(c=>({...c,phone:'+'+c.phone}));
+ assert.equal(noticeRecipientDraftMatches(saved,draft),true);
+ assert.equal(noticeRecipientDraftMatches(saved,[{...draft[0],phone:'0500000001'},draft[1]]),true);
+ assert.equal(noticeRecipientDraftMatches(saved,[{...draft[0],name:'اسم آخر'},draft[1]]),false);
+ assert.equal(noticeRecipientDraftMatches(saved,[{...draft[0],phone:'+966500000003'},draft[1]]),false);
+ assert.equal(noticeRecipientDraftMatches(saved,[{...draft[0],phone:'bad'},draft[1]]),false);
+ assert.equal(noticeRecipientDraftMatches(saved,[draft[0],draft[0]]),false);
+ assert.equal(noticeRecipientDraftMatches(saved,[]),false);
+ assert.equal(noticeRecipientDraftMatches(null,draft),false);
 });
 
 test('all six finance phase tabs are gold, including a muted gold unavailable state with the payout gate preserved',()=>{
