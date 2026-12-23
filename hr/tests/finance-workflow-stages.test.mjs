@@ -300,7 +300,7 @@ test('shared review selections cover deductions and company lists, exclude block
  const {financeReviewSelectionKey,updateFinanceReviewSelection,selectedFinanceReviewItems}=await import('../lib/finance-disbursement.mjs');
  const one={row:mk('one','مسكن الكيان',200,100),canApprove:true},two={row:mk('two','بيت الكيان',200,100),canApprove:true},blocked={row:mk('blocked','مسكن الكيان',200,100),canApprove:false};
  const keys=updateFinanceReviewSelection([], [one,two,blocked],true);assert.deepEqual(keys,[financeReviewSelectionKey(one.row),financeReviewSelectionKey(two.row)]);assert.deepEqual(selectedFinanceReviewItems([one,blocked],keys),[one]);assert.deepEqual(updateFinanceReviewSelection(keys,[one,blocked],false),[financeReviewSelectionKey(two.row)]);assert.deepEqual(selectedFinanceReviewItems([{...one,row:{...one.row,revision:3}},two],keys),[two]);
- const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');const register=ui.slice(ui.indexOf('function FinanceDeductionReview'),ui.indexOf('export default function FinanceDisbursementWorkspace'));assert.match(register,/<FinanceEmployeeCheckbox/);assert.match(register,/openReview\(selected.map\(i=>i.row\)\)/);assert.match(register,/openReview\(groupSelected.map\(i=>i.row\)\)/);assert.match(register,/disabled=\{saving\|\|!i.canApprove\}/);assert.match(ui,/selectedKeys=\{selectedKeys\} toggleSelected=\{toggleSelected\}/);assert.match(ui,/finance-employee-choice>input\[type=checkbox\]/);
+ const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');const register=ui.slice(ui.indexOf('function FinanceDeductionReview'),ui.indexOf('export default function FinanceDisbursementWorkspace'));assert.match(register,/<FinanceEmployeeCheckbox/);assert.doesNotMatch(register,/مراجعة واعتماد المحدد من النتائج|مراجعة واعتماد جميع النتائج الجاهزة|تحديد جميع النتائج الجاهزة/);assert.match(register,/openReview\(groupReady.map\(i=>i.row\)\)/);assert.match(register,/setGroupSelection\(groupReady,!groupAll\)/);assert.match(register,/openReview\(groupSelected.map\(i=>i.row\)\)/);assert.match(register,/disabled=\{saving\|\|!i.canApprove\}/);assert.match(ui,/selectedKeys=\{selectedKeys\} toggleSelected=\{toggleSelected\}/);assert.match(ui,/finance-employee-choice>input\[type=checkbox\]/);
 });
 test('individual preview opens the employee company automatically, includes exact deduction categories, and loads read-only scheduled records within the modal',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8'),modal=ui.slice(ui.lastIndexOf('{reviewDraft&&'),ui.lastIndexOf('{schedule&&'));assert.match(modal,/initiallyExpanded=\{reviewDraft.single\|\|previewGroups.size===1\}/);assert.match(modal,/deductionFields.slice\(0,4\)/);assert.match(modal,/includeScheduled autoOpen=\{reviewDraft.single\}/);assert.match(ui,/include_scheduled:true/);assert.match(ui,/سجل الخصومات المجدولة/);assert.match(ui,/لم تتطابق تفاصيل الجدولة/);
@@ -330,4 +330,16 @@ test('finance company review buttons use the same gold approval style and an act
  assert.match(ui,/className="primary finance-approval-action" disabled=\{saving\|\|!groupReady.length\} onClick=\{\(\)=>openReview\(groupReady.map/);
  assert.match(ui,/finance-bulk-primary finance-approval-action/);
  assert.match(ui,/finance-approval-action\[aria-pressed="true"\]:not\(:disabled\)\{background:#d4e4d6/);
+});
+
+test('deduction review selection and approval actions appear only inside expanded company disclosures',()=>{
+ const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
+ const register=ui.slice(ui.indexOf('function FinanceDeductionReview'),ui.indexOf('export default function FinanceDisbursementWorkspace'));
+ const disclosure=register.indexOf('<CompanyDisclosure');assert.ok(disclosure>=0);
+ const summary=register.slice(0,disclosure),company=register.slice(disclosure);
+ assert.doesNotMatch(summary,/<button|finance-selection-controls/);
+ assert.match(summary,/إجمالي خصومات النتائج/);
+ assert.match(summary,/ready.length/);
+ assert.match(company,/render=\{\(\)=>/);
+ for(const label of ['تحديد موظفي الشركة','مراجعة واعتماد المحدد بالشركة','مراجعة واعتماد الشركة'])assert.ok(company.includes(label));
 });
