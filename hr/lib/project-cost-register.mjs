@@ -48,3 +48,22 @@ export function visibleProjectCostTotals(projects,byProject){
  for(const p of projects){const v=byProject.get(p.id);if(!v)continue;loaded++;gross+=cents(v.gross);net+=cents(v.net);for(const d of v.details)employees.add(d.employeeId);}
  return {gross:gross/100,net:net/100,loaded,employees:employees.size};
 }
+
+// Only the caller's already visible projects are included. Amounts are exactly
+// the existing register values, including blank when no usable payroll exists.
+export function projectCostExportSheets(projects,register,month,{linkedCount=()=>0,projectCode=p=>p.data?.code||p.code||'',projectManager=p=>p.data?.manager_name||'',workScope=p=>p.data?.work_scope||''}={}){
+ const byProject=register.byProject,hasData=byProject.size>0;
+ const summary=[['اسم المشروع','نوع الأعمال','مركز التكلفة','رقم العقد','الشركة','العميل الرئيسي','مدير المشروع','الموظفون المرتبطون','شهر المسير','موظفون محمّلون','إجمالي الأجر المحمّل (ر.س)','صافي الرواتب المحمّل (ر.س)']];
+ const details=[['الشهر','الشركة صاحبة مركز التكلفة','مركز التكلفة','اسم المشروع','الرقم الوظيفي','اسم الموظف','شركة الموظف/التحميل','نسبة التحميل (%)','إجمالي الأجر المحمّل (ر.س)','صافي الرواتب المحمّل (ر.س)','حالة الصرف','التخصيص']];
+ for(const p of projects){
+  const item=byProject.get(p.id),code=String(projectCode(p)??''),name=p.data?.name||'';
+  summary.push([name,workScope(p),code,String(p.data?.contract_no||''),p.company,p.data?.main_customer||'',projectManager(p),linkedCount(p),month,hasData?(item?.count??0):'',hasData?(item?.gross??0):'',hasData?(item?.net??0):'']);
+  for(const d of item?.details||[])details.push([month,p.company,code,name,String(d.code??''),d.name,d.company,d.percent,d.gross,d.net,d.paid?'مصروف':'غير مصروف',d.allocationReview?'يحتاج مراجعة':'موزع حسب المسير']);
+ }
+ const totals=visibleProjectCostTotals(projects,byProject);
+ summary.push(['إجمالي المشاريع الظاهرة','','','','','','',projects.reduce((n,p)=>n+linkedCount(p),0),month,hasData?totals.employees:'',hasData?totals.gross:'',hasData?totals.net:'']);
+ summary.push(['ملاحظة: مبالغ التحميل من مسير الشهر وتشمل غير المصروف؛ لا تعني توثيق الصرف.']);
+ if(!hasData)summary.push(['لا توجد بيانات تحميل متاحة لهذا الشهر؛ الخلايا الفارغة ليست تكلفة صفرية.']);
+ if(register.incomplete||register.unallocated)summary.push(['تنبيه ضمن نطاق المسير: '+register.incomplete+' راتبًا ناقص القيم و'+register.unallocated+' بلا مركز تكلفة لم تدخلا في الإجماليات.']);
+ return [{name:'ملخص مراكز التكلفة',rows:summary},{name:'تفاصيل تحميل الموظفين',rows:details}];
+}

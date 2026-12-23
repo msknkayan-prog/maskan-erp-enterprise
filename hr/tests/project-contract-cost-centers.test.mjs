@@ -8,7 +8,7 @@ test('payroll costs never merge by name or prior reporting group',()=>{const ite
 test('classification uses explicit fields, leaves unknown legacy records unclassified',()=>{assert.equal(projectWorkScope({data:{department:'القسم الانشائي'}}),'structural');assert.equal(projectWorkScope({data:{name:'مشروع'}}),'');assert.equal(projectWorkScope({data:{department:'قسم التشطيبات'}}),'finishing');assert.equal(projectWorkScope({data:{department:'السباكة والكهرباء'}}),'mep')});
 for(const [side,m] of [['client',front],['server',back]])test(side+' stores independent scope and contract without changing identity',()=>{const data=m.normalize('projects',{company,data:{name:'مشروع',code:'1002',work_scope:'mep',contract_no:'A-02'}});assert.equal(data.work_scope,'mep');assert.equal(data.contract_no,'A-02');assert.equal(data.code,'1002');assert.throws(()=>m.normalize('projects',{company,data:{name:'مشروع',code:'1002',work_scope:'bad'}}))});
 
-import {projectCostRegister,visibleProjectCostTotals} from '../lib/project-cost-register.mjs';
+import {projectCostRegister,visibleProjectCostTotals,projectCostExportSheets} from '../lib/project-cost-register.mjs';
 import {readFileSync} from 'node:fs';
 const month='2026-12',batch=(id='b',status='draft',m=month)=>({id,module:'payroll_batches',company,status,data:{month:m}});
 const payroll=(id,patch={},props={})=>({id,module:'payroll',company,status:'draft',payroll_employee_eligible:true,assigned_for_review:true,data:{batch_id:'b',month,employee_id:id,employee_name:id,salary:1200,net:1000.42,bank_amount:1000.42,cash_amount:0,project_id:'project-0',...patch},...props});
@@ -44,9 +44,46 @@ test('selected company or search totals include only shown independent centers',
 });
 test('project register protects financial summaries and export with all three existing read grants',()=>{
  const source=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- const component=source.slice(source.indexOf('function UnifiedProjectList('),source.indexOf('function CustomerProjectRegister('));
+ const component=source.slice(source.indexOf('function canExportProjectCosts('),source.indexOf('function CustomerProjectRegister('));
  assert.match(component,/permittedRead\(user,'payroll'\)&&permittedRead\(user,'payroll_batches'\)&&permission\(user,'salary_data','view'\)/);
  assert.match(component,/canViewCosts\?projectCostRegister/);
- assert.match(component,/canViewCosts\?\['شهر المسير'/);
+ assert.match(component,/downloadProjectCostExport\(\{rows,members,user,projects:shown,month:costMonth,register:costRegister,company\}\)/);
  assert.match(component,/canViewCosts&&costDetail/);
+});
+
+import {multiSheetWorkbookBytes,workbookBytes} from '../lib/sheets.mjs';
+import {unzipSync,strFromU8} from 'fflate';
+test('finance export includes exactly visible cost centers, reconciles gross and net and preserves employee identifiers',()=>{
+ const result=projectCostRegister([batch(),payroll('e',{employee_number:'00042',cost_allocations:[{project_id:'project-0',percent:60},{project_id:'project-1',percent:40}]}),payroll('hidden',{project_id:'project-2'})],month);
+ const [summary,details]=projectCostExportSheets([projects[0],projects[1]],result,month,{linkedCount:()=>1});
+ assert.equal(summary.rows[1][2],'1000');assert.equal(summary.rows[2][2],'1001');
+ assert.deepEqual(summary.rows[3].slice(9),[1,1200,1000]);
+ assert.equal(details.rows.length,3);assert.equal(details.rows[1][4],'00042');
+ assert.equal(details.rows.slice(1).reduce((n,r)=>n+r[9],0),1000);
+ assert.ok(!JSON.stringify([summary,details]).includes('hidden'));
+ const files=unzipSync(multiSheetWorkbookBytes([summary,details]));
+ const book=strFromU8(files['xl/workbook.xml']);
+ assert.match(book,/ملخص مراكز التكلفة/);assert.match(book,/تفاصيل تحميل الموظفين/);
+ for(const path of ['xl/worksheets/sheet1.xml','xl/worksheets/sheet2.xml'])assert.match(strFromU8(files[path]),/rightToLeft="1"/);
+ assert.match(strFromU8(files['xl/worksheets/sheet1.xml']),/<v>1200<\/v>/);
+ assert.match(strFromU8(files['xl/worksheets/sheet2.xml']),/00042/);
+ const legacy=unzipSync(workbookBytes([['name'],['example']]));assert.match(strFromU8(legacy['xl/workbook.xml']),/الموظفون/);
+});
+test('unavailable payroll stays blank rather than fabricating zero totals in the Excel report',()=>{
+ const report=projectCostExportSheets([projects[0]],projectCostRegister([],month),month);
+ assert.deepEqual(report[0].rows[1].slice(9),['','','']);
+ assert.deepEqual(report[0].rows[2].slice(9),['','','']);
+ assert.equal(report[1].rows.length,1);
+});
+test('finance account can export from payroll only with project and salary read access; the company filter remains applied',()=>{
+ const source=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const access=source.slice(source.indexOf('function canExportProjectCosts('),source.indexOf('function downloadProjectCostExport('));
+ const canExport=new Function('permittedRead','permission',access+';return canExportProjectCosts;')(front.permittedRead,front.permission);
+ const actor={role:'finance',is_active:true,permissions:{'payroll:view':true,'payroll_batches:view':true}};
+ assert.equal(canExport(actor),true);
+ for(const key of ['projects:view','payroll:view','payroll_batches:view','salary_data:view'])assert.equal(canExport({...actor,permissions:{...actor.permissions,[key]:false}}),false);
+ assert.match(source,/financeOnlyWorkspace&&canExportProjectCosts\(user\)&&<button[^>]*onClick=\{exportFinanceProjectCosts\}/);
+ const direct=source.slice(source.indexOf('function exportFinanceProjectCosts('),source.indexOf('function cycleExport('));
+ assert.match(direct,/canonicalCompany\(r.company\)===canonicalCompany\(co\)/);
+ assert.match(direct,/month:payrollMonth/);
 });
