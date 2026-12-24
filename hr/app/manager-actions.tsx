@@ -4,11 +4,11 @@ import {useEffect,useState} from 'react';
 import {projectedPayrollPayout,formatPayrollPayout} from '../lib/payroll-payout-rounding.mjs';
 import {payrollSelectionKey,selectedReviewedPayroll,togglePayrollSelection,selectAllReviewedPayroll} from '../lib/manager-actions.mjs';
 
-export function ManagerEmployeeProfileEditor({row,fields,canEdit,enumOptions,onChange,onSubmit,onView,saving,error}){
+export function ManagerEmployeeProfileEditor({row,fields,wideScope=false,canEdit,enumOptions,onChange,onSubmit,onView,saving,error}){
  const statusOptions=enumOptions.employment.filter(([key])=>['active','inactive','needs_review'].includes(key));
  return <section dir="rtl" aria-label="تعديل البيانات الإدارية" style={{border:'1px solid #caba92',borderRadius:10,padding:14,margin:'12px 0',background:'#faf8f1'}}>
  <h3 style={{margin:'0 0 6px'}}>تعديل بيانات الموظف: {row.data.name}</h3>
- <small>يمكنك تعديل البيانات الإدارية للموظف المخصص لك. الراتب والبدلات وتوزيع الصرف والحسابات البنكية والتخصيص محفوظة دون تغيير.</small>
+ <small>{wideScope?'يمكن لشؤون الموظفين تعديل البيانات الإدارية لجميع الموظفين ضمن نطاق الصلاحية.':'يمكنك تعديل البيانات الإدارية للموظف المخصص لك.'} الراتب والبدلات وتوزيع الصرف والحسابات البنكية والتخصيص محفوظة دون تغيير.</small>
  <form onSubmit={onSubmit} style={{marginTop:12}}>
  <fieldset disabled={saving||row.can_edit_employee_profile!==true}>
  <div className="form-grid">{fields.map(([key,label])=>{

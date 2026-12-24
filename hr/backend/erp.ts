@@ -161,12 +161,17 @@ export async function syncWorkingCompanyDrafts(db:any,old:any,previous:any,data:
  return moved;
 }
 
-// Manager profile edits require the employee's current individual assignment, not project edit rights.
+// Individual managers edit only their current assignment. An explicitly authorized HR profile administrator edits the visible employee register independently of payroll scope.
 const managerProfileFields=['name','job','department','nationality','phone','gender','home_phone','email','identity','iqama_expiry','health_insurance_expiry','employment_status','notes'];
+function hrEmployeeProfileAllGranted(u){
+ if(u.role!=='hr'||u.is_active===false)return false;
+ try{return (typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{})['hr_employee_profile_all:edit']===true;}catch{return false;}
+}
 function assignedEmployeeProfileActor(u){
  if(['project_manager','projects_director'].includes(u.role))return true;
  if(u.role==='finance')return isAuthorizedProjectManagerAccount(u,magdiProjectManagerName)&&permittedWrite(u,'employees');
  if(u.role!=='hr'||!permittedWrite(u,'employees'))return false;
+ if(hrEmployeeProfileAllGranted(u))return true;
  try{return (typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{}).assigned_payroll_only===true;}catch{return false;}
 }
 function canCreateManagerEmployeeProfile(u){
@@ -174,6 +179,9 @@ function canCreateManagerEmployeeProfile(u){
 }
 function canEditAssignedEmployeeProfile(u,employee,records){
  if(!assignedEmployeeProfileActor(u)||!permittedRead(u,'employees')||!permission(u,'manager_employee_profile','edit')||!permission(u,'employees','edit')||!employee||employee.data?._archived||employee.data?._deleted)return false;
+ // Reuse the same company/project visibility policy as the register, not the
+ // payroll manager assignment. Other HR and manager accounts keep their restrictions.
+ if(hrEmployeeProfileAllGranted(u))return visible(u,employee,records);
  return managerRegisterIncludes(u,employee,employeeManagerAssignment(employee,records));
 }
 // Conditional register synchronization is restricted to the administrator. Scoped users
@@ -382,7 +390,7 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
  });
  const hasDelegation=snapshot.delegation;
 const jobClassification=snapshot.classification;
-return json({syncVersion:snapshot.version,jobClassification:jobClassification?{...JSON.parse(jobClassification.data),revision:jobClassification.revision}:{rules:[],revision:0},user:{employee_profile_restricted:assignedEmployeeProfileActor(u),can_create_manager_employee_profile:canCreateManagerEmployeeProfile(u),has_gm_delegation:!!hasDelegation,name:u.username||u.displayName,email:u.email,role:u.role,employee_id:u.employee_id,companies:u.companies,projects:u.projects,permissions:u.permissions},rows:currentRows,companies});}catch(e:any){return json({error:e.message==='401'?'يرجى تسجيل الدخول':e.message==='403'?'الحساب غير مخوّل':'تعذر قراءة البيانات'},['401','403'].includes(e.message)?Number(e.message):500);}}
+return json({syncVersion:snapshot.version,jobClassification:jobClassification?{...JSON.parse(jobClassification.data),revision:jobClassification.revision}:{rules:[],revision:0},user:{employee_profile_restricted:assignedEmployeeProfileActor(u),hr_employee_profile_all:hrEmployeeProfileAllGranted(u),can_create_manager_employee_profile:canCreateManagerEmployeeProfile(u),has_gm_delegation:!!hasDelegation,name:u.username||u.displayName,email:u.email,role:u.role,employee_id:u.employee_id,companies:u.companies,projects:u.projects,permissions:u.permissions},rows:currentRows,companies});}catch(e:any){return json({error:e.message==='401'?'يرجى تسجيل الدخول':e.message==='403'?'الحساب غير مخوّل':'تعذر قراءة البيانات'},['401','403'].includes(e.message)?Number(e.message):500);}}
 
 async function pendingManagerUpdates(db:any,employees:any[],now:string,mutation:string){
  const byId=new Map(employees.map(e=>[e.record.id,e.data]));
@@ -589,7 +597,7 @@ if(body.action==='save_manager_employee_profile'){
  }
  const assignment=employeeManagerAssignment(employee,records);
  const project=assignment.project;
- const statements=[db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=?"+(changingStatus?",status=?":"")+" WHERE id=? AND module='employees' AND revision=?"+(project?" AND EXISTS(SELECT 1 FROM records p WHERE p.id=? AND p.module='projects' AND p.revision=?)":"")).bind(JSON.stringify({...employee.data,...patch}),now,mutation,...(changingStatus?[nextStatus]:[]),employee.id,employee.revision,...(project?[project.id,project.revision]:[])),db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,employee.id,'manager_employee_profile_update',now,JSON.stringify({fields:Object.keys(patch),...(statusAudit?{status_change:statusAudit,payroll_amounts_unchanged:true}:{})}),employee.id,mutation)];
+ const statements=[db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=?"+(changingStatus?",status=?":"")+" WHERE id=? AND module='employees' AND revision=?"+(project?" AND EXISTS(SELECT 1 FROM records p WHERE p.id=? AND p.module='projects' AND p.revision=?)":"")).bind(JSON.stringify({...employee.data,...patch}),now,mutation,...(changingStatus?[nextStatus]:[]),employee.id,employee.revision,...(project?[project.id,project.revision]:[])),db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,employee.id,'manager_employee_profile_update',now,JSON.stringify({fields:Object.keys(patch),profile_scope:hrEmployeeProfileAllGranted(u)?'hr_visible_register':'individual_manager',...(statusAudit?{status_change:statusAudit,payroll_amounts_unchanged:true}:{})}),employee.id,mutation)];
  const result=await db.batch(statements);
  if(!result[0]?.meta?.changes)throw Error('تغير سجل الموظف أو تخصيصه؛ أعد فتحه قبل التعديل');
  return json({ok:true});
