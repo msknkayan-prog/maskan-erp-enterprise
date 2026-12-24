@@ -1016,7 +1016,7 @@ test('pending requests center lists active request types with filters and exclud
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.match(ui,/module==='pending_requests'/);
  assert.match(ui,/الطلبات قيد الإجراء/);
- assert.match(ui,/pendingRequestTypes=\['scheduled_deductions','leave','advances','payroll_batches','resignations','returns','terminations','leave_dues','settlements','warnings','appointments'\]/);
+ assert.match(ui,/pendingRequestTypes=\['scheduled_deductions','leave','advances','payroll_batches','resignations','returns','terminations','leave_dues','settlements','warnings','appointments','work_suspensions'\]/);
  assert.match(ui,/pendingStages=\['draft','returned','project_manager','projects_director','hr','finance','manager_review','projects_review','finance_review','finance_approved'\]/);
  assert.match(ui,/accessiblePendingTypes=pendingRequestTypes\.filter\(k=>user&&permittedRead\(user,k\)\)/);
  assert.match(ui,/\(!company\|\|r\.company===company\)/);
@@ -1144,7 +1144,9 @@ test('automatic refresh coalesces focus/visibility triggers and rejects out-of-o
 test('request search uses indexed records and appointment fields offer searchable historic options',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.match(ui,/pendingRecordIndex=new Map\(rows\.map/);
- assert.match(ui,/pendingRecordIndex\.get\(r\.data\?\.leave_id\)/);
+ assert.match(ui,/requestEmployeeRecord\(r,requestRecordIndex\)/);
+ const scope=readFileSync(new URL('../lib/request-company-scope.mjs',import.meta.url),'utf8');
+ assert.match(scope,/d\.leave_id\?index\.get\(d\.leave_id\)/);
  assert.match(ui,/module==='appointments'&&\['direct_manager','work_location','work_hours','form_status','contract_type','probation'\]/);
  assert.match(ui,/list=\{'appointment-options-'\+f\.key\}/);
  assert.match(ui,/changes\.direct_manager=employeeRegisterValue\(employee,'manager',rows,members\)/);
