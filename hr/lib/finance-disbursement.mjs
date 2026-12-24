@@ -146,6 +146,11 @@ export function filterFinanceReviewGroups(reviewGroups,query='',kind=''){
  }
  return result;
 }
+// Review filters stay within the opened company; company identity is not a search term.
+export function filterFinanceCompanyReview(group,query='',kind=''){
+ const items=filterFinanceEmployeeItems(group.items||[],query);
+ return filterFinanceReviewGroups([{...group,items}],'',kind)[0]||{...group,items:[],total:0,bankTotal:0,cashTotal:0};
+}
 export function financeDeductionTotals(items){
  const totals={advance:0,scheduled:0,absence:0,other:0,total:0,invalid:0};
  for(const i of items){if(!i.deduction.valid){totals.invalid++;continue;}for(const k of ['advance','scheduled','absence','other','total'])totals[k]+=i.deduction[k];}
