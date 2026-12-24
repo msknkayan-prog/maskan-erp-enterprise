@@ -54,5 +54,5 @@ test('leave directory shows active sponsored staff without any saved leave reque
  assert.equal(leaveRequestEmployees(all,work,companies).length,0);
  assert.equal(leaveRequestEmployees(all,'',companies).length,6);
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- for(const marker of ['الموظفون النشطون — رفع طلب إجازة','leaveRequestEmployees(rows,company,companies)','startEdit(null,e)','requestCompanyFilter:employeeSponsorshipCompany(leaveEmployee,companies)','setEdit({company:recordCompany,requestCompanyFilter:employeeSponsorshipCompany(leaveEmployee,companies),data:defaultData})'])assert.ok(ui.includes(marker),marker);
+ for(const marker of ['الموظفون النشطون — رفع طلب إجازة','leaveRequestEmployees(rows,company,companies)','startEditWithEmployee(null,e)','requestCompanyFilter:employeeSponsorshipCompany(leaveEmployee,companies)','setEdit({company:recordCompany,requestCompanyFilter:employeeSponsorshipCompany(leaveEmployee,companies),data:defaultData})'])assert.ok(ui.includes(marker),marker);
 });
