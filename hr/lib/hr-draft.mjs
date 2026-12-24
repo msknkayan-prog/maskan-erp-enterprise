@@ -38,3 +38,24 @@ export function generationInput(input) {
     {role:'user',content:JSON.stringify({الحقل:input.label,بيانات_الطلب:input.facts,النص_الحالي:input.original,نقاط_للصياغة:input.instructions})}
   ];
 }
+
+// Vercel injects a rotating OIDC token in the request at function runtime;
+// the environment variable is primarily for local development/builds.
+export function gatewayDraftCredential(headers, env = {}) {
+  return env.AI_GATEWAY_API_KEY?.trim() || headers?.get('x-vercel-oidc-token')?.trim() || env.VERCEL_OIDC_TOKEN?.trim() || '';
+}
+
+// Optional, explicit local template. Do not interpret instructions as facts,
+// decide entitlements, invent reasons, or claim that an AI service generated it.
+export function localDraftTemplate(input) {
+  if (!validDraft(input)) return '';
+  const original=input.original.trim();
+  const facts=input.facts.trim();
+  const prefixes={leave:'طلب إجازة',advances:'طلب سلفة',resignations:'طلب استقالة',work_suspensions:'إيقاف عن العمل'};
+  if (input.kind==='comment') return original || input.instructions.trim();
+  const parts=[];
+  if (facts) parts.push(prefixes[input.kind]+': '+facts+'.');
+  if (original) parts.push(original);
+  if (!parts.length) return input.instructions.trim();
+  return parts.join('\n');
+}

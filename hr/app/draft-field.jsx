@@ -2,7 +2,7 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Sparkles,X} from 'lucide-react';
-import {validDraft} from '../lib/hr-draft.mjs';
+import {validDraft,localDraftTemplate} from '../lib/hr-draft.mjs';
 
 function Dialog({title,onCancel,children}) {
   const ref=useRef(null), heading=useId();
@@ -19,7 +19,7 @@ function Dialog({title,onCancel,children}) {
 
 function DraftReview({label,value,kind,facts,maxLength,onInsert,onClose}) {
   const [original]=useState(value), [instructions,setInstructions]=useState(''), [suggestion,setSuggestion]=useState(null);
-  const [busy,setBusy]=useState(false), [error,setError]=useState('');
+  const [busy,setBusy]=useState(false), [error,setError]=useState(''),[local,setLocal]=useState(false);
   const active=useRef(null);
   useEffect(()=>()=>active.current?.abort(),[]);
   const input={kind,label,original,instructions,facts};
@@ -31,7 +31,7 @@ function DraftReview({label,value,kind,facts,maxLength,onInsert,onClose}) {
       const response=await fetch('/api/hr-draft',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input),signal:controller.signal});
       const result=await response.json();
       if (!response.ok||typeof result.text!=='string'||!result.text.trim()) throw Error(result.error||'تعذّر إعداد المسودة.');
-      if (!controller.signal.aborted) setSuggestion(result.text);
+      if (!controller.signal.aborted) {setSuggestion(result.text);setLocal(false);}
     } catch(e) {if (!controller.signal.aborted) setError(e.message||'تعذّر الاتصال.')}
     finally {active.current=null;if (!controller.signal.aborted) setBusy(false)}
   }
@@ -44,6 +44,8 @@ function DraftReview({label,value,kind,facts,maxLength,onInsert,onClose}) {
     <button type="button" className="draft-generate" disabled={busy||!validDraft(input)} onClick={generate}><Sparkles size={16}/>{busy?'جارٍ إعداد المسودة…':suggestion!==null?'إعادة الصياغة':'اقتراح صياغة'}</button>
     <span role="status" className="draft-status">{busy?'جارٍ إعداد المسودة…':''}</span>
     {error&&<p role="alert" className="draft-error">{error}</p>}
+    {error&&validDraft(input)&&<button type="button" disabled={busy} onClick={()=>{const text=localDraftTemplate(input);if(text){setSuggestion(text);setLocal(true);}}}>استخدام قالب محلي بدون اتصال</button>}
+    {local&&<p className="writing-context" role="status">قالب محلي غير مولّد بالذكاء الاصطناعي؛ راجع النص وعدّله وأضف النقاط المطلوبة قبل الإدراج.</p>}
     {suggestion!==null&&<label>مسودة للمراجعة<textarea rows={5} value={suggestion} onChange={e=>setSuggestion(e.target.value)}/></label>}
     {suggestion?.length>maxLength&&<small role="alert">اختصر النص إلى {maxLength} حرفًا لإدراجه.</small>}
     {value!==original&&<p role="alert">تغيّر النص الأصلي. أغلق المساعد وافتحه مجددًا لاستخدام النص الأحدث.</p>}

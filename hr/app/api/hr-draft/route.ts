@@ -1,5 +1,5 @@
 import {cookies} from 'next/headers';
-import {generationInput, validDraft} from '../../../lib/hr-draft.mjs';
+import {generationInput, validDraft,gatewayDraftCredential} from '../../../lib/hr-draft.mjs';
 
 export const runtime = 'nodejs';
 export const maxDuration = 45;
@@ -28,11 +28,11 @@ export async function POST(request:Request) {
     const {actor}=await auth.json();
     if (typeof actor!=='string'||!actor) return reply({error:'تعذّر التحقق من حساب المنصة'},403);
     if (!withinLimit(actor)) return reply({error:'أعد المحاولة بعد دقيقة.'},429);
-    const key=process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN;
+    const key=gatewayDraftCredential(request.headers,process.env);
     if (!key) return reply({error:'اتصال مساعد الصياغة غير مهيأ في المنصة.'},503);
     const response=await fetch('https://ai-gateway.vercel.sh/v1/responses',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},signal:AbortSignal.timeout(30000),body:JSON.stringify({model:process.env.HR_DRAFT_MODEL||'google/gemini-2.5-flash-lite',store:false,max_output_tokens:1200,input:generationInput(input)})});
     if (!response.ok) {
-      const error=response.status===402?'تعذّرت الصياغة لعدم توفر رصيد خدمة الذكاء الاصطناعي.':response.status===429?'خدمة الصياغة مشغولة. أعد المحاولة بعد قليل.':'تعذّر الاتصال بخدمة الصياغة. يمكنك متابعة الكتابة يدويًا.';
+      const error=[401,403].includes(response.status)?'تعذّرت مصادقة خدمة الصياغة. تحقق إدارة المنصة من إعدادات الاتصال، أو استخدم القالب المحلي.':response.status===402?'تعذّرت الصياغة لعدم توفر رصيد خدمة الذكاء الاصطناعي.':response.status===429?'خدمة الصياغة مشغولة. أعد المحاولة بعد قليل.':'تعذّر الاتصال بخدمة الصياغة. يمكنك متابعة الكتابة يدويًا.';
       return reply({error},response.status===429?429:503);
     }
     const result=await response.json();
