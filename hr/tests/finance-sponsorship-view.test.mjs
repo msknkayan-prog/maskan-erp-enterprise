@@ -41,7 +41,7 @@ test('finance review, execution and bank/cash groups are partitioned by sponsor 
 test('company filter is applied after loading authorized monthly batches and never reduces the all-company notification scope',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8'),workspace=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
  assert.match(ui,/financeSponsorDisplay\|\|payrollCompany==='__all__'\|\|r.company===payrollCompany/);
- assert.match(ui,/financeRowAllowed\(row\)&&financeSelectedCompany\(row\)/);
+ assert.match(ui,/financeRowAllowed\(row\)\)\.filter\(financeSelectedCompany\)/);
  assert.match(ui,/companyFor=\{financeDisplayCompany\}/);
  assert.match(ui,/financePayerGroups\(group\)/);
  assert.match(ui,/payers.set\(row.company,\[\]\)/);

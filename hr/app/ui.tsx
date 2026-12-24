@@ -1785,7 +1785,7 @@ if(generalProjectsPayrollApproval)for(const p of preferredProjectManagers)if(!pa
 const payrollRosterEmails=new Set(payrollRoster.map(m=>String(m.email||'').trim().toLowerCase()).filter(Boolean));
 const managerOverview=payrollManagerOverview({roster:payrollRoster,pending:pendingManagerApprovals.filter(row=>visibleCycleIds.has(row.data.batch_id)),basket:basketVisible,held:heldProjectsPayroll,waiting:generalProjectsPayrollApproval?visibleCyclePayroll.filter(row=>!projectQueuePartition.stagedIds.has(row.id)&&!row.data.manager_projects_sent_at&&!payrollReviewClosed(row,cycleBatchFor(row))):[],ownerFor:payrollOwnerFor,waitingOwnerFor:row=>payrollWaitingOwner(row,employeeById.get(row.data.employee_id),payrollRosterEmails)});
 const managerWaitingIds=managerWaitingPayrollIds(managerOverview);
-const financeBasketVisible=individualFinanceQueue.filter(row=>visibleCycleIds.has(row.data.batch_id)&&financeRowAllowed(row)&&financeSelectedCompany(row));
+const financeBasketVisible=individualFinanceQueue.filter(row=>visibleCycleIds.has(row.data.batch_id)&&financeRowAllowed(row)).filter(financeSelectedCompany);
 // Held and inactive handoffs remain in historical records, never the payment queue.
 const financeUnifiedRows=financeBasketVisible;
 const financeNoticeBatchMap=new Map(rows.filter(r=>r.module==='payroll_batches'&&r.data?.month===payrollMonth).map(r=>[r.id,r]));
