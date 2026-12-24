@@ -1,4 +1,4 @@
-import {canonicalCompany,companyDisplayName,requestApprovalOwners,isRequestFinanceActor} from './modules.mjs';
+import {canonicalCompany,companies,companyDisplayName,requestApprovalOwners,isRequestFinanceActor} from './modules.mjs';
 import {financeNoticeConfirmed} from './finance-review.mjs';
 // Stable company identity, independent of the current filter, ordering, or statement type.
 // Dark shades retain sufficient contrast with white summary text.
@@ -34,8 +34,41 @@ export function validSaudiIban(value){
  for(const ch of rearranged){const digits=/[A-Z]/.test(ch)?String(ch.charCodeAt(0)-55):ch;for(const digit of digits)remainder=(remainder*10+Number(digit))%97;}
  return remainder===1?iban:'';
 }
+// Sponsorship is a display classification only. Never replace the stored payroll company,
+// batch, employee allocation, approval revision, beneficiary or payment account.
+export const financePayrollCompany=row=>canonicalCompany(row?.company)||row?.company||'';
+export function financeSponsoringCompany(row,employee){
+ const validEmployee=employee&&(!row?.data?.employee_id||employee.id===row.data.employee_id)&&!employee.data?._deleted;
+ const sponsor=canonicalCompany(validEmployee?employee.data?.sponsor_company:'');
+ if(sponsor&&companies.some(c=>canonicalCompany(c)===sponsor))return sponsor;
+ const recorded=canonicalCompany(validEmployee?employee.company:'');
+ if(recorded)return recorded;
+ const source=canonicalCompany(row?.data?.source_company);
+ return source&&companies.some(c=>canonicalCompany(c)===source)?source:financePayrollCompany(row);
+}
+export function financeCompanyMatches(row,company,companyFor=financePayrollCompany){
+ return !company||company==='__all__'||companyFor(row)===canonicalCompany(company);
+}
+// Financial execution documents stay partitioned by the true payroll/payer company.
+export function financePayerGroups(group){
+ const groups=new Map();
+ for(const item of group?.items||[]){
+  const company=financePayrollCompany(item.row);
+  if(!groups.has(company))groups.set(company,{...group,company,name:companyDisplayName(company),sponsoringCompany:group.company,items:[],total:0,approvedTotal:0,executableTotal:0});
+  const g=groups.get(company);g.items.push(item);if(item.valid)g.total+=item.amount;if(item.approved)g.approvedTotal+=item.amount;if(item.executable)g.executableTotal+=item.amount;
+ }
+ return [...groups.values()].sort((a,b)=>a.name.localeCompare(b.name,'ar'));
+}
+// Join equally styled, already validated printable statements without opening multiple popups.
+export function combineFinancePrintHtml(documents){
+ if(!documents.length||documents.some(s=>!s||!s.includes('</body>')))return '';
+ if(documents.length===1)return documents[0];
+ const first=documents[0],head=first.slice(0,first.indexOf('<body>'));
+ const pages=documents.map(s=>'<section class="finance-print-company">'+s.slice(s.indexOf('<body>')+6,s.lastIndexOf('</body>'))+'</section>').join('');
+ return head.replace('</head>','<style>.finance-print-company+.finance-print-company{break-before:page;page-break-before:always}</style></head>')+'<body>'+pages+'</body></html>';
+}
 // Only consume the already authorized Finance projection; no new account or bank data fetch.
-export function financeDisbursementGroups(rows,mode,{identity,employeeFor,approved,eligible}){
+export function financeDisbursementGroups(rows,mode,{identity,employeeFor,approved,eligible,companyFor}){
  if(!['review','bank','cash'].includes(mode))return [];
  const result=new Map(),seen=new Set();
  for(const row of rows||[]){
@@ -46,14 +79,14 @@ export function financeDisbursementGroups(rows,mode,{identity,employeeFor,approv
   // Show malformed distributions visibly, but never make them executable.
   const valid=[bank,cash,net].every(c=>Number.isSafeInteger(c)&&c>=0)&&bank+cash===net;
   if(mode!=='review'&&amount===0&&valid)continue;
-  const company=canonicalCompany(row.company)||row.company,emp=employeeFor(row),person=identity(row);
-  const iban=mode==='bank'&&emp&&!emp.data?._deleted&&!emp.data?._archived&&canonicalCompany(emp.data?.working_company||emp.company)===company?validSaudiIban(emp.data?.iban):'';
+  const payerCompany=financePayrollCompany(row),emp=employeeFor(row),person=identity(row),company=companyFor?companyFor(row):payerCompany;
+  const iban=mode==='bank'&&emp&&!emp.data?._deleted&&!emp.data?._archived&&canonicalCompany(emp.data?.working_company||emp.company)===payerCompany?validSaudiIban(emp.data?.iban):'';
   const current=Boolean(eligible(row))&&net>0,accepted=Boolean(current&&valid&&approved(row));
-  const item={row,name:person.name,number:person.number,company,amount:amount??0,net:net??0,valid,iban,bankName:mode==='bank'&&iban?String(emp?.data?.bank||''):'',mixed:bank>0&&cash>0,approved:accepted,canApprove:current&&valid&&!accepted,executable:accepted&&(mode==='cash'||Boolean(iban))};
+  const item={row,name:person.name,number:person.number,company,payerCompany,amount:amount??0,net:net??0,valid,iban,bankName:mode==='bank'&&iban?String(emp?.data?.bank||''):'',mixed:bank>0&&cash>0,approved:accepted,canApprove:current&&valid&&!accepted,executable:accepted&&(mode==='cash'||Boolean(iban))};
   if(!result.has(company))result.set(company,{company,name:companyDisplayName(company),items:[],total:0,approvedTotal:0,executableTotal:0});
   const group=result.get(company);group.items.push(item);if(valid)group.total+=item.amount;if(accepted)group.approvedTotal+=item.amount;if(item.executable)group.executableTotal+=item.amount;
  }
- return [...result.values()].sort((a,b)=>a.name.localeCompare(b.name,'ar'));
+ return [...result.values()].map(g=>companyFor?{...g,items:g.items.sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'ar')||String(a.number||'').localeCompare(String(b.number||''),'ar'))}:g).sort((a,b)=>a.name.localeCompare(b.name,'ar'));
 }
 const safe=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 export function financeDisbursementPrintHtml(group,mode,month,{execution=false,date='',officialName=group?.name}={}){
@@ -64,7 +97,7 @@ export function financeDisbursementPrintHtml(group,mode,month,{execution=false,d
  const total=items.reduce((sum,i)=>sum+(i.valid?i.amount:0),0);
  const omitted=group.items.length-items.length,missing=bank?items.filter(i=>!i.iban):[];
  const trs=items.map((i,n)=>'<tr><td>'+ (n+1)+'</td><td>'+safe(i.number)+'</td><td>'+safe(i.name)+'</td>'+(bank?'<td>'+safe(i.bankName||'—')+'</td><td dir="ltr">'+safe(i.iban||'__________________')+'</td>':'')+'<td dir="ltr">'+(i.valid?financeMoney(i.amount):'—')+'</td><td>'+safe(!i.valid?'توزيع غير مطابق':bank&&!i.iban?(i.approved?'معتمد – يستكمل الحساب قبل التحويل':'بانتظار الاعتماد واستكمال الحساب'):i.approved?'معتمد للصرف':'بانتظار الاعتماد')+'</td>'+(bank?'':'<td></td>')+'</tr>').join('');
- return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>'+safe(title+' – '+officialName)+'</title><style>@page{size:A4 landscape;margin:11mm}*{box-sizing:border-box}body{font:12px/1.55 Tahoma,Arial,sans-serif;color:#173d34;margin:0}header{border-bottom:3px solid #a78b53;padding-bottom:10px;margin-bottom:12px}h1{font-size:22px;margin:4px 0}h2{font-size:14px;margin:0}table{width:100%;border-collapse:collapse;table-layout:auto}th,td{border:1px solid #b6c7bf;padding:7px;text-align:right;overflow-wrap:anywhere}th{background:#e9f0eb}thead{display:table-header-group}tr{break-inside:avoid}tfoot{font-weight:bold;background:#e9f0eb}td[dir=ltr]{text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}footer{display:flex;justify-content:space-around;margin-top:25px;break-inside:avoid}button{margin:14px 0;padding:8px 14px}@media print{button{display:none}body{print-color-adjust:exact}}</style></head><body><header><h2>'+safe(officialName)+'</h2><h1>'+safe(title)+'</h1><strong>'+safe(status)+'</strong><p>شهر '+safe(month)+' · تاريخ الإعداد '+safe(date)+' · عدد الموظفين '+items.length+'</p></header><table><thead><tr><th>م</th><th>الرقم الوظيفي</th><th>اسم الموظف</th>'+(bank?'<th>البنك</th><th>رقم الآيبان</th>':'')+'<th>المبلغ (ريال)</th><th>الحالة</th>'+(bank?'':'<th>توقيع المستلم بعد الدفع</th>')+'</tr></thead><tbody>'+trs+'</tbody><tfoot><tr><td colspan="'+(bank?5:3)+'">إجمالي الكشف</td><td dir="ltr">'+financeMoney(total)+'</td><td colspan="'+(bank?1:2)+'"></td></tr></tfoot></table>'+(omitted?'<p>غير مدرج في كشف التنفيذ: '+omitted+' قيد غير معتمد للصرف.</p>':'')+(missing.length?'<p><strong>يتطلب استكمال بيانات الحساب:</strong> '+missing.length+' موظفًا – المبلغ '+financeMoney(missing.reduce((sum,i)=>sum+i.amount,0))+' ريال. جميعهم مدرجون في الإجمالي؛ استكمل الحساب البنكي وتحقق منه قبل تحويل المبلغ.</p>':'')+'<p>هذا الكشف لا يسجل صرفًا أو تحويلًا فعليًا. تحقق من المستفيد والحساب قبل تنفيذ التحويل.</p><footer><span>إعداد المالية: __________________</span><span>اعتماد المدير المالي: __________________</span></footer><button onclick="window.print()">طباعة / حفظ PDF</button></body></html>';
+ return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>'+safe(title+' – '+officialName)+'</title><style>@page{size:A4 landscape;margin:11mm}*{box-sizing:border-box}body{font:12px/1.55 Tahoma,Arial,sans-serif;color:#173d34;margin:0}header{border-bottom:3px solid #a78b53;padding-bottom:10px;margin-bottom:12px}h1{font-size:22px;margin:4px 0}h2{font-size:14px;margin:0}table{width:100%;border-collapse:collapse;table-layout:auto}th,td{border:1px solid #b6c7bf;padding:7px;text-align:right;overflow-wrap:anywhere}th{background:#e9f0eb}thead{display:table-header-group}tr{break-inside:avoid}tfoot{font-weight:bold;background:#e9f0eb}td[dir=ltr]{text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}footer{display:flex;justify-content:space-around;margin-top:25px;break-inside:avoid}button{margin:14px 0;padding:8px 14px}@media print{button{display:none}body{print-color-adjust:exact}}</style></head><body><header><h2>'+safe(officialName)+'</h2><h1>'+safe(title)+'</h1><strong>'+safe(status)+'</strong>'+(group.sponsoringCompany&&group.sponsoringCompany!==group.company?'<p>تصنيف العرض: الشركة الكفيلة '+safe(companyDisplayName(group.sponsoringCompany))+' · شركة تحميل المسير: '+safe(officialName)+'</p>':'')+'<p>شهر '+safe(month)+' · تاريخ الإعداد '+safe(date)+' · عدد الموظفين '+items.length+'</p></header><table><thead><tr><th>م</th><th>الرقم الوظيفي</th><th>اسم الموظف</th>'+(bank?'<th>البنك</th><th>رقم الآيبان</th>':'')+'<th>المبلغ (ريال)</th><th>الحالة</th>'+(bank?'':'<th>توقيع المستلم بعد الدفع</th>')+'</tr></thead><tbody>'+trs+'</tbody><tfoot><tr><td colspan="'+(bank?5:3)+'">إجمالي الكشف</td><td dir="ltr">'+financeMoney(total)+'</td><td colspan="'+(bank?1:2)+'"></td></tr></tfoot></table>'+(omitted?'<p>غير مدرج في كشف التنفيذ: '+omitted+' قيد غير معتمد للصرف.</p>':'')+(missing.length?'<p><strong>يتطلب استكمال بيانات الحساب:</strong> '+missing.length+' موظفًا – المبلغ '+financeMoney(missing.reduce((sum,i)=>sum+i.amount,0))+' ريال. جميعهم مدرجون في الإجمالي؛ استكمل الحساب البنكي وتحقق منه قبل تحويل المبلغ.</p>':'')+'<p>هذا الكشف لا يسجل صرفًا أو تحويلًا فعليًا. تحقق من المستفيد والحساب قبل تنفيذ التحويل.</p><footer><span>إعداد المالية: __________________</span><span>اعتماد المدير المالي: __________________</span></footer><button onclick="window.print()">طباعة / حفظ PDF</button></body></html>';
 }
 
 // Printing authorizes no payment. Unpaid vouchers are restricted to the exact, notified
