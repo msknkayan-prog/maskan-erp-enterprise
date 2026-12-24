@@ -1675,7 +1675,7 @@ test('return-to-work register preserves completed records, actual dates and pend
  assert.deepEqual(availableReturnLeaves(records).map(x=>x.id),['leave-b']);
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const api=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
- assert.match(ui,/returnToWorkRegister\(rows,company\)/);
+ assert.match(ui,/returnToWorkRegister\(rows,''\)\.filter\(.*requestMatchesCompany/);
  assert.match(ui,/<th>تاريخ المباشرة الفعلي<\/th>/);
  assert.match(ui,/تمت المباشرة<\/span>/);
  assert.match(ui,/عرض محضر المباشرة/);
