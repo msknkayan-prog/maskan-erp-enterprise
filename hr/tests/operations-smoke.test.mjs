@@ -4062,11 +4062,12 @@ test('finance records an individual payment only against a confirmed, current ha
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const source=ui.slice(ui.indexOf('function canRecordSalaryPayment('),ui.indexOf('function individualFinanceAction('));
  const {permission,isRequestFinanceActor}=await import('../lib/modules.mjs');
+ const {financeNoticeConfirmed}=await import('../lib/finance-review.mjs');
  assert.ok(ui.includes('cycleIndividualFinanceApproved(row)?recordSalaryPayment(row):approveSalaryPayment(row)'));
- const sent={id:'E1',revision:8,data:{month:'2026-12',employee_name:'One',individual_finance_sent_at:'now',individual_finance_revision:8,individual_finance_approved_at:'now',individual_finance_approved_revision:8,split_confirmed:true,net:3377.62,bank_amount:0,cash_amount:3377.62}};
+ const sent={id:'E1',revision:8,data:{month:'2026-12',employee_name:'One',individual_finance_sent_at:'now',individual_finance_revision:8,individual_finance_approved_at:'now',individual_finance_approved_revision:8,finance_notice_confirmed_at:'now',finance_notice_confirmed_by:'finance',finance_notice_approval_at:'now',finance_notice_confirmed_revision:8,split_confirmed:true,net:3377.62,bank_amount:0,cash_amount:3377.62}};
  const batch={id:'B',revision:4,status:'draft'},requests=[],prompts=[],opened=[];
  let reference='  example-1 ',confirm=true;
- const ctx={user:{role:'finance'},permission,isRequestFinanceActor,saving:false,
+ const ctx={user:{role:'finance'},permission,isRequestFinanceActor,saving:false,financeNoticeConfirmed,financeNoticePendingRows:[],
   cycleIndividualSent:r=>Boolean(r.data.individual_finance_sent_at)&&r.data.individual_finance_revision===r.revision,
   cycleIndividualFinanceApproved:r=>Boolean(r.data.individual_finance_approved_at)&&r.data.individual_finance_approved_revision===r.revision,money:String,
   cycleIndividualOpen:()=>batch.status==='draft',financeRowAllowed:r=>!r.payroll_return_hold&&r.payroll_employee_eligible!==false,cycleBatchFor:()=>batch,setSaving:()=>{},notify:()=>{},refresh:async()=>[{...sent,status:'paid',data:{...sent.data,paid_at:'now',batch_id:'P'}}],
@@ -4079,6 +4080,7 @@ test('finance records an individual payment only against a confirmed, current ha
  for(const d of [{excluded:true},{split_confirmed:false},{paid_at:'now'},{individual_finance_sent_at:null},{individual_finance_revision:7},{individual_finance_approved_revision:7},{individual_finance_approved_at:null}]){
   await run()({...sent,data:{...sent.data,...d}});
  }
+ ctx.financeNoticePendingRows=[{id:'other-company'}];await run()(sent);assert.equal(requests.length,0);ctx.financeNoticePendingRows=[];
  reference=null;await run()(sent);reference='  example-1 ';confirm=false;await run()(sent);assert.equal(requests.length,0);
  confirm=true;await run()(sent);assert.match(prompts.at(-1),/3,377\.62/);assert.deepEqual(opened,['P']);
  assert.deepEqual(requests,[{action:'pay_employee_finance',batch_id:'B',batch_revision:4,row_id:'E1',revision:8,confirmed_net_cents:337762,confirm_payment:true,reference:'example-1'}]);

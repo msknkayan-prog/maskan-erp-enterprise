@@ -92,6 +92,7 @@ function database(records,{conflict='',auditFailure=false,additionalPhone='',exe
   if(sql==="SELECT id,data FROM records WHERE module='payroll' AND data::jsonb->>'employee_id'=? AND data::jsonb->>'month'=?")return stored.filter(r=>r.module==='payroll'&&r.data.employee_id===args[0]&&r.data.month===args[1]).map(packed);
   if(sql==="SELECT * FROM records WHERE module='payroll_batches' AND id IN (SELECT jsonb_array_elements_text(?::text::jsonb)) ORDER BY id FOR UPDATE")return stored.filter(r=>r.module==='payroll_batches'&&JSON.parse(args[0]).includes(r.id)).map(packed);
   if(sql==="SELECT * FROM records WHERE module='payroll' AND data::jsonb->>'batch_id' IN (SELECT jsonb_array_elements_text(?::text::jsonb)) ORDER BY id FOR UPDATE")return stored.filter(r=>r.module==='payroll'&&JSON.parse(args[0]).includes(r.data.batch_id)).map(packed);
+  if(sql==="SELECT * FROM records WHERE module IN ('payroll','payroll_batches') AND data::jsonb->>'month'=?")return stored.filter(r=>['payroll','payroll_batches'].includes(r.module)&&r.data.month===args[0]).map(packed);
   if(sql==="SELECT id,data FROM records WHERE module='payroll' AND data::jsonb->>'month'=?")return stored.filter(r=>r.module==='payroll'&&r.data.month===args[0]).map(packed);
   if(sql.startsWith("SELECT * FROM records WHERE module='payroll' AND id=? AND company=? AND data::jsonb->>'batch_id'=?"))return stored.filter(r=>r.module==='payroll'&&r.id===args[0]&&r.company===args[1]&&r.data.batch_id===args[2]).map(packed);
   if(sql==="SELECT count(*) AS n FROM records WHERE module='payroll' AND company=? AND data::jsonb->>'batch_id'=?")return [{n:stored.filter(r=>r.module==='payroll'&&r.company===args[0]&&r.data.batch_id===args[1]).length}];
@@ -1508,7 +1509,9 @@ test('designated finance manager confirms exact approved salaries in one audited
  const payload={month,confirm_notice:true,items:[{row_id:row.id,batch_id:'batch',batch_revision:7,revision:row.revision}]};
  const h=harness(actor,records);
  const blocked=await expectDenied(h,'pay_employee_finance',{batch_id:'batch',batch_revision:7,row_id:row.id,revision:row.revision,confirmed_net_cents:Math.round(row.data.net*100),confirm_payment:true,reference:'test receipt'});
- assert.match(blocked.body.error,/إشعار الاعتماد/);
+ assert.match(blocked.body.error,/الصرف موقوف/);
+ const contacts=await h.request('finance_notice_recipients');
+ Object.assign(payload,{recipient_version:contacts.body.recipient_version,recipient_roles:contacts.body.contacts.map(c=>c.role)});
  const result=await h.request('finance_confirm_notice',payload);assert.equal(result.status,200,JSON.stringify(result));
  const saved=h.db.record(row.id);assert.equal(financeNoticeConfirmed(saved),true);assert.equal(saved.data.net,row.data.net);assert.equal(saved.data.paid_at,undefined);assert.equal(h.db.audit.at(-1).action,'payroll_finance_notice_confirmed');
  await expectDenied(h,'finance_confirm_notice',payload);
@@ -1604,8 +1607,8 @@ test('finance loan review is scoped and read-only, reports actual repayment sepa
  const contacts=await h.request('finance_notice_recipients');assert.equal(contacts.status,200,JSON.stringify(contacts));assert.deepEqual(contacts.body.contacts.map(r=>r.role),roles);assert.deepEqual(contacts.body.contacts.map(c=>c.phone),[options.executivePhone,options.projectsPhone,options.additionalPhone]);assert.equal(h.db.writes.length,0);assert.equal(h.db.transactions,0);
  await expectDenied(harness(generalActor,records,options),'finance_notice_recipients',{},403);
  const payload={month,confirm_notice:true,items:[{row_id:row.id,batch_id:'batch',batch_revision:7,revision:row.revision}]};
- await expectDenied(h,'finance_confirm_notice',{...payload,recipient_roles:roles.slice(0,2)},400);
- const result=await h.request('finance_confirm_notice',{...payload,recipient_roles:roles});assert.equal(result.status,200,JSON.stringify(result));assert.deepEqual(h.db.audit.at(-1).details.recipient_roles,roles);assert.equal(h.db.record(row.id).data.paid_at,undefined);
+ await expectDenied(h,'finance_confirm_notice',{...payload,recipient_roles:roles.slice(0,2),recipient_version:contacts.body.recipient_version},400);
+ const result=await h.request('finance_confirm_notice',{...payload,recipient_roles:roles,recipient_version:contacts.body.recipient_version});assert.equal(result.status,200,JSON.stringify(result));assert.deepEqual(h.db.audit.at(-1).details.recipient_roles,roles);assert.equal(h.db.record(row.id).data.paid_at,undefined);
  });
 
 test('finance approval preview loads scoped loan and scheduled-deduction details read-only for the same payroll revision',async()=>{
