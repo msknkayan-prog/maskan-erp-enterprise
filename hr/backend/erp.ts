@@ -11,7 +11,7 @@ import {missingPaidLeavePayrollRows,syncSuspensionPayroll,syncResignationPayroll
 import {payrollAttendanceFromRecords} from '../lib/payroll-month-bridges.mjs';
 import {isFullyPaidLeave,approvedPaidLeaves,eligibleForPayroll,effectiveSuspensionEmployee,suspensionPayrollInfo,resignationPayrollInfo} from '../lib/paid-leave.mjs';
 import {managerPayrollScope,payrollManagerReviewStatus} from '../lib/manager-payroll-scope.mjs';
-import {managerPayrollHandoffLocked,payrollReviewClosed,individualFinanceReserved} from '../lib/manager-payroll-handoff.mjs';
+import {managerPayrollHandoffLocked,payrollReviewClosed,individualFinanceReserved,employeePayrollSyncAllowed} from '../lib/manager-payroll-handoff.mjs';
 // @ts-nocheck
 import {saveEmployeeDelegations} from './employee-delegations.mjs';
 import {employeeProjectCompanyMatches,allocationRequiredCompanies,sameEmployeeProjectAllocation} from '../lib/employee-project-company.mjs';
@@ -2729,7 +2729,12 @@ if(mod==='employees'&&old&&!changingWorkingCompany){
   if(d.employee_id!==old.id||d.excluded||d._deleted||d._archived||d.paid_at||r.status==='paid')continue;
   const batch:any=batches.get(d.batch_id);
   if(!batch){if(!salaryFieldsChanged)continue;throw Error('تعذر تحديد مسير الرواتب المرتبط بالموظف، يرجى مراجعة المالية');}
-  if(batch.status==='paid'||(!salaryFieldsChanged&&!['draft','manager_review'].includes(batch.status)))continue;
+  if(batch.status==='paid')continue;
+  // A Finance handoff is a frozen, revision-bound snapshot. Administrative employee
+  // updates must not invalidate its approval or notification. Financial changes require
+  // the authorized explicit return path; never recalculate a reserved salary in place.
+  if(!employeePayrollSyncAllowed({data:d},salaryFieldsChanged))continue;
+  if(!salaryFieldsChanged&&!['draft','manager_review'].includes(batch.status))continue;
   if(!['draft','manager_review'].includes(batch.status))throw Error('تغيير الراتب يتطلب إعادة مسير '+(JSON.parse(batch.data||'{}').month||'')+' إلى مرحلة التجهيز أو مراجعة مدراء المشاريع قبل حفظه');
   const identityPatch={employee_name:data.name||d.employee_name,employee_number:data.code||d.employee_number,job:data.job||data.job_title||'',job_title:data.job||data.job_title||'',employment_status:data.employment_status||data.employee_status||d.employment_status};
   const identityChanged=Object.entries(identityPatch).some(([key,value])=>String(d[key]??'')!==String(value??''));

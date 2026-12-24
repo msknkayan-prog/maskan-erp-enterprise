@@ -24,6 +24,11 @@ export function managerPayrollHandoffLocked(row,member,permission){
 }
 // Individual financial handoff reserves the line until an explicit return.
 export const individualFinanceReserved=row=>Boolean(row?.data?.individual_finance_sent_at||row?.data?.individual_finance_approved_at);
+export function employeePayrollSyncAllowed(row,salaryFieldsChanged=false){
+ if(!individualFinanceReserved(row))return true;
+ if(salaryFieldsChanged)throw Error('الراتب محال للمالية أو معتمد للصرف في شهر '+String(row.data?.month||'')+'؛ أعده صراحةً للمراجعة المالية قبل تعديل بيانات الأجر أو توزيع الصرف.');
+ return false;
+}
 export const individualPayrollOpen=batch=>['draft','manager_review','projects_review'].includes(batch?.status)&&!batch?.data?._deleted&&!batch?.data?._archived&&!batch?.data?.paid_at;
 export const payrollReviewClosed=(row,batch)=>!individualPayrollOpen(batch)||row?.status==='paid'||Boolean(row?.data?.excluded||row?.data?._deleted||row?.data?._archived||row?.data?.paid_at)||individualFinanceReserved(row);
 // An administrative approval is a revision-bound queue entry, not a finance handoff.
