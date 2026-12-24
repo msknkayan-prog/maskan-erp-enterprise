@@ -371,7 +371,7 @@ test('received company statements have one compact searchable disclosure and no 
  assert.match(ui.slice(ui.indexOf('className="finance-notice-toolbar"'),start),/إشعار الرواتب ومستلموه/);
  assert.match(ui.slice(0,start),/className="modal finance-notice-workspace"/);
  assert.match(ui,/aria-pressed=\{mode===key\}/);
- assert.match(ui,/background:mode===key\?'#725724':'#80632e'/);
+ assert.match(ui,/background:mode===key\?'#234639':'#2f5847'/);
  assert.match(ui,/\.finance-statement-list\[open\]>.finance-statements-heading/);
  assert.match(ui,/\.finance-company-statement\[open\]>.finance-company-heading/);
 });
@@ -425,9 +425,9 @@ test('company-local payroll filters combine employee identity and deduction kind
  assert.equal(JSON.stringify(review),snapshot);
 });
 
-test('finance primary tabs and disclosures use calm gold, secondary company rows use light green, and compact states stay distinct',()=>{
+test('finance primary tabs use payroll green, gold disclosures and light green company rows stay distinct',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
- assert.match(ui,/background:mode===key\?'#725724':'#80632e'/);
+ assert.match(ui,/background:mode===key\?'#234639':'#2f5847'/);
  assert.match(ui,/minHeight:39/);
  assert.match(ui,/\.finance-statements-heading\{[^}]*background:#f5eedc[^}]*min-height:30px/);
  assert.match(ui,/\.finance-statement-list\[open\]>.finance-statements-heading\{background:#eadbb6/);
@@ -436,7 +436,7 @@ test('finance primary tabs and disclosures use calm gold, secondary company rows
  assert.match(ui,/table\.finance-responsive td\{[^}]*padding:3px 5px!important/);
  // Contrast ratios for the shared closed/open states and active primary tab.
  const lum=hex=>hex.match(/\w\w/g).map(x=>parseInt(x,16)/255).map(x=>x<=0.04045?x/12.92:((x+0.055)/1.055)**2.4).reduce((n,x,i)=>n+x*[.2126,.7152,.0722][i],0);
- for(const [fg,bg] of [['5d4722','f5eedc'],['573e17','eadbb6'],['29483b','eaf3ec'],['204732','d2e6d6'],['ffffff','80632e'],['ffffff','725724'],['503f21','d6c08a']]){
+ for(const [fg,bg] of [['5d4722','f5eedc'],['573e17','eadbb6'],['29483b','eaf3ec'],['204732','d2e6d6'],['ffffff','80632e'],['ffffff','234639'],['ffffff','2f5847'],['29483b','d2e6d6']]){
   const a=lum(fg),b=lum(bg);assert.ok((Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5);
  }
 });
@@ -473,13 +473,13 @@ test('unsaved or invalid recipient edits cannot be used for notification sending
  assert.equal(noticeRecipientDraftMatches(null,draft),false);
 });
 
-test('all six finance phase tabs are gold, including a muted gold unavailable state with the payout gate preserved',()=>{
+test('all six finance phase tabs use green, including a muted green unavailable state with the payout gate preserved',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
  const nav=ui.slice(ui.indexOf('<nav className="payroll-workspace-tabs finance-phase-tabs"'),ui.indexOf('</nav>',ui.indexOf('<nav className="payroll-workspace-tabs finance-phase-tabs"')));
  for(const key of ['review','execution','bank','cash','unpaid','paid'])assert.ok(nav.includes("['"+key+"',"));
- assert.match(nav,/background:mode===key\?'#725724':'#80632e',color:'#fff'/);
+ assert.match(nav,/background:mode===key\?'#234639':'#2f5847',color:'#fff'/);
  assert.match(nav,/aria-pressed=\{mode===key\}/);
- assert.match(ui,/\.finance-phase-tabs button:disabled\{background:#d6c08a!important[^}]*cursor:not-allowed/);
+ assert.match(ui,/\.finance-phase-tabs button:disabled\{background:#d2e6d6!important[^}]*cursor:not-allowed/);
  assert.match(nav,/\(key==='bank'\|\|key==='cash'\)&&count===0/);
  assert.match(ui,/\.finance-company-statement>\.finance-company-heading\{[^}]*background:#eaf3ec/);
 });
