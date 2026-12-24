@@ -1741,7 +1741,7 @@ test('finance notice PDF requires exact approved sponsor, covers all pending, an
 });
 
 test('explicit HR register authority grants administrative editing for other managers without expanding payroll or financial fields',async()=>{
- const actor={...baseActor,role:'hr',companies:'*',projects:'*',permissions:{...permissions,assigned_payroll_only:true,'salary_data:view':false,'employees:view':true,'employees:edit':true,'manager_employee_profile:edit':true,'hr_employee_profile_all:edit':true}};
+ const actor={...baseActor,role:'hr',companies:'*',projects:'*',permissions:JSON.stringify({...permissions,assigned_payroll_only:true,'salary_data:view':false,'employees:view':true,'employees:edit':true,'manager_employee_profile:edit':true,'hr_employee_profile_all:edit':true})};
  const records=fixture(actor);const foreign=records.find(r=>r.id==='other-worker');
  Object.assign(foreign.data,{phone:'111',identity:'private-id',salary:6000,basic:4000,bank:'private bank',iban:'private iban'});
  const db=database(records),source=between(erpSource,"if(body.action==='save_manager_employee_profile'){","if(body.action==='save_manager_assignment')");
@@ -1751,9 +1751,9 @@ test('explicit HR register authority grants administrative editing for other man
  assert.equal(row.data.salary,undefined);assert.equal(row.data.iban,undefined);assert.equal(row.data.bank,undefined);
  assert.equal(projected.some(r=>r.id==='other-salary'),false);
  await assert.rejects(invoke({salary:'9999'}),/حقول تعديل/);
- await assert.rejects(invoke({phone:'333'},{...actor,permissions:{...actor.permissions,'hr_employee_profile_all:edit':false}}),/403/);
+ await assert.rejects(invoke({phone:'333'},{...actor,permissions:JSON.stringify({...JSON.parse(actor.permissions),'hr_employee_profile_all:edit':false})}),/403/);
  await assert.rejects(invoke({phone:'333'},{...actor,companies:JSON.stringify([otherCompany])}),/403/);
- await assert.rejects(invoke({phone:'333'},{...actor,permissions:{...actor.permissions,'employees:edit':false}}),/403/);
+ await assert.rejects(invoke({phone:'333'},{...actor,permissions:JSON.stringify({...JSON.parse(actor.permissions),'employees:edit':false})}),/403/);
  assert.equal((await invoke({phone:'222'})).ok,true);
  assert.equal(db.record(foreign.id).data.phone,'222');assert.equal(db.record(foreign.id).data.salary,6000);assert.equal(db.record(foreign.id).data.iban,'private iban');
  assert.equal(db.record('other-salary').revision,13);assert.equal(db.audit.at(-1).details.profile_scope,'hr_visible_register');

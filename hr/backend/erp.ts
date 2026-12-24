@@ -734,8 +734,14 @@ if(body.action==='update_member'){
  if(existingGrants['assigned_employee_only:view']===true&&!Object.hasOwn(editableGrants,'assigned_employee_only:view'))editableGrants['assigned_employee_only:view']=true;
  if(Object.hasOwn(editableGrants,'department_request_submission')&&editableGrants.department_request_submission!==existingGrants.department_request_submission)throw Error('لا يمكن تغيير تفويض القسم من صلاحيات التقييم.');
  delete editableGrants.department_request_submission;
+ // Preserve the server-managed legacy assigned-payroll restriction while saving
+ // the independent HR register grant. Never let the checkbox alter payroll scope.
+ if(Object.hasOwn(editableGrants,'assigned_payroll_only')&&editableGrants.assigned_payroll_only!==existingGrants.assigned_payroll_only)throw Error('لا يمكن تغيير تخصيص الرواتب من صلاحية سجل الموظفين');
+ delete editableGrants.assigned_payroll_only;
  if(Object.entries(editableGrants).some(([k,v])=>typeof v!=='boolean'||!/^([a-z_]+):(view|create|edit|delete|approve|print|export)$/.test(k)))throw Error('صلاحيات غير صالحة');
  if(body.role==='project_manager'&&existingGrants.department_request_submission)editableGrants.department_request_submission=existingGrants.department_request_submission;
+ if(body.role==='hr'&&existingGrants.assigned_payroll_only===true)editableGrants.assigned_payroll_only=true;
+ if(body.role!=='hr')delete editableGrants['hr_employee_profile_all:edit'];
  body.permissions=editableGrants;
  if(body.companies!=='*'&&(!Array.isArray(body.companies)||body.companies.some(c=>!companies.includes(c))))throw Error('نطاق الشركات غير صالح');
  if(body.projects!=='*'&&(!Array.isArray(body.projects)||body.projects.some(id=>typeof id!=='string')))throw Error('نطاق المشاريع غير صالح');
