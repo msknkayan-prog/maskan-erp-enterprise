@@ -11,6 +11,7 @@ import {PayrollSubmissionNotices} from './payroll-submission-notices';
 import FinanceDisbursementWorkspace,{UnpaidPayrollRegister} from './finance-disbursement';
 import ResignationSettlements from './resignation-settlements';
 import HealthInsurancePolicies from './health-insurance-policies';
+import HealthInsuranceNotices,{useHealthInsuranceNotices} from './health-insurance-notices';
 import {healthInsuranceEmployeeProjection} from '../lib/health-insurance.mjs';
 import {pendingInboxOpen} from '../lib/resignation-settlement.mjs';
 import EmployeeFinancialDetails from './employee-financial-details';
@@ -735,6 +736,8 @@ const readDirectory=(actor,resource)=>memberDirectoryRequest(JSON.stringify([act
 assignmentModalOpen.current=Boolean(memberEdit);
 const assignmentModule=useRef(module);assignmentModule.current=module;
 const [lastSync,setLastSync]=useState(null),[syncWarning,setSyncWarning]=useState(false);
+const [insuranceNoticeVersion,setInsuranceNoticeVersion]=useState(0),[insurancePolicyOpenRequested,setInsurancePolicyOpenRequested]=useState(false);
+const insuranceNotices=useHealthInsuranceNotices(user,iqamaDay,insuranceNoticeVersion);
 const viewingEmployee=Boolean(module==='employees'&&employeeReadOnly&&edit?.id&&!edit.profileOnly&&!edit.assignmentOnly);
 syncPaused.current=Boolean((edit&&!viewingEmployee)||saving||memberBusy||memberFormOpen||managerSetup||managerSetupBusy||managerRegistrationOpen||managerRegistrationBusy||payrollEdit||cycleEdit||payrollPreviewQueue||payrollPreviewLoading||openingForm||schedulePanel||linkedFinance||importRows||newHire||repairRequest||passwordResetDialog);
 // A record opened for reading follows the latest server projection for this account.
@@ -2761,11 +2764,12 @@ const canMonitorAllPayrollNotices=Boolean(generalProjectsPayrollApproval&&permis
 const canMonitorOwnPayrollNotices=Boolean(managerPayrollHandoffAccess(user,permission)&&user?.role!=='admin');
 const payrollSubmissionNoticeAccess=canMonitorAllPayrollNotices||canMonitorOwnPayrollNotices;
 const payrollUnsentNotices=payrollSubmissionNoticeAccess?payrollSubmissionNotices({rows,month:ksaMonth,user,canMonitorAll:canMonitorAllPayrollNotices,canMonitorOwn:canMonitorOwnPayrollNotices,companyKey:canonicalCompany}):[];
-const notificationCount=requestNotices.length+payrollUnsentNotices.length;
+const notificationCount=requestNotices.length+payrollUnsentNotices.length+insuranceNotices.notices.length;
+function openInsuranceNotice(item){setRequestNoticeOpen(false);setCompany(item.company);setSearch('');setIqamaFilter('');setInsurancePolicyOpenRequested(true);setModule('iqama_register');}
 function openUnsentPayrollNotice(item){
  setRequestNoticeOpen(false);setPayrollMonth(item.month);setPayrollCompany(item.company);setPayrollStage('__all__');setPayrollWorkspacePane(showOwnManagerPayroll?'own-manager':'register');if(showOwnManagerPayroll)setPayrollOwnManagerSearch(item.employeeNumber||item.employeeName);else setPayrollRegisterSearch(item.employeeNumber||item.employeeName);setModule('payroll');
 }
-const notificationAccess=Boolean(user&&(payrollSubmissionNoticeAccess||accessiblePendingTypes.length>0||allowed.includes('employees')||allowed.includes('leave')&&allowed.includes('returns')));
+const notificationAccess=Boolean(user&&(insuranceNotices.allowed||payrollSubmissionNoticeAccess||accessiblePendingTypes.length>0||allowed.includes('employees')||allowed.includes('leave')&&allowed.includes('returns')));
 const reviewAccess=user&&reviewRoles.includes(user.role)&&permittedRead(user,'employees')&&permission(user,'performance_reviews','view');
 const attendancePilotAllowed=pilotVisible(user,attendancePilotEnabled);
  // A single HR workspace, with the original module permission gates and existing record handlers.
@@ -2970,7 +2974,7 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
  const filters=[['','جميع الإقامات'],['expired','منتهية'],['due_soon','عاجلة خلال 30 يومًا'],['warning','أقل من 60 يومًا'],['watch','متابعة'],['valid','سارية'],['unknown','تاريخ غير محدد']];
  const matches=entries.filter(r=>(!iqamaFilter||matchesIqamaFilter(r,iqamaFilter,iqamaDay))&&(!search.trim()||normalizeSearch([r.data?.name,r.data?.code,r.code,r.data?.identity].join(' ')).includes(normalizeSearch(search.trim())))).sort((a,b)=>iqamaAlert(a.data?.iqama_expiry,iqamaDay).days-iqamaAlert(b.data?.iqama_expiry,iqamaDay).days);
  return <section className="panel records" dir="rtl"><div className="panel-head"><div><h2>انتهاء الإقامات والتأمين الصحي</h2><small>بيانات الإقامات من سجل الموظفين · {iqamaDay} · {matches.length} من {entries.length}</small></div><button type="button" onClick={()=>setModule('overview')}>العودة إلى لوحة المؤشرات</button></div>
- <HealthInsurancePolicies user={user} company={company} onSaved={()=>refresh(false,true)}/>
+ <HealthInsurancePolicies user={user} company={company} initiallyOpen={insurancePolicyOpenRequested} onSaved={()=>{setInsuranceNoticeVersion(n=>n+1);return refresh(false,true)}}/>
  <div style={{display:'flex',gap:8,flexWrap:'wrap',padding:12}}><RegisterSearchInput key={module}  type="search" aria-label="بحث في سجل الإقامات" placeholder="بحث بالاسم أو الرقم الوظيفي أو الإقامة" value={search} onCommit={setSearch}/><select aria-label="فلتر حالة الإقامة" value={iqamaFilter} onChange={e=>setIqamaFilter(e.target.value)}>{filters.map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
  <div className="table-wrap"><table><thead><tr><th>الموظف</th><th>الرقم الوظيفي</th><th>رقم الإقامة / الهوية</th><th>شركة السجل</th><th>شركة العمل</th><th>انتهاء الإقامة</th><th>الأيام المتبقية للإقامة</th><th>حالة الإقامة</th><th>رقم بوليصة التأمين</th><th>بداية التأمين الصحي</th><th>انتهاء التأمين الصحي</th><th>حالة التأمين</th><th>الإجراء</th></tr></thead><tbody>{matches.map(r=>{const a=iqamaAlert(r.data?.iqama_expiry,iqamaDay),insurance=iqamaAlert(r.data?.health_insurance_expiry,iqamaDay),policy=healthInsuranceEmployeeProjection(r);return <tr key={r.id}><td>{r.data?.name||'—'}</td><td>{r.data?.code||r.code}</td><td>{r.data?.identity||'—'}</td><td>{companyDisplayName(r.company)}</td><td>{companyDisplayName(r.data?.working_company||r.company)}</td><td>{r.data?.iqama_expiry||'غير مسجل'}</td><td>{Number.isFinite(a.days)?a.days:'—'}</td><td><span style={{color:a.color,fontWeight:700}}>● {a.label}</span></td><td>{policy.policyNumber||'—'}</td><td>{policy.policyStart||'—'}</td><td>{r.data.health_insurance_expiry||'غير مسجل'}</td><td style={{color:insurance.color}}>{insurance.label}</td><td><button type="button" onClick={()=>{setIqamaFilter('');setModule('employees');openEmployee(r,true)}}>فتح بيانات الموظف</button></td></tr>})}</tbody></table>{!matches.length&&<p style={{padding:16}}>لا توجد إقامات مطابقة.</p>}</div></section>;
  })()}
@@ -2979,6 +2983,7 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
  const dashboardActiveIds=dashboardActiveEmployeeIds(rows,iqamaDay);
  const activeEmployeeRows=rows.filter(r=>r.in_manager_register!==false&&r.module==='employees'&&dashboardActiveIds.has(r.id)&&(!company||canonicalCompany(r.data?.working_company||r.company)===canonicalCompany(company)));
  return <div dir="rtl" style={{display:'grid',gap:12}}>
+  <HealthInsuranceNotices state={insuranceNotices} company={company} onOpen={openInsuranceNotice} onRefresh={()=>setInsuranceNoticeVersion(n=>n+1)}/>
   {lastSync&&payrollSubmissionNoticeAccess&&<PayrollSubmissionNotices notices={payrollUnsentNotices} month={ksaMonth} monitorAll={canMonitorAllPayrollNotices} onOpen={openUnsentPayrollNotice}/>}
   {lastSync&&<DashboardFollowUp key={JSON.stringify([user?.email,company])}
   employees={activeEmployeeRows} today={iqamaDay} lastSync={lastSync} syncIssue={Boolean(error||syncWarning)}

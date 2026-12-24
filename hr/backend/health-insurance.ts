@@ -1,6 +1,6 @@
 // @ts-nocheck
 import {env,sessionMember} from './runtime.ts';
-import {healthInsuranceAccess,healthInsuranceCompanies,healthPolicyEmployee,healthInsuranceEmployeeProjection,healthInsurancePolicyPlan} from '../lib/health-insurance.mjs';
+import {healthInsuranceCompanies,healthInsuranceNoticeCompanies,healthPolicyEmployee,healthInsuranceEmployeeProjection,healthInsurancePolicyPlan,healthInsurancePolicyReminders} from '../lib/health-insurance.mjs';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 const parse=r=>({...r,data:JSON.parse(r.data||'{}')});
 async function authenticate(req){
@@ -14,7 +14,7 @@ async function authenticate(req){
  const verified=await sessionMember(claims.session_id,auth.id,auth.email);
  if(!verified.session_active)throw Error('401');
  const member=verified.member;
- if(!member||member.is_active===false||!healthInsuranceAccess(member))throw Error('403');
+ if(!member||member.is_active===false||!healthInsuranceNoticeCompanies(member).length)throw Error('403');
  return member;
 }
 const db=env.DB;
@@ -28,7 +28,13 @@ Deno.serve(async req=>{try{
  if(!['GET','POST'].includes(req.method))return json({error:'غير موجود'},405);
  const raw=req.method==='POST'?await req.text():'';if(raw.length>150000)return json({error:'الطلب كبير'},400);
  const body=req.method==='POST'?JSON.parse(raw):null;
- const company=body?.company||new URL(req.url).searchParams.get('company')||'';
+ const params=new URL(req.url).searchParams;
+ if(req.method==='GET'&&params.get('action')==='notices')return await db.readTransaction(async()=>{
+  const scope=healthInsuranceNoticeCompanies(user),slots=scope.map(()=>'?').join(',');
+  const all=(await db.prepare("SELECT id,module,company,data FROM records WHERE module IN ('employees','health_insurance_policies') AND company IN ("+slots+")").bind(...scope).all()).results.map(parse);
+  return json({notices:healthInsurancePolicyReminders({user,policies:all.filter(r=>r.module==='health_insurance_policies'),employees:all.filter(r=>r.module==='employees')})});
+ });
+ const company=body?.company||params.get('company')||'';
  if(!healthInsuranceCompanies(user).includes(company))throw Error('403');
  if(req.method==='GET')return await db.readTransaction(async()=>{
   const {records,policy}=await dataFor(company);
