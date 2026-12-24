@@ -22,7 +22,7 @@ import {scheduledDeductionContext,scheduledDeductionSnapshot,scheduledDeductionC
 import {financeSchedulePlans,financeAdvanceReviewDetails,financeScheduledReviewDetails,financeNewPlanData,financeScheduleRecalculation,financeAdditionalDeduction} from '../lib/finance-deduction-schedule.mjs';
 import {validatedProjectAllocation} from '../backend/project-allocation.mjs';
 import {calendarPatch} from '../lib/payroll-calendar.mjs';
-import {financeWorkspaceAccess,financeDeductionAccess} from '../lib/finance-disbursement.mjs';
+import {financeWorkspaceAccess,financeDeductionAccess,financeNoticeSponsorCompany} from '../lib/finance-disbursement.mjs';
 import {financeNoticeConfirmed,financeSplitAmounts,financeNoticePending,financeNoticeCoversAll} from '../lib/finance-review.mjs';
 import {wholeRiyalPayout} from '../lib/financial-entitlement-rounding.mjs';
 import * as financeWhatsApp from '../lib/finance-whatsapp.mjs';
@@ -33,7 +33,7 @@ import * as financeWhatsApp from '../lib/finance-whatsapp.mjs';
 const source=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
 const erpSource=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
 const executable=stripTypeScriptTypes(source.replace(/^import\b[^;\n]*;\r?\n/gm,'').replace(/^export /gm,''),{mode:'strip'});
-const dependencies={wholeRiyalPayout,...financeWhatsApp,...modules,...roster,...handoff,...monthlyInputs,...scope,...employeeAssignment,...paidLeave,...returnToWork,...monthBridges,operationalActor,calculateScheduledAdvances,calculatePayrollAdvances,bankAfterAdvance,payrollMonthDays,salaryAbsenceDeduction,scheduledDeductionContext,scheduledDeductionSnapshot,scheduledDeductionCalculator,financeSchedulePlans,financeAdvanceReviewDetails,financeScheduledReviewDetails,financeNewPlanData,financeScheduleRecalculation,financeAdditionalDeduction,validatedProjectAllocation,calendarPatch,financeWorkspaceAccess,financeDeductionAccess,financeNoticeConfirmed,financeSplitAmounts,financeNoticePending,financeNoticeCoversAll,crypto:webcrypto};
+const dependencies={wholeRiyalPayout,...financeWhatsApp,...modules,...roster,...handoff,...monthlyInputs,...scope,...employeeAssignment,...paidLeave,...returnToWork,...monthBridges,operationalActor,calculateScheduledAdvances,calculatePayrollAdvances,bankAfterAdvance,payrollMonthDays,salaryAbsenceDeduction,scheduledDeductionContext,scheduledDeductionSnapshot,scheduledDeductionCalculator,financeSchedulePlans,financeAdvanceReviewDetails,financeScheduledReviewDetails,financeNewPlanData,financeScheduleRecalculation,financeAdditionalDeduction,validatedProjectAllocation,calendarPatch,financeWorkspaceAccess,financeDeductionAccess,financeNoticeSponsorCompany,financeNoticeConfirmed,financeSplitAmounts,financeNoticePending,financeNoticeCoversAll,crypto:webcrypto};
 const handlerFactory=new Function(...Object.keys(dependencies),'env','identity',executable+'\nreturn POST;');
 const clone=value=>structuredClone(value);
 const company='مسكن الكيان',otherCompany='بيت الكيان',month='2026-12';
@@ -85,6 +85,7 @@ function database(records,{conflict='',auditFailure=false,additionalPhone='',exe
    return stored.filter(r=>['projects','project_managers'].includes(r.module)||['payroll','payroll_batches'].includes(r.module)&&args.slice(0,2).includes(r.id)||r.module==='employees'&&r.id===salary?.data.employee_id).map(packed);
   }
   if(sql.startsWith("SELECT * FROM records WHERE (module IN ('leave','returns','work_suspensions') AND data::jsonb->>'employee_id'=?"))return stored.filter(r=>['leave','returns','work_suspensions'].includes(r.module)&&r.data.employee_id===args[0]||r.module==='employees'&&r.id===args[1]).map(packed);
+  if(sql==="SELECT * FROM records WHERE module='employees' AND id IN (SELECT jsonb_array_elements_text(?::text::jsonb)) ORDER BY id FOR SHARE")return stored.filter(r=>r.module==='employees'&&JSON.parse(args[0]).includes(r.id)).map(packed);
   if(sql.includes("jsonb_array_elements_text(")){assert.match(sql,/jsonb_array_elements_text\(\?::text::jsonb\)/,'JSON.stringify input must be bound as text, not serialized again as jsonb');assert.equal(typeof args[0],'string');const ids=JSON.parse(args[0]);assert.ok(Array.isArray(ids));return stored.filter(r=>['payroll','payroll_batches'].includes(r.module)&&ids.includes(r.id)).map(packed);}
   if(sql.startsWith("SELECT p.*,b.status AS linked_batch_status FROM records p LEFT JOIN records b"))return stored.filter(r=>r.module==='payroll'&&r.data.employee_id===args[0]&&r.data.month>=args[1]).map(r=>({...packed(r),linked_batch_status:stored.find(b=>b.id===r.data.batch_id)?.status}));
   if(sql.startsWith("SELECT * FROM records WHERE module='scheduled_deductions' AND status='approved'")&&args.length)return stored.filter(r=>r.module==='scheduled_deductions'&&r.status==='approved'&&r.data.employee_id===args[0]).map(packed);
@@ -1506,14 +1507,16 @@ test('a documented exact earned-wage exception can dispatch an inactive employee
 test('designated finance manager confirms exact approved salaries in one audited transaction without paying; stale or unauthorized confirmation is rejected',async()=>{
  const actor={...generalActor,role:'finance',email:'altoom1900@gmail.com',permissions:{'salary_data:view':true,'payroll:view':true,'payroll_batches:view':true,'payroll:pay':true,'payroll_batches:pay':true}};
  const records=fixture(actor);const row=records.find(r=>r.id==='salary');Object.assign(row.data,{individual_finance_sent_at:'2026-12-22',individual_finance_sent_by:'admin',individual_finance_revision:row.revision,individual_finance_approved_at:'2026-12-23',individual_finance_approved_revision:row.revision,individual_finance_approved_by:actor.email});
- const payload={month,confirm_notice:true,items:[{row_id:row.id,batch_id:'batch',batch_revision:7,revision:row.revision}]};
+ records.find(r=>r.id===row.data.employee_id).data.sponsor_company=otherCompany;
+ const payload={month,confirm_notice:true,items:[{row_id:row.id,batch_id:'batch',batch_revision:7,revision:row.revision,notice_company:otherCompany}]};
  const h=harness(actor,records);
  const blocked=await expectDenied(h,'pay_employee_finance',{batch_id:'batch',batch_revision:7,row_id:row.id,revision:row.revision,confirmed_net_cents:Math.round(row.data.net*100),confirm_payment:true,reference:'test receipt'});
  assert.match(blocked.body.error,/الصرف موقوف/);
  const contacts=await h.request('finance_notice_recipients');
  Object.assign(payload,{recipient_version:contacts.body.recipient_version,recipient_roles:contacts.body.contacts.map(c=>c.role)});
+ await expectDenied(h,'finance_confirm_notice',{...payload,items:[{...payload.items[0],notice_company:company}]});
  const result=await h.request('finance_confirm_notice',payload);assert.equal(result.status,200,JSON.stringify(result));
- const saved=h.db.record(row.id);assert.equal(financeNoticeConfirmed(saved),true);assert.equal(saved.data.net,row.data.net);assert.equal(saved.data.paid_at,undefined);assert.equal(h.db.audit.at(-1).action,'payroll_finance_notice_confirmed');
+ const saved=h.db.record(row.id);assert.equal(financeNoticeConfirmed(saved),true);assert.equal(saved.data.net,row.data.net);assert.equal(saved.data.paid_at,undefined);assert.equal(h.db.audit.at(-1).action,'payroll_finance_notice_confirmed');assert.equal(h.db.audit.at(-1).details.notice_company,otherCompany);assert.equal(h.db.audit.at(-1).details.payroll_company,company);assert.equal(saved.company,company);
  await expectDenied(h,'finance_confirm_notice',payload);
  await expectDenied(harness(generalActor,records),'finance_confirm_notice',payload,403);
 });
@@ -1606,7 +1609,7 @@ test('finance loan review is scoped and read-only, reports actual repayment sepa
  const options={additionalPhone:'966500000003',executivePhone:'966500000001',projectsPhone:'966500000002'},h=harness(actor,records,options),roles=['executive','projects_director','additional_recipient'];
  const contacts=await h.request('finance_notice_recipients');assert.equal(contacts.status,200,JSON.stringify(contacts));assert.deepEqual(contacts.body.contacts.map(r=>r.role),roles);assert.deepEqual(contacts.body.contacts.map(c=>c.phone),[options.executivePhone,options.projectsPhone,options.additionalPhone]);assert.equal(h.db.writes.length,0);assert.equal(h.db.transactions,0);
  await expectDenied(harness(generalActor,records,options),'finance_notice_recipients',{},403);
- const payload={month,confirm_notice:true,items:[{row_id:row.id,batch_id:'batch',batch_revision:7,revision:row.revision}]};
+ const payload={month,confirm_notice:true,items:[{row_id:row.id,batch_id:'batch',batch_revision:7,revision:row.revision,notice_company:company}]};
  await expectDenied(h,'finance_confirm_notice',{...payload,recipient_roles:roles.slice(0,2),recipient_version:contacts.body.recipient_version},400);
  const result=await h.request('finance_confirm_notice',{...payload,recipient_roles:roles,recipient_version:contacts.body.recipient_version});assert.equal(result.status,200,JSON.stringify(result));assert.deepEqual(h.db.audit.at(-1).details.recipient_roles,roles);assert.equal(h.db.record(row.id).data.paid_at,undefined);
  });
