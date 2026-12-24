@@ -187,13 +187,13 @@ test('additional special monthly deduction is replaceable, preserves other deduc
 test('approved basket keeps all approved amounts but bank/cash execution and individual action require notice for exact revision',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
  const parent=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- assert.match(ui,/const bank=notifiedChannel\(approvedBank\),cash=notifiedChannel\(approvedCash\)/);
+ assert.match(ui,/const bank=noticeGateOpen\?notifiedChannel\(approvedBank\):\[\],cash=noticeGateOpen\?notifiedChannel\(approvedCash\):\[\]/);
  assert.match(ui,/g.items.filter\(i=>notifiedKeys.has\(keyFor\(i.row\)\)\)/);
  assert.match(ui,/receivedBank=sum\(reviewBank\)\+sum\(approvedBank\)/);
  assert.match(ui,/key==='bank'\|\|key==='cash'\)\&\&count===0/);
  assert.match(ui,/notifiedKeys.has\(keyFor\(i.row\)\)\?<button/);
- assert.match(parent,/!financeWorkspaceAllowed\(\)\|\|financeNoticeConfirmed\(row\)/);
- assert.match(parent,/execution\&\&group.items.some\(i=>!financeNoticeConfirmed\(i.row\)\)/);
+ assert.match(parent,/!financeNoticePendingRows.length&&financeNoticeConfirmed\(row\)/);
+ assert.match(parent,/execution\&\&\(financeNoticePendingRows.length\|\|group.items.some\(i=>!financeNoticeConfirmed\(i.row\)\)\)/);
 });
 
 test('finance schedule panel always exposes the scheduled tab even with no applied plans',()=>{
@@ -389,7 +389,7 @@ test('one notification toolbar button opens a combined recipients and WhatsApp p
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
  const toolbarStart=ui.indexOf('className="finance-notice-toolbar"'),modalStart=ui.indexOf('{noticeWorkspaceOpen&&'),review=ui.indexOf("{mode==='review'&&"),execution=ui.indexOf("{mode==='execution'&&");
  const toolbar=ui.slice(toolbarStart,modalStart),modal=ui.slice(modalStart,review);
- assert.match(toolbar,/onClick=\{openNoticeWorkspace\}>إشعار الرواتب ومستلموه \(\{needsNotice.length\} راتب\)/);
+ assert.match(toolbar,/onClick=\{openNoticeWorkspace\}>إشعار الرواتب ومستلموه/);
  assert.match(toolbar,/disabled=\{saving\|\|recipientSaving\|\|Boolean\(edit\|\|schedule\|\|reviewDraft\)\}/);
  assert.equal((toolbar.match(/<button /g)||[]).length,1);
  assert.doesNotMatch(toolbar,/البيانات المالية للموظفين|إعدادات مستلمي إشعار الرواتب/);
@@ -399,7 +399,7 @@ test('one notification toolbar button opens a combined recipients and WhatsApp p
  assert.match(modal,/لا توجد رواتب معتمدة بانتظار تأكيد الإشعار/);
  assert.match(ui,/const noticeWorkspaceOpen=recipientSettingsOpen\|\|Boolean\(notice\)/);
  assert.match(ui,/if\(!notice&&needsNotice.length\)onRegenerateNotice\(needsNotice\)/);
- assert.match(ui,/const needsNotice=approvedRows.filter\(row=>!notifiedKeys.has\(keyFor\(row\)\)\)/);
+ assert.match(ui,/const needsNotice=noticeRows.filter\(row=>!financeNoticeConfirmed\(row\)\)/);
  assert.doesNotMatch(ui.slice(execution),/className="finance-whatsapp-action"|finance-notice-workspace/);
  assert.match(ui,/notifiedKeys.has\(keyFor\(i.row\)\)\?<button/);
 });

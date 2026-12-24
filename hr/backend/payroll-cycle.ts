@@ -5,7 +5,7 @@ import {approvedPaidLeaves,eligibleForPayroll,effectiveSuspensionEmployee,suspen
 // Monthly payroll is a company/month batch, immutable after approval except by explicit return.
 // No bank transfer or actual cash payment is performed by this service.
 import {operationalActor} from './gm-execution.mjs';
-import {financeSplitAmounts,financeNoticeConfirmed} from '../lib/finance-review.mjs';
+import {financeSplitAmounts,financeNoticeConfirmed,financeNoticePending,financeNoticeCoversAll} from '../lib/finance-review.mjs';
 import {financeWorkspaceAccess,financeDeductionAccess} from '../lib/finance-disbursement.mjs';
 import {financeWhatsAppPdf} from '../lib/finance-whatsapp-pdf.mjs';
 import {financeWhatsAppContacts,financeWhatsAppConfig,financeWhatsAppSummary,financeWhatsAppSubmit,financeWhatsAppAccepted,financeRecipientSettings,financeRecipientDefaultName,financeRecipientVersion} from '../lib/finance-whatsapp.mjs';
@@ -404,7 +404,12 @@ export async function POST(req){
    const version=await financeRecipientVersion(contacts);
    return {extra,fallbacks,contacts,version,settingId:setting?.id||null,override:setting?contacts:null};
   });
-  const recipientResponse=data=>{
+  const pendingFinanceNotices=async(month)=>{
+    const records=(await db.prepare("SELECT * FROM records WHERE module IN ('payroll','payroll_batches') AND data::jsonb->>'month'=?").bind(month).all()).results.map(parse);
+    const batches=new Map(records.filter(r=>r.module==='payroll_batches').map(r=>[r.id,r]));
+    return records.filter(r=>financeNoticePending(r)&&individualPayrollOpen(batches.get(r.data.batch_id)));
+   };
+   const recipientResponse=data=>{
    const config=financeWhatsAppConfig(undefined,data.extra,data.fallbacks,data.override);
    return {ok:true,status:'finance_notice_recipients',contacts:data.contacts,recipient_version:data.version,automatic_ready:config.ready,automatic_status:config.ready?'ready':config.status};
   };
@@ -456,14 +461,16 @@ export async function POST(req){
    const roles=contacts.map(r=>r.role);
    const config=automatic?financeWhatsAppConfig(undefined,extra,fallbacks,override):null;
    if((!automatic&&override||body.recipient_version)&&body.recipient_version!==version)return err('تغيرت بيانات المستلمين؛ أعد فتح إشعار واتساب',409);
-   if(!automatic&&extra&&(!Array.isArray(body.recipient_roles)||body.recipient_roles.length!==roles.length||!roles.every(role=>body.recipient_roles.includes(role))))return err('أكد إرسال الإشعار لجميع المستلمين المعتمدين',400);
+   if(!automatic&&(body.recipient_version!==version||!Array.isArray(body.recipient_roles)||body.recipient_roles.length!==roles.length||!roles.every(role=>body.recipient_roles.includes(role))))return err('أكد إرسال الإشعار لجميع المستلمين المعتمدين',400);
    if(automatic&&!config.ready)return response({ok:true,status:'whatsapp_'+config.status});
    const run=async(phase)=>db.transaction(async()=>{
    if((await loadNoticeContacts()).version!==version)throw Error('تغيرت بيانات المستلمين؛ تحقق من الإرسال وأعد فتح الإشعار');
    if(!financeWorkspaceAccess(u,permission))return err('تأكيد إشعار الصرف مخصص للمدير المالي',403);
    const selected=body.items;
    if(body.confirm_notice!==true||!validMonth(body.month)||!Array.isArray(selected)||!selected.length||selected.length>1000||selected.some(x=>!x||typeof x.row_id!=='string'||!x.row_id||typeof x.batch_id!=='string'||!x.batch_id||!Number.isSafeInteger(x.revision)||!Number.isSafeInteger(x.batch_revision))||new Set(selected.map(x=>x.row_id)).size!==selected.length)return err('حدد الرواتب المعتمدة وأكد إرسال الإشعار للمستلمين',400);
-   const ids=[...new Set(selected.flatMap(i=>[i.batch_id,i.row_id]))];
+   const pending=await pendingFinanceNotices(body.month);
+    if(!financeNoticeCoversAll(pending,selected))return err('يجب إرسال كامل الرواتب المعتمدة غير المرسلة لجميع الشركات؛ حدّث الإشعار',409);
+    const ids=[...new Set(selected.flatMap(i=>[i.batch_id,i.row_id]))];
    const all=(await db.prepare("SELECT * FROM records WHERE module IN ('payroll','payroll_batches') AND id IN (SELECT jsonb_array_elements_text(?::text::jsonb)) ORDER BY id FOR UPDATE").bind(JSON.stringify(ids)).all()).results.map(parse);
    const byId=new Map(all.map(r=>[r.id,r])),mutations=[],noticeRows=[];
    const directory=assignedEmployeeScopeRequired(u)?(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse):null;
@@ -775,7 +782,7 @@ export async function POST(req){
      throw Error('الراتب غير محال للمالية بهذه النسخة أو تم صرفه بالفعل');
     if((approving||adjusting)&&approvedRow(selected)||adjusting&&selected.data.individual_finance_approved_at)throw Error('سبق اعتماد الصرف لهذه النسخة');
     if(!approving&&!adjusting&&!approvedRow(selected))throw Error('يجب اعتماد الصرف أولاً لهذه النسخة من الراتب');
-    if(!approving&&!adjusting&&financeWorkspaceAccess(u,permission)&&!financeNoticeConfirmed(selected))throw Error('أكد إرسال إشعار الاعتماد للمستلمين قبل توثيق الصرف');
+    if(!approving&&!adjusting&&(!financeNoticeConfirmed(selected)||(await pendingFinanceNotices(month)).length))throw Error('الصرف موقوف حتى تأكيد إرسال جميع الرواتب المعتمدة للشهر إلى جميع مستلمي واتساب');
     const history=financeShared?.history??(scheduling?(await db.prepare("SELECT * FROM records WHERE (module IN ('leave','returns','work_suspensions') AND data::jsonb->>'employee_id'=?) OR (module='employees' AND id=?)").bind(selected.data.employee_id,selected.data.employee_id).all()).results.map(parse):(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions','employees')").all()).results.map(parse));
     const d=sentSuspensionView(selected,history).data;
     if(payrollReturnHold(history,d.employee_id,month))throw Error(payrollHoldReason(payrollReturnHold(history,d.employee_id,month)));
@@ -1553,6 +1560,7 @@ export async function POST(req){
    if(action==='finance_approve'){if(approved||body.confirm_approval!==true)throw Error('سبق الاعتماد أو لم يتم تأكيده');}
    else{
     if(!approved)throw Error('يجب اعتماد الصرف لهذه النسخة من المسير أولاً');
+    if(monthly.some(r=>!r.data.excluded&&Number(r.data.net)>0&&!financeNoticeConfirmed(r))||(await pendingFinanceNotices(batch.data.month)).length)throw Error('لا يمكن صرف المسير الجماعي قبل إشعار كامل السلة؛ أعده للمراجعة عبر السلة الموحدة');
     if(!String(body.reference||'').trim()||String(body.reference).length>200)throw Error('مرجع الصرف مطلوب');
     if(body.confirm_payment!==true)throw Error('يجب تأكيد الصرف الفعلي قبل إصدار السندات');
    }

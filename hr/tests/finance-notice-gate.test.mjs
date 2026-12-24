@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {financeNoticePending,financeNoticeCoversAll} from '../lib/finance-review.mjs';
+const row=(id,company)=>({id,company,module:'payroll',status:'draft',revision:2,data:{month:'2026-12',net:100,individual_finance_sent_at:'a',individual_finance_revision:2,individual_finance_approved_at:'b',individual_finance_approved_revision:2}});
+const a=row('a','A'),b=row('b','B');
+const confirm=r=>({...r,data:{...r.data,finance_notice_confirmed_at:'c',finance_notice_confirmed_by:'finance',finance_notice_approval_at:'b',finance_notice_confirmed_revision:2}});
+test('all approved companies must be covered, selection filter cannot bypass',()=>{assert.equal(financeNoticeCoversAll([a,b],[a]),false);assert.equal(financeNoticeCoversAll([a,b],[a,b]),true);assert.equal(financeNoticeCoversAll([a,b],[a,a]),false)});
+test('existing sent salary remains blocked by any newly approved unpaid salary',()=>{assert.equal([confirm(a),b].filter(financeNoticePending).length,1);assert.equal([confirm(a),confirm(b)].filter(financeNoticePending).length,0)});
+test('paid/excluded/review rows do not block',()=>{for(const d of [{paid_at:'x'},{excluded:true},{individual_finance_approved_at:null},{net:0}])assert.equal(financeNoticePending({...a,data:{...a.data,...d}}),false)});
+test('new revision requires fresh confirmation',()=>{const c=confirm(a);assert.equal(financeNoticePending({...c,revision:3,data:{...c.data,individual_finance_revision:3,individual_finance_approved_revision:3}}),true)});

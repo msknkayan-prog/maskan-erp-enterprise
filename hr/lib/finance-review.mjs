@@ -51,3 +51,6 @@ export function mergeFinanceScheduleRecords(records,patches){
   return {...row,...p,data:{...row.data,...p.data}};
  });
 }
+
+export function financeNoticePending(row){const d=row?.data||{};return Boolean(row?.module==='payroll'&&d.individual_finance_sent_at&&d.individual_finance_approved_at&&Number(d.individual_finance_approved_revision)===Number(row.revision)&&Number(d.individual_finance_revision)===Number(row.revision)&&!d.paid_at&&row.status!=='paid'&&!d.excluded&&!d._deleted&&!d._archived&&Number(d.net)>0&&!financeNoticeConfirmed(row));}
+export function financeNoticeCoversAll(pending,selected){const ids=new Set(selected.map(r=>r.id||r.row_id));return pending.length===ids.size&&pending.every(r=>ids.has(r.id));}
