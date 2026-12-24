@@ -1754,7 +1754,7 @@ test('return-to-work list includes approved, paid and legacy finance-stage leave
  assert.equal(employeeOnLeave({data:{employment_status:'active'}}),false);
  assert.deepEqual(availableReturnLeaves([...all,{id:'x',module:'returns',company:'مسكن الكيان',data:{leave_id:'c'}}]).map(x=>x.id),['a','b']);
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- assert.match(ui,/availableReturnLeaves\(rows,company\)/);
+ assert.match(ui,/availableReturnLeaves\(rows,''\)\.filter\(.*requestMatchesCompany/);
  assert.match(ui,/const pendingLeaves=rows\.filter/);
  assert.match(ui,/employeeOnLeave\(r\)/);
  assert.match(ui,/حالة الموظف وحدها لا تثبت اعتماد الإجازة/);
