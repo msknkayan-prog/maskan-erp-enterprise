@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {financeWorkflowGroups,financeDisbursementPrintHtml} from '../lib/finance-disbursement.mjs';
+import {financeWorkflowGroups,financeDisbursementPrintHtml,financeVoucherEligible,financePaymentVoucherHtml} from '../lib/finance-disbursement.mjs';
 import {financeApprovalMessage} from '../lib/finance-review.mjs';
 const mk=(id,company,bank,cash,extra={})=>({id,revision:2,company,status:'draft',data:{individual_finance_sent_at:'2026-12-23',net:bank+cash,bank_amount:bank,cash_amount:cash,...extra}});
 const a=mk('review-mixed','مسكن الكيان',3000,2000),b=mk('approved-mixed','مسكن الكيان',4000,1000,{individual_finance_approved_at:'2026-12-23',individual_finance_approved_revision:2}),c=mk('review-cash','رياح الاعمار',0,500),d=mk('paid','مسكن الكيان',1,2,{paid_at:'2026-12-23'}),e=mk('blocked','رياح الاعمار',0,600),f=mk('excluded','مسكن الكيان',5,5,{excluded:true}),g=mk('invalid','مسكن الكيان',2,1,{net:10});
@@ -55,7 +55,7 @@ test('finance company statement lists and their detailed employee tables mount o
  assert.equal((ui.match(/\{expanded&&<div/g)||[]).length,2);
  assert.equal((ui.match(/onToggle=\{e=>setExpanded\(e.currentTarget.open\)\}/g)||[]).length,2);
  assert.match(ui,/openReview\(groupReady.map\(i=>i.row\)\)/);
- assert.match(ui,/notifiedKeys.has\(keyFor\(i.row\)\)\?<button/);
+ assert.match(ui,/disabled=\{saving\|\|!executionReady\(i.row\)\}[^>]*[\s\S]*?اعتماد الصرف<\/button>/);
 });
 
 test('finance received totals are shown once before navigation and use the shared upper company filter',()=>{
@@ -220,7 +220,7 @@ test('approved basket keeps all approved amounts but bank/cash execution and ind
  assert.match(ui,/g.items.filter\(i=>notifiedKeys.has\(keyFor\(i.row\)\)\)/);
  assert.match(ui,/receivedBank=sum\(reviewBank\)\+sum\(approvedBank\)/);
  assert.match(ui,/key==='bank'\|\|key==='cash'\)\&\&count===0/);
- assert.match(ui,/notifiedKeys.has\(keyFor\(i.row\)\)\?<button/);
+ assert.match(ui,/disabled=\{saving\|\|!executionReady\(i.row\)\}[^>]*[\s\S]*?اعتماد الصرف<\/button>/);
  assert.match(parent,/!financeNoticePendingRows.length&&financeNoticeConfirmed\(row\)/);
  assert.match(parent,/execution\&\&\(financeNoticePendingRows.length\|\|group.items.some\(i=>!financeNoticeConfirmed\(i.row\)\)\)/);
 });
@@ -457,7 +457,7 @@ test('one notification toolbar button opens a combined recipients and WhatsApp p
  assert.match(ui,/if\(!notice&&needsNotice.length\)onRegenerateNotice\(needsNotice\)/);
  assert.match(ui,/const needsNotice=noticeRows.filter\(row=>!financeNoticeConfirmed\(row\)\)/);
  assert.doesNotMatch(ui.slice(execution),/className="finance-whatsapp-action"|finance-notice-workspace/);
- assert.match(ui,/notifiedKeys.has\(keyFor\(i.row\)\)\?<button/);
+ assert.match(ui,/disabled=\{saving\|\|!executionReady\(i.row\)\}[^>]*[\s\S]*?اعتماد الصرف<\/button>/);
 });
 test('unsaved or invalid recipient edits cannot be used for notification sending',async()=>{
  const {noticeRecipientDraftMatches}=await import('../lib/finance-handoff-notice.mjs');
@@ -584,4 +584,40 @@ test('inline finance review uses exact payroll gross, additions and each deducti
  assert.match(review,/<FinanceGrossAmounts row=\{i.row\}/);
  assert.match(review,/loanMoney\(m.additional\)/);assert.match(review,/loanMoney\(m.deduct\)/);
  assert.match(ui,/<FinanceGrossAmounts row=\{row\}/);
+});
+
+test('approved payment authorization vouchers require a current confirmed notice for the whole basket, and paid vouchers require actual recorded reference',()=>{
+ const row={...b,module:'payroll',data:{...b.data,month:'2026-12',split_confirmed:true,individual_finance_revision:2,finance_notice_confirmed_revision:2,finance_notice_confirmed_at:'2026-12-23',finance_notice_confirmed_by:'finance',finance_notice_approval_at:b.data.individual_finance_approved_at}};
+ const item={row,name:'موظف <اختبار>',number:'30008'},opts={noticeGateOpen:true,date:'2026-12-24',officialName:'شركة اختبار'};
+ assert.equal(financeVoucherEligible(row,{noticeGateOpen:false}),false);
+ assert.equal(financePaymentVoucherHtml([item],'2026-12',{...opts,noticeGateOpen:false}),'');
+ assert.equal(financeVoucherEligible(row,opts),true);
+ const html=financePaymentVoucherHtml([item],'2026-12',opts);
+ assert.match(html,/سند صرف راتب – معتمد للصرف/);
+ assert.match(html,/لم يتم إثبات الدفع/);assert.match(html,/4,000\.00/);assert.match(html,/1,000\.00/);assert.match(html,/5,000\.00/);assert.match(html,/موظف &lt;اختبار&gt;/);
+ assert.doesNotMatch(html,/تم توثيق الصرف الفعلي/);
+ assert.equal(financePaymentVoucherHtml([item,item],'2026-12',opts),'');
+ assert.equal(financePaymentVoucherHtml([item],'2026-11',opts),'');
+ for(const bad of [{...row,revision:3},{...row,data:{...row.data,finance_notice_confirmed_at:null}},{...row,data:{...row.data,net:1}},{...row,data:{...row.data,excluded:true}}])assert.equal(financePaymentVoucherHtml([{...item,row:bad}],'2026-12',opts),'');
+ const paid={...row,status:'paid',data:{...row.data,paid_at:'2026-12-24',payment_reference:'BANK-123'}};
+ assert.equal(financeVoucherEligible(paid,opts),false);
+ assert.equal(financePaymentVoucherHtml([item],'2026-12',{...opts,paid:true}),'');
+ const paidHtml=financePaymentVoucherHtml([{...item,row:paid}],'2026-12',{...opts,paid:true,noticeGateOpen:false});
+ assert.match(paidHtml,/سند صرف راتب موثق/);assert.match(paidHtml,/BANK-123/);assert.match(paidHtml,/تم توثيق الصرف الفعلي/);
+ assert.equal(financeVoucherEligible({...paid,data:{...paid.data,payment_reference:''}},{paid:true}),false);
+});
+test('approved execution visibly disables pay and voucher buttons before whole-basket notice; printing uses exact current authorized rows without mutation',()=>{
+ const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8'),parent=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.match(ui,/const executionReady=row=>noticeGateOpen&&notifiedKeys.has\(keyFor\(row\)\)&&eligible\(row\)&&financeVoucherEligible\(row,\{noticeGateOpen\}\)/);
+ assert.match(ui,/disabled=\{saving\|\|!executionReady\(i.row\)\}[^\n]*onClick=\{\(\)=>onRecord\(i.row\)\}>اعتماد الصرف/);
+ assert.match(ui,/disabled=\{saving\|\|!executionReady\(i.row\)\} onClick=\{\(\)=>onVoucher\(\[i.row\]\)\}>طباعة سند الصرف/);
+ assert.match(ui,/disabled=\{saving\|\|!g.items.every\(i=>executionReady\(i.row\)\)\}/);
+ const print=parent.slice(parent.indexOf('function printFinancePaymentVoucher('),parent.indexOf('async function adjustFinanceSplit('));
+ assert.match(print,/!financeWorkspaceAllowed\(\)\|\|!canPrintPayroll\(\)/);
+ assert.match(print,/!paid&&financeNoticePendingRows.length/);
+ assert.match(print,/x.id===r.id&&x.revision===r.revision/);
+ assert.match(print,/!canRecordSalaryPayment\(r\)\|\|!cycleIndividualFinanceApproved\(r\)/);
+ assert.match(print,/financePaymentVoucherHtml/);
+ assert.doesNotMatch(print,/cyclePost\(|post\(|recordSalaryPayment\(/);
+ assert.match(parent,/onVoucher=\{printFinancePaymentVoucher\}/);
 });
