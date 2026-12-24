@@ -6,7 +6,7 @@ import {approvedPaidLeaves,eligibleForPayroll,effectiveSuspensionEmployee,suspen
 // No bank transfer or actual cash payment is performed by this service.
 import {operationalActor} from './gm-execution.mjs';
 import {financeSplitAmounts,financeNoticeConfirmed,financeNoticePending,financeNoticeCoversAll} from '../lib/finance-review.mjs';
-import {financeWorkspaceAccess,financeDeductionAccess} from '../lib/finance-disbursement.mjs';
+import {financeWorkspaceAccess,financeDeductionAccess,financeNoticeSponsorCompany} from '../lib/finance-disbursement.mjs';
 import {financeWhatsAppPdf} from '../lib/finance-whatsapp-pdf.mjs';
 import {financeWhatsAppContacts,financeWhatsAppConfig,financeWhatsAppSummary,financeWhatsAppSubmit,financeWhatsAppAccepted,financeRecipientSettings,financeRecipientDefaultName,financeRecipientVersion} from '../lib/finance-whatsapp.mjs';
 import {env} from './runtime.ts';
@@ -474,15 +474,21 @@ export async function POST(req){
     const ids=[...new Set(selected.flatMap(i=>[i.batch_id,i.row_id]))];
    const all=(await db.prepare("SELECT * FROM records WHERE module IN ('payroll','payroll_batches') AND id IN (SELECT jsonb_array_elements_text(?::text::jsonb)) ORDER BY id FOR UPDATE").bind(JSON.stringify(ids)).all()).results.map(parse);
    const byId=new Map(all.map(r=>[r.id,r])),mutations=[],noticeRows=[];
+   const employeeIds=[...new Set(selected.map(i=>byId.get(i.row_id)?.data?.employee_id).filter(Boolean))];
+   const noticeEmployees=new Map((await db.prepare("SELECT * FROM records WHERE module='employees' AND id IN (SELECT jsonb_array_elements_text(?::text::jsonb)) ORDER BY id FOR SHARE").bind(JSON.stringify(employeeIds)).all()).results.map(parse).map(r=>[r.id,r]));
    const directory=assignedEmployeeScopeRequired(u)?(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse):null;
    for(const i of selected){
     const row=byId.get(i.row_id),b=byId.get(i.batch_id),d=row?.data||{};
     if(!b||b.module!=='payroll_batches'||!allowed(u,b.company)||!row||directory&&!managerPayrollScope(u,directory).includes(row))return err('الراتب خارج نطاق الصلاحيات',403);
     if(row.module!=='payroll'||row.company!==b.company||d.batch_id!==b.id||d.month!==body.month||b.data.month!==body.month||b.revision!==i.batch_revision||row.revision!==i.revision||!individualPayrollOpen(b)||row.status==='paid'||d.excluded||d._deleted||d._archived||d.paid_at||!d.individual_finance_sent_at||Number(d.individual_finance_revision)!==row.revision||!d.individual_finance_approved_at||Number(d.individual_finance_approved_revision)!==row.revision||!d.split_confirmed||cents(d.net)<=0||cents(d.bank_amount)+cents(d.cash_amount)!==cents(d.net))throw Error('تغيرت حالة راتب أو اعتماده؛ حدّث كشف الإشعار');
     if(automatic&&financeNoticeConfirmed(row))throw Error('سبق توثيق إشعار هذا الراتب');
-    noticeRows.push(row);
+    const sponsor=financeNoticeSponsorCompany(row,noticeEmployees.get(d.employee_id));
+    if(!sponsor||i.notice_company!==sponsor)throw Error('تغيرت الشركة الكفيلة أو نسخة الإشعار؛ حدّث الصفحة وأعد تجهيز الإشعار');
+    // Only the outgoing aggregate is projected; the original payroll company
+    // and revision remain the authority for the accounting and payment gate.
+    noticeRows.push({...row,company:sponsor});
     const next=row.revision+1,updated={...d,individual_finance_revision:next,individual_finance_approved_revision:next,finance_notice_confirmed_at:now,finance_notice_confirmed_by:u.email,finance_notice_approval_at:d.individual_finance_approved_at,finance_notice_confirmed_revision:next};
-    mutations.push({row_id:row.id,expected_revision:row.revision,batch_id:b.id,batch_revision:b.revision,batch_status:b.status,updated_data:JSON.stringify(updated),audit_id:crypto.randomUUID(),audit_action:'payroll_finance_notice_confirmed',audit_details:JSON.stringify({batch_id:b.id,month:body.month,net:d.net,bank:d.bank_amount,cash:d.cash_amount,approval_revision:row.revision,confirmed_revision:next,recipient_roles:roles,recipient_version:version,method:automatic?'automatic_whatsapp_accepted':'manual_whatsapp_confirmation'})});
+    mutations.push({row_id:row.id,expected_revision:row.revision,batch_id:b.id,batch_revision:b.revision,batch_status:b.status,updated_data:JSON.stringify(updated),audit_id:crypto.randomUUID(),audit_action:'payroll_finance_notice_confirmed',audit_details:JSON.stringify({batch_id:b.id,month:body.month,notice_company:sponsor,payroll_company:row.company,net:d.net,bank:d.bank_amount,cash:d.cash_amount,approval_revision:row.revision,confirmed_revision:next,recipient_roles:roles,recipient_version:version,method:automatic?'automatic_whatsapp_accepted':'manual_whatsapp_confirmation'})});
    }
    if(automatic){
     const rowIds=noticeRows.map(r=>r.id);

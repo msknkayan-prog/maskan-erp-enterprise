@@ -46,6 +46,21 @@ export function financeSponsoringCompany(row,employee){
  const source=canonicalCompany(row?.data?.source_company);
  return source&&companies.some(c=>canonicalCompany(c)===source)?source:financePayrollCompany(row);
 }
+// Notices are a display projection only. Never substitute a payer or working
+// company when the sponsor/employee register cannot establish a company.
+export function financeNoticeSponsorCompany(row,employee){
+ const known=value=>{const c=canonicalCompany(value);return companies.includes(c)?c:'';};
+ const valid=employee&&employee.id===row?.data?.employee_id&&!employee.data?._deleted&&!employee.data?._archived;
+ if(valid)return known(employee.data?.sponsor_company)||known(employee.company)||known(row.data?.source_company);
+ return known(row?.data?.source_company);
+}
+export function financeNoticeSponsorRows(rows,employeeFor){
+ return rows.map(row=>{
+  const company=financeNoticeSponsorCompany(row,employeeFor?.(row));
+  if(!company)throw Error('تعذر تحديد الشركة الكفيلة لأحد الرواتب؛ راجع سجل الموظف قبل إعداد الإشعار');
+  return {...row,company};
+ });
+}
 export function financeCompanyMatches(row,company,companyFor=financePayrollCompany){
  return !company||company==='__all__'||companyFor(row)===canonicalCompany(company);
 }

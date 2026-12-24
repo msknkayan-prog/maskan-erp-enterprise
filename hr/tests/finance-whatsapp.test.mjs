@@ -59,3 +59,25 @@ test('saved names and normalized phones override legacy environment values witho
  const calls=[];await financeWhatsAppSubmit(cfg,'2026-12','test',async(url,opts)=>{calls.push(JSON.parse(opts.body).to);return {ok:true,status:200,json:async()=>({messages:[{id:'fake'}]})};});
  assert.deepEqual(calls,changed.map(c=>c.phone));
 });
+
+import {financeNoticeSponsorCompany,financeNoticeSponsorRows} from '../lib/finance-disbursement.mjs';
+import {financeApprovalMessage} from '../lib/finance-review.mjs';
+test('manual preview, automatic WhatsApp and PDF all aggregate by sponsorship, not payer or work company',async()=>{
+ const payroll=[
+  {id:'a',revision:2,company:'مسكن الكيان',status:'draft',data:{employee_id:'e1',source_company:'مسكن الكيان',working_company:'مسكن الكيان',bank_amount:1000,cash_amount:500,net:1500,individual_finance_approved_at:'now',individual_finance_approved_revision:2}},
+  {id:'b',revision:2,company:'رياح الاعمار',status:'draft',data:{employee_id:'e2',source_company:'شركة احواض الطاقة',bank_amount:200,cash_amount:300,net:500,individual_finance_approved_at:'now',individual_finance_approved_revision:2}},
+  {id:'c',revision:2,company:'مسكن الكيان',status:'draft',data:{employee_id:'e3',source_company:'شركة احواض الطاقة',bank_amount:700,cash_amount:300,net:1000,individual_finance_approved_at:'now',individual_finance_approved_revision:2}}
+ ];
+ const master=new Map([['e1',{id:'e1',company:'مسكن الكيان',data:{sponsor_company:'شركة احواض الطاقة',working_company:'مسكن الكيان'}}],['e2',{id:'e2',company:'شركة احواض الطاقة',data:{working_company:'رياح الاعمار'}}]]);
+ const projected=financeNoticeSponsorRows(payroll,r=>master.get(r.data.employee_id));
+ assert.deepEqual(projected.map(r=>r.company),Array(3).fill('شركة احواض الطاقة'));
+ assert.deepEqual(payroll.map(r=>r.company),['مسكن الكيان','رياح الاعمار','مسكن الكيان']);
+ assert.deepEqual(projected.map(r=>r.revision),[2,2,2]);
+ assert.match(financeApprovalMessage(projected,'2026-12',s=>s),/شركة احواض الطاقة \(3\): تحويل 1,900 \| كاش 1,100 \| الإجمالي 3,000/);
+ assert.doesNotMatch(financeApprovalMessage(projected,'2026-12',s=>s),/مسكن الكيان|رياح الاعمار/);
+ assert.match(financeWhatsAppSummary(projected),/شركة احواض الطاقة — تحويل 1,900، كاش 1,100، إجمالي 3,000/);
+ assert.deepEqual(aggregateFinancePdfRows(projected).groups,[{name:'شركة احواض الطاقة',bank:190000,cash:110000,net:300000}]);
+ assert.match(new TextDecoder().decode(await financeWhatsAppPdf(projected,'2026-12')),/3,000\.00/);
+ assert.equal(financeNoticeSponsorCompany({company:'مسكن الكيان',data:{employee_id:'x'}},null),'');
+ assert.throws(()=>financeNoticeSponsorRows([{company:'مسكن الكيان',data:{employee_id:'x'}}],()=>null),/الشركة الكفيلة/);
+});

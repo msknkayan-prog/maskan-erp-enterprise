@@ -20,7 +20,7 @@ import EmployeeFinancialDetails from './employee-financial-details';
 import {employeeFinancialDetailAccess} from '../lib/employee-finance-detail.mjs';
 import {financeNoticePath,validPayrollNoticeMonth,appendFinanceNoticeLink} from '../lib/finance-notice-link.mjs';
 import {financeApprovalMessage,financeNoticeConfirmed,financeNoticePending,financeScheduleSaveVerified,mergeFinanceScheduleRecords} from '../lib/finance-review.mjs';
-import {financeWorkspaceAccess,financeDeductionAccess,financeDisbursementPrintHtml,financeVoucherEligible,financePaymentVoucherHtml,financePayrollCompany,financeSponsoringCompany,financeCompanyMatches,financePayerGroups,combineFinancePrintHtml} from '../lib/finance-disbursement.mjs';
+import {financeWorkspaceAccess,financeDeductionAccess,financeDisbursementPrintHtml,financeVoucherEligible,financePaymentVoucherHtml,financePayrollCompany,financeSponsoringCompany,financeNoticeSponsorRows,financeNoticeSponsorCompany,financeCompanyMatches,financePayerGroups,combineFinancePrintHtml} from '../lib/finance-disbursement.mjs';
 import {payrollSubmissionNotices} from '../lib/payroll-submission-notices.mjs';
 import {isEmployeeSave,postEmployeeSave} from '../lib/employee-save-transport.mjs';
 import {payrollManagerOverview,payrollWaitingOwner,managerWaitingPayrollIds,partitionProjectsReviewQueues} from '../lib/manager-approval-groups.mjs';
@@ -2309,24 +2309,31 @@ async function financeScheduleAction(row,request){
   return result;
  }catch(e){notify(e.message);return {error:e.message};}finally{if(isWrite)setSaving(false);}
 }
+function buildFinanceFinalNotice(items,employeeFor){
+ const displayRows=financeNoticeSponsorRows(items,employeeFor);
+ const summary=financeApprovalMessage(displayRows,payrollMonth,companyDisplayName);
+ return summary?{month:payrollMonth,text:appendFinanceNoticeLink(summary,payrollMonth),count:items.length,approvalKeys:items.map(r=>r.id+'@'+r.revision),sponsorCompanies:Object.fromEntries(displayRows.map(r=>[r.id,r.company]))}:null;
+}
 function regenerateFinanceFinalNotice(items){
  if(!financeWorkspaceAllowed()||saving)return;
- const current=financeNoticePendingRows;
- const summary=financeApprovalMessage(current,payrollMonth,companyDisplayName);
- if(summary)setFinanceFinalNotice({month:payrollMonth,text:appendFinanceNoticeLink(summary,payrollMonth),count:current.length,approvalKeys:current.map(r=>r.id+'@'+r.revision)});else notify('لا توجد رواتب معتمدة غير مرسلة للشهر');
+ try{
+  const notice=buildFinanceFinalNotice(financeNoticePendingRows,row=>employeeById.get(row.data.employee_id));
+  if(notice)setFinanceFinalNotice(notice);else notify('لا توجد رواتب معتمدة غير مرسلة للشهر');
+ }catch(e){setFinanceFinalNotice(null);notify(e.message);}
 }
 async function prepareFinanceFinalNotice(latest,selected){
  if(!financeWorkspaceAllowed()||!latest)return;
  const batches=new Map(latest.filter(r=>r.module==='payroll_batches'&&r.data?.month===payrollMonth).map(r=>[r.id,r]));
+ const employees=new Map(latest.filter(r=>r.module==='employees').map(r=>[r.id,r]));
  const changed=latest.filter(r=>r.data?.month===payrollMonth&&financeNoticePending(r)&&individualPayrollOpen(batches.get(r.data.batch_id)));
- const summary=financeApprovalMessage(changed,payrollMonth,companyDisplayName);
- if(summary)setFinanceFinalNotice({month:payrollMonth,text:appendFinanceNoticeLink(summary,payrollMonth),count:changed.length,approvalKeys:changed.map(r=>r.id+'@'+r.revision)});
+ try{const notice=buildFinanceFinalNotice(changed,row=>employees.get(row.data.employee_id));if(notice)setFinanceFinalNotice(notice);}
+ catch(e){setFinanceFinalNotice(null);notify(e.message);}
 }
 async function confirmFinanceNotice(notice,method='manual_whatsapp_confirmation'){
  if(!financeWorkspaceAllowed()||saving||!notice?.approvalKeys?.length||notice.month!==payrollMonth)return false;
  const keys=new Set(notice.approvalKeys),items=financeNoticePendingRows.filter(row=>keys.has(row.id+'@'+row.revision));
- if(items.length!==keys.size||items.length!==financeNoticePendingRows.length){notify('تغيرت السلة المعتمدة؛ أعد تجهيز الإشعار لجميع الشركات');return false;}
- setSaving(true);try{const payload=items.map(row=>({row_id:row.id,revision:row.revision,batch_id:financeNoticeBatchMap.get(row.data.batch_id).id,batch_revision:financeNoticeBatchMap.get(row.data.batch_id).revision}));const result=await cyclePost({action:'finance_confirm_notice',method,month:payrollMonth,items:payload,confirm_notice:true,recipient_roles:notice.recipientRoles,recipient_version:notice.recipientVersion});if(['whatsapp_disabled','whatsapp_incomplete'].includes(result.status))throw Error('الإرسال الآلي غير مفعّل؛ يلزم ربط حساب Meta الرسمي وإعداد الأسرار');if(['whatsapp_previous_attempt','whatsapp_incomplete_delivery'].includes(result.status))throw Error('توجد محاولة إرسال سابقة أو غير مكتملة. تحقق من الاستلام قبل الإرسال اليدوي لتجنب التكرار');if(result.status!=='finance_notice_confirmed')throw Error('لم يتم تأكيد حفظ الإشعار');const latest=await refresh(false,true);if(!latest||!items.every(row=>latest.some(r=>r.id===row.id&&financeNoticeConfirmed(r))))throw Error('تمت محاولة الحفظ؛ حدّث المسير للتحقق من حالة الإشعار');notify('تم توثيق تأكيد الإشعار؛ الصرف الفردي متاح');return true;}catch(e){notify(e.message);return false;}finally{setSaving(false);}
+ if(items.length!==keys.size||items.length!==financeNoticePendingRows.length||items.some(row=>!notice.sponsorCompanies?.[row.id]||notice.sponsorCompanies[row.id]!==financeNoticeSponsorCompany(row,employeeById.get(row.data.employee_id)))){notify('تغيرت السلة المعتمدة أو الشركة الكفيلة؛ أعد تجهيز الإشعار لجميع الشركات');return false;}
+ setSaving(true);try{const payload=items.map(row=>({row_id:row.id,revision:row.revision,notice_company:notice.sponsorCompanies[row.id],batch_id:financeNoticeBatchMap.get(row.data.batch_id).id,batch_revision:financeNoticeBatchMap.get(row.data.batch_id).revision}));const result=await cyclePost({action:'finance_confirm_notice',method,month:payrollMonth,items:payload,confirm_notice:true,recipient_roles:notice.recipientRoles,recipient_version:notice.recipientVersion});if(['whatsapp_disabled','whatsapp_incomplete'].includes(result.status))throw Error('الإرسال الآلي غير مفعّل؛ يلزم ربط حساب Meta الرسمي وإعداد الأسرار');if(['whatsapp_previous_attempt','whatsapp_incomplete_delivery'].includes(result.status))throw Error('توجد محاولة إرسال سابقة أو غير مكتملة. تحقق من الاستلام قبل الإرسال اليدوي لتجنب التكرار');if(result.status!=='finance_notice_confirmed')throw Error('لم يتم تأكيد حفظ الإشعار');const latest=await refresh(false,true);if(!latest||!items.every(row=>latest.some(r=>r.id===row.id&&financeNoticeConfirmed(r))))throw Error('تمت محاولة الحفظ؛ حدّث المسير للتحقق من حالة الإشعار');notify('تم توثيق تأكيد الإشعار؛ الصرف الفردي متاح');return true;}catch(e){notify(e.message);return false;}finally{setSaving(false);}
 }
 async function approveFinanceCompanyGroup(items,options={}){
  if(!financeWorkspaceAllowed()||saving||!items.length)return;

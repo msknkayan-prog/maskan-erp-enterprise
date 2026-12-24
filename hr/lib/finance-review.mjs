@@ -17,7 +17,7 @@ export function financeApprovalMessage(rows,month,companyName){
  const fmt=n=>(n/100).toLocaleString('en-US',{maximumFractionDigits:2});
  const lines=[...groups].map(([name,g])=>name+' ('+g.count+'): تحويل '+fmt(g.bank)+' | كاش '+fmt(g.cash)+' | الإجمالي '+fmt(g.bank+g.cash)+' ر.س');
  const total=[...groups.values()].reduce((a,g)=>({bank:a.bank+g.bank,cash:a.cash+g.cash}),{bank:0,cash:0});
- return ['تم اعتماد صرف رواتب شهر '+month+' لدى المدير المالي.',...lines,'الإجمالي: تحويل '+fmt(total.bank)+' | كاش '+fmt(total.cash)+' | الكلي '+fmt(total.bank+total.cash)+' ر.س','الاعتماد لا يعني تنفيذ الدفع الفعلي.'].join('\n');
+ return ['تم اعتماد صرف رواتب شهر '+month+' لدى المدير المالي.','التوزيع حسب الشركة الكفيلة:',...lines,'الإجمالي: تحويل '+fmt(total.bank)+' | كاش '+fmt(total.cash)+' | الكلي '+fmt(total.bank+total.cash)+' ر.س','الاعتماد لا يعني تنفيذ الدفع الفعلي.'].join('\n');
 }
 
 // Manual WhatsApp acknowledgement is tied to the exact current approved payroll revision.
