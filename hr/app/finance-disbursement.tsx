@@ -4,7 +4,7 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {financeCompanyColor,financePayrollCompany,financeNoticeSponsorCompany,financeCompanyMatches,financeWorkflowGroups,filterFinanceReviewGroups,filterFinanceCompanyReview,filterFinanceEmployeeItems,financeDeductionTotals,financeVoucherEligible,payrollDeductionBreakdown,financeReviewSelectionKey,updateFinanceReviewSelection,selectedFinanceReviewItems} from '../lib/finance-disbursement.mjs';
 import {canonicalCompany,companyDisplayName} from '../lib/modules.mjs';
 import {executiveWhatsAppPhone,noticeRecipientDraftMatches} from '../lib/finance-handoff-notice.mjs';
-import {financeSplitAmounts,financeNoticeConfirmed} from '../lib/finance-review.mjs';
+import {financeSplitAmounts,financeNoticeConfirmed,financeNoticeAccent} from '../lib/finance-review.mjs';
 import {unpaidPayrollRows} from '../lib/dashboard-follow-up.mjs';
 import {formatPayrollPayout} from '../lib/payroll-payout-rounding.mjs';
 import {financeReviewAmounts} from '../lib/employee-finance-detail.mjs';
@@ -261,10 +261,11 @@ function FinanceAdvanceDetails({row,onLoad,saving,enabled=true,showAmount=false,
  </div>;
 }
 
-export default function FinanceDisbursementWorkspace({rows,noticeRows=rows,paidRows=[],company='',companyFor=financePayrollCompany,deductionOnly=false,renderExistingActions,identity,managerFor,employeeFor,approved,eligible,saving,progress,canPrint,onApprove,onApproveGroup,onConfirmNotice,onPrint,onRecord,onReturn,onEdit,onSchedule,notice,onDismissNotice,onReceipt,onVoucher,onRegenerateNotice,onFinancialDetails}){
+export default function FinanceDisbursementWorkspace({rows,noticeRows=rows,paidRows=[],company='',companyFor=financePayrollCompany,deductionOnly=false,renderExistingActions,identity,managerFor,employeeFor,approved,eligible,saving,progress,canPrint,onApprove,onApproveGroup,onConfirmNotice,onPrint,onRecord,onReturn,onEdit,onSchedule,notice,onDismissNotice,onReceipt,onVoucher,onRegenerateNotice,onDownloadNotice,onFinancialDetails}){
  const [mode,setMode]=useState('review');
  const [edit,setEdit]=useState(null),[recipients,setRecipients]=useState({executive:'',projects:''});
  const [opened,setOpened]=useState({executive:false,projects:false,additional:false});
+ const [downloadedNotice,setDownloadedNotice]=useState(false);
  const [noticeContacts,setNoticeContacts]=useState(null),[recipientError,setRecipientError]=useState(''),[recipientRefresh,setRecipientRefresh]=useState(0),[automaticReady,setAutomaticReady]=useState(false),[recipientVersion,setRecipientVersion]=useState('');
  const [recipientSettingsOpen,setRecipientSettingsOpen]=useState(false),[recipientDraft,setRecipientDraft]=useState([]),[recipientSaving,setRecipientSaving]=useState(false),[recipientSettingsMessage,setRecipientSettingsMessage]=useState('');
  const recipientRoleLabel=role=>({executive:'المدير التنفيذي',projects_director:'مدير عام المشاريع',additional_recipient:'المستلم الإضافي'}[role]||'المستلم');
@@ -299,7 +300,7 @@ export default function FinanceDisbursementWorkspace({rows,noticeRows=rows,paidR
   }).catch(e=>{if(active)setRecipientError(e.message||'تعذر تحميل مستلمي الإشعار');});
   return ()=>{active=false;controller.abort();};
  },[noticeWorkspaceOpen,recipientRefresh]);
- useEffect(()=>{setOpened({executive:false,projects:false,additional:false});},[notice]);
+ useEffect(()=>{setOpened({executive:false,projects:false,additional:false});setDownloadedNotice(false);},[notice]);
  const saveRecipientSettings=async()=>{
   if(recipientSaving||saving||!recipientVersion||!recipientDraft.length||!recipientDirty)return;
   if(!window.confirm('حفظ أسماء وأرقام المستلمين؟ ستستخدم البيانات الجديدة في الإشعارات اللاحقة فقط. لن يتم إرسال رسالة أو تسجيل صرف الآن.'))return;
@@ -346,7 +347,7 @@ export default function FinanceDisbursementWorkspace({rows,noticeRows=rows,paidR
  const openNoticeWorkspace=()=>{if(saving||recipientSaving||edit||schedule||reviewDraft)return;setRecipientSettingsMessage('');setRecipientSettingsOpen(true);if(!notice&&needsNotice.length)onRegenerateNotice(needsNotice);};
  const closeNoticeWorkspace=()=>{if(saving||recipientSaving)return;if(recipientDirty&&!window.confirm('إغلاق النافذة دون حفظ تعديلات المستلمين؟'))return;setRecipientSettingsMessage('');setRecipientSettingsOpen(false);onDismissNotice();};
  const regeneratePendingNotice=()=>{if(!saving&&!recipientSaving&&needsNotice.length)onRegenerateNotice(needsNotice);};
- const confirmNotice=async()=>{if(saving||recipientSaving||recipientDirty||!noticeValid||!allNoticeOpened)return;if(!window.confirm('هل تأكدت من إرسال الرسالة فعليًا إلى جميع المستلمين المسجلين؟ مجرد فتح واتساب لا يعتبر إرسالًا.'))return;if(await onConfirmNotice({...notice,recipientRoles:noticeContacts.map(c=>c.role),recipientVersion})){setRecipientSettingsOpen(false);onDismissNotice();setMode('execution');}};
+ const confirmNotice=async()=>{if(saving||recipientSaving||recipientDirty||!noticeValid||!allNoticeOpened||!downloadedNotice)return;if(!window.confirm('هل تأكدت من إرسال الرسالة وإرفاق الكشف التفصيلي PDF فعليًا لجميع المستلمين المسجلين؟ مجرد فتح واتساب لا يعتبر إرسالًا.'))return;if(await onConfirmNotice({...notice,recipientRoles:noticeContacts.map(c=>c.role),recipientVersion})){setRecipientSettingsOpen(false);onDismissNotice();setMode('execution');}};
  const sendAutomaticNotice=async()=>{if(saving||recipientSaving||recipientDirty||!noticeValid||!automaticReady||!recipientVersion)return;if(await onConfirmNotice({...notice,recipientVersion},'automatic_whatsapp')){setRecipientSettingsOpen(false);onDismissNotice();setMode('execution');}};
  const candidate=edit&&rows.find(r=>r.id===edit.id&&r.revision===edit.revision);
  const scheduleCandidate=schedule&&pendingRows.find(r=>r.id===schedule.id&&r.revision===schedule.revision);
@@ -449,7 +450,7 @@ export default function FinanceDisbursementWorkspace({rows,noticeRows=rows,paidR
   <div className="finance-notice-title"><h3>إشعار اعتماد الرواتب</h3><button type="button" disabled={saving||recipientSaving} onClick={closeNoticeWorkspace}>إغلاق</button></div>
   <div className="finance-notice-preview">
    <div className="finance-notice-title"><strong>معاينة إشعار واتساب حسب الشركة الكفيلة{notice?' ('+notice.count+' راتب)':''}</strong>{needsNotice.length>0&&(!noticeValid||notice?.approvalKeys?.length!==needsNotice.length)&&<button type="button" disabled={saving||recipientSaving} onClick={regeneratePendingNotice}>تجهيز جميع المنتظرة ({needsNotice.length})</button>}</div>
-   {notice?<><p className="finance-notice-help">لا يسجل الإشعار دفعًا فعليًا. عند تعذر الربط الآلي، تحقق من الاستلام قبل الإرسال اليدوي لتجنب التكرار.</p><textarea aria-label="نص إشعار اعتماد الرواتب" readOnly rows={7} value={notice.text} style={{width:'100%'}}/>{!noticeValid&&<p role="alert">تغيرت حالة الرواتب أو الشركة الكفيلة؛ أعد تجهيز الإشعار قبل الإرسال.</p>}<button type="button" disabled={!noticeValid} onClick={()=>navigator.clipboard.writeText(notice.text).catch(()=>{})}>نسخ الرسالة</button></>:<p className="finance-notice-help">{needsNotice.length?'جهّز إشعار الرواتب المعتمدة بانتظار التأكيد.':'لا توجد رواتب معتمدة بانتظار تأكيد الإشعار في النطاق الحالي.'}</p>}
+   {notice?<><p className="finance-notice-help">لا يسجل الإشعار دفعًا فعليًا. عند تعذر الربط الآلي، تحقق من الاستلام قبل الإرسال اليدوي لتجنب التكرار.</p><div role="region" aria-label="نص إشعار اعتماد الرواتب" style={{background:'#fff',border:'1px solid #d6dfd6',borderRadius:9,padding:10,maxHeight:390,overflowY:'auto',fontSize:13,lineHeight:1.65}}>{notice.text.split('\n').map((line,i)=>{const company=Object.values(notice.sponsorCompanies||{}).find(co=>line.startsWith(financeNoticeAccent(co).emoji+' '));return company?<div key={i} style={{background:financeNoticeAccent(company).color,color:'#fff',fontWeight:700,borderRadius:5,padding:'4px 8px',margin:'3px 0'}}>{line.replace(/\*/g,'')}</div>:line?<div key={i} style={{fontWeight:line.startsWith('*')?700:400,overflowWrap:'anywhere'}}>{line.replace(/\*/g,'')}</div>:<div key={i} style={{height:6}}/>})}</div>{!noticeValid&&<p role="alert">تغيرت حالة الرواتب أو الشركة الكفيلة؛ أعد تجهيز الإشعار قبل الإرسال.</p>}<button type="button" disabled={!noticeValid} onClick={()=>navigator.clipboard.writeText(notice.text).catch(()=>{})}>نسخ الرسالة</button><button type="button" className="primary" disabled={!noticeValid||saving||recipientSaving||!onDownloadNotice} onClick={async()=>{if(await onDownloadNotice(notice))setDownloadedNotice(true);}}>تنزيل الكشف التفصيلي PDF</button><p className="finance-notice-help">{downloadedNotice?'تم تجهيز الملف. أرفقه يدويًا بكل محادثة واتساب قبل تأكيد الإرسال.':'نزّل الكشف وأرفقه يدويًا مع الرسالة؛ سيتم إرفاقه مباشرة في الإرسال الآلي بعد تفعيل Meta.'}</p></>:<p className="finance-notice-help">{needsNotice.length?'جهّز إشعار الرواتب المعتمدة بانتظار التأكيد.':'لا توجد رواتب معتمدة بانتظار تأكيد الإشعار في النطاق الحالي.'}</p>}
   </div>
   <section className="finance-notice-contacts" aria-label="مستلمو إشعار اعتماد الرواتب"><div className="finance-notice-title"><strong>مستلمو إشعار اعتماد الرواتب</strong><button type="button" disabled={recipientSaving||saving} onClick={()=>{if(recipientDirty&&!window.confirm('تحديث المستلمين وإلغاء التعديلات غير المحفوظة؟'))return;setRecipientSettingsMessage('');setRecipientRefresh(n=>n+1)}}>تحديث المستلمين</button></div>
   {recipientError?<p role="alert">{recipientError}</p>:!noticeContacts?<p role="status">جارٍ تحميل إعدادات المستلمين…</p>:<>
@@ -458,13 +459,13 @@ export default function FinanceDisbursementWorkspace({rows,noticeRows=rows,paidR
     <label>رقم الجوال<input type="tel" dir="ltr" value={c.phone} maxLength={24} disabled={recipientSaving||saving} placeholder="+9665xxxxxxxx" onChange={e=>{setRecipientDraft(old=>old.map((r,j)=>j===i?{...r,phone:e.target.value}:r));setRecipientSettingsMessage('');}}/></label>
     {notice&&<button type="button" className="finance-whatsapp-action" disabled={saving||recipientSaving||recipientDirty||!noticeValid||!recipientVersion||!phone} onClick={()=>{window.open('https://wa.me/'+phone+'?text='+encodeURIComponent(notice.text),'_blank','noopener,noreferrer');setOpened(old=>({...old,[key]:true}));}}>{opened[key]?'إعادة فتح واتساب':'إرسال واتساب'}</button>}
    </div></fieldset>})}
-   <small>{automaticReady?'الإرسال الآلي مهيأ من الخادم.':'الإرسال الآلي غير مفعّل؛ يمكن إرسال الإشعار يدويًا.'}</small>
+   <small>{automaticReady?'الإرسال الآلي مهيأ مع مرفق PDF.':'الإرسال الآلي غير مفعّل؛ يتطلب قالب Meta مع مرفق PDF.'}</small>
   </>}
   {recipientDirty&&<p role="status" className="finance-notice-help">احفظ تعديلات المستلمين قبل إرسال الإشعار.</p>}
   {recipientSettingsMessage&&<p role="status" aria-live="polite">{recipientSettingsMessage}</p>}
   <div className="finance-notice-actions"><button type="button" className="primary" disabled={recipientSaving||saving||!recipientVersion||!recipientDirty||!recipientDraft.length||recipientDraft.some(c=>!c.name.trim()||!executiveWhatsAppPhone(c.phone))} onClick={saveRecipientSettings}>{recipientSaving?'جارٍ الحفظ…':'حفظ أسماء وأرقام المستلمين'}</button></div>
   </section>
-  {notice&&<div className="finance-notice-actions finance-notice-confirm"><button type="button" className="primary" disabled={saving||recipientSaving||recipientDirty||!noticeValid||!automaticReady||!recipientVersion} onClick={sendAutomaticNotice}>الإرسال الآلي عبر واتساب</button><button type="button" className="primary" disabled={saving||recipientSaving||recipientDirty||!noticeValid||!allNoticeOpened} onClick={confirmNotice}>أؤكد إرسال الرسالة للمستلمين · إتاحة الصرف</button><button type="button" disabled={saving||recipientSaving} onClick={closeNoticeWorkspace}>لاحقًا</button></div>}
+  {notice&&<div className="finance-notice-actions finance-notice-confirm"><button type="button" className="primary" disabled={saving||recipientSaving||recipientDirty||!noticeValid||!automaticReady||!recipientVersion} onClick={sendAutomaticNotice}>الإرسال الآلي عبر واتساب مع PDF</button><button type="button" className="primary" disabled={saving||recipientSaving||recipientDirty||!noticeValid||!allNoticeOpened||!downloadedNotice} onClick={confirmNotice}>أؤكد إرسال الرسالة والكشف · إتاحة الصرف</button><button type="button" disabled={saving||recipientSaving} onClick={closeNoticeWorkspace}>لاحقًا</button></div>}
  </section></div>}
  {progress&&<p role="status">جارٍ اعتماد الصرف: {progress.done} من {progress.total} · {progress.failed} تعذر</p>}
  {mode==='review'&&<section className="finance-review-pane" aria-label="سلة المراجعة"><h3 className="finance-review-heading">كشوفات الشركات</h3>

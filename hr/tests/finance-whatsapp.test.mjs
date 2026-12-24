@@ -73,11 +73,21 @@ test('manual preview, automatic WhatsApp and PDF all aggregate by sponsorship, n
  assert.deepEqual(projected.map(r=>r.company),Array(3).fill('شركة احواض الطاقة'));
  assert.deepEqual(payroll.map(r=>r.company),['مسكن الكيان','رياح الاعمار','مسكن الكيان']);
  assert.deepEqual(projected.map(r=>r.revision),[2,2,2]);
- assert.match(financeApprovalMessage(projected,'2026-12',s=>s),/شركة احواض الطاقة \(3\): تحويل 1,900 \| كاش 1,100 \| الإجمالي 3,000/);
+ assert.match(financeApprovalMessage(projected,'2026-12',s=>s),/🟪 \*شركة احواض الطاقة \(3 موظف\)\*\nتحويل: 1,900 \| كاش: 1,100\nالصافي: \*3,000 ر.س\*/);
  assert.doesNotMatch(financeApprovalMessage(projected,'2026-12',s=>s),/مسكن الكيان|رياح الاعمار/);
  assert.match(financeWhatsAppSummary(projected),/شركة احواض الطاقة — تحويل 1,900، كاش 1,100، إجمالي 3,000/);
  assert.deepEqual(aggregateFinancePdfRows(projected).groups,[{name:'شركة احواض الطاقة',bank:190000,cash:110000,net:300000}]);
  assert.match(new TextDecoder().decode(await financeWhatsAppPdf(projected,'2026-12')),/3,000\.00/);
  assert.equal(financeNoticeSponsorCompany({company:'مسكن الكيان',data:{employee_id:'x'}},null),'');
  assert.throws(()=>financeNoticeSponsorRows([{company:'مسكن الكيان',data:{employee_id:'x'}}],()=>null),/الشركة الكفيلة/);
+});
+
+import {financeDetailedNoticePdf,financePdfBase64} from '../lib/finance-detailed-notice-pdf.mjs';
+test('detailed PDF builds multi-page sponsor statements from authorized rows; no bank account fields',async()=>{
+ const rows=Array.from({length:37},(_,i)=>({id:'p'+i,company:i<35?'مسكن الكيان':'رياح الاعمار',data:{employee_name:'محمد عبد الرحمن',employee_number:String(100+i),salary:6000,advance_deduction:500,bank_amount:3500,cash_amount:2000,net:5500,iban:'PRIVATE_IBAN'}}));
+ const bytes=await financeDetailedNoticePdf(rows,'2026-12'),pdf=new TextDecoder().decode(bytes);
+ assert.match(pdf,/^%PDF-1\.4/);assert.match(pdf,/\/Type \/Pages.*\/Count 5/);assert.doesNotMatch(pdf,/PRIVATE_IBAN/);
+ assert.equal(Buffer.from(financePdfBase64(bytes),'base64').length,bytes.length);
+ await assert.rejects(financeDetailedNoticePdf([...rows,rows[0]],'2026-12'),/مكرر/);
+ await assert.rejects(financeDetailedNoticePdf([{...rows[0],data:{...rows[0].data,net:1}}],'2026-12'));
 });

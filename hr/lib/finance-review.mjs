@@ -6,6 +6,16 @@ export function financeSplitAmounts(data,bankCents){
  const bank=bankCents/100,cash=(net-bankCents)/100;
  return {bank_amount:bank,cash_amount:cash,method:bank===0?'cash':cash===0?'bank':'mixed'};
 }
+// WhatsApp supports emphasis and colored emoji, not custom text colors.
+// Use these same company accents for the detailed PDF and in-app preview.
+const noticeAccents={
+ 'مسكن الكيان':{emoji:'🟩',color:'#22513e'},'رياح الاعمار':{emoji:'🟦',color:'#315581'},
+ 'شركة البلد المتحدة':{emoji:'🟨',color:'#755126'},'شركة احواض الطاقة':{emoji:'🟪',color:'#644c8a'},
+ 'سمارت برووف':{emoji:'🟧',color:'#a45e2f'},'مشاريع حصن الحضارة':{emoji:'🟥',color:'#873e43'},
+ 'المعايير العصرية':{emoji:'🟫',color:'#65503a'},'مؤسسة المعايير العصرية لأعمال التكييف':{emoji:'🟫',color:'#65503a'},
+ 'بيت الكيان':{emoji:'⬛',color:'#465469'}
+};
+export const financeNoticeAccent=company=>noticeAccents[company]||{emoji:'🔹',color:'#22513e'};
 export function financeApprovalMessage(rows,month,companyName){
  const groups=new Map(),seen=new Set();
  for(const row of rows){const d=row.data;if(seen.has(row.id)||!d.individual_finance_approved_at||Number(d.individual_finance_approved_revision)!==Number(row.revision)||d.paid_at||row.status==='paid'||d.excluded||d._deleted||d._archived)continue;
@@ -15,9 +25,9 @@ export function financeApprovalMessage(rows,month,companyName){
  const name=companyName(row.company),g=groups.get(name)||{bank:0,cash:0,count:0};g.bank+=Math.round(Number(d.bank_amount)*100);g.cash+=Math.round(Number(d.cash_amount)*100);g.count++;groups.set(name,g);}
  if(!seen.size)return '';
  const fmt=n=>(n/100).toLocaleString('en-US',{maximumFractionDigits:2});
- const lines=[...groups].map(([name,g])=>name+' ('+g.count+'): تحويل '+fmt(g.bank)+' | كاش '+fmt(g.cash)+' | الإجمالي '+fmt(g.bank+g.cash)+' ر.س');
+ const lines=[...groups].flatMap(([name,g])=>[financeNoticeAccent(name).emoji+' *'+name+' ('+g.count+' موظف)*','تحويل: '+fmt(g.bank)+' | كاش: '+fmt(g.cash),'الصافي: *'+fmt(g.bank+g.cash)+' ر.س*','']);
  const total=[...groups.values()].reduce((a,g)=>({bank:a.bank+g.bank,cash:a.cash+g.cash}),{bank:0,cash:0});
- return ['تم اعتماد صرف رواتب شهر '+month+' لدى المدير المالي.','التوزيع حسب الشركة الكفيلة:',...lines,'الإجمالي: تحويل '+fmt(total.bank)+' | كاش '+fmt(total.cash)+' | الكلي '+fmt(total.bank+total.cash)+' ر.س','الاعتماد لا يعني تنفيذ الدفع الفعلي.'].join('\n');
+ return ['*إشعار اعتماد الرواتب للصرف*','شهر المسير: *'+month+'*','تم الاعتماد لدى المدير المالي - حسب الشركة الكفيلة.','',...lines,'*الإجمالي العام ('+seen.size+' راتب)*','الإجمالي: تحويل '+fmt(total.bank)+' | كاش '+fmt(total.cash)+' | الكلي '+fmt(total.bank+total.cash)+' ر.س','','📎 كشف تفصيلي PDF حسب الشركة الكفيلة.','الاعتماد لا يعني تنفيذ الدفع الفعلي.'].join('\n');
 }
 
 // Manual WhatsApp acknowledgement is tied to the exact current approved payroll revision.

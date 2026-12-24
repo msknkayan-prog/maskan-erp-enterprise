@@ -26,6 +26,7 @@ import {financeWorkspaceAccess,financeDeductionAccess,financeNoticeSponsorCompan
 import {financeNoticeConfirmed,financeSplitAmounts,financeNoticePending,financeNoticeCoversAll} from '../lib/finance-review.mjs';
 import {wholeRiyalPayout} from '../lib/financial-entitlement-rounding.mjs';
 import * as financeWhatsApp from '../lib/finance-whatsapp.mjs';
+import {financeDetailedNoticePdf,financePdfBase64} from '../lib/finance-detailed-notice-pdf.mjs';
 
 // Run the complete production handler, including its access gates and catch.
 // Only identity and persistence are replaced; role, permission and allocation
@@ -33,7 +34,7 @@ import * as financeWhatsApp from '../lib/finance-whatsapp.mjs';
 const source=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
 const erpSource=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
 const executable=stripTypeScriptTypes(source.replace(/^import\b[^;\n]*;\r?\n/gm,'').replace(/^export /gm,''),{mode:'strip'});
-const dependencies={wholeRiyalPayout,...financeWhatsApp,...modules,...roster,...handoff,...monthlyInputs,...scope,...employeeAssignment,...paidLeave,...returnToWork,...monthBridges,operationalActor,calculateScheduledAdvances,calculatePayrollAdvances,bankAfterAdvance,payrollMonthDays,salaryAbsenceDeduction,scheduledDeductionContext,scheduledDeductionSnapshot,scheduledDeductionCalculator,financeSchedulePlans,financeAdvanceReviewDetails,financeScheduledReviewDetails,financeNewPlanData,financeScheduleRecalculation,financeAdditionalDeduction,validatedProjectAllocation,calendarPatch,financeWorkspaceAccess,financeDeductionAccess,financeNoticeSponsorCompany,financeNoticeConfirmed,financeSplitAmounts,financeNoticePending,financeNoticeCoversAll,crypto:webcrypto};
+const dependencies={wholeRiyalPayout,financeDetailedNoticePdf,financePdfBase64,...financeWhatsApp,...modules,...roster,...handoff,...monthlyInputs,...scope,...employeeAssignment,...paidLeave,...returnToWork,...monthBridges,operationalActor,calculateScheduledAdvances,calculatePayrollAdvances,bankAfterAdvance,payrollMonthDays,salaryAbsenceDeduction,scheduledDeductionContext,scheduledDeductionSnapshot,scheduledDeductionCalculator,financeSchedulePlans,financeAdvanceReviewDetails,financeScheduledReviewDetails,financeNewPlanData,financeScheduleRecalculation,financeAdditionalDeduction,validatedProjectAllocation,calendarPatch,financeWorkspaceAccess,financeDeductionAccess,financeNoticeSponsorCompany,financeNoticeConfirmed,financeSplitAmounts,financeNoticePending,financeNoticeCoversAll,crypto:webcrypto};
 const handlerFactory=new Function(...Object.keys(dependencies),'env','identity',executable+'\nreturn POST;');
 const clone=value=>structuredClone(value);
 const company='مسكن الكيان',otherCompany='بيت الكيان',month='2026-12';
@@ -85,7 +86,7 @@ function database(records,{conflict='',auditFailure=false,additionalPhone='',exe
    return stored.filter(r=>['projects','project_managers'].includes(r.module)||['payroll','payroll_batches'].includes(r.module)&&args.slice(0,2).includes(r.id)||r.module==='employees'&&r.id===salary?.data.employee_id).map(packed);
   }
   if(sql.startsWith("SELECT * FROM records WHERE (module IN ('leave','returns','work_suspensions') AND data::jsonb->>'employee_id'=?"))return stored.filter(r=>['leave','returns','work_suspensions'].includes(r.module)&&r.data.employee_id===args[0]||r.module==='employees'&&r.id===args[1]).map(packed);
-  if(sql==="SELECT * FROM records WHERE module='employees' AND id IN (SELECT jsonb_array_elements_text(?::text::jsonb)) ORDER BY id FOR SHARE")return stored.filter(r=>r.module==='employees'&&JSON.parse(args[0]).includes(r.id)).map(packed);
+  if(sql.startsWith("SELECT * FROM records WHERE module='employees' AND id IN (SELECT jsonb_array_elements_text(?::text::jsonb)) ORDER BY id"))return stored.filter(r=>r.module==='employees'&&JSON.parse(args[0]).includes(r.id)).map(packed);
   if(sql.includes("jsonb_array_elements_text(")){assert.match(sql,/jsonb_array_elements_text\(\?::text::jsonb\)/,'JSON.stringify input must be bound as text, not serialized again as jsonb');assert.equal(typeof args[0],'string');const ids=JSON.parse(args[0]);assert.ok(Array.isArray(ids));return stored.filter(r=>['payroll','payroll_batches'].includes(r.module)&&ids.includes(r.id)).map(packed);}
   if(sql.startsWith("SELECT p.*,b.status AS linked_batch_status FROM records p LEFT JOIN records b"))return stored.filter(r=>r.module==='payroll'&&r.data.employee_id===args[0]&&r.data.month>=args[1]).map(r=>({...packed(r),linked_batch_status:stored.find(b=>b.id===r.data.batch_id)?.status}));
   if(sql.startsWith("SELECT * FROM records WHERE module='scheduled_deductions' AND status='approved'")&&args.length)return stored.filter(r=>r.module==='scheduled_deductions'&&r.status==='approved'&&r.data.employee_id===args[0]).map(packed);
@@ -1725,4 +1726,16 @@ test('resignation cutoff is inclusive and allows zero absence at month end; manu
 test('a closed unpaid payroll conflict stops resignation synchronization before writes',async()=>{
  const setup=resignationDB([resignationMaster,resignationBatch('current','2026-12','approved'),resignationRow('current-row','current','2026-12','approved')]);
  await assert.rejects(()=>setup.run('2026-12-24T07:00:00Z'));assert.equal(setup.writes.length,0);
+});
+
+test('finance notice PDF requires exact approved sponsor, covers all pending, and makes no payment or write',async()=>{
+ const actor={...generalActor,role:'finance',email:'altoom1900@gmail.com',permissions:{'salary_data:view':true,'payroll:view':true,'payroll_batches:view':true,'payroll:pay':true,'payroll_batches:pay':true}};
+ const records=fixture(actor),row=records.find(r=>r.id==='salary');
+ Object.assign(row.data,{employee_name:'موظف تجريبي',employee_number:'10001',individual_finance_sent_at:'2026-12-22',individual_finance_sent_by:'admin',individual_finance_revision:row.revision,individual_finance_approved_at:'2026-12-23',individual_finance_approved_revision:row.revision,individual_finance_approved_by:actor.email});
+ records.find(r=>r.id===row.data.employee_id).data.sponsor_company=otherCompany;
+ const h=harness(actor,records),payload={month,confirm_pdf:true,items:[{row_id:row.id,batch_id:'batch',batch_revision:7,revision:row.revision,notice_company:otherCompany}]};
+ await expectDenied(h,'finance_notice_pdf',{...payload,items:[{...payload.items[0],notice_company:company}]});
+ await expectDenied(harness(generalActor,records),'finance_notice_pdf',payload,403);
+ const result=await h.request('finance_notice_pdf',payload);assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.body.count,1);assert.equal(Buffer.from(result.body.pdf_base64,'base64').subarray(0,5).toString(),'%PDF-');
+ assert.equal(h.db.writes.length,0);assert.equal(h.db.audit.length,0);assert.equal(h.db.record(row.id).data.paid_at,undefined);assert.equal(h.db.record(row.id).revision,row.revision);
 });

@@ -7,7 +7,7 @@ import {approvedPaidLeaves,eligibleForPayroll,effectiveSuspensionEmployee,suspen
 import {operationalActor} from './gm-execution.mjs';
 import {financeSplitAmounts,financeNoticeConfirmed,financeNoticePending,financeNoticeCoversAll} from '../lib/finance-review.mjs';
 import {financeWorkspaceAccess,financeDeductionAccess,financeNoticeSponsorCompany} from '../lib/finance-disbursement.mjs';
-import {financeWhatsAppPdf} from '../lib/finance-whatsapp-pdf.mjs';
+import {financeDetailedNoticePdf,financePdfBase64} from '../lib/finance-detailed-notice-pdf.mjs';
 import {financeWhatsAppContacts,financeWhatsAppConfig,financeWhatsAppSummary,financeWhatsAppSubmit,financeWhatsAppAccepted,financeRecipientSettings,financeRecipientDefaultName,financeRecipientVersion} from '../lib/finance-whatsapp.mjs';
 import {env} from './runtime.ts';
 import {identity} from './erp.ts';
@@ -412,7 +412,7 @@ export async function POST(req){
    };
    const recipientResponse=data=>{
    const config=financeWhatsAppConfig(undefined,data.extra,data.fallbacks,data.override);
-   return {ok:true,status:'finance_notice_recipients',contacts:data.contacts,recipient_version:data.version,automatic_ready:config.ready,automatic_status:config.ready?'ready':config.status};
+   return {ok:true,status:'finance_notice_recipients',contacts:data.contacts,recipient_version:data.version,automatic_ready:config.ready&&config.documentEnabled,automatic_status:config.ready?(config.documentEnabled?'ready':'document_required'):config.status};
   };
   if(action==='finance_notice_recipients'||action==='finance_notice_recipients_save'){
    if(!financeWorkspaceAccess(u,permission))return err('إعداد مستلمي الإشعار مخصص للمدير المالي',403);
@@ -437,14 +437,14 @@ export async function POST(req){
    if(restrictedDirectorPayroll(u)&&!managerHandoff&&!managerInputs)return err('هذه العملية تتطلب صلاحية اعتماد إدارة المشاريع العامة؛ استخدم مدخلات الموظف المخصص ومراجعته وإرساله',403);
   // Project managers submit only explicitly granted monthly inputs through ERP.
   // A separately designated finance actor retains its existing finance actions.
-  if(u.role==='project_manager'&&!managerHandoff&&!managerInputs&&!(isFinance(u)&&['finance_approve','approve_employee_finance','finance_approve_selected','finance_confirm_notice','finance_adjust_split','finance_schedule_options','finance_schedule_preview','finance_schedule_save','finance_pay','return','return_employee_finance','pay_employee_finance'].includes(action)))return err('هذه العملية ليست ضمن صلاحيات مدير المشروع',403);
-  if(assignedEmployeeScopeRequired(u)&&!managerHandoff&&!managerInputs&&!(isFinance(u)&&['approve_employee_finance','finance_approve_selected','finance_confirm_notice','finance_adjust_split','finance_schedule_options','finance_schedule_preview','finance_schedule_save','return_employee_finance','pay_employee_finance'].includes(action)))return err('إجراء المسير العام ليس ضمن تخصيص مدير المشروع',403);
+  if(u.role==='project_manager'&&!managerHandoff&&!managerInputs&&!(isFinance(u)&&['finance_approve','approve_employee_finance','finance_approve_selected','finance_confirm_notice','finance_notice_pdf','finance_adjust_split','finance_schedule_options','finance_schedule_preview','finance_schedule_save','finance_pay','return','return_employee_finance','pay_employee_finance'].includes(action)))return err('هذه العملية ليست ضمن صلاحيات مدير المشروع',403);
+  if(assignedEmployeeScopeRequired(u)&&!managerHandoff&&!managerInputs&&!(isFinance(u)&&['approve_employee_finance','finance_approve_selected','finance_confirm_notice','finance_notice_pdf','finance_adjust_split','finance_schedule_options','finance_schedule_preview','finance_schedule_save','return_employee_finance','pay_employee_finance'].includes(action)))return err('إجراء المسير العام ليس ضمن تخصيص مدير المشروع',403);
   const perms=typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{};
   const restrictedSubmit=action==='submit'&&u.role==='administrative_assistant'&&perms['monthly_submit:approve']===true&&permission(u,'payroll_batches','view');
   if(!restrictedSubmit&&!(managerHandoff&&managerPayrollHandoffAccess(u,permission))&&!(managerInputs&&managerPayrollMonthlyEditKeys(u,permission).length)&&(!permission(u,'salary_data','view')||!permission(u,'payroll','view')))return err('غير مخول بالوصول إلى الرواتب',403);
   // Conservative restriction until non-cost payroll operations are individually classified.
   const costRestricted=!permission(u,'cost_changes','edit');
-  const financeDecision=isFinance(u)&&permission(u,'payroll','pay')&&permission(u,'payroll_batches','pay')&&['finance_approve','approve_employee_finance','finance_approve_selected','finance_confirm_notice','finance_adjust_split','finance_schedule_options','finance_schedule_preview','finance_schedule_save','finance_pay','return','return_employee_finance','pay_employee_finance'].includes(action);
+  const financeDecision=isFinance(u)&&permission(u,'payroll','pay')&&permission(u,'payroll_batches','pay')&&['finance_approve','approve_employee_finance','finance_approve_selected','finance_confirm_notice','finance_notice_pdf','finance_adjust_split','finance_schedule_options','finance_schedule_preview','finance_schedule_save','finance_pay','return','return_employee_finance','pay_employee_finance'].includes(action);
   const singleSubmittedReview=action==='review_matching'&&typeof body.row_id==='string'&&Boolean(body.row_id);
   const directorDecision=isProjectsDirector(u)&&permission(u,'payroll','approve')&&(['review_preview_open','review_preview_confirm','projects_approve','send_employee_finance','projects_bulk_send_finance','projects_stage_approve','projects_stage_selected','projects_review_stage_selected','projects_return_manager','projects_unstage','projects_basket_send_finance','projects_basket_approve_send','projects_manager_group_approve','projects_manager_group_reject','return'].includes(action)||singleSubmittedReview&&permission(u,'payroll_batches','approve'));
   const monthlyFields={overtime_hours:'monthly_overtime:edit',absence_days:'monthly_absence:edit',bonus:'monthly_bonus:edit',extra_allowance:'monthly_allowance:edit',deductions:'monthly_deductions:edit',unscheduled_advance_deduction:'monthly_deductions:edit'};
@@ -455,27 +455,29 @@ export async function POST(req){
   const now=nowIso(),mutation=crypto.randomUUID();
   // A manual WhatsApp confirmation is an audited workflow step, never a payment.
   // Validate every exact approved revision and its company before writing any marker.
-  if(action==='finance_confirm_notice'){
+  if(action==='finance_confirm_notice'||action==='finance_notice_pdf'){
+   const pdfOnly=action==='finance_notice_pdf';
    if(!financeWorkspaceAccess(u,permission))return err('تأكيد إشعار الصرف مخصص للمدير المالي',403);
-   const automatic=body.method==='automatic_whatsapp';
-   const {extra,fallbacks,contacts,version,override}=await loadNoticeContacts();
+   const automatic=!pdfOnly&&body.method==='automatic_whatsapp';
+   const {extra,fallbacks,contacts,version,override}=pdfOnly?{contacts:[],version:null}:await loadNoticeContacts();
    const roles=contacts.map(r=>r.role);
    const config=automatic?financeWhatsAppConfig(undefined,extra,fallbacks,override):null;
-   if((!automatic&&override||body.recipient_version)&&body.recipient_version!==version)return err('تغيرت بيانات المستلمين؛ أعد فتح إشعار واتساب',409);
-   if(!automatic&&(body.recipient_version!==version||!Array.isArray(body.recipient_roles)||body.recipient_roles.length!==roles.length||!roles.every(role=>body.recipient_roles.includes(role))))return err('أكد إرسال الإشعار لجميع المستلمين المعتمدين',400);
+   if(!pdfOnly&&(!automatic&&override||body.recipient_version)&&body.recipient_version!==version)return err('تغيرت بيانات المستلمين؛ أعد فتح إشعار واتساب',409);
+   if(!pdfOnly&&!automatic&&(body.recipient_version!==version||!Array.isArray(body.recipient_roles)||body.recipient_roles.length!==roles.length||!roles.every(role=>body.recipient_roles.includes(role))))return err('أكد إرسال الإشعار لجميع المستلمين المعتمدين',400);
    if(automatic&&!config.ready)return response({ok:true,status:'whatsapp_'+config.status});
-   const run=async(phase)=>db.transaction(async()=>{
-   if((await loadNoticeContacts()).version!==version)throw Error('تغيرت بيانات المستلمين؛ تحقق من الإرسال وأعد فتح الإشعار');
+   if(automatic&&!config.documentEnabled)return response({ok:true,status:'whatsapp_document_required'});
+   const run=async(phase)=>(pdfOnly?db.readTransaction:db.transaction)(async()=>{
+   if(!pdfOnly&&(await loadNoticeContacts()).version!==version)throw Error('تغيرت بيانات المستلمين؛ تحقق من الإرسال وأعد فتح الإشعار');
    if(!financeWorkspaceAccess(u,permission))return err('تأكيد إشعار الصرف مخصص للمدير المالي',403);
    const selected=body.items;
-   if(body.confirm_notice!==true||!validMonth(body.month)||!Array.isArray(selected)||!selected.length||selected.length>1000||selected.some(x=>!x||typeof x.row_id!=='string'||!x.row_id||typeof x.batch_id!=='string'||!x.batch_id||!Number.isSafeInteger(x.revision)||!Number.isSafeInteger(x.batch_revision))||new Set(selected.map(x=>x.row_id)).size!==selected.length)return err('حدد الرواتب المعتمدة وأكد إرسال الإشعار للمستلمين',400);
+   if((pdfOnly?body.confirm_pdf!==true:body.confirm_notice!==true)||!validMonth(body.month)||!Array.isArray(selected)||!selected.length||selected.length>1000||selected.some(x=>!x||typeof x.row_id!=='string'||!x.row_id||typeof x.batch_id!=='string'||!x.batch_id||!Number.isSafeInteger(x.revision)||!Number.isSafeInteger(x.batch_revision))||new Set(selected.map(x=>x.row_id)).size!==selected.length)return err('حدد الرواتب المعتمدة وأكد إرسال الإشعار للمستلمين',400);
    const pending=await pendingFinanceNotices(body.month);
     if(!financeNoticeCoversAll(pending,selected))return err('يجب إرسال كامل الرواتب المعتمدة غير المرسلة لجميع الشركات؛ حدّث الإشعار',409);
     const ids=[...new Set(selected.flatMap(i=>[i.batch_id,i.row_id]))];
-   const all=(await db.prepare("SELECT * FROM records WHERE module IN ('payroll','payroll_batches') AND id IN (SELECT jsonb_array_elements_text(?::text::jsonb)) ORDER BY id FOR UPDATE").bind(JSON.stringify(ids)).all()).results.map(parse);
+   const all=(await db.prepare("SELECT * FROM records WHERE module IN ('payroll','payroll_batches') AND id IN (SELECT jsonb_array_elements_text(?::text::jsonb)) ORDER BY id"+(pdfOnly?"":" FOR UPDATE")).bind(JSON.stringify(ids)).all()).results.map(parse);
    const byId=new Map(all.map(r=>[r.id,r])),mutations=[],noticeRows=[];
    const employeeIds=[...new Set(selected.map(i=>byId.get(i.row_id)?.data?.employee_id).filter(Boolean))];
-   const noticeEmployees=new Map((await db.prepare("SELECT * FROM records WHERE module='employees' AND id IN (SELECT jsonb_array_elements_text(?::text::jsonb)) ORDER BY id FOR SHARE").bind(JSON.stringify(employeeIds)).all()).results.map(parse).map(r=>[r.id,r]));
+   const noticeEmployees=new Map((await db.prepare("SELECT * FROM records WHERE module='employees' AND id IN (SELECT jsonb_array_elements_text(?::text::jsonb)) ORDER BY id"+(pdfOnly?"":" FOR SHARE")).bind(JSON.stringify(employeeIds)).all()).results.map(parse).map(r=>[r.id,r]));
    const directory=assignedEmployeeScopeRequired(u)?(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse):null;
    for(const i of selected){
     const row=byId.get(i.row_id),b=byId.get(i.batch_id),d=row?.data||{};
@@ -487,9 +489,11 @@ export async function POST(req){
     // Only the outgoing aggregate is projected; the original payroll company
     // and revision remain the authority for the accounting and payment gate.
     noticeRows.push({...row,company:sponsor});
+    if(pdfOnly)continue;
     const next=row.revision+1,updated={...d,individual_finance_revision:next,individual_finance_approved_revision:next,finance_notice_confirmed_at:now,finance_notice_confirmed_by:u.email,finance_notice_approval_at:d.individual_finance_approved_at,finance_notice_confirmed_revision:next};
     mutations.push({row_id:row.id,expected_revision:row.revision,batch_id:b.id,batch_revision:b.revision,batch_status:b.status,updated_data:JSON.stringify(updated),audit_id:crypto.randomUUID(),audit_action:'payroll_finance_notice_confirmed',audit_details:JSON.stringify({batch_id:b.id,month:body.month,notice_company:sponsor,payroll_company:row.company,net:d.net,bank:d.bank_amount,cash:d.cash_amount,approval_revision:row.revision,confirmed_revision:next,recipient_roles:roles,recipient_version:version,method:automatic?'automatic_whatsapp_accepted':'manual_whatsapp_confirmation'})});
    }
+   if(pdfOnly){const pdf=await financeDetailedNoticePdf(noticeRows,body.month);return response({ok:true,status:'finance_notice_pdf',filename:'Maskan-HR-Payroll-'+body.month+'.pdf',pdf_base64:financePdfBase64(pdf),count:noticeRows.length});}
    if(automatic){
     const rowIds=noticeRows.map(r=>r.id);
     const history=(await db.prepare("SELECT record_id,action,details FROM audit WHERE action IN ('payroll_finance_whatsapp_claim','payroll_finance_whatsapp_result') AND record_id IN (SELECT jsonb_array_elements_text(?::text::jsonb))").bind(JSON.stringify(rowIds)).all()).results;
@@ -499,7 +503,7 @@ export async function POST(req){
      if(accepted)return {kind:'accepted'};
      if(current.length)return {kind:'previous_attempt'};
      const summary=financeWhatsAppSummary(noticeRows);
-     const pdf=config.documentEnabled?await financeWhatsAppPdf(noticeRows,body.month):null;
+     const pdf=await financeDetailedNoticePdf(noticeRows,body.month);
      const claims=noticeRows.map(r=>({id:crypto.randomUUID(),row_id:r.id,details:JSON.stringify({revision:r.revision,month:body.month,operation:mutation,recipient_version:version})}));
      await db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT x.id,?,x.row_id,'payroll_finance_whatsapp_claim',?,x.details FROM jsonb_to_recordset(?::text::jsonb) AS x(id text,row_id text,details text)").bind(u.email,now,JSON.stringify(claims)).run();
      return {kind:'send',summary,pdf,rows:noticeRows.map(r=>({id:r.id,revision:r.revision}))};
@@ -521,6 +525,7 @@ export async function POST(req){
    if(Number(result?.updated)!==mutations.length||Number(result?.audited)!==mutations.length)throw Error('تغير المسير؛ لم يتم توثيق الإشعار');
    return response({ok:true,status:'finance_notice_confirmed',count:mutations.length});
    });
+   if(pdfOnly)return await run('pdf');
    if(!automatic)return await run('manual');
    const claim=await run('claim');
    if(claim instanceof Response)return claim;

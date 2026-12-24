@@ -1,4 +1,5 @@
 import {validPayrollNoticeMonth} from './finance-notice-link.mjs';
+import {financeNoticeAccent} from './finance-review.mjs';
 // Server only. No credentials or phone numbers in the client bundle.
 const baseRoles=['executive','projects_director'];
 const recipientLabels={executive:'المدير التنفيذي',projects_director:'مدير عام المشاريع',additional_recipient:'المستلم الإضافي'};
@@ -25,7 +26,7 @@ export function financeWhatsAppSummary(rows){
  const groups=new Map(),amount=v=>Math.round(Number(v)*100),fmt=v=>(v/100).toLocaleString('en-US',{maximumFractionDigits:2});
  for(const row of rows){const name=String(row.company||'').replace(/[\r\n\t]+/g,' ').trim(),d=row.data,g=groups.get(name)||{bank:0,cash:0,net:0};g.bank+=amount(d.bank_amount);g.cash+=amount(d.cash_amount);g.net+=amount(d.net);groups.set(name,g);}
  const totals={bank:0,cash:0,net:0};const line=(name,g)=>name+' — تحويل '+fmt(g.bank)+'، كاش '+fmt(g.cash)+'، إجمالي '+fmt(g.net)+' ر.س';
- const parts=[...groups.entries()].sort(([a],[b])=>a.localeCompare(b,'ar')).map(([name,g])=>{for(const k of Object.keys(totals))totals[k]+=g[k];return line(name,g);});
+ const parts=[...groups.entries()].sort(([a],[b])=>a.localeCompare(b,'ar')).map(([name,g])=>{for(const k of Object.keys(totals))totals[k]+=g[k];return financeNoticeAccent(name).emoji+' '+line(name,g);});
  const text=[line('الإجمالي',totals),...parts].join('؛ ');
  if(text.length>1000)throw Error('ملخص الشركات طويل لقالب واتساب؛ قسّم الاعتماد');
  return text;
