@@ -185,19 +185,20 @@ const manualDaysAfterSuspension=(d,attendance,previous,input=d.absence_days)=>{
    old.suspension_id===current.suspension_id&&old.from===current.from&&old.through===current.through&&
    old.days===manual&&current.days===manual?0:manual;
 };
-const suspensionFields=a=>({suspension_days:a.suspension_days||0,suspension_unpaid_days:a.suspension_unpaid_days||0,suspension_pending_days:a.suspension_pending_days||0,suspension_parts:a.suspension_parts||[]});
-const suspensionChanged=(d,a)=>Number(d.suspension_days||0)!==Number(a.suspension_days||0)||Number(d.suspension_unpaid_days||0)!==Number(a.suspension_unpaid_days||0)||Number(d.suspension_pending_days||0)!==Number(a.suspension_pending_days||0)||!samePayrollParts(d.suspension_parts||[],a.suspension_parts||[]);
+const suspensionFields=a=>({suspension_days:a.suspension_days||0,suspension_unpaid_days:a.suspension_unpaid_days||0,suspension_pending_days:a.suspension_pending_days||0,suspension_parts:a.suspension_parts||[],...(a.resignation_id?{resignation_id:a.resignation_id,resignation_last_day:a.resignation_last_day,resignation_days:a.resignation_days}:{})});
+const suspensionChanged=(d,a)=>Boolean(a.resignation_id&&(d.resignation_id!==a.resignation_id||d.resignation_last_day!==a.resignation_last_day||Number(d.resignation_days)!==a.resignation_days))||Number(d.suspension_days||0)!==Number(a.suspension_days||0)||Number(d.suspension_unpaid_days||0)!==Number(a.suspension_unpaid_days||0)||Number(d.suspension_pending_days||0)!==Number(a.suspension_pending_days||0)||!samePayrollParts(d.suspension_parts||[],a.suspension_parts||[]);
 const checkSuspensionForApproval=(d,records,month,individual=false)=>{
  const wage=Number(d.salary??(Number(d.basic||0)+Number(d.housing||0)+Number(d.transport||0)));
  const a=payrollAttendanceForSalary(records,d.employee_id,month,wage);
  const days=Number(d.absence_days??0),limit=payrollMonthDays(month);
  const name=d.employee_name||d.employee_number||'';
+ if(a.resignation_id&&(d.resignation_id!==a.resignation_id||d.resignation_last_day!==a.resignation_last_day||Number(d.resignation_days)!==a.resignation_days||days<a.absence_days||Number(d.return_absence_days)!==a.absence_days))throw Error('زامن مستحقات الاستقالة حتى تاريخ اعتمادها قبل الاعتماد');
  if(a.suspension_pending_days)throw Error('حدد معاملة الراتب لقرار الإيقاف للموظف '+name+' قبل الاعتماد');
  if(!Number.isFinite(wage)||wage<0||!Number.isFinite(days)||days<0||days>limit||
     !Number.isFinite(Number(d.absence_deduction??0))||cents(d.absence_deduction)!==cents(salaryAbsenceDeduction(wage,days,month)))
    throw Error('راجع أيام الغياب وخصمها في راتب الموظف '+name+' قبل الاعتماد');
  const changed=suspensionChanged(d,a);
- if(!changed&&!a.suspension_days)return {};
+ if(!changed&&!a.suspension_days&&!a.resignation_id)return {};
  const prior=Number(d.return_absence_days??(d.return_to_work_at?days:0));
  const manual=days<prior?-1:manualDaysAfterSuspension(d,a,prior);
  const expected=Math.min(limit,manual+a.absence_days);
@@ -212,7 +213,7 @@ const checkSuspensionForApproval=(d,records,month,individual=false)=>{
  // All remaining salary, project, loan and payment split checks must still succeed.
  return {...suspensionFields(a),return_absence_days:a.absence_days,return_payable_days:limit-days};
 };
-const suspensionBank=(configured,available,a)=>a.suspension_unpaid_days>0?Math.min(Math.max(0,available),configured):configured;
+const suspensionBank=(configured,available,a)=>(a.suspension_unpaid_days>0||a.resignation_days>0)?Math.min(Math.max(0,available),configured):configured;
 const allocateEditedAdvanceTotal=(context,employeeId,month,totalCents,existing=[])=>{
  if(totalCents<=0)return [];
  const pool=context.loans.filter(r=>(r.data.payroll_deduction_employee_id||r.data.employee_id)===employeeId&&loanBalanceCents(r,context)>0).sort((a,b)=>String(a.data.first_month||a.data.date).localeCompare(String(b.data.first_month||b.data.date)));
@@ -271,7 +272,7 @@ async function validateFinanceHandoff(row,freshBatch,attendanceRecords,shared=nu
  // It never fills a missing allocation, changes pay, or overrides a manual rejection.
 // These are generated synchronization markers, not unresolved financial exceptions.
 const projectSyncNotices=new Set(['تغير مشروع الموظف','تغير تخصيص مشاريع الموظف','تم ربط المشروع المركزي','نقل مسودة الراتب إلى شركة العمل الفعلية بناء على طلب المستخدم']);
-const groupSyncNotices=new Set([...projectSyncNotices,managerMonthlyReviewNotice,'تصحيح خصم الإجازة المعتمدة','استحقاق الأجر حتى آخر يوم عمل','يلزم المراجعة','تحديث تلقائي لقسط السلفة بعد توثيق صرفها','مزامنة قسط السلفة من الكاش أولًا ثم التحويل عند عدم كفايته','مزامنة الخصم المجدول من الكاش ثم التحويل البنكي','تجب مراجعة توزيع الراتب','مزامنة توزيع الكاش والتحويل من سجل الموظفين','تغير الراتب أو توزيع الصرف من سجل الموظفين','يلزم إعادة المراجعة','مزامنة آلية لخصم السلف والغياب بعد المباشرة','يلزم إعادة مراجعة توزيع الراتب','اعتماد مباشرة الموظف','يلزم مراجعة حضور الشهر وتوزيع الراتب','مطابقة الراتب مع سجل الموظف','مطابقة الراتب وتوزيع الصرف مع سجل الموظف','استكمال مركز التكلفة من سجل الموظف','نقل المسير لشركة العمل حسب سجل الموظف']);
+const groupSyncNotices=new Set([...projectSyncNotices,managerMonthlyReviewNotice,'تصحيح خصم الإجازة المعتمدة','استحقاق الأجر حتى آخر يوم عمل','استحقاق الراتب حتى اعتماد الاستقالة','يلزم المراجعة','تحديث تلقائي لقسط السلفة بعد توثيق صرفها','مزامنة قسط السلفة من الكاش أولًا ثم التحويل عند عدم كفايته','مزامنة الخصم المجدول من الكاش ثم التحويل البنكي','تجب مراجعة توزيع الراتب','مزامنة توزيع الكاش والتحويل من سجل الموظفين','تغير الراتب أو توزيع الصرف من سجل الموظفين','يلزم إعادة المراجعة','مزامنة آلية لخصم السلف والغياب بعد المباشرة','يلزم إعادة مراجعة توزيع الراتب','اعتماد مباشرة الموظف','يلزم مراجعة حضور الشهر وتوزيع الراتب','مطابقة الراتب مع سجل الموظف','مطابقة الراتب وتوزيع الصرف مع سجل الموظف','استكمال مركز التكلفة من سجل الموظف','نقل المسير لشركة العمل حسب سجل الموظف']);
 const payrollReviewNotices=d=>[...new Set(String(d.review_reason||'').split('؛').map(x=>x.trim()).filter(Boolean))];
 const knownSyncReview=(notices,allowEmpty=false)=>notices.length?notices.every(x=>groupSyncNotices.has(x)):allowEmpty;
 function payrollAllocationEmployee(d,master){
@@ -1431,7 +1432,7 @@ export async function POST(req){
    const overtime_hours=Number(input.overtime_hours||0);
    const automatic=payrollAttendanceForSalary(attendanceRecords,old.employee_id,batch.data.month,salary);
    const priorAutomatic=Number(old.return_absence_days||0);
-   const absence_days=automatic.suspension_days||Number(old.suspension_days||0)?Math.min(payrollMonthDays(batch.data.month),manualDaysAfterSuspension(old,automatic,priorAutomatic,input.absence_days)+automatic.absence_days):Number(input.absence_days||0);
+   const absence_days=automatic.resignation_id||old.resignation_id||automatic.suspension_days||Number(old.suspension_days||0)?Math.min(payrollMonthDays(batch.data.month),manualDaysAfterSuspension(old,automatic,priorAutomatic,input.absence_days)+automatic.absence_days):Number(input.absence_days||0);
    if(!Number.isFinite(overtime_hours)||overtime_hours<0||overtime_hours>300||!Number.isFinite(absence_days)||absence_days<0||absence_days>payrollMonthDays(batch.data.month))throw Error('ساعات إضافية أو أيام غياب غير صالحة');
    const overtime=rounded(overtime_hours*(salary*0.65/30/8*1.5));
    const absence_deduction=salaryAbsenceDeduction(salary,absence_days,batch.data.month);
@@ -1478,7 +1479,7 @@ export async function POST(req){
    const requiresException=['salary','basic','housing','transport'].some(k=>!Number.isFinite(Number(employeeMaster[k]))||cents(employeeMaster[k])!==cents(({salary,basic,housing,transport})[k]));
    if(managerEditing&&requiresException)throw Error('الأجر الأساسي لا يطابق سجل الموظف؛ يلزم تصحيحه من مخول إعداد المسير قبل حفظ المدخلات الشهرية');
    if(requiresException&&!exception_note)throw Error('اختلاف الأجر عن سجل الموظف يتطلب مبرراً');
-   const data={...old,employee_allocation_inherited:old.employee_allocation_inherited&&!allocationEdited,cost_company,cost_project_id,cost_allocations,cost_project_override:cost_project_id!==assignedProjectId,basic,housing,transport,...(!managerEditing&&cost_project_id!==String(old.cost_project_id||old.project_id||'')?{cost_project_name:costProjectData.name||''}:{}),...(!old.project_id&&!managerEditing?{project_id:assignedProjectId,project_name:employeeMaster.project_name||'',project_number:employeeMaster.project_number||''}:{}),salary,bonus,extra_allowance,overtime_hours,absence_days,...(automatic.suspension_days||Number(old.suspension_days||0)?{...suspensionFields(automatic),return_absence_days:automatic.absence_days,return_parts:automatic.return_parts,return_payable_days:payrollMonthDays(batch.data.month)-absence_days}:{}),overtime,absence_deduction,advance_deduction,unscheduled_advance_deduction,advance_allocations,deductions,...approved,net,cash_amount,bank_amount,split_confirmed:true,monthly_inputs_pending:false,needs_review:requiresException,exception_note,notes:String(input.notes||'').slice(0,2000),method:cash_amount&&bank_amount?'mixed':cash_amount?'cash':'bank',reviewed_by:u.email,reviewed_at:now,manager_reviewed:managerEditing?true:false,manager_notes:managerEditing?String(input.manager_notes||'').trim().slice(0,2000):old.manager_notes||'',manager_reviewed_by:managerEditing?u.email:null,manager_reviewed_at:managerEditing?now:null};
+   const data={...old,employee_allocation_inherited:old.employee_allocation_inherited&&!allocationEdited,cost_company,cost_project_id,cost_allocations,cost_project_override:cost_project_id!==assignedProjectId,basic,housing,transport,...(!managerEditing&&cost_project_id!==String(old.cost_project_id||old.project_id||'')?{cost_project_name:costProjectData.name||''}:{}),...(!old.project_id&&!managerEditing?{project_id:assignedProjectId,project_name:employeeMaster.project_name||'',project_number:employeeMaster.project_number||''}:{}),salary,bonus,extra_allowance,overtime_hours,absence_days,...(automatic.resignation_id||old.resignation_id||automatic.suspension_days||Number(old.suspension_days||0)?{...suspensionFields(automatic),return_absence_days:automatic.absence_days,return_parts:automatic.return_parts,return_payable_days:payrollMonthDays(batch.data.month)-absence_days}:{}),overtime,absence_deduction,advance_deduction,unscheduled_advance_deduction,advance_allocations,deductions,...approved,net,cash_amount,bank_amount,split_confirmed:true,monthly_inputs_pending:false,needs_review:requiresException,exception_note,notes:String(input.notes||'').slice(0,2000),method:cash_amount&&bank_amount?'mixed':cash_amount?'cash':'bank',reviewed_by:u.email,reviewed_at:now,manager_reviewed:managerEditing?true:false,manager_notes:managerEditing?String(input.manager_notes||'').trim().slice(0,2000):old.manager_notes||'',manager_reviewed_by:managerEditing?u.email:null,manager_reviewed_at:managerEditing?now:null};
    if(old.payout_rounding)data.payout_rounding=null;
    if(managerEditing){
     for(const key of ['cost_company','cost_project_id','cost_allocations','cost_project_override','employee_allocation_inherited','notes','manager_notes','exception_note']){if(Object.prototype.hasOwnProperty.call(old,key))data[key]=old[key];else delete data[key];}
@@ -1641,6 +1642,83 @@ function initialPayrollRow(e,id,co,month,attendanceRecords,advanceContext,calcul
    ...approved,net:rounded(beforeScheduled-approved.scheduled_deduction),...payment,cash_amount:rounded(Math.max(0,beforeScheduled-payment.bank_amount-approved.scheduled_deduction)),split_confirmed:false,
    exception_note:'',needs_review:salaryMismatch,review_reason:salaryMismatch?'اختلاف إجمالي الراتب عن مكوناته':'',notes:''};
  return row;
+}
+
+// Final resignation approval and payroll changes share the caller's database transaction.
+// No payroll is paid here, and no already-paid record or repayment is rewritten.
+export async function syncResignationPayroll(request,details,now,actor,mutation){
+ const employeeId=String(details.employee_id||''),date=new Date(Date.parse(now)+10800000).toISOString().slice(0,10),month=date.slice(0,7);
+ const raw=await db.prepare("SELECT * FROM records WHERE id=? AND module='employees'").bind(employeeId).first();
+ if(!raw)throw Error('سجل الموظف المرتبط بالاستقالة غير موجود');
+ const master=parse(raw),original=master.data;
+ if(canonicalCompany(master.company)!==canonicalCompany(request.company)||original._deleted||original._archived||original.resignation_final||['terminated','منتهي الخدمة'].includes(original.employment_status||original.employee_status)||original.hire_date&&date<original.hire_date)throw Error('راجع حالة الموظف وشركته؛ لا يمكن تكرار اعتماد الاستقالة');
+ const company=canonicalCompany(original.working_company||master.company);
+ if(!companies.includes(company))throw Error('راجع شركة العمل الفعلية للموظف');
+ const final={id:request.id,date,at:now,by:actor,previous_status:original.employment_status||original.employee_status||master.status};
+ const employee={...master,status:'inactive',data:{...original,employment_status:'inactive',employee_status:'inactive',resignation_final:final}};
+ const records=(await db.prepare("SELECT * FROM records WHERE (module IN ('leave','returns','work_suspensions') AND json_extract(data,'$.employee_id')=?) OR (module='employees' AND id=?)").bind(employeeId,employeeId).all()).results.map(parse).map(r=>r.id===employeeId?employee:r);
+ const history=(await db.prepare("SELECT * FROM records WHERE module='payroll' AND data::jsonb->>'employee_id'=? AND data::jsonb->>'month'>=?").bind(employeeId,month).all()).results.map(parse).filter(r=>!r.data._deleted&&!r.data._archived);
+ const batches=(await db.prepare("SELECT * FROM records WHERE module='payroll_batches' AND data::jsonb->>'month'>=?").bind(month).all()).results.map(parse);
+ const batchById=new Map(batches.filter(b=>!b.data._deleted&&!b.data._archived).map(b=>[b.id,b]));
+ const paid=r=>r.status==='paid'||Boolean(r.data.paid_at)||batchById.get(r.data.batch_id)?.status==='paid'||Boolean(batchById.get(r.data.batch_id)?.data.paid_at);
+ const open=r=>individualPayrollOpen(batchById.get(r.data.batch_id))&&['draft','manager_review','projects_review'].includes(r.status);
+ const current=history.filter(r=>r.data.month===month&&(!r.data.excluded||paid(r)));
+ if(current.length>1)throw Error('توجد قيود رواتب متكررة لنفس الموظف والشهر؛ راجعها قبل اعتماد الاستقالة');
+ const future=history.filter(r=>r.data.month>month&&!r.data.excluded&&!paid(r));
+ if(future.some(r=>!open(r)))throw Error('يوجد مسير لاحق مغلق وغير مصروف؛ أعده للمراجعة قبل اعتماد الاستقالة');
+ const currentRow=current[0],commands=[];
+ const checkComputed=d=>{if(!['net','bank_amount','cash_amount','absence_deduction','advance_deduction','scheduled_deduction'].every(k=>Number.isFinite(Number(d[k]))&&Number(d[k])>=0)||cents(d.net)!==cents(d.bank_amount)+cents(d.cash_amount))throw Error('لم يتوازن حساب مستحق الاستقالة؛ راجع المبالغ والخصومات قبل الاعتماد');};
+ const audit=(id,action,data)=>db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),actor,id,action,now,JSON.stringify({resignation_id:request.id,employee_id:employeeId,month,...data}));
+ const update=(row,next,action)=>{commands.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND module='payroll' AND status=?").bind(JSON.stringify(next),now,mutation,row.id,row.revision,row.status),audit(row.id,action,{previous_net:row.data.net,net:next.net,previous_revision:row.revision,cutoff:date}));};
+ const reset=d=>({...d,...restoreExactPayout(d),employment_status:'inactive',payout_rounding:null,split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_by:null,reviewed_at:null,monthly_inputs_pending:false,manager_payroll_review_at:null,manager_payroll_review_by:null,manager_payroll_review_revision:null,projects_preview_reviewed_at:null,projects_preview_reviewed_by:null,projects_preview_reviewed_revision:null,projects_preview_batch_revision:null,projects_preview_employee_revision:null,projects_basket_approved_at:null,projects_basket_approved_by:null,projects_basket_revision:null,individual_finance_sent_at:null,individual_finance_sent_by:null,individual_finance_revision:null,individual_finance_approved_at:null,individual_finance_approved_by:null,individual_finance_approved_revision:null,finance_notice_confirmed_at:null,finance_notice_confirmed_by:null,finance_notice_approval_at:null,finance_notice_confirmed_revision:null,finance_earned_due_authorization:null,
+  ...(d.manager_projects_sent_at||d.manager_projects_returned_at?{manager_projects_sent_at:null,manager_projects_sent_by:null,manager_projects_sent_revision:null,manager_projects_returned_at:now,manager_projects_returned_by:actor,manager_projects_return_note:'استقالة معتمدة؛ راجع الراتب حتى تاريخ الاعتماد'}:{}),needs_review:true,review_reason:'استحقاق الراتب حتى اعتماد الاستقالة'});
+ let payrollId=currentRow?.id||null,state='pending_review';
+ if(currentRow&&paid(currentRow)){
+  state='previously_paid'; // preserve historical payout; no duplicate salary or automatic clawback
+ }else{
+  if(currentRow&&(!open(currentRow)||canonicalCompany(currentRow.company)!==company))throw Error('راتب شهر الاستقالة في مسير مغلق أو شركة مختلفة؛ أعده للمراجعة قبل الاعتماد');
+  if(!currentRow&&history.some(r=>r.data.month===month&&r.data.excluded&&canonicalCompany(r.company)===company))throw Error('راتب شهر الاستقالة مستبعد؛ راجع سبب الاستبعاد وأعده للمسير قبل الاعتماد');
+  const wage=Number(original.salary??original.total_monthly_salary??(Number(original.basic||0)+Number(original.housing||0)+Number(original.transport||0)));
+  if(!Number.isFinite(wage)||wage<=0||wage>10000000||original.manager_profile_pending_finance)throw Error('استكمل بيانات راتب الموظف قبل اعتماد الاستقالة');
+  const loans=await paidLoanContext(),calculate=await scheduledDeductionContext(db);
+  if(currentRow){
+   const d=currentRow.data,salary=Number(d.salary??(Number(d.basic||0)+Number(d.housing||0)+Number(d.transport||0)));
+   if(!Number.isFinite(salary)||salary<=0||salary>10000000)throw Error('راجع الأجر الشهري المحفوظ في المسير');
+   const a=payrollAttendanceForSalary(records,employeeId,month,salary);
+   const previous=Number(d.return_absence_days??(d.return_to_work_at?d.absence_days:0))||0;
+   const days=Math.min(payrollMonthDays(month),manualDaysAfterSuspension(d,a,previous)+a.absence_days);
+   const deduction=salaryAbsenceDeduction(salary,days,month);
+   const before=rounded(salary+Number(d.bonus||0)+Number(d.extra_allowance||0)+Number(d.overtime||0)-deduction-Number(d.deductions||0));
+   if(!Number.isFinite(before)||before<0||loans.payments.some(p=>p.data._payroll_row_id===currentRow.id))throw Error('راجع الخصومات أو السدادات السابقة؛ لا يمكن إنشاء مستحق راتب سالب أو مكرر');
+   const advances=autoAdvanceAllocations(loans,employeeId,month,cents(before),d.unscheduled_advance_deduction);
+   const advance=rounded(advances.reduce((n,x)=>n+Number(x.amount),0)),beforeScheduled=rounded(before-advance);
+   let bank=suspensionBank(payrollPaymentDefaults(original,salary).bank_amount,before,a);
+   bank=bankAfterAdvance(bank,beforeScheduled,deduction+advance);
+   const approved=calculate(employeeId,month,beforeScheduled,bank),net=rounded(beforeScheduled-approved.scheduled_deduction);
+   bank=bankAfterAdvance(bank,net,approved.scheduled_deduction);
+   const next={...reset(d),...approved,...suspensionFields(a),absence_days:days,absence_deduction:deduction,return_absence_days:a.absence_days,return_payable_days:payrollMonthDays(month)-days,return_parts:a.return_parts,advance_deduction:advance,advance_allocations:advances,net,bank_amount:bank,cash_amount:rounded(net-bank),method:bank===0&&net>0?'cash':bank<net?'mixed':'bank',resignation_payroll_synced_at:now};
+   checkComputed(next);update(currentRow,next,'resignation_payroll_sync');
+  }else{
+   const candidates=batches.filter(b=>!b.data._deleted&&!b.data._archived&&canonicalCompany(b.company)===company&&b.data.month===month&&individualPayrollOpen(b));
+   if(candidates.length>1)throw Error('توجد مسيرات مفتوحة متكررة للشركة؛ راجعها أولًا');
+   const batch=candidates[0],batchId=batch?.id||crypto.randomUUID();
+   if(batch)commands.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll_batches' AND revision=? AND status=?").bind(JSON.stringify({...batch.data,employee_count:Number(batch.data.employee_count||0)+1}),now,mutation,batch.id,batch.revision,batch.status));
+   else{
+    const batchData={month,employee_count:1,generated_at:now,generated_by:actor,source:'resignation',version:1};
+    const existing=batches.some(b=>canonicalCompany(b.company)===company&&b.data.month===month);
+    commands.push(db.prepare("INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation) VALUES(?,?,?,?,?,'draft',1,?,?,?,?)").bind(batchId,'payroll_batches',company,existing?'RES-'+request.id:company+':'+month,JSON.stringify(batchData),actor,now,now,mutation));
+   }
+   payrollId=crypto.randomUUID();
+   const row={...initialPayrollRow(employee,batchId,company,month,records,loans,calculate),needs_review:true,review_reason:'استحقاق الراتب حتى اعتماد الاستقالة',resignation_payroll_synced_at:now};
+   checkComputed(row);
+   commands.push(db.prepare("INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation) VALUES(?,?,?,?,?,'draft',1,?,?,?,?)").bind(payrollId,'payroll',company,employeeId+':'+month+':'+batchId,JSON.stringify(row),actor,now,now,mutation),audit(payrollId,'resignation_payroll_enrolled',{batch_id:batchId,cutoff:date,net:row.net}));
+  }
+ }
+ for(const row of future)update(row,{...reset(row.data),net:row.data.net,bank_amount:row.data.bank_amount,cash_amount:row.data.cash_amount,payout_rounding:row.data.payout_rounding??null,excluded:true,exclusion_reason:'استقالة معتمدة قبل شهر المسير',excluded_at:now,excluded_by:actor,resignation_id:request.id,resignation_last_day:date},'resignation_future_payroll_excluded');
+ commands.push(db.prepare("UPDATE records SET status='inactive',data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='employees' AND revision=?").bind(JSON.stringify(employee.data),now,mutation,employeeId,master.revision),audit(employeeId,'resignation_employment_sync',{previous_status:final.previous_status,status:'inactive',cutoff:date}));
+ const results=await db.batch(commands);
+ if(results.length!==commands.length||results.some(r=>Number(r.meta?.changes)!==1))throw Error('تعارض في مزامنة الاستقالة مع سجل الموظف والرواتب؛ لم تحفظ التغييرات');
+ return {resignation_approved_at:now,resignation_approved_by:actor,resignation_effective_date:date,resignation_payroll_month:month,resignation_payroll_id:payrollId,resignation_payroll_sync_state:state,resignation_future_excluded:future.length,resignation_future_paid_preserved:history.filter(r=>r.data.month>month&&paid(r)).length};
 }
 
 // Called inside the leave approval transaction. Locked/paid batches and explicit exclusions stay authoritative.

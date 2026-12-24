@@ -9,6 +9,13 @@ export function approvedPaidLeaves(records,month) {
 
 const activeStatus=s=>['active','نشط','على رأس العمل','علي راس العمل'].includes(String(s||'').trim());
 const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+// Server-owned employment cutoff; a draft/proposed last day is never a payroll decision.
+export function resignationPayrollInfo(employee,month=''){
+ const f=employee?.data?.resignation_final;
+ if(!f||typeof f.id!=='string'||!f.id||!day(f.date)||!f.at||!f.by)return {due:false,ended:false,date:null,id:null,previous_status:null};
+ const valid=/^\d{4}-(0[1-9]|1[0-2])$/.test(month);
+ return {due:valid&&month===f.date.slice(0,7),ended:valid&&month>f.date.slice(0,7),date:f.date,id:f.id,previous_status:f.previous_status};
+}
 const validDecision=(r,id)=>r.module==='work_suspensions'&&['approved','completed'].includes(r.status)&&r.data?.employee_id===id&&!r.data?._deleted&&!r.data?._archived&&day(r.data?.start_date);
 export function activeSuspension(records,id,today=new Date(Date.now()+10800000).toISOString().slice(0,10)){
  return records.filter(r=>validDecision(r,id)&&r.status==='approved'&&r.data.start_date<=today).sort((a,b)=>b.data.start_date.localeCompare(a.data.start_date)||String(a.id).localeCompare(String(b.id)))[0];
@@ -17,6 +24,7 @@ export function activeSuspension(records,id,today=new Date(Date.now()+10800000).
 export function effectiveSuspensionEmployee(employee,records,today){
  const d=employee?.data;
  if(!d||employee.module!=='employees'||d._deleted||d._archived||['terminated','منتهي الخدمة'].includes(String(d.employment_status||d.employee_status||'')))return employee;
+ if(resignationPayrollInfo(employee).date)return {...employee,status:'inactive',data:{...d,employment_status:'inactive',employee_status:'inactive'}};
  const active=activeSuspension(records,employee.id,today);
  if(active){
   const previous=d.suspension_status_previous||{status:employee.status,employment_status:d.employment_status||null,employee_status:d.employee_status||null};
@@ -56,7 +64,11 @@ export function eligibleForPayroll(employee,paidEmployeeIds,records=[],month='')
  if(!data||data._deleted||data._archived||data.manager_profile_pending_finance===true||manualSalaryHold(employee))return false;
  const returnHold=Object.prototype.hasOwnProperty.call(employee,'payroll_return_hold')?payrollReturnHoldForMonth(employee.payroll_return_hold,month):payrollReturnHold(records,employee.id,month);
  if(returnHold)return false;
- const status=String(data.employment_status||data.employee_status||'').trim();
+ const resignation=resignationPayrollInfo(employee,month);
+ if(resignation.ended)return false;
+ // Only the approved resignation month remains eligible after the master becomes inactive.
+ if(resignation.due)return true;
+ const status=String(resignation.date&&month<resignation.date.slice(0,7)?resignation.previous_status:data.employment_status||data.employee_status||'').trim();
  if(['terminated','منتهي الخدمة'].includes(status))return false;
  const period=suspensionPayrollInfo(employee,records,month);
  if(period.affected)return period.eligible;
@@ -91,10 +103,14 @@ export function earnedSuspensionAuthorization(row,employee,paidEmployeeIds,recor
 export function financeHandoffActive(row,employee,paidEmployeeIds,records=[],month='',allowProjection=false){
  const d=row?.data||{};
  if(!row?.id||d.excluded||d._deleted||d._archived||d.paid_at||row.status==='paid'||row.payroll_return_hold||row.payroll_employee_eligible===false||d.salary_hold_active===true)return false;
+ const resignation=resignationPayrollInfo(employee,month);
+ if(resignation.ended)return false;
+ if(resignation.due)return d.resignation_id===resignation.id&&d.resignation_last_day===resignation.date&&eligibleForPayroll(employee,paidEmployeeIds,records,month);
+ if(!employee?.data&&row.payroll_resignation_due===true)return allowProjection&&row.payroll_employee_eligible===true&&Boolean(d.resignation_id&&day(d.resignation_last_day)&&d.resignation_last_day.slice(0,7)===month);
  if(d.finance_earned_due_authorization&&earnedSuspensionAuthorization(row,employee,paidEmployeeIds,records,month,allowProjection))return true;
  if(row.payroll_suspension_due)return false;
  if(!employee?.data)return row.payroll_employee_eligible===true;
  if(employee.data._deleted||employee.data._archived||manualSalaryHold(employee)||activeSuspension(records,employee.id)||employee.data.suspension_status_id)return false;
- const status=String(employee.data.employment_status||employee.data.employee_status||employee.status||'').trim();
+ const status=String(resignation.date&&month<resignation.date.slice(0,7)?resignation.previous_status:employee.data.employment_status||employee.data.employee_status||employee.status||'').trim();
  return (activeStatus(status)||(employeeOnLeave(employee)&&paidEmployeeIds.has(employee.id)))&&eligibleForPayroll(employee,paidEmployeeIds,records,month);
 }

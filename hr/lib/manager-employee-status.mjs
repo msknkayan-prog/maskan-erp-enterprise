@@ -1,4 +1,4 @@
-import {activeSuspension,suspensionPayrollInfo} from './paid-leave.mjs';
+import {activeSuspension,suspensionPayrollInfo,resignationPayrollInfo} from './paid-leave.mjs';
 import {isReturnEligibleLeave,employeeOnLeave} from './return-to-work.mjs';
 
 export const manualEmployeeStatuses=['active','inactive','needs_review'];
@@ -7,6 +7,7 @@ const currentStatus=e=>String(e?.data?.employment_status||e?.data?.employee_stat
 export function employeeStatusLockReason(employee,records,today){
  const d=employee?.data||{},id=employee?.id;
  if(!id||d._deleted||d._archived)return 'سجل الموظف غير متاح';
+ if(resignationPayrollInfo(employee).date)return 'حالة الموظف محكومة باستقالة معتمدة؛ يلزم إجراء إعادة تعيين مستقل';
  if(['terminated','منتهي الخدمة'].includes(currentStatus(employee))||records.some(r=>r.module==='terminations'&&validRecord(r)&&r.data.employee_id===id&&['approved','completed','paid'].includes(r.status)&&(!r.data.date||r.data.date<=today)))return 'حالة انتهاء الخدمة تُراجع من سجل الإنهاء';
  if(activeSuspension(records,id,today)||records.some(r=>r.module==='work_suspensions'&&r.status==='approved'&&validRecord(r)&&r.data.employee_id===id&&!r.data.start_date)||d.suspension_status_id)return 'حالة الموظف محكومة بقرار إيقاف معتمد؛ استخدم رفع الإيقاف';
  const leaves=records.filter(r=>r.module==='leave'&&r.data?.employee_id===id&&validRecord(r)&&isReturnEligibleLeave(r)&&(!r.data.start||r.data.start<=today)&&!(r.data.return_status==='completed'&&r.data.actual_return&&r.data.actual_return<=today)&&!records.some(x=>x.module==='returns'&&validRecord(x)&&x.data?.leave_id===r.id&&['approved','completed','paid'].includes(x.status)&&x.data?.actual_return&&x.data.actual_return<=today));

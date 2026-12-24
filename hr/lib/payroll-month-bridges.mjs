@@ -1,4 +1,4 @@
-import {approvedPaidLeaves} from './paid-leave.mjs';
+import {approvedPaidLeaves,resignationPayrollInfo} from './paid-leave.mjs';
 import {returnPeriodAttendance,salaryAbsenceDeduction,payrollMonthDays} from './payroll-attendance.mjs';
 const activeLeaveStatus=status=>['approved','paid','finance'].includes(status);
 // Suspension intervals are [start, actual return); open decisions project through the payroll month end.
@@ -51,11 +51,19 @@ export function payrollAttendanceFromRecords(records,employeeId,month){
  const suspension=suspensionAttendance(records,employeeId,month);
  const paidDate=date=>paidPeriods.some(period=>period.start<=date&&date<=period.end);
  const unpaidSuspensionDates=suspension.unpaid_dates.filter(date=>!paidDate(date));
- const combined=new Set([...leaveAbsenceDates,...unpaidSuspensionDates]);
+ // After the final approval day there is no further salary accrual. Union dates
+ // with leave/suspension absences so an overlapping period is never charged twice.
+ const employee=records.find(r=>r.module==='employees'&&r.id===employeeId);
+ const resignation=resignationPayrollInfo(employee,month),resignationDates=[];
+ if(resignation.due){const last=dateMs(resignation.date),end=Date.UTC(new Date(last).getUTCFullYear(),new Date(last).getUTCMonth()+1,1);
+  for(let t=last+DAY;t<end;t+=DAY)resignationDates.push(new Date(t).toISOString().slice(0,10));
+ }
+ const combined=new Set([...leaveAbsenceDates,...unpaidSuspensionDates,...resignationDates]);
  const additional=unpaidSuspensionDates.filter(date=>!leaveAbsenceDates.has(date)).length;
  const monthDays=payrollMonthDays(month);
  const absenceDays=Math.min(monthDays,combined.size);
  return {absence_days:absenceDays,absence_deduction:0,payable_days:monthDays-absenceDays,return_parts:parts,suspension_days:suspension.days,suspension_unpaid_days:Math.min(absenceDays,additional),suspension_pending_days:suspension.pending_days,suspension_parts:suspension.parts,
+  ...(resignation.due?{resignation_id:resignation.id,resignation_last_day:resignation.date,resignation_days:resignationDates.length}:{}),
   return_to_work_at:parts.length?parts.map(p=>p.actual_return).sort().at(-1):null};
 }
 export function payrollAttendanceForSalary(records,employeeId,month,salary){

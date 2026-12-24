@@ -1652,3 +1652,74 @@ test('designated GM can preview and save one-off deduction from the restricted G
  await expectDenied(h,'finance_schedule_save',save);
  await expectDenied(h,'finance_adjust_split',{...payload,revision:h.db.record(row.id).revision,confirmed_net_cents:340000,bank_cents:300000,note:'غير متاح'},403);
 });
+
+
+// V267: exercise the production resignation synchronizer with isolated records and no live payroll writes.
+const resignationFactory=new Function(...Object.keys(dependencies),'env','identity',executable+'\nreturn syncResignationPayroll;');
+const resignationRecord={id:'res-test',company,module:'resignations',status:'hr',data:{employee_id:'res-employee'}};
+const resignationMaster={id:'res-employee',module:'employees',company,status:'active',revision:1,data:{code:'TEST-1',name:'Test employee',employment_status:'active',employee_status:'active',working_company:company,basic:3100,housing:0,transport:0,salary:3100,bank_amount:2000,payment_method:'mixed'}};
+const resignationBatch=(id,month,status='draft')=>({id,module:'payroll_batches',company,status,revision:1,data:{month,employee_count:1}});
+const resignationRow=(id,batch,month,status='draft')=>({id,module:'payroll',company,status,revision:1,data:{employee_id:resignationMaster.id,batch_id:batch,month,basic:3100,housing:0,transport:0,salary:3100,net:3100,bank_amount:2000,cash_amount:1100,absence_days:0,return_absence_days:0,absence_deduction:0,advance_deduction:0,scheduled_deduction:0,split_confirmed:true,individual_finance_sent_at:'sent',individual_finance_approved_at:'approved',finance_notice_confirmed_at:'notified'}});
+function resignationDB(rows){
+ const records=structuredClone(rows),writes=[];
+ const pack=r=>({...r,data:JSON.stringify(r.data)});
+ const prepare=sql=>{const stmt={sql,args:[],bind(...args){return {...this,args}},async first(){return (await this.all()).results[0]||null},async all(){
+ const [a,b]=this.args;
+ if(sql.includes("id=? AND module='employees'"))return {results:records.filter(r=>r.id===a&&r.module==='employees').map(pack)};
+ if(sql.includes("module IN ('leave','returns','work_suspensions')"))return {results:records.filter(r=>r.id===b&&r.module==='employees'||['leave','returns','work_suspensions'].includes(r.module)&&r.data.employee_id===a).map(pack)};
+ if(sql.includes("module='payroll' AND data::jsonb->>'employee_id'=?"))return {results:records.filter(r=>r.module==='payroll'&&r.data.employee_id===a&&r.data.month>=b).map(pack)};
+ if(sql.includes("module='payroll_batches' AND data::jsonb->>'month'>=?"))return {results:records.filter(r=>r.module==='payroll_batches'&&r.data.month>=a).map(pack)};
+ if(sql.includes("module='advances'")||sql.includes("module='repayments'")||sql.includes("module='scheduled_deductions'")||sql.includes("SELECT p.data FROM"))return {results:[]};
+ throw Error('Unexpected resignation read: '+sql);
+ }};return stmt};
+ const db={prepare,async batch(stmts){for(const st of stmts){const {sql,args}=st;writes.push(st);if(sql.startsWith('INSERT INTO audit'))continue;
+  if(sql.startsWith('INSERT INTO records')){const [id,module,company,code,data]=args;records.push({id,module,company,code,status:'draft',revision:1,data:JSON.parse(data)});continue}
+  if(sql.startsWith('UPDATE records SET ')){const [data,, ,id]=args;const r=records.find(x=>x.id===id);assert.ok(r);r.data=JSON.parse(data);r.revision++;if(sql.includes("SET status='inactive'"))r.status='inactive';continue}
+  throw Error('Unexpected resignation write: '+sql);
+ }return stmts.map(()=>({meta:{changes:1}}))}};
+ return {db,records,writes,run:now=>resignationFactory(...Object.values(dependencies),{DB:db},()=>null)(resignationRecord,resignationRecord.data,now,'hr@example.invalid','mutation-test')};
+}
+test('resignation automatically preserves the current earned wage, invalidates prior reviews, excludes future pay and keeps paid history',async()=>{
+ const previous=resignationRow('nov','prior','2026-11','paid');
+ const setup=resignationDB([resignationMaster,resignationBatch('current','2026-12'),resignationBatch('next','2027-01'),resignationRow('current-row','current','2026-12'),resignationRow('future-row','next','2027-01'),previous]);
+ const result=await setup.run('2026-12-24T07:00:00Z');
+ const curr=setup.records.find(r=>r.id==='current-row'),emp=setup.records.find(r=>r.id===resignationMaster.id),future=setup.records.find(r=>r.id==='future-row');
+ assert.equal(result.resignation_effective_date,'2026-12-24');assert.equal(result.resignation_payroll_id,curr.id);
+ assert.equal(emp.status,'inactive');assert.equal(emp.data.employment_status,'inactive');assert.equal(curr.data.resignation_last_day,'2026-12-24');
+ assert.equal(curr.data.absence_days,7);assert.equal(curr.data.absence_deduction,700);assert.equal(curr.data.net,2400);
+ assert.equal(curr.data.bank_amount+curr.data.cash_amount,2400);assert.equal(curr.data.individual_finance_sent_at,null);assert.equal(curr.data.individual_finance_approved_at,null);assert.equal(curr.data.finance_notice_confirmed_at,null);assert.equal(curr.data.split_confirmed,false);
+ assert.equal(future.data.excluded,true);assert.deepEqual(setup.records.find(r=>r.id==='nov'),previous);
+ assert.equal(paidLeave.eligibleForPayroll(emp,new Set(),[emp],'2026-12'),true);assert.equal(paidLeave.eligibleForPayroll(emp,new Set(),[emp],'2027-01'),false);
+ assert.equal(paidLeave.financeHandoffActive(curr,emp,new Set(),[emp],'2026-12'),true);
+ assert.equal(paidLeave.financeHandoffActive({...curr,data:{...curr.data,resignation_last_day:'2026-12-25'}},emp,new Set(),[emp],'2026-12'),false);
+ await assert.rejects(()=>setup.run('2026-12-24T08:00:00Z')); 
+});
+test('resignation creates only the final approved Saudi-time payroll month if the payroll line does not exist',async()=>{
+ const setup=resignationDB([resignationMaster]);
+ const result=await setup.run('2026-12-31T22:00:00Z');
+ assert.equal(result.resignation_effective_date,'2027-01-01');assert.equal(result.resignation_payroll_month,'2027-01');
+ const lines=setup.records.filter(r=>r.module==='payroll');assert.equal(lines.length,1);assert.equal(lines[0].data.net,100);assert.equal(lines[0].data.resignation_days,30);
+ assert.equal(setup.records.filter(r=>r.module==='payroll_batches').length,1);
+});
+test('final resignation leaves a paid current payroll immutable and creates no duplicate payment',async()=>{
+ const paid=resignationRow('paid','current','2026-12','paid');
+ const setup=resignationDB([resignationMaster,resignationBatch('current','2026-12','paid'),paid]);
+ const result=await setup.run('2026-12-24T07:00:00Z');
+ assert.equal(result.resignation_payroll_sync_state,'previously_paid');
+ assert.deepEqual(setup.records.find(r=>r.id==='paid'),paid);
+ assert.equal(setup.records.filter(r=>r.module==='payroll').length,1);
+});
+test('resignation cutoff is inclusive and allows zero absence at month end; manual salary holds and overlapping days remain protected',()=>{
+ const emp={...resignationMaster,status:'inactive',data:{...resignationMaster.data,employment_status:'inactive',resignation_final:{id:'r',date:'2026-12-31',at:'2026-12-31T10:00:00Z',by:'hr@example.invalid',previous_status:'active'}}};
+ assert.equal(monthBridges.payrollAttendanceForSalary([emp],emp.id,'2026-12',3100).absence_days,0);
+ assert.equal(paidLeave.eligibleForPayroll(emp,new Set(),[emp],'2026-12'),true);
+ const held={...emp,data:{...emp.data,salary_hold_active:true}};
+ assert.equal(paidLeave.eligibleForPayroll(held,new Set(),[held],'2026-12'),false);
+ const early={...emp,data:{...emp.data,resignation_final:{...emp.data.resignation_final,date:'2026-12-24'}}};
+ const stop={id:'stop',module:'work_suspensions',status:'approved',data:{employee_id:emp.id,start_date:'2026-12-26',salary_treatment:'unpaid'}};
+ assert.equal(monthBridges.payrollAttendanceForSalary([early,stop],emp.id,'2026-12',3100).absence_days,7);
+});
+test('a closed unpaid payroll conflict stops resignation synchronization before writes',async()=>{
+ const setup=resignationDB([resignationMaster,resignationBatch('current','2026-12','approved'),resignationRow('current-row','current','2026-12','approved')]);
+ await assert.rejects(()=>setup.run('2026-12-24T07:00:00Z'));assert.equal(setup.writes.length,0);
+});
