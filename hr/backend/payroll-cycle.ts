@@ -213,7 +213,7 @@ const checkSuspensionForApproval=(d,records,month,individual=false)=>{
  // All remaining salary, project, loan and payment split checks must still succeed.
  return {...suspensionFields(a),return_absence_days:a.absence_days,return_payable_days:limit-days};
 };
-const suspensionBank=(configured,available,a)=>(a.suspension_unpaid_days>0||a.resignation_days>0)?Math.min(Math.max(0,available),configured):configured;
+const suspensionBank=(configured,available,a)=>a.resignation_days>0?Math.min(Math.max(0,available),configured):a.suspension_unpaid_days>0?Math.min(Math.max(0,available),configured):configured;
 const allocateEditedAdvanceTotal=(context,employeeId,month,totalCents,existing=[])=>{
  if(totalCents<=0)return [];
  const pool=context.loans.filter(r=>(r.data.payroll_deduction_employee_id||r.data.employee_id)===employeeId&&loanBalanceCents(r,context)>0).sort((a,b)=>String(a.data.first_month||a.data.date).localeCompare(String(b.data.first_month||b.data.date)));
