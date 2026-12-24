@@ -1,5 +1,7 @@
 'use client';
-import {useState} from 'react';
+import {useMemo,useState} from 'react';
+import {companies,companyDisplayName} from '../lib/modules.mjs';
+import {requestDisplayCompany,requestMatchesCompany} from '../lib/request-company-scope.mjs';
 const money=(x:any)=>x===null||x===undefined||x===''?'يحتاج التحقق':Number(x).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' ر.س';
 const num=(v:any)=>v===null||v===undefined?'':String(v);
 const text=(v:any)=>String(v||'').trim();
@@ -13,9 +15,13 @@ export default function ResignationSettlements({records,company,saving,onAction}
  const [reference,setReference]=useState('');
  const [method,setMethod]=useState('bank');
  const [reason,setReason]=useState('');
- const source=records.filter((r:any)=>r.module==='settlements'&&r.data?.source==='resignation'&&!r.data?._deleted&&!r.data?._archived&&(!company||r.company===company));
+ const [sponsorFilter,setSponsorFilter]=useState<string|null>(null);
+ const selectedSponsor=sponsorFilter??company??'';
+ const index=useMemo(()=>new Map(records.map((r:any)=>[r.id,r])),[records]);
+ const displayCompany=(r:any)=>requestDisplayCompany(r,index,companies);
+ const source=records.filter((r:any)=>r.module==='settlements'&&r.data?.source==='resignation'&&!r.data?._deleted&&!r.data?._archived&&requestMatchesCompany(r,selectedSponsor,index,companies));
  const linked=new Map(records.filter((r:any)=>r.module==='payroll').map((r:any)=>[r.id,r]));
- const shown=source.filter((r:any)=>(stage==='all'||stage==='open'&&!paid(r)||stage==='paid'&&paid(r)||stage==='finance'&&r.status==='finance'||stage==='finance_approved'&&approved(r))&&(!search.trim()||[r.data.employee_name,r.data.employee_number,r.data.resignation_code,r.code,r.company,r.data.date].join(' ').toLowerCase().includes(search.trim().toLowerCase()))).sort((a:any,b:any)=>String(b.data.date).localeCompare(String(a.data.date)));
+ const shown=source.filter((r:any)=>(stage==='all'||stage==='open'&&!paid(r)||stage==='paid'&&paid(r)||stage==='finance'&&r.status==='finance'||stage==='finance_approved'&&approved(r))&&(!search.trim()||[r.data.employee_name,r.data.employee_number,r.data.resignation_code,r.code,r.company,displayCompany(r),r.data.date].join(' ').toLowerCase().includes(search.trim().toLowerCase()))).sort((a:any,b:any)=>String(b.data.date).localeCompare(String(a.data.date)));
  const open=(r:any)=>{
   setExpanded(expanded===r.id?'':r.id);
   setReview({monthly_salary:num(r.data.monthly_salary),service_amount:num(r.data.service_amount),leave_days:num(r.data.leave_days),reason:''});
@@ -25,14 +31,14 @@ export default function ResignationSettlements({records,company,saving,onAction}
  return <details dir="rtl" className="panel" open={count>0} style={{padding:12,marginBottom:12,border:'1px solid #d8c99d',background:'#fcfaf4'}}>
   <summary style={{cursor:'pointer',color:'#725b24',fontWeight:700}}>مستحقات الاستقالات والمخالصات النهائية ({count} بانتظار المراجعة أو الصرف)</summary>
   <div style={{marginTop:12}}><small>راتب شهر الاستقالة مرتبط بمسيره الأصلي. صرف المخالصة يشمل مكافأة نهاية الخدمة وتعويض الإجازة فقط، دون تكرار الراتب.</small></div>
-  <div className="form-grid" style={{margin:'12px 0'}}>
+  <div className="form-grid" style={{margin:'12px 0'}}><label>الشركة الكفيلة<select value={selectedSponsor} onChange={e=>{setSponsorFilter(e.target.value);setExpanded('')}}><option value="">جميع الشركات</option>{companies.map((c:string)=><option key={c} value={c}>{companyDisplayName(c)}</option>)}</select></label>
    <label>بحث الموظف أو رقم الاستقالة<input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="الاسم أو الرقم أو الشركة"/></label>
    <label>حالة المخالصة<select value={stage} onChange={e=>{setStage(e.target.value);setExpanded('')}}><option value="open">بانتظار المراجعة والصرف</option><option value="finance">للمراجعة المالية</option><option value="finance_approved">معتمدة للصرف</option><option value="paid">المصروفة والمغلقة</option><option value="all">جميع المخالصات</option></select></label>
   </div>
   {!shown.length?<p>لا توجد مخالصات مطابقة ضمن الشركة والفلاتر المحددة.</p>:<div className="table-wrap"><table style={{width:'100%'}}><thead><tr><th>الموظف / الشركة</th><th>اعتماد الاستقالة</th><th>راتب الشهر المرتبط</th><th>نهاية الخدمة</th><th>رصيد الإجازة</th><th>تعويض الإجازة</th><th>صافي المخالصة</th><th>الحالة</th><th>الإجراء</th></tr></thead><tbody>
   {shown.map((r:any)=>{
    const d=r.data,p:any=linked.get(d.payroll_id),salaryPaid=p?.status==='paid'||Boolean(p?.data?.paid_at)||d.payroll_sync_state==='previously_paid';
-   return <SettlementEntry key={r.id} row={r} expanded={expanded===r.id} salary={p?.data?.net} salaryPaid={salaryPaid} toggle={()=>open(r)}>
+   return <SettlementEntry key={r.id} row={r} displayCompany={displayCompany(r)} expanded={expanded===r.id} salary={p?.data?.net} salaryPaid={salaryPaid} toggle={()=>open(r)}>
     {expanded===r.id&&<div className="panel" style={{padding:12,marginTop:8,background:'#fff'}}>
      <p style={{marginTop:0}}><strong>مرجع الاستقالة:</strong> {d.resignation_code||d.resignation_id} · <strong>مسير الراتب:</strong> {d.payroll_month||'—'}</p>
      <p><strong>تاريخ التعيين:</strong> {d.hire_date||'يحتاج التحقق'} · <strong>مدة الخدمة:</strong> {d.service_days??'غير مكتملة'} يوم · <strong>إجمالي الإجازة:</strong> {d.leave_entitlement??'يحتاج التحقق'} يوم · <strong>المستخدم:</strong> {d.leave_used??'—'} يوم</p>
@@ -56,7 +62,7 @@ export default function ResignationSettlements({records,company,saving,onAction}
   </tbody></table></div>}
  </details>;
 }
-function SettlementEntry({row:r,expanded,salary,salaryPaid,toggle,children}:any){
+function SettlementEntry({row:r,displayCompany,expanded,salary,salaryPaid,toggle,children}:any){
  const d=r.data;
- return <><tr><td><strong>{d.employee_name||d.employee_number||'—'}</strong><div>{r.company} · {d.employee_number||'—'}</div></td><td>{d.date}</td><td>{money(salary)}<div><small>{salaryPaid?'مصروف سابقًا':'مسير '+(d.payroll_month||'—')+' – حسب مرحلة المسير'}</small></div></td><td>{money(d.service_amount)}</td><td>{d.leave_days??'يحتاج التحقق'} يوم</td><td>{money(d.leave_amount)}</td><td><strong>{money(d.net)}</strong></td><td><span className={'badge '+r.status}>{paid(r)?'مغلقة / مصروفة':approved(r)?'معتمدة للصرف':'مراجعة المالية'}</span></td><td><button type="button" onClick={toggle}>{expanded?'إغلاق':paid(r)?'عرض التوثيق':approved(r)?'الصرف / المراجعة':'مراجعة المستحقات'}</button></td></tr>{expanded&&<tr><td colSpan={9}>{children}</td></tr>}</>;
+ return <><tr><td><strong>{d.employee_name||d.employee_number||'—'}</strong><div>{companyDisplayName(displayCompany)} · {d.employee_number||'—'}</div>{displayCompany!==r.company&&<small>شركة القيد: {companyDisplayName(r.company)}</small>}</td><td>{d.date}</td><td>{money(salary)}<div><small>{salaryPaid?'مصروف سابقًا':'مسير '+(d.payroll_month||'—')+' – حسب مرحلة المسير'}</small></div></td><td>{money(d.service_amount)}</td><td>{d.leave_days??'يحتاج التحقق'} يوم</td><td>{money(d.leave_amount)}</td><td><strong>{money(d.net)}</strong></td><td><span className={'badge '+r.status}>{paid(r)?'مغلقة / مصروفة':approved(r)?'معتمدة للصرف':'مراجعة المالية'}</span></td><td><button type="button" onClick={toggle}>{expanded?'إغلاق':paid(r)?'عرض التوثيق':approved(r)?'الصرف / المراجعة':'مراجعة المستحقات'}</button></td></tr>{expanded&&<tr><td colSpan={9}>{children}</td></tr>}</>;
 }

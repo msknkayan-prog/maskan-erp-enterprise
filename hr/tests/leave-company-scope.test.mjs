@@ -33,8 +33,8 @@ test('display scope cannot grant access and historical records keep ownership',(
 test('UI uses sponsor display and picker but saves with record owner',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.ok(ui.includes('employeeSponsorshipCompany(r,companies)'));
- assert.ok(ui.includes('leaveRegisterCompany(r,rows.find'));
- assert.ok(ui.includes('leaveEmployeeMatchesCompany(r,edit.leaveCompanyFilter||edit.company,companies'));
+ assert.ok(ui.includes('requestDisplayCompany(r,requestRecordIndex,companies)'));
+ assert.ok(ui.includes('requestEmployeeMatchesCompany(r,edit.requestCompanyFilter||edit.company,companies'));
  assert.ok(ui.includes('const recordCompany=employee?.company||edit.company'));
  assert.ok(ui.includes('company:recordCompany,data:next'));
  assert.ok(ui.includes('canonicalCompany(r.data?.working_company||r.company)===payrollCompany'));
