@@ -91,3 +91,32 @@ export function projectsPreviewReviewed(row,batch,master){
   Number.isSafeInteger(Number(d.projects_preview_employee_revision))&&Number(d.projects_preview_employee_revision)>0&&
   (!master||Number(d.projects_preview_employee_revision)===Number(master.revision))&&projectsFinanceReady(row,batch));
 }
+
+// A newly disbursed advance is a financial event, not an administrative handoff.
+// Keep the submitted line in Finance when its new exact amounts are consistent.
+// A changed amount always requires a fresh human approval and notification.
+export function financeAdvanceReviewRefresh(row,next,now){
+ const d=row?.data||{},c=v=>Math.round(Number(v||0)*100);
+ if(!d.individual_finance_sent_at||!d.individual_finance_sent_by||Number(d.individual_finance_revision)!==Number(row.revision)||
+    row.status==='paid'||d.paid_at||d.excluded||d._deleted||d._archived||d.monthly_inputs_pending||d.needs_review||
+    d.split_confirmed!==true||d.finance_earned_due_authorization||
+    (d.individual_finance_approved_at&&Number(d.individual_finance_approved_revision)!==Number(row.revision)))return null;
+ if(!['net','bank_amount','cash_amount','salary','advance_deduction','scheduled_deduction'].every(k=>next[k]!=null&&Number.isFinite(Number(next[k]))&&Number(next[k])>=0))return null;
+ const net=c(next.net),bank=c(next.bank_amount),cash=c(next.cash_amount);
+ const due=c(next.salary)+c(next.bonus)+c(next.extra_allowance)+c(next.overtime)-c(next.deductions)-c(next.absence_deduction)-c(next.advance_deduction)-c(next.scheduled_deduction);
+ if(net<=0||net!==bank+cash||net!==due)return null;
+ if(!Array.isArray(next.advance_allocations)||next.advance_allocations.reduce((sum,a)=>sum+c(a.amount),0)!==c(next.advance_deduction)||
+    !Array.isArray(next.scheduled_deduction_allocations)||next.scheduled_deduction_allocations.reduce((sum,a)=>sum+c(a.amount),0)!==c(next.scheduled_deduction))return null;
+ let payout={net:net/100,bank_amount:bank/100,cash_amount:cash/100,payout_rounding:null};
+ if(next.month>='2026-12'){
+  const whole=Math.round(net/100),wholeBank=Math.min(whole,Math.round(bank/100)),wholeCash=whole-wholeBank;
+  if(whole<=0)return null;
+  if(net!==whole*100||bank!==wholeBank*100||cash!==wholeCash*100)payout={net:whole,bank_amount:wholeBank,cash_amount:wholeCash,payout_rounding:{policy:'nearest_riyal',net_before:net/100,bank_before:bank/100,cash_before:cash/100,adjustment:(whole*100-net)/100}};
+ }
+ return {...payout,method:payout.bank_amount===0?'cash':payout.cash_amount>0?'mixed':'bank',
+  individual_finance_revision:Number(row.revision)+1,split_confirmed:true,needs_review:false,review_reason:'',
+  individual_finance_approved_at:null,individual_finance_approved_by:null,individual_finance_approved_revision:null,
+  finance_notice_confirmed_at:null,finance_notice_confirmed_by:null,finance_notice_approval_at:null,finance_notice_confirmed_revision:null,
+  finance_advance_review_refreshed_at:now,finance_advance_review_previous_net:d.net,
+  finance_advance_review_reason:'تحديث قسط السلفة بعد الإحالة؛ الصافي الجديد للمراجعة والاعتماد من المالية'};
+}

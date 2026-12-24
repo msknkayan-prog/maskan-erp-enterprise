@@ -11,7 +11,7 @@ import {missingPaidLeavePayrollRows,syncSuspensionPayroll,syncResignationPayroll
 import {payrollAttendanceFromRecords} from '../lib/payroll-month-bridges.mjs';
 import {isFullyPaidLeave,approvedPaidLeaves,eligibleForPayroll,effectiveSuspensionEmployee,suspensionPayrollInfo,resignationPayrollInfo} from '../lib/paid-leave.mjs';
 import {managerPayrollScope,payrollManagerReviewStatus} from '../lib/manager-payroll-scope.mjs';
-import {managerPayrollHandoffLocked,payrollReviewClosed,individualFinanceReserved,employeePayrollSyncAllowed} from '../lib/manager-payroll-handoff.mjs';
+import {managerPayrollHandoffLocked,payrollReviewClosed,individualFinanceReserved,employeePayrollSyncAllowed,financeAdvanceReviewRefresh} from '../lib/manager-payroll-handoff.mjs';
 // @ts-nocheck
 import {saveEmployeeDelegations} from './employee-delegations.mjs';
 import {employeeProjectCompanyMatches,allocationRequiredCompanies,sameEmployeeProjectAllocation} from '../lib/employee-project-company.mjs';
@@ -1603,7 +1603,7 @@ if(body.action==='record_opening_advance_repayment'){
  ];
  for(const row of payrollRows){
   const current=JSON.parse(row.data||'{}');
-  if(current.employee_id!==data.employee_id||current.excluded||!drafts.has(current.batch_id))continue;
+  if(current.employee_id!==data.employee_id||current.excluded||current._deleted||current._archived||row.status==='paid'||current.paid_at||!drafts.has(current.batch_id))continue;
   const month=String(current.month||'');
   const gross=Number(current.salary||0)+Number(current.bonus||0)+Number(current.extra_allowance||0)+Number(current.overtime||0);
   const beforeLoan=Math.max(0,Math.round((gross-Number(current.absence_deduction||0)-Number(current.deductions||0))*100));
@@ -1621,10 +1621,12 @@ if(body.action==='record_opening_advance_repayment'){
     manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,
     reviewed_by:null,reviewed_at:null,needs_review:true,
     review_reason:[current.review_reason,'تحديث تلقائي لقسط السلفة بعد توثيق صرفها؛ تجب مراجعة توزيع الراتب'].filter(Boolean).join('؛ '),
-    advance_schedule_synced_at:now};
+    advance_schedule_synced_at:now,payout_rounding:null};
+  const refreshed=financeAdvanceReviewRefresh({...row,data:current},updated,now);
+  if(refreshed)Object.assign(updated,refreshed);
   statements.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll' AND revision=?")
   .bind(JSON.stringify(updated),now,mutation,row.id,row.revision));
-  synced.push({row_id:row.id,month,discount:discount/100});
+  synced.push({row_id:row.id,month,discount:discount/100,finance_review_refreshed:Boolean(refreshed),previous_net:current.net,new_net:updated.net,previous_approval_at:current.individual_finance_approved_at||null,previous_notice_at:current.finance_notice_confirmed_at||null});
  }
  statements.push(db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)')
  .bind(crypto.randomUUID(),u.email,old.id,'record_disbursement',now,JSON.stringify({reference,payroll_synced:synced,employee_id:employee.id,amount,approved_by:u.email,approver_role:u.role,sponsor_accounting:sponsorPatch?.advance_sponsor_accounting||null,balance_transfer:sponsorPatch?.advance_balance_transfer||null}),old.id,mutation));

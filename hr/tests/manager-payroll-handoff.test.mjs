@@ -96,3 +96,28 @@ test('monthly input edits record a specific synchronization review reason withou
  assert.ok(erp.includes('review_reason:managerMonthlyReviewReason(row.data)'));
  assert.ok(cycle.includes('validateFinanceHandoff(row,freshBatch,employeeAttendance,shared)'));
 });
+
+import {financeAdvanceReviewRefresh} from '../lib/manager-payroll-handoff.mjs';
+const advanceRow={revision:7,status:'draft',data:{month:'2026-12',net:6000,split_confirmed:true,needs_review:false,monthly_inputs_pending:false,individual_finance_sent_at:now,individual_finance_sent_by:actor,individual_finance_revision:7}};
+const recalculated={...advanceRow.data,salary:6000,advance_deduction:500,scheduled_deduction:0,net:5500,bank_amount:0,cash_amount:5500,advance_allocations:[{advance_id:'loan',amount:500}],scheduled_deduction_allocations:[]};
+test('newly disbursed advance preserves finance queue and never automatically approves or pays',()=>{
+ const p=financeAdvanceReviewRefresh(advanceRow,recalculated,now);
+ assert.equal(p.individual_finance_revision,8);assert.equal(p.net,5500);assert.equal(p.split_confirmed,true);assert.equal(p.needs_review,false);
+ assert.equal(p.individual_finance_approved_at,null);assert.equal(p.finance_notice_confirmed_at,null);assert.equal(p.paid_at,undefined);
+});
+test('changed already approved salary requires new approval and notification',()=>{
+ const approved={...advanceRow,data:{...advanceRow.data,individual_finance_approved_at:now,individual_finance_approved_revision:7,finance_notice_confirmed_at:now}};
+ const p=financeAdvanceReviewRefresh(approved,recalculated,now);assert.equal(p.individual_finance_approved_at,null);assert.equal(p.finance_notice_confirmed_at,null);
+});
+test('never refreshes stale, paid, held, excluded, pending or inconsistent payroll',()=>{
+ for(const flags of [{individual_finance_revision:6},{needs_review:true},{paid_at:now},{excluded:true},{monthly_inputs_pending:true},{finance_earned_due_authorization:{}}]){
+  assert.equal(financeAdvanceReviewRefresh({...advanceRow,data:{...advanceRow.data,...flags}},recalculated,now),null);
+ }
+ assert.equal(financeAdvanceReviewRefresh({...advanceRow,status:'paid'},recalculated,now),null);
+ assert.equal(financeAdvanceReviewRefresh(advanceRow,{...recalculated,cash_amount:5400},now),null);
+ assert.equal(financeAdvanceReviewRefresh(advanceRow,{...recalculated,advance_allocations:[]},now),null);
+});
+test('new recalculated split follows whole-riyal payout policy with original exact values',()=>{
+ const p=financeAdvanceReviewRefresh(advanceRow,{...recalculated,advance_deduction:500.25,advance_allocations:[{advance_id:'loan',amount:500.25}],net:5499.75,cash_amount:5499.75},now);
+ assert.equal(p.net,5500);assert.equal(p.cash_amount,5500);assert.equal(p.payout_rounding.net_before,5499.75);
+});
