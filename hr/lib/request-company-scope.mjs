@@ -31,3 +31,8 @@ export function requestDisplayCompany(row,index,companies){
 export function requestMatchesCompany(row,selection,index,companies){
  return !selection||requestDisplayCompany(row,index,companies)===canonicalCompany(selection);
 }
+
+// The active-staff directory is a separate projection, not a stored leave request.
+export function leaveRequestEmployees(records,selection,companies){
+ return records.filter(employee=>employee.status==='active'&&String(employee.data?.employment_status||'active').trim()==='active'&&requestEmployeeMatchesCompany(employee,selection,companies));
+}
