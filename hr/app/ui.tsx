@@ -3370,10 +3370,10 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
 {linkedEmployee&&['leave','advances','warnings','resignations','returns','terminations','leave_dues','settlements'].includes(module)&&<div className="panel" style={{padding:12,marginBottom:12,display:'flex',alignItems:'center',justifyContent:'space-between',gap:12}}><span>عرض السجلات المرتبطة بالموظف: <b>{linkedEmployee.name}</b></span><button type="button" onClick={()=>setLinkedEmployee(null)}>عرض جميع السجلات</button></div>}
 
 {module==='advances'&&(()=>{
- const searchedEmployees=rows.filter(employee=>employee.module==='employees'&&!employee.data?._archived&&(!company||employee.company===company)).filter(employee=>{
-  const source=[employee.data?.name,employee.data?.code,employee.code,employee.data?.identity,employee.data?.project_name,companyDisplayName(employee.company)].join(' ');
+ const searchedEmployees=rows.filter(employee=>employee.module==='employees'&&!employee.data?._archived&&requestEmployeeMatchesCompany(employee,company,companies)).filter(employee=>{
+  const source=[employee.data?.name,employee.data?.code,employee.code,employee.data?.identity,employee.data?.project_name,companyDisplayName(employeeSponsorshipCompany(employee,companies)),companyDisplayName(employee.company)].join(' ');
   return (!advanceProjectFilter||employee.data?.project_id===advanceProjectFilter)&&normalizeSearch(search).split(' ').filter(Boolean).every(word=>normalizeSearch(source).includes(word));
- }).sort((a,b)=>companyDisplayName(a.company).localeCompare(companyDisplayName(b.company),'ar')||String(a.data?.name||'').localeCompare(String(b.data?.name||''),'ar'));
+ }).sort((a,b)=>companyDisplayName(employeeSponsorshipCompany(a,companies)).localeCompare(companyDisplayName(employeeSponsorshipCompany(b,companies)),'ar')||String(a.data?.name||'').localeCompare(String(b.data?.name||''),'ar'));
  const allAdvances=rows.filter(record=>record.module==='advances'&&!record.data?._deleted&&record.status!=='rejected');
  const allRepayments=rows.filter(record=>record.module==='repayments');
  const employeeAdvanceBalance=employee=>{
@@ -3390,19 +3390,20 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
   const loans=employeeLoans(e),balance=employeeAdvanceBalance(e),paid=employeePaid(e),issued=loans.some(a=>a.status==='paid'&&a.data?.paid_at);
   return (advanceBalanceFilter==='all'||(advanceBalanceFilter==='outstanding'?balance>0:balance===0))&&(advanceStatusFilter==='all'||loans.some(a=>a.status===advanceStatusFilter))&&(advancePaymentFilter==='all'||(advancePaymentFilter==='full'?issued&&balance===0:advancePaymentFilter==='partial'?paid>0&&balance>0:issued&&paid===0&&balance>0));
  });
- const summaryLoans=allAdvances.filter(a=>!company||advanceBalanceOwner(a).company===company);
+ const summaryLoans=allAdvances.filter(a=>requestMatchesCompany(a,company,requestRecordIndex,companies));
  const summaryIssued=summaryLoans.filter(a=>a.status==='paid'&&a.data?.paid_at);
  const summaryIds=new Set(summaryIssued.map(a=>a.id));
  const summaryPaid=allRepayments.filter(p=>summaryIds.has(p.data?.advance_id)&&!p.data?._deleted).reduce((n,p)=>n+Number(p.data?.amount||0),0);
  const summaryOutstanding=Math.max(0,Math.round((summaryIssued.reduce((n,a)=>n+Number(a.data?.amount||0),0)-summaryPaid)*100)/100);
  const balanceAvailable=permittedRead(user||{},'repayments')&&summaryLoans.every(a=>a.data?.employee_id&&a.data?.amount!==undefined);
  const costGroups=isRequestFinanceActor(user)&&permittedRead(user||{},'repayments')?advanceCostRegister(allAdvances,allRepayments,c=>user?.role==='admin'||scopeIncludes(user?.companies,c,canonicalCompany)).filter(g=>!company||g.company===company):null;
- const projectOptions=rows.filter(r=>r.module==='projects'&&!r.data?._deleted&&(!company||r.company===company));
+ const advanceEmployeeProjectIds=new Set(searchedEmployees.map(e=>e.data?.project_id).filter(Boolean));
+ const projectOptions=rows.filter(r=>r.module==='projects'&&!r.data?._deleted&&(!company||r.company===company||advanceEmployeeProjectIds.has(r.id)));
  const canCreate=permittedWrite(user||{},'advances');
  const canDelete=['admin','hr'].includes(user?.role)&&canCreate&&permission(user||{},'advances','edit');
  const canOpening=['admin','finance','hr'].includes(user?.role);
  return <section className="panel records advance-workspace" dir="rtl" aria-label="دليل الموظفين والسلف" style={{marginBottom:14}}>
-  <div className="panel-head" style={{flexWrap:'wrap',gap:8}}><div><h2 style={{marginBottom:4}}>دليل الموظفين وإدارة السلف</h2><small>جميع الموظفين المسجلين ضمن الشركات المسموح بها — إضافة السلفة مباشرة من سجل الموظف</small></div><span>{matchingEmployees.length} موظف · {company?companyDisplayName(company):'جميع الشركات'}</span></div>
+  <div className="panel-head" style={{flexWrap:'wrap',gap:8}}><div><h2 style={{marginBottom:4}}>دليل الموظفين وإدارة السلف</h2><small>الموظفون حسب الشركة الكفيلة ضمن صلاحيتك — إضافة السلفة من سجل الموظف</small></div><span>{matchingEmployees.length} موظف · {company?companyDisplayName(company):'جميع الشركات'}</span></div>
   <div className="advance-kpis">{[['طلبات السلف',summaryLoans.length],['بانتظار الاعتماد',summaryLoans.filter(a=>!['paid','approved','finance_approved'].includes(a.status)).length],['بانتظار الصرف',summaryLoans.filter(a=>['approved','finance_approved'].includes(a.status)&&!a.data?.paid_at).length],['إجمالي السداد',balanceAvailable?money(summaryPaid)+' ر.س':'غير متاح'],['الرصيد المتبقي',balanceAvailable?money(summaryOutstanding)+' ر.س':'غير متاح'],['موظفون عليهم سلف',balanceAvailable?employeesWithBalance:'غير متاح']].map(([label,value])=><div className="advance-kpi" key={label}><small>{label}</small><strong>{value}</strong></div>)}</div>
   {costGroups&&<details style={{margin:'8px 0',padding:'8px 12px',background:'#f3f7f3',border:'1px solid #d4dfd5',borderRadius:8}}><summary style={{cursor:'pointer',fontWeight:600}}>تحميل السلف المصروفة حسب الشركة ومركز التكلفة ({costGroups.length})</summary><small>الأرصدة الحالية للسلف، منفصلة عن تكلفة أجور المسير وسندات الصرف الأصلية.</small><div className="table-wrap" style={{maxHeight:320,overflow:'auto'}}><table><thead><tr><th>الشركة المتحملة</th><th>مركز التكلفة</th><th>عدد السلف</th><th>الأصل (ر.س)</th><th>المسدد (ر.س)</th><th>المتبقي (ر.س)</th></tr></thead><tbody>{costGroups.map(g=>{const p=rows.find(r=>r.module==='projects'&&r.id===g.project_id&&r.company===g.company);return <tr key={g.company+'|'+g.project_id}><td>{companyDisplayName(g.company)}</td><td>{p?[p.data?.code||p.code,p.data?.name].filter(Boolean).join(' — '):[g.project_code,g.project_name].filter(Boolean).join(' — ')||'غير محدد'}</td><td>{g.count}</td><td>{money(g.principal/100)}</td><td>{money(g.repaid/100)}</td><td>{money(g.balance/100)}</td></tr>})}</tbody></table></div>{!costGroups.length&&<small>لا توجد سلف مصروفة ضمن هذه النتائج.</small>}</details>}
   <div className="advance-filterbar">
@@ -3440,13 +3441,13 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
     const drafts=loans.filter(advance=>advance.status==='draft');
     const project=rows.find(record=>record.module==='projects'&&record.id===employee.data?.project_id);
     return <tr key={employee.id}>
-     <td><span className="company-tag">{companyDisplayName(employee.company)}</span></td>
+     <td><span className="company-tag">{companyDisplayName(employeeSponsorshipCompany(employee,companies))}</span>{employeeSponsorshipCompany(employee,companies)!==canonicalCompany(employee.company)&&<small style={{display:'block'}}>جهة السجل: {companyDisplayName(employee.company)}</small>}</td>
      <td>{employee.data?.code||employee.code||'—'}</td><td><strong>{employee.data?.name||'غير محدد'}</strong></td>
      <td>{project?.data?.name||employee.data?.project_name||'—'}</td>
      <td>{loans.length}{loans.some(a=>a.data?.advance_balance_transfer)&&<small style={{display:'block',color:'#496b52'}}>رصيد محوّل</small>}</td><td><strong>{money(totalRegistered)} ر.س</strong></td><td>{money(awaitingApproval)} ر.س</td><td><strong>{money(pendingAmount)} ر.س</strong>{pendingDisbursement.length>0&&<small style={{display:'block',color:'#936d2c'}}>بانتظار توثيق الصرف</small>}</td><td>{money(totalIssued)} ر.س</td><td>{money(openingPaid)} ر.س</td><td>{money(totalPaid)} ر.س</td><td><strong>{balanceAvailable?money(balance)+' ر.س':'—'}</strong></td><td><span className={"advance-state "+(balanceAvailable&&balance>0?"outstanding":"clear")}>{!balanceAvailable?"غير متاح":balance>0?"رصيد متبقٍ":issued.length?"مسدد بالكامل":loans.length?"طلبات مسجلة":"لا توجد سلف"}</span></td>
 
      <td style={{minWidth:350}}><div className="row-actions" style={{display:'flex',flexDirection:'row',gap:4,alignItems:'center',justifyContent:'flex-start',flexWrap:'nowrap',width:'max-content',whiteSpace:'nowrap'}}>
-      {canCreate&&<button type="button" className="primary" style={{fontSize:11,padding:'5px 8px',minHeight:28}} onClick={()=>{setFormError('');setLinkedEmployee(null);setEdit({company:employee.company,data:{employee_id:employee.id,amount:'0',date:saudiDate(),installments:'1',first_month:saudiDate().slice(0,7),notes:''}})}}>+ إضافة</button>}
+      {canCreate&&<button type="button" className="primary" style={{fontSize:11,padding:'5px 8px',minHeight:28}} onClick={()=>{setFormError('');setLinkedEmployee(null);setEdit({company:employee.company,requestCompanyFilter:employeeSponsorshipCompany(employee,companies),data:{employee_id:employee.id,amount:'0',date:saudiDate(),installments:'1',first_month:saudiDate().slice(0,7),notes:''}})}}>+ إضافة</button>}
       <button type="button" style={{fontSize:11,padding:'5px 8px',minHeight:28}} onClick={()=>setAdvanceManager({id:employee.id,mode:'view'})}>عرض</button>
       <button type="button" style={{fontSize:11,padding:'5px 8px',minHeight:28}} onClick={()=>setAdvanceManager({id:employee.id,mode:'edit'})}>تعديل</button>
       <button type="button" className="danger-action" style={{fontSize:11,padding:'5px 8px',minHeight:28}} onClick={()=>setAdvanceManager({id:employee.id,mode:'delete'})}>حذف</button>
@@ -3465,7 +3466,7 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
 
 
 {module==='advances'&&permittedRead(user||{},'repayments')&&(()=>{
- const repayments=rows.filter(r=>r.module==='repayments'&&!r.data?._deleted&&(!company||r.company===company)).sort((a,b)=>String(b.data?.date||b.created_at||'').localeCompare(String(a.data?.date||a.created_at||'')));
+ const repayments=rows.filter(r=>r.module==='repayments'&&!r.data?._deleted&&requestMatchesCompany(r,company,requestRecordIndex,companies)).sort((a,b)=>String(b.data?.date||b.created_at||'').localeCompare(String(a.data?.date||a.created_at||'')));
  const advancesById=new Map(rows.filter(r=>r.module==='advances').map(r=>[r.id,r]));
  const employeesById=new Map(rows.filter(r=>r.module==='employees').map(r=>[r.id,r]));
  const completed=repayments.reduce((n,r)=>n+Number(r.data?.amount||0),0);
@@ -3474,7 +3475,7 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
   const tr=(r,i)=>{
    const loan=advancesById.get(r.data?.advance_id);
    const employee=employeesById.get(loan?.data?.employee_id||r.data?._opening_employee_id||r.data?.employee_id);
-   const cells=[i+1,employee?.data?.name||'—',companyDisplayName(r.company),r.data?.date||'—',r.data?.code||r.code||'—',money(r.data?.amount),r.data?.method==='payroll'?'خصم مسير':r.data?.method==='bank'?'تحويل بنكي':'سداد نقدي / آخر',r.data?.payroll_month||'—'];
+   const cells=[i+1,employee?.data?.name||'—',companyDisplayName(requestDisplayCompany(r,requestRecordIndex,companies))+' / القيد: '+companyDisplayName(r.company),r.data?.date||'—',r.data?.code||r.code||'—',money(r.data?.amount),r.data?.method==='payroll'?'خصم مسير':r.data?.method==='bank'?'تحويل بنكي':'سداد نقدي / آخر',r.data?.payroll_month||'—'];
    return '<tr>'+cells.map(v=>'<td>'+safe(v)+'</td>').join('')+'</tr>';
   };
   const title=company?companyOfficialName(company,rows):'جميع الشركات';
@@ -3489,7 +3490,7 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
   <p style={{fontSize:12,margin:'8px 0'}}>جميع القيود محفوظة في قاعدة بيانات السداد الأصلية. لإضافة سداد جديد اختر الموظف ثم «عرض السلف ← سداد / السجل»؛ والسداد الافتتاحي من صف الموظف. لا يتم تعديل السداد المقفل المرتبط بمسير مصروف.</p>
   {!repayments.length?<div className="empty" style={{padding:14}}>لا توجد قيود سداد في نطاق الشركة المختارة.</div>:<div className="table-wrap" style={{maxHeight:440,overflow:'auto'}}><table><thead><tr><th>الموظف</th><th>الشركة</th><th>التاريخ</th><th>المرجع</th><th>المبلغ (ر.س)</th><th>الطريقة</th><th>المسير</th><th>السلفة المرتبطة</th></tr></thead><tbody>
   {repayments.map(payment=>{const loan=advancesById.get(payment.data?.advance_id);const employee=employeesById.get(loan?.data?.employee_id||payment.data?._opening_employee_id||payment.data?.employee_id);return <tr key={payment.id}>
-  <td>{employee?.data?.name||'—'}</td><td>{companyDisplayName(payment.company)}</td><td>{payment.data?.date||payment.created_at?.slice(0,10)||'—'}</td><td>{payment.data?.code||payment.code||'—'}</td><td>{money(payment.data?.amount)}</td><td>{payment.data?.method==='payroll'?'خصم مسير':payment.data?.method==='bank'?'تحويل بنكي':payment.data?.method==='cash'?'نقدًا':payment.data?.method||'—'}</td><td>{payment.data?.payroll_month||'—'}</td>
+  <td>{employee?.data?.name||'—'}</td><td>{companyDisplayName(requestDisplayCompany(payment,requestRecordIndex,companies))}{requestDisplayCompany(payment,requestRecordIndex,companies)!==canonicalCompany(payment.company)&&<small style={{display:'block'}}>جهة القيد: {companyDisplayName(payment.company)}</small>}</td><td>{payment.data?.date||payment.created_at?.slice(0,10)||'—'}</td><td>{payment.data?.code||payment.code||'—'}</td><td>{money(payment.data?.amount)}</td><td>{payment.data?.method==='payroll'?'خصم مسير':payment.data?.method==='bank'?'تحويل بنكي':payment.data?.method==='cash'?'نقدًا':payment.data?.method||'—'}</td><td>{payment.data?.payroll_month||'—'}</td>
   <td>{loan&&employee?<button type="button" onClick={()=>setAdvanceManager({id:employee.id,mode:'view'})}>عرض السلفة</button>:<span>{payment.data?._opening_reference?'سداد افتتاحي':'—'}</span>}</td>
   </tr>})}
   </tbody></table></div>}

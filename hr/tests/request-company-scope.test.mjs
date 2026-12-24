@@ -7,6 +7,7 @@ const emp=(id,company,working,sponsorCompany,extra={})=>({id,module:'employees',
 const request=(module,id,company=work,extra={})=>({id,module,company,data:{employee_id:'e1',...extra}});
 test('all employee request modules group on sponsor even when recorded work company differs',()=>{
  const employee=emp('e1',sponsor,work,sponsor);
+ assert.equal(requestEmployeeMatchesCompany(employee,'',companies),true);
  const records=[employee,...employeeRequestModules.map((m,i)=>request(m,'r'+i))];
  const idx=new Map(records.map(r=>[r.id,r]));
  for(const r of records.slice(1)){
@@ -27,8 +28,9 @@ test('linked returns, leave dues and repayments resolve employee without moving 
  const ret={id:'r',module:'returns',company:work,data:{leave_id:'l'}};
  const due={id:'d',module:'leave_dues',company:work,data:{leave_id:'l'}};
  const pay={id:'p',module:'repayments',company:other,data:{advance_id:'a'}};
- const idx=new Map([employee,leave,advance,ret,due,pay].map(r=>[r.id,r]));
- for(const r of [ret,due,pay]){assert.equal(requestEmployeeRecord(r,idx).id,'e1');assert.equal(requestDisplayCompany(r,idx,companies),sponsor);}
+ const opening={id:'o',module:'repayments',company:other,data:{_opening_employee_id:'e1'}};
+ const idx=new Map([employee,leave,advance,ret,due,pay,opening].map(r=>[r.id,r]));
+ for(const r of [ret,due,pay,opening]){assert.equal(requestEmployeeRecord(r,idx).id,'e1');assert.equal(requestDisplayCompany(r,idx,companies),sponsor);}
  assert.equal(pay.company,other);
 });
 test('authorized employee filtering and fallback do not expose hidden or missing personnel',()=>{
@@ -41,5 +43,5 @@ test('authorized employee filtering and fallback do not expose hidden or missing
 });
 test('forms and inbox use shared projection; save ownership, loan accounting and payroll scopes stay separate',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- for(const marker of ['isEmployeeRequestModule(r.module)?requestDisplayCompany','requestEmployeeMatchesCompany(r,edit.requestCompanyFilter||edit.company,companies','requestMatchesCompany(r,company,requestRecordIndex,companies)','const recordCompany=employee?.company||edit.company','company:recordCompany,data:next','advanceRepaymentCompany(advance','availableReturnLeaves(rows,\'\').filter','canonicalCompany(r.data?.working_company||r.company)===payrollCompany'])assert.ok(ui.includes(marker),marker);
+ for(const marker of ['isEmployeeRequestModule(r.module)?requestDisplayCompany','requestEmployeeMatchesCompany(r,edit.requestCompanyFilter||edit.company,companies','requestMatchesCompany(r,company,requestRecordIndex,companies)','const recordCompany=employee?.company||edit.company','company:recordCompany,data:next','advanceRepaymentCompany(advance','availableReturnLeaves(rows,\'\').filter','requestEmployeeMatchesCompany(employee,company,companies)','const summaryLoans=allAdvances.filter(a=>requestMatchesCompany','const repayments=rows.filter(r=>r.module===\'repayments\'&&!r.data?._deleted&&requestMatchesCompany','canonicalCompany(r.data?.working_company||r.company)===payrollCompany'])assert.ok(ui.includes(marker),marker);
 });
