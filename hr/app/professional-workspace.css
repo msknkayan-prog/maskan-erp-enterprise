@@ -1,6 +1,6 @@
 /* Shared screen presentation. Keep the existing A4 paper styles untouched. */
 @media screen {
-  .app { --pro-ink:#23362e; --pro-muted:#586b61; --pro-line:#dce5df; --pro-head:#e8f0eb; --pro-alt:#f6f9f7; --pro-hover:#edf4ee; --pro-gold:#85672c; }
+  .app { --pro-ink:#23362e; --pro-muted:#586b61; --pro-line:#dce5df; --pro-head:#e4c985; --pro-alt:#f6f9f7; --pro-hover:#edf4ee; --pro-gold:#85672c; }
   .app .workspace, .app .workspace > main { min-width:0; }
   .app .workspace > main { width:100%; max-width:none; padding-inline:clamp(12px,1.5vw,24px); }
   .app .workspace > header { gap:12px; padding-inline:clamp(12px,1.5vw,24px); }
@@ -41,8 +41,8 @@
     border-block-end:1px solid var(--pro-line)!important;
   }
   .app :is(.workspace,.modal) :is(.table-wrap,.members-table-scroll,.cf-table) table:not(.record-paper table,.maskan-standard-paper table,.cf-certificate table) > thead > tr > th {
-    background:var(--pro-head)!important; color:#2b4939!important; font-weight:750;
-    border-block-end:2px solid #aabbaf!important; border-inline-end:1px solid #d5e1d9;
+    background:var(--pro-head)!important; color:#3e2e12!important; font-weight:750;
+    border-block-end:2px solid #b99a52!important; border-inline-end:1px solid #d5bc80;
   }
   .app :is(.workspace,.modal) :is(.table-wrap,.members-table-scroll,.cf-table) table:not(.record-paper table,.maskan-standard-paper table,.cf-certificate table) > tbody > tr:not([style*="background"]) > td:not([style*="background"]) { background:#fff!important; color:var(--pro-ink); border-inline-end:1px solid #edf1ee; }
   .app :is(.workspace,.modal) :is(.table-wrap,.members-table-scroll,.cf-table) table:not(.record-paper table,.maskan-standard-paper table,.cf-certificate table) > tbody > tr:nth-child(even):not([style*="background"]) > td:not([style*="background"]) { background:var(--pro-alt)!important; }
