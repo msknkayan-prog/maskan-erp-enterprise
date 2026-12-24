@@ -1,4 +1,5 @@
 import {entitlementRounding,validateEntitlementRounding} from '../lib/financial-entitlement-rounding.mjs';
+import {createResignationSettlement,resignationSettlementWorkflow} from './resignation-settlement.mjs';
 import {managerMonthlyReviewReason} from '../lib/manager-payroll-inputs.mjs';
 import {isEmployeeSave,runEmployeeSave} from '../lib/employee-save-transport.mjs';
 import {normalizedJobTitle} from '../lib/job-titles.mjs';
@@ -1262,6 +1263,22 @@ if(body.action==='backfill_appointment_numbers'){
 }
 const mod=body.module;if(u.role==='project_manager'&&['scheduled_deductions','payroll','payroll_batches'].includes(mod)||restrictedDirectorPayroll(u)&&['payroll','payroll_batches'].includes(mod))throw Error('403');if(!(modules as any)[mod])throw Error('نافذة غير معروفة');const old=body.id?await db.prepare('SELECT * FROM records WHERE id=? AND module=?').bind(body.id,mod).first<any>():null;if(body.id&&!old)throw Error('السجل غير موجود');if(old&&!visible(u,parse(old),u.role==='admin'&&mod==='employees'?[]:(await db.prepare('SELECT * FROM records').all()).results.map(parse)))throw Error('403');if(old&&old.revision!==body.revision)throw Error('تغير السجل؛ حدّث الصفحة');
 if(old&&JSON.parse(old.data)?._deleted)throw Error('هذا الطلب محذوف ولا يمكن تعديله أو إرساله للاعتماد');
+if(body.action==='prepare_resignation_settlement'){
+ if(mod!=='resignations'||!old||old.status!=='approved'||u.is_active===false||!['admin','hr'].includes(u.role)||!permission(u,'resignations','approve'))throw Error('إعداد المخالصة للطلب المعتمد متاح لشؤون الموظفين أو المدير العام فقط');
+ return await db.transaction(async()=>{
+ const fresh=await db.prepare("SELECT * FROM records WHERE id=? AND module='resignations' AND status='approved' FOR UPDATE").bind(old.id).first();
+ if(!fresh||fresh.revision!==old.revision)throw Error('تغير الطلب؛ حدّث الصفحة');
+ const detail=JSON.parse(fresh.data||'{}');if(detail.resignation_settlement_id||!detail.resignation_effective_date||detail._deleted||detail._archived)throw Error('المخالصة موجودة أو الاعتماد السابق لا يتضمن تاريخًا ماليًا موثقًا');
+ Object.assign(detail,await createResignationSettlement(db,fresh,detail,now,u.email,mutation));
+ const rs=await db.batch([db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND status='approved'").bind(JSON.stringify(detail),now,mutation,fresh.id,fresh.revision),db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),u.email,fresh.id,'resignation_settlement_prepared',now,JSON.stringify({settlement_id:detail.resignation_settlement_id,cutoff:detail.resignation_effective_date}))]);
+ if(rs.some(r=>Number(r.meta?.changes)!==1))throw Error('تغير الطلب؛ لم تحفظ المخالصة');return json({ok:true,settlement_id:detail.resignation_settlement_id});
+ });
+}
+if(body.action==='resignation_settlement_workflow'){
+ if(mod!=='settlements'||!old||u.is_active===false||!isRequestFinanceActor(u)||String(u.email||'').trim().toLowerCase()!==requestApprovalOwners.finance.email||!permittedRead(u,'settlements')||!permission(u,'salary_data','view')||!permission(u,'settlements','approve')||!permission(u,'settlements','pay'))throw Error('إجراء المخالصة للمدير المالي المخول فقط');
+ return json(await resignationSettlementWorkflow(db,old,body,u.email,now,mutation));
+}
+if(mod==='settlements'&&old&&JSON.parse(old.data)?.source==='resignation')throw Error('المخالصة المرتبطة بالاستقالة تُراجع وتُصرف فقط من سلة المالية');
 if(old&&mod==='payroll'&&(individualFinanceReserved(parse(old))||old.status==='paid'||JSON.parse(old.data)?.paid_at))throw Error('الراتب محال للمالية أو مصروف؛ لا يمكن تعديله من السجل العام');
 if(old&&mod==='payroll'&&JSON.parse(old.data)?.manager_projects_sent_at){
  const row=parse(old);
@@ -1712,6 +1729,7 @@ if(['reject_leave_request','delete_leave_request'].includes(body.action)&&old?.s
   const employeeRaw=await db.prepare("SELECT * FROM records WHERE module='employees' AND id=?").bind(previous.employee_id).first();
   if(!employeeRaw)throw Error('سجل الموظف غير موجود');
   const employee=JSON.parse(employeeRaw.data||'{}');
+  if(employee.resignation_settlement_id)throw Error('رصيد الإجازة محفوظ في مخالصة الاستقالة؛ راجع التسوية المالية قبل تعديل الإجازة المعتمدة');
   if(previous.paid_at||previous.payment_reference||children.some(r=>r.module==='leave_dues'&&(r.status==='paid'||r.data.paid_at||r.data.payment_reference))||(Array.isArray(employee.leave_payment_ledger)?employee.leave_payment_ledger:[]).some(x=>x.leave_id===fresh.id))throw Error('تم صرف مستحقات مرتبطة بالإجازة؛ يلزم تسوية مالية مستقلة');
   if(children.some(r=>r.module==='leave_dues'&&!['draft','rejected','cancelled','returned'].includes(r.status)))throw Error('توجد مستحقات معتمدة أو محالة للمالية؛ أعدها للمراجعة أولًا');
   if((children.length||previous.actual_return||previous.return_record_id)&&body.confirm_cancel_linked!==true)throw Error('أكد إلغاء ارتباط المباشرة والمستحقات غير المصروفة مع حفظ سجل التدقيق');
@@ -2166,7 +2184,7 @@ if(mod==='leave'&&next==='approved'&&details.leave_type==='annual'){
  Object.assign(details,{paid_days:split.paid_days,unpaid_days:split.unpaid_days,leave_payment:split.leave_payment,balance_deducted:split.balance_deducted});
 }
 let balanceCondition='';let balanceArgs:any[]=[];
-if(mod==='leave'&&current==='hr'&&JSON.parse(old.data).leave_type==='sick'&&next!=='draft'&&next!=='rejected'){const count=await db.prepare('SELECT count(*) n FROM files WHERE record_id=?').bind(old.id).first<any>();if(!count?.n||body.medical_verified!==true)throw Error('تحقق من المرفق الطبي وأكّد مراجعته قبل الاعتماد');}if(mod==='leave'&&next==='approved'){const employee=await db.prepare('SELECT data FROM records WHERE id=? AND module=? AND company=?').bind(details.employee_id,'employees',old.company).first<any>();if(!employee)throw Error('الموظف غير موجود');const e=JSON.parse(employee.data);if(details.balance_deducted??(!details.leave_type||details.leave_type==='annual')){
+if(mod==='leave'&&current==='hr'&&JSON.parse(old.data).leave_type==='sick'&&next!=='draft'&&next!=='rejected'){const count=await db.prepare('SELECT count(*) n FROM files WHERE record_id=?').bind(old.id).first<any>();if(!count?.n||body.medical_verified!==true)throw Error('تحقق من المرفق الطبي وأكّد مراجعته قبل الاعتماد');}if(mod==='leave'&&next==='approved'){const employee=await db.prepare('SELECT data FROM records WHERE id=? AND module=? AND company=?').bind(details.employee_id,'employees',old.company).first<any>();if(!employee)throw Error('الموظف غير موجود');const e=JSON.parse(employee.data);if(e.resignation_final&&e.resignation_settlement_id)throw Error('تم حفظ المخالصة النهائية لهذا الموظف؛ راجع أي تصحيح في تسوية المستحقات مع المالية');if(details.balance_deducted??(!details.leave_type||details.leave_type==='annual')){
  const available=leaveEntitlement(e);
  if(available===null)throw Error('استكمل تاريخ التعيين أو اعتمد رصيد الإجازة المرحّل');
  const restart=e.leave_restart_date||'';
@@ -2182,6 +2200,7 @@ const saveTransition=async()=>{
  if(resignationApproval){
   if(details._deleted||details._archived||!['admin','hr'].includes(u.role)||u.is_active===false)throw Error('الاعتماد النهائي للاستقالة من شؤون الموظفين أو المدير العام');
   Object.assign(details,await syncResignationPayroll(old,details,now,u.email,mutation));
+  Object.assign(details,await createResignationSettlement(db,old,details,now,u.email,mutation));
  }
  const paidLeaveUpdates=[];
 if(coveredApproval){
@@ -2541,6 +2560,8 @@ if(mod!=='employees'&&['leave','advances','warnings','resignations','returns','t
   Object.assign(data,entitlementRounding(data.net));
  }
  if(mod==='settlements'){
+  const generated=(await db.prepare("SELECT id,data FROM records WHERE module='settlements' AND data::jsonb->>'employee_id'=?").bind(data.employee_id).all()).results.some(r=>{const g=JSON.parse(r.data||'{}');return g.source==='resignation'&&!g._deleted&&!g._archived;});
+  if(generated)throw Error('توجد مخالصة استقالة مرتبطة بالموظف؛ راجعها من سلة المالية بدلاً من إنشاء مخالصة مكررة');
   if(!data.monthly_salary)data.monthly_salary=snapshot.salary;
   if(!data.beneficiary_name)data.beneficiary_name=snapshot.name;
   if(!data.beneficiary_identity)data.beneficiary_identity=snapshot.identity;

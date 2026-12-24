@@ -83,10 +83,11 @@ export function employeeRegisterValue(row,key,rows,members=[]){
   return [primary&&'الأساسي: '+primary,'توزيع التكلفة: '+costs.join('، ')].filter(Boolean).join(' • ');
  }
  if(key==='contract_expiry')return data.contract_expiry_mode==='manual'?(data.contract_expiry||'حدد تاريخ انتهاء العقد'):nextContractExpiry(data.contract_start||data.hire_date)||'أكمل تاريخ التعيين';
- if(key==='service_years'){const span=serviceDuration(data.hire_date);return span?span.years+' سنة، '+span.months+' شهر، '+span.days+' يوم':'أكمل تاريخ التعيين';}
- if(key==='service_total_days')return serviceDuration(data.hire_date)?.totalDays??'أكمل تاريخ التعيين';
+ if(key==='service_years'){const span=serviceDuration(data.hire_date,data.resignation_final?.date||undefined);return span?span.years+' سنة، '+span.months+' شهر، '+span.days+' يوم':'أكمل تاريخ التعيين';}
+ if(key==='service_total_days'&&data.resignation_final?.date&&data.resignation_service_days!=null)return data.resignation_service_days;
+ if(key==='service_total_days')return serviceDuration(data.hire_date,data.resignation_final?.date||undefined)?.totalDays??'أكمل تاريخ التعيين';
  if(key==='accrued_leave')return data.leave_restart_date?leaveEntitlement(data):data.contract_expiry_mode!=='manual'&&data.leave_balance_mode==='manual'?Number(data.manual_leave_entitlement||0):service?.accrued??'أكمل تاريخ التعيين';
- if(key==='current_leave'){const entitled=leaveEntitlement(data);return entitled===null?'أكمل تاريخ التعيين':Math.round((entitled-used)*100)/100;}
+ if(key==='current_leave'){if(data.resignation_final?.date&&data.resignation_settlement_id)return data.resignation_leave_settled===true?0:data.resignation_leave_days==null?'رصيد نهائي للمراجعة':data.resignation_leave_days;const entitled=leaveEntitlement(data);return entitled===null?'أكمل تاريخ التعيين':Math.round((entitled-used)*100)/100;}
  if(key==='latest_leave'){
   const latest=[...leaves].sort((a,b)=>String(b.data.request_date||b.data.start||b.created_at).localeCompare(String(a.data.request_date||a.data.start||a.created_at)))[0];
   return latest?[latest.data.request_date||latest.data.start,latest.code].filter(Boolean).join(' · '):data.last_leave_request||data.extra_fields?.['آخر طلب إجازة معتمد']||'';
