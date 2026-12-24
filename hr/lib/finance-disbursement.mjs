@@ -119,6 +119,33 @@ export function filterFinanceReviewDeductionItems(items,query='',kind=''){
   return terms.every(term=>haystack.includes(term));
  });
 }
+// A single review register: search/filter the scoped monthly payroll rows, never a second ledger.
+export function filterFinanceReviewGroups(reviewGroups,query='',kind=''){
+ const terms=normalizeDeductionSearch(query).trim().split(/\s+/).filter(Boolean),seen=new Set();
+ const matches=(item,group,deduction)=>{
+  if(kind==='with'&&deduction.total===0)return false;
+  if(kind==='none'&&deduction.total!==0)return false;
+  if(kind==='invalid'&&deduction.valid)return false;
+  if(kind==='additional'&&!(cents(item.row.data?.finance_additional_deduction)>0))return false;
+  if(kind&&!['with','none','invalid','additional'].includes(kind)&&(!Object.hasOwn(deductionKeys,kind)||!(deduction[kind]>0)))return false;
+  const haystack=normalizeDeductionSearch([item.name,item.number,group.name,group.company].join(' '));
+  return terms.every(term=>haystack.includes(term));
+ };
+ const result=[];
+ for(const group of reviewGroups||[]){
+  const items=[];
+  for(const item of group.items||[]){
+   const row=item.row,d=row?.data||{};
+   if(!row?.id||seen.has(row.id)||item.approved||row.status==='paid'||d.paid_at||d.excluded||d._deleted||d._archived||!d.individual_finance_sent_at)continue;
+   seen.add(row.id);
+   const deduction=payrollDeductionBreakdown(row);
+   if(matches(item,group,deduction))items.push({...item,deduction,companyName:group.name,canApprove:item.canApprove&&deduction.valid});
+  }
+  if(!items.length)continue;
+  result.push({...group,items,total:items.reduce((n,i)=>n+(i.valid?i.amount:0),0),bankTotal:items.reduce((n,i)=>n+(i.valid?cents(i.row.data.bank_amount):0),0),cashTotal:items.reduce((n,i)=>n+(i.valid?cents(i.row.data.cash_amount):0),0)});
+ }
+ return result;
+}
 export function financeDeductionTotals(items){
  const totals={advance:0,scheduled:0,absence:0,other:0,total:0,invalid:0};
  for(const i of items){if(!i.deduction.valid){totals.invalid++;continue;}for(const k of ['advance','scheduled','absence','other','total'])totals[k]+=i.deduction[k];}

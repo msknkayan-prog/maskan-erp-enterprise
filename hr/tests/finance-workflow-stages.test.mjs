@@ -50,8 +50,8 @@ test('unpaid register excludes paid, excluded, held, inactive and zero-value lin
 import {readFileSync} from 'node:fs';
 test('finance company statement lists and their detailed employee tables mount only after opening',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
- assert.equal((ui.match(/<StatementsDisclosure /g)||[]).length,5);
- assert.equal((ui.match(/<CompanyDisclosure /g)||[]).length,6); // includes company-grouped deduction register and group review preview
+ assert.equal((ui.match(/<StatementsDisclosure /g)||[]).length,4);
+ assert.equal((ui.match(/<CompanyDisclosure /g)||[]).length,5); // unified review, group preview and execution statements
  assert.equal((ui.match(/\{expanded&&<div/g)||[]).length,2);
  assert.equal((ui.match(/onToggle=\{e=>setExpanded\(e.currentTarget.open\)\}/g)||[]).length,2);
  assert.match(ui,/openReview\(groupReady.map\(i=>i.row\)\)/);
@@ -75,7 +75,7 @@ test('finance notification is valid only for the same approved revision and neve
  assert.equal(financeNoticeConfirmed({...row,data:{...row.data,individual_finance_approved_at:'later'}}),false);
 });
 
-import {payrollDeductionBreakdown,financeReviewDeductionItems,filterFinanceReviewDeductionItems,financeDeductionTotals} from '../lib/finance-disbursement.mjs';
+import {payrollDeductionBreakdown,financeReviewDeductionItems,filterFinanceReviewDeductionItems,financeDeductionTotals,filterFinanceReviewGroups} from '../lib/finance-disbursement.mjs';
 test('deductions are the four exact monthly payroll amounts, in cents; no double counting manual advances',()=>{
  const loan=mk('employee','مسكن الكيان',0,4000,{advance_deduction:500,unscheduled_advance_deduction:100,scheduled_deduction:25.25,absence_deduction:12.5,deductions:5});
  assert.deepEqual(payrollDeductionBreakdown(loan),{advance:50000,scheduled:2525,absence:1250,other:500,total:54275,valid:true});
@@ -111,17 +111,46 @@ test('search works with Arabic names, normalized digits and deduction filters',(
  assert.equal(filterFinanceReviewDeductionItems(items,'','__proto__').length,0);
  assert.equal(filterFinanceReviewDeductionItems(items,'غير موجود').length,0);
 });
-test('deductions window is review-only, lazy, and opens the existing revision-bound approval preview without a new write path',()=>{
+test('unified review uses one table and one revision-bound approval preview without a second write path',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
  const review=ui.slice(ui.indexOf("{mode==='review'&&"),ui.indexOf("{mode==='execution'&&"));
- assert.ok(review.indexOf('key="deductions-review"')>=0);
- assert.ok(review.indexOf('key="deductions-review"')<review.indexOf('key="review-statements"'));
- assert.match(review,/render=\{\(\)=><FinanceDeductionReview/);
- assert.match(ui,/const deductionItems=useMemo\(\(\)=>financeReviewDeductionItems\(review\),\[review\]\)/);
- assert.match(ui,/openReview\(groupReady.map\(i=>i.row\)\)/);
- assert.match(ui,/openReview\(\[i.row\],true\)/);
+ assert.equal((review.match(/<StatementsDisclosure /g)||[]).length,1);
+ assert.doesNotMatch(review,/deductions-review|FinanceDeductionReview/);
+ assert.match(review,/key="review-statements" title="مسيرات الرواتب والسلف والخصومات"/);
+ assert.match(ui,/filterFinanceReviewGroups\(review,reviewQuery,reviewKind\)/);
+ assert.match(review,/openReview\(groupReady.map\(i=>i.row\)\)/);
+ assert.match(review,/openReview\(\[i.row\],true\)/);
  assert.match(ui,/reviewItems.length===reviewDraft.keys.length/);
  assert.match(review,/payrollDeductionBreakdown\(row\).total/);
+});
+test('unified payroll search and loan filters keep each scoped employee once, recalculate results, and exclude hidden or invalid rows from approval',()=>{
+ const loan=mk('loan','مسكن الكيان',1000,900,{advance_deduction:100,unscheduled_advance_deduction:30});
+ const no=mk('no','مسكن الكيان',1000,500);
+ const scheduled=mk('scheduled','رياح الاعمار',400,100,{scheduled_deduction:50,deductions:12,finance_additional_deduction:12});
+ const invalid=mk('bad','مسكن الكيان',200,0,{advance_deduction:'bad'});
+ const blocked={...e,data:{...e.data,absence_deduction:50}};
+ const input=[loan,no,scheduled,invalid,blocked,b,d,f,loan];
+ const opts2={...opts,identity:r=>r.id==='loan'?{name:'مُحَمَّد مأمون',number:'40267'}:{name:r.id,number:r.id}};
+ const review=financeWorkflowGroups(input,opts2).review.review,snapshot=JSON.stringify(review);
+ const all=filterFinanceReviewGroups(review),flat=gs=>gs.flatMap(g=>g.items),pick=(q,k)=>filterFinanceReviewGroups(review,q,k);
+ assert.deepEqual(ids(all),['bad','blocked','loan','no','scheduled']);
+ assert.deepEqual(ids(pick('محمد مامون ٤٠٢٦٧','advance')),['loan']);
+ assert.deepEqual(ids(pick('مسكن الكيان','')),['bad','loan','no']);
+ assert.deepEqual(ids(pick('','with')),['bad','blocked','loan','scheduled']);
+ assert.deepEqual(ids(pick('','none')),['no']);
+ assert.deepEqual(ids(pick('','scheduled')),['scheduled']);
+ assert.deepEqual(ids(pick('','additional')),['scheduled']);
+ assert.deepEqual(ids(pick('','absence')),['blocked']);
+ assert.deepEqual(ids(pick('','invalid')),['bad']);
+ assert.deepEqual(ids(pick('','__proto__')),[]);
+ assert.deepEqual(ids(pick('not found','')),[]);
+ const onlyLoan=pick('','advance');
+ assert.equal(total(onlyLoan),190000);
+ assert.equal(onlyLoan[0].bankTotal,100000);assert.equal(onlyLoan[0].cashTotal,90000);
+ assert.equal(financeDeductionTotals(flat(onlyLoan)).advance,10000);
+ assert.equal(flat(pick('','invalid'))[0].canApprove,false);
+ assert.equal(flat(pick('','absence'))[0].canApprove,false);
+ assert.equal(JSON.stringify(review),snapshot);
 });
 
 import {financeSchedulePlans,financeNewPlanData,financeScheduleRecalculation} from '../lib/finance-deduction-schedule.mjs';
@@ -164,7 +193,7 @@ test('scope, revision, monetary caps, and unscheduled advances cannot be bypasse
 });
 test('finance deduction register opens schedule and split controls; schedule saving requires explicit server preview',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
- assert.match(ui,/onEditSchedule\(i.row\)/);assert.match(ui,/onEditSplit\(i.row\)/);
+ assert.match(ui,/openSchedule\(i.row\)/);assert.match(ui,/editSplit\(i.row\)/);
  assert.match(ui,/action:'finance_schedule_preview'/);assert.match(ui,/action:'finance_schedule_save'/);
  assert.match(ui,/confirm_schedule:true/);assert.match(ui,/confirmed_new_net_cents:p.net_cents/);
  assert.match(ui,/معاينة الراتب بعد التعديل/);assert.match(ui,/حفظ تعديل الجدولة/);
@@ -181,7 +210,7 @@ test('additional special monthly deduction is replaceable, preserves other deduc
  assert.equal(canceled.net,4400);assert.equal(canceled.deductions,100);
  for(const value of [440000,-1,0])assert.throws(()=>financeAdditionalDeduction(row,440000,value));
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
- assert.match(ui,/groups\.map\(g=><CompanyDisclosure key=\{g\.company\}/);assert.match(ui,/خصم إضافي — لهذا الشهر فقط/);assert.match(ui,/confirmed_other_cents:p\.other_cents/);
+ assert.match(ui,/visibleReview\.map\(g=><CompanyDisclosure key=\{g\.company/);assert.match(ui,/خصم إضافي — لهذا الشهر فقط/);assert.match(ui,/confirmed_other_cents:p\.other_cents/);
 });
 
 test('approved basket keeps all approved amounts but bank/cash execution and individual action require notice for exact revision',()=>{
@@ -241,7 +270,7 @@ test('every configured company retains a distinct legible summary color across s
  }
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
  assert.match(ui,/financeCompanyColor\(company\|\|name\)/);
- assert.equal((ui.match(/<CompanyDisclosure key=\{[^}]+\} company=/g)||[]).length,6);
+ assert.equal((ui.match(/<CompanyDisclosure key=\{[^}]+\} company=/g)||[]).length,5);
  assert.match(ui,/grid-template-columns:minmax\(170px,1fr\) minmax\(0,auto\) 20px/);
  assert.match(ui,/\[?\s*\.finance-company-metrics\{display:flex/);
  assert.match(ui,/\.finance-deduction-layout>\.finance-company-statement\{margin:0\}/);
@@ -275,13 +304,13 @@ test('quiet company headers and distinct subdued deduction cards retain compact 
  for(const n of [1,2,3,4])assert.ok(ui.includes('finance-deduction-totals>div:nth-child('+n+')'));
 });
 
-test('loan review disclosure is available in deductions, company payroll register and approval preview without a write action',()=>{
+test('loan review disclosure is available in the unified company payroll register and approval preview without a write action',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
- const detail=ui.slice(ui.indexOf('function FinanceAdvanceDetails'),ui.indexOf('function FinanceDeductionReview'));
+ const detail=ui.slice(ui.indexOf('function FinanceAdvanceDetails'),ui.indexOf('export default function FinanceDisbursementWorkspace'));
  assert.match(detail,/action:'finance_schedule_options',review_only:true/);
  assert.doesNotMatch(detail,/finance_schedule_save|onApprove|onRecord/);
  for(const label of ['أصل السلفة','المسدد فعليًا','الرصيد الحالي','خصم هذا المسير','الرصيد المتوقع بعد الصرف'])assert.ok(detail.includes(label));
- assert.equal((ui.match(/<FinanceAdvanceDetails /g)||[]).length,7);
+ assert.equal((ui.match(/<FinanceAdvanceDetails /g)||[]).length,5);
  assert.match(detail,/!result.complete/);
 });
 test('finance loan details do not misreport missing allocation or settle manual and deferred loans',async()=>{
@@ -310,17 +339,17 @@ test('finance notice loads server-owned recipients in the same dialog, saves set
  assert.match(ui,/notice.approvalKeys.every\(key=>pendingNoticeKeys.has\(key\)\)/);
 });
 
-test('shared review selections cover deductions and company lists, exclude blocked and stale rows, and scope bulk approval to visible selected results',async()=>{
+test('unified review selections exclude blocked and stale rows and scope bulk approval to visible selected results',async()=>{
  const {financeReviewSelectionKey,updateFinanceReviewSelection,selectedFinanceReviewItems}=await import('../lib/finance-disbursement.mjs');
  const one={row:mk('one','مسكن الكيان',200,100),canApprove:true},two={row:mk('two','بيت الكيان',200,100),canApprove:true},blocked={row:mk('blocked','مسكن الكيان',200,100),canApprove:false};
  const keys=updateFinanceReviewSelection([], [one,two,blocked],true);assert.deepEqual(keys,[financeReviewSelectionKey(one.row),financeReviewSelectionKey(two.row)]);assert.deepEqual(selectedFinanceReviewItems([one,blocked],keys),[one]);assert.deepEqual(updateFinanceReviewSelection(keys,[one,blocked],false),[financeReviewSelectionKey(two.row)]);assert.deepEqual(selectedFinanceReviewItems([{...one,row:{...one.row,revision:3}},two],keys),[two]);
- const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');const register=ui.slice(ui.indexOf('function FinanceDeductionReview'),ui.indexOf('export default function FinanceDisbursementWorkspace'));assert.match(register,/<FinanceEmployeeCheckbox/);assert.doesNotMatch(register,/مراجعة واعتماد المحدد من النتائج|مراجعة واعتماد جميع النتائج الجاهزة|تحديد جميع النتائج الجاهزة/);assert.match(register,/openReview\(groupReady.map\(i=>i.row\)\)/);assert.match(register,/setGroupSelection\(groupReady,!groupAll\)/);assert.match(register,/openReview\(groupSelected.map\(i=>i.row\)\)/);assert.match(register,/disabled=\{saving\|\|!i.canApprove\}/);assert.match(ui,/selectedKeys=\{selectedKeys\} toggleSelected=\{toggleSelected\}/);assert.match(ui,/finance-employee-choice>input\[type=checkbox\]/);
+ const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');const register=ui.slice(ui.indexOf('key="review-statements"'),ui.indexOf('{reviewDraft&&'));assert.match(register,/<FinanceEmployeeCheckbox/);assert.doesNotMatch(register,/مراجعة واعتماد المحدد من النتائج|مراجعة واعتماد جميع النتائج الجاهزة|تحديد جميع النتائج الجاهزة/);assert.match(register,/const visibleItems=g.items,filterActive=reviewFilterActive/);assert.match(register,/openReview\(groupReady.map\(i=>i.row\)\)/);assert.match(register,/setGroupSelection\(groupReady,!groupAll\)/);assert.match(register,/openReview\(groupSelected.map\(i=>i.row\)\)/);assert.match(register,/disabled=\{saving\|\|Boolean\(edit\|\|schedule\)\|\|!i.canApprove\}/);assert.match(ui,/finance-employee-choice>input\[type=checkbox\]/);
 });
 test('individual preview opens the employee company automatically, includes exact deduction categories, and loads read-only scheduled records within the modal',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8'),modal=ui.slice(ui.lastIndexOf('{reviewDraft&&'),ui.lastIndexOf('{scheduleDialog}'));assert.match(modal,/initiallyExpanded=\{reviewDraft.single\|\|previewGroups.size===1\}/);assert.match(modal,/deductionFields.slice\(0,4\)/);assert.match(modal,/includeScheduled autoOpen=\{reviewDraft.single\}/);assert.match(ui,/include_scheduled:true/);assert.match(ui,/سجل الخصومات المجدولة/);assert.match(ui,/لم تتطابق تفاصيل الجدولة/);
 });
 
-test('received company statements have two compact disclosure sections and no global selection or approval toolbar',()=>{
+test('received company statements have one compact searchable disclosure and no global approval toolbar',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
  const start=ui.indexOf("{mode==='review'&&"),end=ui.indexOf("{mode==='execution'&&");
  const review=ui.slice(start,end),execution=ui.slice(end,ui.indexOf("{mode==='bank'&&",end));
@@ -329,9 +358,9 @@ test('received company statements have two compact disclosure sections and no gl
  assert.doesNotMatch(summary,/<button|finance-action-bar|إجراءات سلة المراجعة/);
  assert.doesNotMatch(review,/تحديد جميع الرواتب الجاهزة|openReview\(pendingRows|openReview\(selectedRows/);
  assert.match(review,/<h3 className="finance-review-heading">كشوفات الشركات<\/h3>/);
- assert.equal((review.match(/<StatementsDisclosure /g)||[]).length,2);
- assert.match(review,/key="deductions-review" title="الموظفون الذين عليهم سلف وخصومات"/);
- assert.match(list,/title="مسيرات الرواتب المستلمة من إدارة المشاريع" count=\{review.length\}/);
+ assert.equal((review.match(/<StatementsDisclosure /g)||[]).length,1);
+ assert.doesNotMatch(review,/key="deductions-review"/);
+ assert.match(list,/title="مسيرات الرواتب والسلف والخصومات" count=\{review.length\}/);
  assert.match(list,/<CompanyDisclosure/);
  assert.match(list,/groupSelected=selectedFinanceReviewItems\(visibleItems,selectedKeys\)/);
  assert.match(list,/setGroupSelection\(groupReady,!groupAll\)/);
@@ -351,21 +380,26 @@ test('finance company review buttons use the same gold approval style and an act
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
  assert.match(ui,/finance-approval-action:not\(:disabled\)\{background:#80632e;border-color:#80632e;color:#fff/);
  assert.match(ui,/className="primary finance-approval-action" aria-pressed=\{groupAll\}/);
- assert.match(ui,/className="primary finance-approval-action" disabled=\{saving\|\|!groupSelected.length\} onClick=\{\(\)=>openReview\(groupSelected.map/);
- assert.match(ui,/className="primary finance-approval-action" disabled=\{saving\|\|!groupReady.length\} onClick=\{\(\)=>openReview\(groupReady.map/);
+ assert.match(ui,/className="primary finance-approval-action" disabled=\{groupBusy\|\|!groupSelected.length\} onClick=\{\(\)=>openReview\(groupSelected.map/);
+ assert.match(ui,/className="primary finance-approval-action" disabled=\{groupBusy\|\|!groupReady.length\} onClick=\{\(\)=>openReview\(groupReady.map/);
  assert.doesNotMatch(ui,/finance-bulk-primary/);
  assert.match(ui,/finance-approval-action\[aria-pressed="true"\]:not\(:disabled\)\{background:#d4e4d6/);
 });
 
-test('deduction review selection and approval actions appear only inside expanded company disclosures',()=>{
+test('unified review filters appear once and approval actions remain inside expanded company disclosures',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
- const register=ui.slice(ui.indexOf('function FinanceDeductionReview'),ui.indexOf('export default function FinanceDisbursementWorkspace'));
+ const register=ui.slice(ui.indexOf('key="review-statements"'),ui.indexOf('{reviewDraft&&'));
  const disclosure=register.indexOf('<CompanyDisclosure');assert.ok(disclosure>=0);
  const summary=register.slice(0,disclosure),company=register.slice(disclosure);
- assert.doesNotMatch(summary,/<button|finance-selection-controls/);
+ assert.doesNotMatch(summary,/finance-selection-controls|openReview\(/);
  assert.match(summary,/إجمالي خصومات النتائج/);
- assert.match(summary,/ready.length/);
- assert.match(company,/render=\{\(visibleItems,filterActive\)=>/);
+ assert.match(summary,/value=\{reviewQuery\}/);
+ assert.match(summary,/value=\{reviewKind\}/);
+ assert.match(summary,/value="advance"/);
+ assert.match(summary,/value="none"/);
+ assert.match(summary,/مسح الفلاتر/);
+ assert.match(company,/initiallyExpanded=\{reviewFilterActive\}/);
+ assert.match(company,/const visibleItems=g.items,filterActive=reviewFilterActive/);
  for(const label of ['تحديد موظفي الشركة','مراجعة واعتماد المحدد بالشركة','مراجعة واعتماد الشركة'])assert.ok(company.includes(label));
 });
 
@@ -445,19 +479,18 @@ test('gold table headers and per-company search are shared across ordinary state
  assert.match(ui,/visibleItems=useMemo\(\(\)=>expanded&&searchItems\?filterFinanceEmployeeItems/);
  assert.match(ui,/placeholder="اسم الموظف أو الرقم الوظيفي"/);
  assert.match(ui,/لا يوجد موظف مطابق للبحث في هذه الشركة/);
- assert.equal((ui.match(/searchItems=\{/g)||[]).length,5);
- assert.equal((ui.match(/groupReady=visibleItems.filter\(i=>i.canApprove\)/g)||[]).length,2);
- assert.equal((ui.match(/groupSelected=selectedFinanceReviewItems\(visibleItems,selectedKeys\)/g)||[]).length,2);
+ assert.equal((ui.match(/searchItems=\{/g)||[]).length,3); // review uses one cross-company search
+ assert.equal((ui.match(/groupReady=visibleItems.filter\(i=>i.canApprove\)/g)||[]).length,1);
+ assert.equal((ui.match(/groupSelected=selectedFinanceReviewItems\(visibleItems,selectedKeys\)/g)||[]).length,1);
  assert.match(ui,/مراجعة واعتماد نتائج البحث/);
  const modal=ui.slice(ui.indexOf('{reviewDraft&&'),ui.indexOf('{scheduleDialog}',ui.indexOf('{reviewDraft&&')));
  assert.doesNotMatch(modal,/searchItems=/);
  assert.match(modal,/<tbody>\{items.map\(row=>/);
 });
 
-test('scheduled deductions have an independent read-only disclosure in the deductions and received salary tables',()=>{
+test('scheduled deductions retain an independent read-only disclosure in the unified salary table',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
- const detail=ui.slice(ui.indexOf('function FinanceAdvanceDetails'),ui.indexOf('function FinanceDeductionReview'));
- const deductions=ui.slice(ui.indexOf('function FinanceDeductionReview'),ui.indexOf('export default function FinanceDisbursementWorkspace'));
+ const detail=ui.slice(ui.indexOf('function FinanceAdvanceDetails'),ui.indexOf('export default function FinanceDisbursementWorkspace'));
  const review=ui.slice(ui.indexOf('key="review-statements"'),ui.indexOf('{reviewDraft&&'));
  assert.match(detail,/wantScheduled=includeScheduled\|\|scheduledOnly/);
  assert.match(detail,/review_only:true,\.\.\.\(wantScheduled\?\{include_scheduled:true\}/);
@@ -465,7 +498,6 @@ test('scheduled deductions have an independent read-only disclosure in the deduc
  assert.match(detail,/result&&!scheduledOnly&&/);
  assert.match(detail,/سجل الخصومات المجدولة/);
  assert.match(detail,/لا توجد خصومات مجدولة معتمدة برصيد متبقٍ/);
- assert.match(deductions,/key==='scheduled'&&<FinanceAdvanceDetails[^>]*scheduledOnly/);
  assert.match(review,/<th>خصومات مجدولة \(ر.س\)<\/th>/);
  assert.match(review,/data-label="خصومات مجدولة \(ر.س\)"><FinanceAdvanceDetails[^>]*scheduledOnly showAmount/);
  assert.doesNotMatch(detail,/finance_schedule_save|onApprove|onRecord/);
