@@ -2258,7 +2258,7 @@ test('integrated financial screens keep one linked record per leave and never pa
  assert.match(ui,/مستحقات الإجازة المرتبطة بالطلب/);
  assert.match(server,/data.days=Math.max\(0,paidDays\)/);
  assert.match(server,/مستحقات هذه الإجازة مسجلة بالفعل/);
- assert.match(server,/SUM\(GREATEST\(0,COALESCE\(CAST\(json_extract\(data,'\$\.paid_days'\)/);
+ assert.match(server,/SUM\(GREATEST\(0,COALESCE\(CAST\(CASE WHEN json_extract\(data,'\$\.paid_days'\)/);
  assert.match(server,/السداد يتجاوز الرصيد المتبقي/);
 });
 
@@ -2283,7 +2283,8 @@ test('employee leave entitlement and contract expiration honor explicit automati
 test('manual leave entitlement is honored consistently in UI and backend final-approval balance check',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const server=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
- assert.match(ui,/const entitled=leaveEntitlement\(d\)/);
+ assert.match(ui,/const balance=employee\?\.leave_balance_summary/);
+ assert.match(server,/annualLeaveBalanceSummary\(JSON\.parse\(r\.data/);
  assert.match(server,/const entitled=leaveEntitlement\(e\)/);
  assert.match(server,/const available=leaveEntitlement\(e\)/);
  assert.match(server,/leaveBalanceCharge\(details,restart\)/);
