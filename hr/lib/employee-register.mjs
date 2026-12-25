@@ -3,7 +3,7 @@ import {unifiedProjectCode} from './project-groups.mjs';
 import {employeeProjectCompanyMatches} from './employee-project-company.mjs';
 import {employeeManagerAssignment} from './employee-manager-scope.mjs';
 import {linkedManagerEmployeeName,canonicalManagerPersonnelName} from './project-manager-roster.mjs';
-import {annualLeave,leaveAccrualAsOf,leaveEntitlement,leaveBalanceCharge,nextContractExpiry,serviceDuration,companyDisplayName} from './modules.mjs';
+import {annualLeave,leaveAccrualAsOf,leaveEntitlement,nextContractExpiry,serviceDuration,companyDisplayName} from './modules.mjs';
 export const employeeRegisterFields = [
  ['working_company','الشركة التي يعمل بها'],['code','الرقم الوظيفي'],['name','اسم الموظف'],['sponsorship','حالة الكفالة'],['manager','مدير المشروع (المدير المباشر)'],['project_code','رمز المشروع'],['project_manager_name','مدير المشروع (المدير المباشر)'],
  ['hire_date','تاريخ التعيين'],['contract_start','تاريخ بداية العقد الحالي'],['job','المسمى الوظيفي'],['department','القسم'],
@@ -43,8 +43,7 @@ export function employeeRegisterValue(row,key,rows,members=[]){
  const data=row.data||{};
  const project=['manager','supervisor_account','project_manager_name','project_code','project_id'].includes(key)?rows.find(item=>item.id===data.project_id&&item.module==='projects'&&!item.data?._deleted&&!item.data?._archived):null;
  const service=key==='accrued_leave'?annualLeave(data.hire_date,leaveAccrualAsOf(data)):null;
- const leaves=['current_leave','latest_leave'].includes(key)?rows.filter(item=>item.module==='leave'&&item.status==='approved'&&item.data.employee_id===row.id):[];
- const used=key==='current_leave'?leaves.filter(item=>item.data.balance_deducted??(!item.data.leave_type||item.data.leave_type==='annual')).reduce((total,item)=>total+leaveBalanceCharge(item.data,data.leave_restart_date),0):0;
+ const leaves=key==='latest_leave'?rows.filter(item=>item.module==='leave'&&item.status==='approved'&&item.data.employee_id===row.id):[];
  if(key==='working_company')return companyDisplayName(data.working_company||row.company);
  if(key==='manager'||key==='supervisor_account'){
   const a=employeeManagerAssignment(row,rows);
@@ -87,7 +86,7 @@ export function employeeRegisterValue(row,key,rows,members=[]){
  if(key==='service_total_days'&&data.resignation_final?.date&&data.resignation_service_days!=null)return data.resignation_service_days;
  if(key==='service_total_days')return serviceDuration(data.hire_date,data.resignation_final?.date||undefined)?.totalDays??'أكمل تاريخ التعيين';
  if(key==='accrued_leave')return data.leave_restart_date?leaveEntitlement(data):data.contract_expiry_mode!=='manual'&&data.leave_balance_mode==='manual'?Number(data.manual_leave_entitlement||0):service?.accrued??'أكمل تاريخ التعيين';
- if(key==='current_leave'){if(data.resignation_final?.date&&data.resignation_settlement_id)return data.resignation_leave_settled===true?0:data.resignation_leave_days==null?'رصيد نهائي للمراجعة':data.resignation_leave_days;const entitled=leaveEntitlement(data);return entitled===null?'أكمل تاريخ التعيين':Math.round((entitled-used)*100)/100;}
+ if(key==='current_leave'){if(data.resignation_final?.date&&data.resignation_settlement_id)return data.resignation_leave_settled===true?0:data.resignation_leave_days==null?'رصيد نهائي للمراجعة':data.resignation_leave_days;const balance=row.leave_balance_summary;return Number.isFinite(balance?.remaining)?balance.remaining:'رصيد الإجازة غير متاح';}
  if(key==='latest_leave'){
   const latest=[...leaves].sort((a,b)=>String(b.data.request_date||b.data.start||b.created_at).localeCompare(String(a.data.request_date||a.data.start||a.created_at)))[0];
   return latest?[latest.data.request_date||latest.data.start,latest.code].filter(Boolean).join(' · '):data.last_leave_request||data.extra_fields?.['آخر طلب إجازة معتمد']||'';
