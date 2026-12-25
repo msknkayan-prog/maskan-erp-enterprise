@@ -17,7 +17,7 @@ import {saveEmployeeDelegations} from './employee-delegations.mjs';
 import {employeeProjectCompanyMatches,allocationRequiredCompanies,sameEmployeeProjectAllocation} from '../lib/employee-project-company.mjs';
 import {mayAssignEmployee,saveManagerAssignment} from './manager-project-assignment.mjs';
 import {scheduledDeductionContext} from './scheduled-deductions.mjs';
-import {leaveEntitlement,leaveBalanceCharge} from '../lib/modules.mjs';
+import {leaveEntitlement,leaveBalanceCharge,annualLeaveBalanceSummary} from '../lib/modules.mjs';
 import {operationalActor} from './gm-execution.mjs';
 import {env} from './runtime.ts';
 import {currentUser} from './runtime.ts';
@@ -29,9 +29,13 @@ import {calculateScheduledAdvances,calculatePayrollAdvances,advanceCents,bankAft
 import {returnPeriodAttendance,salaryAbsenceDeduction,payrollMonthDays} from '../lib/payroll-attendance.mjs';
 import {employeeDirectManagerOptions,managerOptionMatchesName,resolveDirectManagerChoice,normalizeManagerName,magdiGeneralManagerEmail,magdiProjectManagerName,isMagdiGeneralManagerAccount,isAuthorizedProjectManagerAccount,preferredManagerForName,managerAccountDisplayName} from './project-manager-roster.mjs';
 export const dynamic='force-dynamic';
-async function usedAnnualLeave(db:any,employeeId:string,company:string,restart:string,excludeId=''){
- const approved=(await db.prepare("SELECT id,data FROM records WHERE module='leave' AND status='approved' AND company=? AND json_extract(data,'$.employee_id')=?").bind(company,employeeId).all()).results.filter((row:any)=>row.id!==excludeId);
- return approved.reduce((sum:number,row:any)=>sum+leaveBalanceCharge(JSON.parse(row.data||'{}'),restart),0);
+// Internal accounting only: the employee ID is stable when the registry company
+// is corrected. Historic rows keep their original company and access rules.
+async function usedAnnualLeave(db:any,employeeId:string,restart:string,excludeId=''){
+ const approved=(await db.prepare("SELECT id,data FROM records WHERE module='leave' AND status='approved' AND json_extract(data,'$.employee_id')=?").bind(employeeId).all()).results.filter((row:any)=>row.id!==excludeId);
+ const used=approved.reduce((sum:number,row:any)=>sum+leaveBalanceCharge(JSON.parse(row.data||'{}'),restart),0);
+ if(!Number.isFinite(used))throw Error('رصيد الإجازة يحتاج مراجعة');
+ return used;
 }
 async function assertUmrahAvailable(db:any,employeeId:string,start:string,excludeId:string=''){
  const year=String(start||'').slice(0,4);
@@ -57,7 +61,7 @@ async function calculateAnnualLeaveSplit(db:any,employeeId:string,company:string
   if(departmentSupervisor(draftActor,employeeId,e))return null;
   throw Error('أكمل تاريخ التعيين أو اعتمد رصيد الإجازات المرحّل');
  }
- const used=await usedAnnualLeave(db,employeeId,company,e.leave_restart_date);
+ const used=await usedAnnualLeave(db,employeeId,e.leave_restart_date);
  const available=Math.max(0,entitled-used);
  if(total>Math.floor(available+1e-8))throw Error('رصيد الإجازة غير كافٍ؛ قلل المدة أو اختر إجازة مخصومة من الراتب بعد الموافقة');
  return {paid_days:total,unpaid_days:0,leave_payment:'paid',balance_deducted:true,available:entitled-used};
@@ -258,7 +262,14 @@ const snapshot=await db.readTransaction(async()=>{
   CASE WHEN ?::boolean THEN EXISTS(SELECT 1 FROM gm_delegations WHERE deputy_id=?::uuid AND revoked_at IS NULL AND ends_on>=?::date) ELSE false END AS delegation,
   CASE WHEN ?::boolean THEN (SELECT row_to_json(j) FROM (SELECT data,revision FROM records WHERE id='global-job-classification-v1' AND module='job_classification_settings') j) ELSE NULL END AS classification`).bind(u.role!=='admin'&&Boolean(u.userId),u.userId||null,date,permittedRead(u,'employees')).first();
  const managerRead={results:ancillary?.manager_rows||[]},delegation=ancillary?.delegation===true,classification=ancillary?.classification||null;
- return {unchanged:false,version,registerRead,managerRead,delegation,classification};
+ const leaveBalances=new Map();
+ if(permittedRead(u,'employees')&&permittedRead(u,'leave')){
+  const approvedData=(await db.prepare("SELECT data FROM records WHERE module='leave' AND status='approved'").all()).results.map(r=>JSON.parse(r.data||'{}'));
+  const byEmployee=new Map();
+  for(const d of approvedData){if(!d.employee_id)continue;const list=byEmployee.get(d.employee_id)||[];list.push(d);byEmployee.set(d.employee_id,list);}
+  for(const r of registerRead.results){if(r.module==='employees')leaveBalances.set(r.id,annualLeaveBalanceSummary(JSON.parse(r.data||'{}'),byEmployee.get(r.id)||[],date));}
+ }
+ return {unchanged:false,version,registerRead,managerRead,delegation,classification,leaveBalances};
 });
 if(snapshot.unchanged)return json({unchanged:true,syncVersion:snapshot.version});
 const sourceRows=snapshot.registerRead.results.map(parse);const suspensionRows=sourceRows.filter(r=>r.module==='work_suspensions');const all=sourceRows.map(r=>r.module==='employees'?effectiveSuspensionEmployee(r,suspensionRows,saudiDate()):r);
@@ -276,7 +287,7 @@ const sourceRows=snapshot.registerRead.results.map(parse);const suspensionRows=s
  const assignmentCache=new WeakMap();
  const assignmentFor=(employee:any)=>{let assignment=assignmentCache.get(employee);if(!assignment){assignment=employeeManagerAssignment(employee,managerReviewDirectory);assignmentCache.set(employee,assignment);}return assignment;};
  const rows=all.filter((r:any)=>!r.data?._deleted&&(modules as any)[r.module]&&permittedRead(u,r.module)&&visible(u,r,all,false,payrollScope)).map((r:any)=>{
- if(r.module==='employees')r={...r,dashboard_active:isEmployeeAllocationEligible(r,dashboardDecisions,dashboardDate),...(assignedPayrollOnly?{assigned_payroll_visible:managerRegisterIncludes(u,r,assignmentFor(r)),can_edit_employee_profile:canEditAssignedEmployeeProfile(u,r,all)}:{})};
+ if(r.module==='employees')r={...r,leave_balance_summary:snapshot.leaveBalances?.get(r.id)??null,dashboard_active:isEmployeeAllocationEligible(r,dashboardDecisions,dashboardDate),...(assignedPayrollOnly?{assigned_payroll_visible:managerRegisterIncludes(u,r,assignmentFor(r)),can_edit_employee_profile:canEditAssignedEmployeeProfile(u,r,all)}:{})};
  if(r.module==='employees'&&['project_manager','projects_director'].includes(u.role)){
   const inRegister=managerRegisterIncludes(u,r,assignmentFor(r));
   if(!inRegister)throw Error('403'); // visibility must reject rather than return another employee's name or code
@@ -1881,7 +1892,7 @@ if(body.action==='amend_approved_leave'){
    if(next.last_work_day&&next.last_work_day>=next.start&&(datesChanged||Object.hasOwn(patch,'last_work_day')))throw Error('آخر يوم عمل يجب أن يسبق بداية الإجازة؛ صحح التاريخ ثم احفظ');
    if(next.leave_type==='annual'&&next.leave_payment==='paid'){
     const entitlement=leaveEntitlement(employee);
-    const used=await usedAnnualLeave(db,previous.employee_id,fresh.company,employee.leave_restart_date||'',fresh.id);
+    const used=await usedAnnualLeave(db,previous.employee_id,employee.leave_restart_date||'',fresh.id);
     if(entitlement===null||leaveBalanceCharge(next,employee.leave_restart_date||'')>Math.max(0,Math.floor(entitlement-used+1e-8)))throw Error('رصيد الإجازة غير كافٍ بعد استبعاد المدة القديمة');
     delete next.annual_balance_pending;
    }
@@ -2200,15 +2211,15 @@ if(mod==='leave'&&next==='approved'&&details.leave_type==='annual'){
  Object.assign(details,{paid_days:split.paid_days,unpaid_days:split.unpaid_days,leave_payment:split.leave_payment,balance_deducted:split.balance_deducted});
 }
 let balanceCondition='';let balanceArgs:any[]=[];
-if(mod==='leave'&&current==='hr'&&JSON.parse(old.data).leave_type==='sick'&&next!=='draft'&&next!=='rejected'){const count=await db.prepare('SELECT count(*) n FROM files WHERE record_id=?').bind(old.id).first<any>();if(!count?.n||body.medical_verified!==true)throw Error('تحقق من المرفق الطبي وأكّد مراجعته قبل الاعتماد');}if(mod==='leave'&&next==='approved'){const employee=await db.prepare('SELECT data FROM records WHERE id=? AND module=? AND company=?').bind(details.employee_id,'employees',old.company).first<any>();if(!employee)throw Error('الموظف غير موجود');const e=JSON.parse(employee.data);if(e.resignation_final&&e.resignation_settlement_id)throw Error('تم حفظ المخالصة النهائية لهذا الموظف؛ راجع أي تصحيح في تسوية المستحقات مع المالية');if(details.balance_deducted??(!details.leave_type||details.leave_type==='annual')){
+if(mod==='leave'&&current==='hr'&&JSON.parse(old.data).leave_type==='sick'&&next!=='draft'&&next!=='rejected'){const count=await db.prepare('SELECT count(*) n FROM files WHERE record_id=?').bind(old.id).first<any>();if(!count?.n||body.medical_verified!==true)throw Error('تحقق من المرفق الطبي وأكّد مراجعته قبل الاعتماد');}if(mod==='leave'&&next==='approved'){const employee=await db.prepare('SELECT data,revision FROM records WHERE id=? AND module=? AND company=?').bind(details.employee_id,'employees',old.company).first<any>();if(!employee)throw Error('الموظف غير موجود');const e=JSON.parse(employee.data);if(e.resignation_final&&e.resignation_settlement_id)throw Error('تم حفظ المخالصة النهائية لهذا الموظف؛ راجع أي تصحيح في تسوية المستحقات مع المالية');if(details.balance_deducted??(!details.leave_type||details.leave_type==='annual')){
  const available=leaveEntitlement(e);
  if(available===null)throw Error('استكمل تاريخ التعيين أو اعتمد رصيد الإجازة المرحّل');
  const restart=e.leave_restart_date||'';
- const used=await usedAnnualLeave(db,details.employee_id,old.company,restart);
+ const used=await usedAnnualLeave(db,details.employee_id,restart);
  const charge=leaveBalanceCharge(details,restart);
  if(charge>available-used)throw Error('رصيد الإجازة غير كاف');
- balanceCondition=` AND (COALESCE((SELECT SUM(GREATEST(0,COALESCE(CAST(json_extract(data,'$.paid_days') AS NUMERIC),COALESCE(CAST(json_extract(data,'$.days') AS NUMERIC),0)-COALESCE(CAST(json_extract(data,'$.unpaid_days') AS NUMERIC),0)))) FROM records WHERE module='leave' AND status='approved' AND company=? AND json_extract(data,'$.employee_id')=? AND COALESCE(json_extract(data,'$._deleted'),'false') NOT IN ('true','1') AND COALESCE(json_extract(data,'$.leave_type'),'annual') NOT IN ('sick','annual_personal_day','umrah') AND COALESCE(json_extract(data,'$.balance_deducted'),CASE WHEN COALESCE(json_extract(data,'$.leave_type'),'annual')='annual' THEN 1 ELSE 0 END)=1 AND COALESCE(NULLIF(json_extract(data,'$.end'),''),?)>=?),0)+?<=?)`;
- balanceArgs=[old.company,details.employee_id,restart,restart,charge,available];
+ balanceCondition=` AND (COALESCE((SELECT SUM(GREATEST(0,COALESCE(CAST(CASE WHEN json_extract(data,'$.paid_days')='' THEN '0' ELSE json_extract(data,'$.paid_days') END AS NUMERIC),COALESCE(CAST(NULLIF(json_extract(data,'$.days'),'') AS NUMERIC),0)-COALESCE(CAST(NULLIF(json_extract(data,'$.unpaid_days'),'') AS NUMERIC),0)))) FROM records WHERE module='leave' AND status='approved' AND json_extract(data,'$.employee_id')=? AND COALESCE(json_extract(data,'$._deleted'),'false') NOT IN ('true','1') AND COALESCE(NULLIF(json_extract(data,'$.leave_type'),''),'annual') NOT IN ('sick','annual_personal_day','umrah') AND COALESCE(json_extract(data,'$.balance_deducted'),CASE WHEN COALESCE(NULLIF(json_extract(data,'$.leave_type'),''),'annual')='annual' THEN 1 ELSE 0 END)=1 AND COALESCE(NULLIF(json_extract(data,'$.end'),''),?)>=?),0)+?<=?) AND EXISTS(SELECT 1 FROM records WHERE module='employees' AND id=? AND company=? AND revision=?)`;
+ balanceArgs=[details.employee_id,restart,restart,charge,available,details.employee_id,old.company,employee.revision];
 }}
 const coveredApproval=mod==='leave'&&next==='approved'&&isFullyPaidLeave(details.leave_type);
 const resignationApproval=mod==='resignations'&&next==='approved'&&decision==='approve';
