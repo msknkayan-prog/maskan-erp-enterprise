@@ -99,6 +99,17 @@ export function leaveBalanceCharge(data,restart=''){
  // Crossing or undated historical records are conservatively charged in full until reconciled.
  return paid;
 }
+// The balance follows the stable employee identity; a company correction does not
+// start a new accrual period. The approved settlement date is the explicit reset.
+export function annualLeaveBalanceSummary(employeeData, approvedData, at=saudiDate()){
+ if(employeeData.resignation_final?.date&&employeeData.resignation_settlement_id)return null;
+ const as_of=leaveAccrualAsOf(employeeData,at);
+ const entitled=leaveEntitlement(employeeData,as_of);
+ const used=approvedData.reduce((sum,d)=>sum+leaveBalanceCharge(d,employeeData.leave_restart_date||''),0);
+ if(entitled===null||!Number.isFinite(entitled)||!Number.isFinite(used))return null;
+ const round=n=>Math.round(n*100)/100;
+ return {entitled:round(entitled),used:round(used),remaining:round(entitled-used),paid_day_limit:Math.max(0,Math.floor(entitled-used+1e-8)),as_of};
+}
 export function serviceDuration(hire,at=saudiDate()){
  const service=annualLeave(hire,at);
  if(!service)return null;
