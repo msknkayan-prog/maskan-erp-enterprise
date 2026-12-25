@@ -1,3 +1,4 @@
+import {readCompanyCorrectionLeavePreflight} from './leave-company-preflight.mjs';
 import {entitlementRounding,validateEntitlementRounding} from '../lib/financial-entitlement-rounding.mjs';
 import {createResignationSettlement,resignationSettlementWorkflow} from './resignation-settlement.mjs';
 import {managerMonthlyReviewReason} from '../lib/manager-payroll-inputs.mjs';
@@ -2512,6 +2513,11 @@ if(old&&old.company!==body.company){
  if(!['admin','hr'].includes(u.role))throw Error('نقل الموظف بين الشركات يتطلب صلاحية مدير المنصة أو شؤون الموظفين');
  if(!visible(u,parse(old),(await db.prepare('SELECT * FROM records').all()).results.map(parse)))throw Error('غير مصرح بالوصول إلى شركة الموظف الحالية');
  if(!String(body.transfer_reason||'').trim())throw Error('سبب تغيير الشركة مطلوب لحفظ سجل النقل');
+ // Fail closed before changing the registration company; keep past documents in place.
+ // Do not expose historical request details or silently move a pending transaction.
+ const leavePreflight=await readCompanyCorrectionLeavePreflight(db,old.id,saudiDate());
+ if(leavePreflight.requiresReview)throw Error('يتطلب تصحيح شركة سجل الموظف مراجعة المعاملات المرتبطة قبل الحفظ؛ راجع الإجازات والمباشرة والمستحقات مع الإدارة المخولة');
+
  const activeBatches=(await db.prepare("SELECT id,company,status FROM records WHERE module='payroll_batches' AND status<>'paid'").all()).results;
  const pendingIds=new Set(activeBatches.map((b:any)=>b.id));
  const payrollRows=(await db.prepare("SELECT company,data FROM records WHERE module='payroll'").all()).results;
@@ -2859,6 +2865,13 @@ const stmt=old
   :db.prepare('INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
     .bind(id,mod,body.company,code,JSON.stringify(data),mod==='returns'?'completed':'draft',1,u.email,now,now,mutation);
 const result=await db.transaction(async()=>{
+ // A request may have been validated just before a concurrent company correction.
+ // Recheck its stable employee/registration-company link under the write lock before
+ // creating a leave, return or dues record. This is not a cross-company exception.
+ if(['leave','returns','leave_dues'].includes(mod)&&data.employee_id){
+  const currentEmployee=await db.prepare("SELECT id FROM records WHERE id=? AND module='employees' AND company=?").bind(data.employee_id,body.company).first();
+  if(!currentEmployee)throw Error('تغيرت شركة سجل الموظف أثناء الحفظ؛ حدّث السجلات وراجع المعاملات المرتبطة');
+ }
  if(changingWorkingCompany)synchronizedMonths.push(...await syncWorkingCompanyDrafts(db,old,previous,data,body.company,u.email,now,mutation,salaryFieldsChanged));
  // Renaming a contract cost center updates only that record's employee labels.
  // Other contracts and their cost centers remain independent, even in a legacy group.
