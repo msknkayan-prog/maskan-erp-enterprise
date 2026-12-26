@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {stripTypeScriptTypes} from 'node:module';
 import {webcrypto} from 'node:crypto';
 import * as modules from '../backend/modules.mjs';
+import {hrProfileKeys,validateHrProfilePatch} from '../lib/hr-profile-fields.mjs';
 import * as roster from '../backend/project-manager-roster.mjs';
 import * as handoff from '../lib/manager-payroll-handoff.mjs';
 import * as monthlyInputs from '../lib/manager-payroll-inputs.mjs';
@@ -386,7 +387,7 @@ const registerSource="const snapshot={registerRead:await db.prepare('SELECT * FR
 const compileBranch=(source,context)=>new Function(...Object.keys(context),stripTypeScriptTypes('async function run(){\n'+source+'\n}',{mode:'strip'})+'\nreturn run();')(...Object.values(context));
 const profileSource=between(erpSource,'const managerProfileFields=','export async function GET');
 const profileHelpers=new Function('permittedRead','permittedWrite','permission','visible','managerRegisterIncludes','employeeManagerAssignment','isAuthorizedProjectManagerAccount','magdiProjectManagerName',profileSource+'\nreturn {managerProfileFields,hrEmployeeProfileAllGranted,assignedEmployeeProfileActor,canCreateManagerEmployeeProfile,canEditAssignedEmployeeProfile};')(modules.permittedRead,modules.permittedWrite,modules.permission,modules.visible,employeeAssignment.managerRegisterIncludes,employeeAssignment.employeeManagerAssignment,roster.isAuthorizedProjectManagerAccount,roster.magdiProjectManagerName);
-const erpContext=(u,db)=>({...dependencies,...employeeAssignment,...managerEmployeeStatus,...profileHelpers,u,db,mayAssignEmployee,payrollMonthDays,parse:row=>({...row,data:JSON.parse(row.data)}),json:value=>value,now:'2026-12-20T00:00:00Z',mutation:'test-mutation'});
+const erpContext=(u,db)=>({...dependencies,...employeeAssignment,...managerEmployeeStatus,...profileHelpers,hrProfileKeys,validateHrProfilePatch,nextContractExpiry:modules.nextContractExpiry,u,db,mayAssignEmployee,payrollMonthDays,parse:row=>({...row,data:JSON.parse(row.data)}),json:value=>value,now:'2026-12-20T00:00:00Z',mutation:'test-mutation'});
 
 test('real ERP monthly inputs: every assigned manager role sees and enforces the post-send lock',async()=>{
  for(const [label,original] of actors){
@@ -1749,18 +1750,20 @@ test('finance notice PDF requires exact approved sponsor, covers all pending, an
 test('explicit HR register authority grants administrative editing for other managers without expanding payroll or financial fields',async()=>{
  const actor={...baseActor,role:'hr',companies:'*',projects:'*',permissions:JSON.stringify({...permissions,assigned_payroll_only:true,'salary_data:view':false,'employees:view':true,'employees:edit':true,'manager_employee_profile:edit':true,'hr_employee_profile_all:edit':true})};
  const records=fixture(actor);const foreign=records.find(r=>r.id==='other-worker');
- Object.assign(foreign.data,{phone:'111',identity:'private-id',salary:6000,basic:4000,bank:'private bank',iban:'private iban'});
+ Object.assign(foreign.data,{phone:'111',identity:'private-id',hire_date:'2020-01-01',opening_leave:4,leave_balance_mode:'auto',salary:6000,basic:4000,bank:'private bank',iban:'private iban'});
  const db=database(records),source=between(erpSource,"if(body.action==='save_manager_employee_profile'){","if(body.action==='save_manager_assignment')");
  const invoke=(changes,u=actor)=>compileBranch(source,{...erpContext(u,db),body:{action:'save_manager_employee_profile',id:foreign.id,revision:6,changes}});
  const projected=await compileBranch(registerSource+'\nreturn rows;',erpContext(actor,db)),row=projected.find(r=>r.id===foreign.id);
- assert.equal(row.can_edit_employee_profile,true);assert.equal(row.data.phone,'111');assert.equal(row.data.identity,'private-id');
+ assert.equal(row.can_edit_employee_profile,true);assert.equal(row.data.phone,'111');assert.equal(row.data.identity,'private-id');assert.equal(row.data.hire_date,'2020-01-01');assert.equal(row.data.opening_leave,4);
  assert.equal(row.data.salary,undefined);assert.equal(row.data.iban,undefined);assert.equal(row.data.bank,undefined);
  assert.equal(projected.some(r=>r.id==='other-salary'),false);
  await assert.rejects(invoke({salary:'9999'}),/حقول تعديل/);
  await assert.rejects(invoke({phone:'333'},{...actor,permissions:JSON.stringify({...JSON.parse(actor.permissions),'hr_employee_profile_all:edit':false})}),/403/);
  await assert.rejects(invoke({phone:'333'},{...actor,companies:JSON.stringify([otherCompany])}),/403/);
  await assert.rejects(invoke({phone:'333'},{...actor,permissions:JSON.stringify({...JSON.parse(actor.permissions),'employees:edit':false})}),/403/);
- assert.equal((await invoke({phone:'222'})).ok,true);
+ await assert.rejects(invoke({opening_leave:'-2'}),/رصيد إجازات/);
+ assert.equal((await invoke({phone:'222',hire_date:'2021-01-01',opening_leave:'7.25',opening_leave_confirmed:'yes'})).ok,true);
+ assert.equal(db.record(foreign.id).data.hire_date,'2021-01-01');assert.equal(db.record(foreign.id).data.opening_leave,'7.25');
  assert.equal(db.record(foreign.id).data.phone,'222');assert.equal(db.record(foreign.id).data.salary,6000);assert.equal(db.record(foreign.id).data.iban,'private iban');
  assert.equal(db.record('other-salary').revision,13);assert.equal(db.audit.at(-1).details.profile_scope,'hr_visible_register');
 });
