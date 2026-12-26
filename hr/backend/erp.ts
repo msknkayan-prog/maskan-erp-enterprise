@@ -1,3 +1,4 @@
+import {hrProfileKeys,validateHrProfilePatch} from '../lib/hr-profile-fields.mjs';
 import {entitlementRounding,validateEntitlementRounding} from '../lib/financial-entitlement-rounding.mjs';
 import {createResignationSettlement,resignationSettlementWorkflow} from './resignation-settlement.mjs';
 import {managerMonthlyReviewReason} from '../lib/manager-payroll-inputs.mjs';
@@ -22,7 +23,7 @@ import {operationalActor} from './gm-execution.mjs';
 import {env} from './runtime.ts';
 import {currentUser} from './runtime.ts';
 import {validatedProjectAllocation} from './project-allocation.mjs';
-import {modules,companies,canonicalCompany,normalize,leaveChargedDays,workflow,canWrite,canRead,operationalModules,relationModules,visible,permission,saudiDate,permittedRead,permittedWrite,isRequestStageActor,isRequestFinanceActor,requestApprovalOwners,assignedPayrollScopeRequired,restrictedDirectorPayroll,assignedEmployeeScopeRequired,payrollCompanyScopeAllows} from './modules.mjs';
+import {modules,companies,canonicalCompany,normalize,nextContractExpiry,leaveChargedDays,workflow,canWrite,canRead,operationalModules,relationModules,visible,permission,saudiDate,permittedRead,permittedWrite,isRequestStageActor,isRequestFinanceActor,requestApprovalOwners,assignedPayrollScopeRequired,restrictedDirectorPayroll,assignedEmployeeScopeRequired,payrollCompanyScopeAllows} from './modules.mjs';
 import {isReturnEligibleLeave,employeeOnLeave,payrollReturnHoldIndex,payrollReturnHoldForMonth,payrollRowReturnHold,payrollReturnHold} from '../lib/return-to-work.mjs';
 import {employeeStatusLockReason,managerEmployeeStatusPatch,manualEmployeeStatusPayrollReview} from '../lib/manager-employee-status.mjs';
 import {calculateScheduledAdvances,calculatePayrollAdvances,advanceCents,bankAfterAdvance,advanceBelongsTo,advanceCostAllocationPatch,sponsorshipAdvancePatch,advanceRepaymentCompany,advanceCostAllocation} from '../lib/payroll-advance-schedule.mjs';
@@ -297,7 +298,7 @@ const sourceRows=snapshot.registerRead.results.map(parse);const suspensionRows=s
  if(assignedPayrollScopeRequired(u)&&r.module==='payroll_batches')return {...r,data:{month:r.data.month,employee_count:payrollScope.count(r)}};
  if(assignedPayrollOnly&&r.module==='payroll')return r;
  if(r.module==='payroll_batches'&&!permittedRead(u,'payroll'))return {id:r.id,module:r.module,company:r.company,status:r.status,updated_at:r.updated_at,data:{month:r.data?.month}};
-if(!permission(u,'salary_data','view')){if(r.module==='employees'){const allowed=['name','code','_archived',...(assignedPayrollOnly&&r.assigned_payroll_visible?['basic','housing','transport','salary','bank_amount','cash_amount','payment_method']:[]),...(r.can_edit_employee_profile?[...managerProfileFields,'document_no','probation','probation_start','probation_end','contract_expiry_mode']:[]),...(r.can_assign_projects?['cost_allocations','delegated_manager_email']:[]),'job','department','project_id','manager','direct_manager_id','working_company','employment_status','nationality','gender','hire_date','contract_start','contract_expiry','iqama_expiry','health_insurance_expiry','sponsorship','sponsor_company'];return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.includes(k)))};}if(u.role==='hr'&&isRequestStageActor(u,'hr')&&['advances','repayments'].includes(r.module)&&permission(u,r.module,'view')){
+if(!permission(u,'salary_data','view')){if(r.module==='employees'){const allowed=['name','code','_archived',...(assignedPayrollOnly&&r.assigned_payroll_visible?['basic','housing','transport','salary','bank_amount','cash_amount','payment_method']:[]),...(r.can_edit_employee_profile?[...managerProfileFields,...(hrEmployeeProfileAllGranted(u)?hrProfileKeys:[]),'document_no','probation','probation_start','probation_end','contract_expiry_mode']:[]),...(r.can_assign_projects?['cost_allocations','delegated_manager_email']:[]),'job','department','project_id','manager','direct_manager_id','working_company','employment_status','nationality','gender','hire_date','contract_start','contract_expiry','iqama_expiry','health_insurance_expiry','sponsorship','sponsor_company'];return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.includes(k)))};}if(u.role==='hr'&&isRequestStageActor(u,'hr')&&['advances','repayments'].includes(r.module)&&permission(u,r.module,'view')){
  const allowed=r.module==='advances'?['employee_id','amount','date','installments','monthly_deduction','installment_amount','first_month','schedule_mode','notes','document_no','paid_at','remaining_installments','deferred_months']:['advance_id','amount','date','code','payroll_month','payroll_reference','method','notes','_opening_balance'];
  return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.includes(k)))};
 } if(r.module==='leave_dues'&&permittedWrite(u,'leave_dues')){
@@ -575,16 +576,17 @@ if(body.action==='save_manager_employee_profile'){
  const employee=records.find((r:any)=>r.module==='employees'&&r.id===body.id);
  if(!canEditAssignedEmployeeProfile(u,employee,records))throw Error('403');
  if(employee.revision!==body.revision)throw Error('تغير سجل الموظف؛ أعد فتحه قبل التعديل');
- const values=body.changes,fields=managerProfileFields;
+ const values=body.changes,wideScope=hrEmployeeProfileAllGranted(u),fields=wideScope?[...managerProfileFields,...hrProfileKeys]:managerProfileFields;
  if(!values||typeof values!=='object'||Array.isArray(values)||Object.keys(values).some(k=>!fields.includes(k)))throw Error('حقول تعديل الموظف غير صالحة');
  const patch:Record<string,string>={};
  for(const [key,value] of Object.entries(values)){
   if(typeof value!=='string'||value.length>4000||key==='name'&&!value.trim())throw Error('راجع بيانات الموظف');
   if(key==='name'&&!permission(u,'employee_name','edit'))throw Error('403');
    if(['iqama_expiry','health_insurance_expiry'].includes(key)&&value.trim()&&!/^\d{4}-\d{2}-\d{2}$/.test(value.trim()))throw Error('تاريخ غير صالح');
-  if(value.trim()!==String(employee.data[key]||''))patch[key]=value.trim();
+  if(value.trim()!==String(employee.data[key]??''))patch[key]=value.trim();
  }
  if(!Object.keys(patch).length)return json({ok:true});
+ if(wideScope){validateHrProfilePatch(employee.data,patch,saudiDate());if(Object.prototype.hasOwnProperty.call(patch,'hire_date')&&employee.data.contract_expiry_mode!=='manual'&&!employee.data.contract_start)patch.contract_expiry=nextContractExpiry(patch.hire_date);}
  const changingStatus=Object.prototype.hasOwnProperty.call(patch,'employment_status');
  let nextStatus=employee.status,statusAudit=null;
  if(changingStatus){
