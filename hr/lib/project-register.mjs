@@ -1,4 +1,4 @@
-import {unifiedProjectCode,projectWorkScopeLabel} from './project-groups.mjs';
+import {unifiedProjectCode,projectWorkScopeLabel,projectContractDisplay} from './project-groups.mjs';
 import {employeeRegisterValue,isInternalManagerAccount,managerDisplayLabel} from './employee-register.mjs';
 
 import {canonicalManagerPersonnelName} from './project-manager-roster.mjs';
@@ -11,7 +11,12 @@ export const projectRegisterFields=[
  {key:'code',label:'رمز المشروع'},
  {key:'work_scope',label:'نوع الأعمال'},
  {key:'contract_no',label:'رقم العقد المستقل'},
+ {key:'executing_company',label:'الشركة المنفذة'},
+ {key:'department',label:'قسم المشروع'},
+ {key:'project_status',label:'حالة المشروع'},
  {key:'manager_name',label:'اسم مدير المشروع'},
+ {key:'site_engineer',label:'مهندس الموقع'},
+ {key:'address',label:'موقع المشروع'},
  {key:'active_employee_count',label:'الموظفون النشطون'},
  {key:'monthly_salary_total',label:'إجمالي الرواتب الشهرية للموظفين النشطين'},
  {key:'manager_email',label:'بريد حساب مدير المشروع'},
@@ -30,12 +35,16 @@ export function projectActiveEmployees(project,records=[]){
 export function projectRegisterValue(project,key,records=[],members=[]){
  const data=project.data||{};
  if(key==='work_scope')return projectWorkScopeLabel(project);
+ if(key==='contract_no')return projectContractDisplay(project);
+ if(key==='executing_company')return data.executing_company||project.company||'';
  if(key==='code'){
   return unifiedProjectCode(project);
  }
  if(key==='manager_email'&&isInternalManagerAccount(data.manager_email))return managerDisplayLabel(data.manager_email,records,data.manager_name,project.company,members);
  if(key==='director_email'&&isInternalManagerAccount(data.director_email))return managerDisplayLabel(data.director_email,records,data.director_name,project.company,members);
  if(key==='manager_name'){
+  // Documented project ownership is separate from the account routing approvals.
+  if(String(data.project_manager_name||'').trim())return canonicalManagerPersonnelName(data.project_manager_name,records);
   const account=members.find(m=>String(m.email||'').trim().toLowerCase()===String(data.manager_email||'').trim().toLowerCase());
   if(account)return managerDisplayLabel(data.manager_email,records,data.manager_name,project.company,members);
   if(isInternalManagerAccount(data.manager_email)||isInternalManagerAccount(data.manager_name))return managerDisplayLabel(data.manager_email||data.manager_name,records,data.manager_name,project.company,members);

@@ -29,11 +29,33 @@ test('the affected permissions, allocation, request, project, print and export p
   'جميع صلاحيات المستخدم: {managerAccountDisplayName(m,rows)',
   'تعيين {managerAccountDisplayName(member,records)',
   'reviewer:employeeRegisterValue(row,\'manager\',rows,members)',
-  'managerDisplayLabel(p.data.manager_email,rows,p.data?.manager_name,p.company,members)',
+  "projectRegisterValue(p,'manager_name',rows,members)",
   'managerDirectoryForRequest(r,r.company)?.direct_name',
   "changes.direct_manager=employeeRegisterValue(employee,'manager',rows,members)",
   'projectRegisterValue(r,f.key,rows,members)',
   'employeeRegisterValue(r,f.key,rows,members)',
   'const signedInName=managerAccountDisplayName('
  ])assert.ok(ui.includes(fragment),fragment);
+});
+
+test('documented project metadata is reflected without changing the direct-manager account or cost-center company',()=>{
+ const company='مسكن الكيان',email='direct@example.invalid';
+ const direct={id:'direct',module:'employees',company,data:{name:'المدير المباشر الحالي',employment_status:'active'}};
+ const member={email,employee_id:direct.id,role:'project_manager',companies:'*',projects:'*',is_active:true};
+ const project={id:'project-new',module:'projects',company,code:'1001',data:{name:'مشروع محدث',main_customer:'العميل',contract_no:'A-01',contract_numbers:['A-01','A-02'],executing_company:'رياح الاعمار',department:'السباكة والكهرباء',project_status:'قيد التنفيذ',project_manager_name:'مدير المشروع المعتمد بالملف',site_engineer:'مهندس الموقع',address:'الرياض',manager_email:email,manager_name:'المدير المباشر الحالي'}};
+ const worker={id:'worker',module:'employees',company,data:{name:'موظف',project_id:project.id,manager_email:email,_direct_manager_manual:true,manager:'المدير المباشر الحالي',_project_metadata_id:project.id,project_customer:'قديم'}};
+ const rows=[direct,project,worker],members=[member];
+ assert.equal(projectRegisterValue(project,'manager_name',rows,members),'مدير المشروع المعتمد بالملف');
+ assert.equal(projectRegisterValue(project,'contract_no',rows,members),'A-01، A-02');
+ assert.equal(employeeRegisterValue(worker,'project_customer',rows,members),'العميل');
+ assert.equal(employeeRegisterValue(worker,'project_contract_no',rows,members),'A-01، A-02');
+ assert.equal(employeeRegisterValue(worker,'project_executing_company',rows,members),'رياح الاعمار');
+ assert.equal(employeeRegisterValue(worker,'project_department',rows,members),'السباكة والكهرباء');
+ assert.equal(employeeRegisterValue(worker,'project_status',rows,members),'قيد التنفيذ');
+ assert.equal(employeeRegisterValue(worker,'project_documented_manager',rows,members),'مدير المشروع المعتمد بالملف');
+ assert.equal(employeeRegisterValue(worker,'project_site_engineer',rows,members),'مهندس الموقع');
+ assert.equal(employeeRegisterValue(worker,'manager',rows,members),'المدير المباشر الحالي');
+ assert.equal(employeeManagerAssignment(worker,rows).email,email);
+ assert.equal(worker.company,company);assert.equal(project.company,company);
+ assert.equal(employeeRegisterValue({...worker,data:{...worker.data,project_id:'unrelated'}},'project_customer',[worker],members),'');
 });

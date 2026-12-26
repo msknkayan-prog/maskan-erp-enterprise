@@ -1,11 +1,11 @@
 import {normalizedJobTitle} from './job-titles.mjs';
-import {unifiedProjectCode} from './project-groups.mjs';
+import {unifiedProjectCode,projectContractDisplay} from './project-groups.mjs';
 import {employeeProjectCompanyMatches} from './employee-project-company.mjs';
 import {employeeManagerAssignment} from './employee-manager-scope.mjs';
 import {linkedManagerEmployeeName,canonicalManagerPersonnelName} from './project-manager-roster.mjs';
 import {annualLeave,leaveAccrualAsOf,leaveEntitlement,leaveBalanceCharge,nextContractExpiry,serviceDuration,companyDisplayName} from './modules.mjs';
 export const employeeRegisterFields = [
- ['working_company','الشركة التي يعمل بها'],['code','الرقم الوظيفي'],['name','اسم الموظف'],['sponsorship','حالة الكفالة'],['manager','مدير المشروع (المدير المباشر)'],['project_code','رمز المشروع'],['project_manager_name','مدير المشروع (المدير المباشر)'],
+ ['working_company','الشركة التي يعمل بها'],['code','الرقم الوظيفي'],['name','اسم الموظف'],['sponsorship','حالة الكفالة'],['manager','المدير المباشر'],['project_code','رمز المشروع'],['project_manager_name','مدير المشروع (المدير المباشر)'],['project_documented_manager','مدير المشروع'],
  ['hire_date','تاريخ التعيين'],['contract_start','تاريخ بداية العقد الحالي'],['job','المسمى الوظيفي'],['department','القسم'],
  ['nationality','الجنسية'],['gender','الجنس'],['identity','الهوية أو الإقامة'],['phone','الجوال'],
  ['email','البريد الإلكتروني'],['basic','الراتب الأساسي'],['housing','بدل السكن'],
@@ -13,7 +13,7 @@ export const employeeRegisterFields = [
  ['iban','الآيبان'],['opening_leave','رصيد افتتاحي للإجازات'],
  ['supervisor_account','حساب مدير المشروع (المدير المباشر)'],
  ['home_phone','هاتف الموظف في البلد الأم'],['employment_status','حالة الموظف'],
- ['project_id','اسم المشروع'],
+ ['project_id','اسم المشروع'],['project_customer','عميل المشروع'],['project_contract_no','رقم عقد المشروع'],['project_executing_company','الشركة المنفذة للمشروع'],['project_department','قسم المشروع'],['project_status','حالة المشروع'],['project_site_engineer','مهندس الموقع'],['project_location','موقع المشروع'],
  ['leave_restart_date','تاريخ بداية الاستحقاق بعد التسوية'],['current_leave','رصيد الإجازات الحالي'],['latest_leave','آخر طلب إجازة معتمد'],
  ['service_years','مدة الخدمة (سنوات / أشهر / أيام)'],['service_total_days','إجمالي أيام الخدمة'],['accrued_leave','الإجازة المتراكمة منذ التعيين']
 ].map(([key,label])=>({key,label,type:'register'}));
@@ -41,11 +41,28 @@ export function managerDisplayLabel(account,records=[],fallback='',company='',me
 }
 export function employeeRegisterValue(row,key,rows,members=[]){
  const data=row.data||{};
- const project=['manager','supervisor_account','project_manager_name','project_code','project_id'].includes(key)?rows.find(item=>item.id===data.project_id&&item.module==='projects'&&!item.data?._deleted&&!item.data?._archived):null;
+ const projectMetadata={project_customer:'main_customer',project_contract_no:'contract_no',project_executing_company:'executing_company',project_department:'department',project_status:'project_status',project_site_engineer:'site_engineer',project_location:'address',project_documented_manager:'project_manager_name'};
+ const project=(Object.hasOwn(projectMetadata,key)||['manager','supervisor_account','project_manager_name','project_code','project_id'].includes(key))?rows.find(item=>item.id===data.project_id&&item.module==='projects'&&!item.data?._deleted&&!item.data?._archived):null;
  const service=key==='accrued_leave'?annualLeave(data.hire_date,leaveAccrualAsOf(data)):null;
  const leaves=['current_leave','latest_leave'].includes(key)?rows.filter(item=>item.module==='leave'&&item.status==='approved'&&item.data.employee_id===row.id):[];
  const used=key==='current_leave'?leaves.filter(item=>item.data.balance_deducted??(!item.data.leave_type||item.data.leave_type==='annual')).reduce((total,item)=>total+leaveBalanceCharge(item.data,data.leave_restart_date),0):0;
  if(key==='working_company')return companyDisplayName(data.working_company||row.company);
+ if(Object.hasOwn(projectMetadata,key)){
+  const field=projectMetadata[key];
+  // Always use the current linked project where visible. Cached data is valid
+  // only for the same project ID, so reassignment never displays old metadata.
+  if(project){
+   const pd=project.data||{};
+   if(key==='project_contract_no')return projectContractDisplay(project);
+   if(key==='project_executing_company')return companyDisplayName(pd.executing_company||project.company);
+   if(key==='project_documented_manager')return canonicalManagerPersonnelName(pd.project_manager_name||pd.manager_name||'',rows);
+   return pd[field]??'';
+  }
+  if(data.project_id&&data._project_metadata_id===data.project_id){
+   return data[key==='project_documented_manager'?'project_manager_name':key]??'';
+  }
+  return '';
+ }
  if(key==='manager'||key==='supervisor_account'){
   const a=employeeManagerAssignment(row,rows);
   if(data._manager_assignment_excluded&&!a.email)return '';

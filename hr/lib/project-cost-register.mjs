@@ -1,3 +1,4 @@
+import {projectContractDisplay} from './project-groups.mjs';
 import {projectedPayrollPayout} from './payroll-payout-rounding.mjs';
 import {approvedPaidLeaves,eligibleForPayroll} from './paid-leave.mjs';
 
@@ -65,5 +66,6 @@ export function projectCostExportSheets(projects,register,month,{linkedCount=()=
  summary.push(['ملاحظة: مبالغ التحميل من مسير الشهر وتشمل غير المصروف؛ لا تعني توثيق الصرف.']);
  if(!hasData)summary.push(['لا توجد بيانات تحميل متاحة لهذا الشهر؛ الخلايا الفارغة ليست تكلفة صفرية.']);
  if(register.incomplete||register.unallocated)summary.push(['تنبيه ضمن نطاق المسير: '+register.incomplete+' راتبًا ناقص القيم و'+register.unallocated+' بلا مركز تكلفة لم تدخلا في الإجماليات.']);
- return [{name:'ملخص مراكز التكلفة',rows:summary},{name:'تفاصيل تحميل الموظفين',rows:details}];
+ const metadata=[['اسم المشروع','مركز التكلفة','شركة مركز التكلفة','الشركة المنفذة','العميل الرئيسي','رقم العقد','القسم','حالة المشروع','مدير المشروع','مهندس الموقع','موقع المشروع'],...projects.map(p=>[p.data?.name||'',String(projectCode(p)??''),p.company,p.data?.executing_company||p.company,p.data?.main_customer||'',projectContractDisplay(p),p.data?.department||'',p.data?.project_status||'',p.data?.project_manager_name||projectManager(p),p.data?.site_engineer||'',p.data?.address||''])];
+ return [{name:'ملخص مراكز التكلفة',rows:summary},{name:'تفاصيل تحميل الموظفين',rows:details},{name:'بيانات المشاريع',rows:metadata}];
 }

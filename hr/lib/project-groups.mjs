@@ -5,6 +5,12 @@ export function unifiedProjectCode(project){
  const code=String(d.code||project?.code||'').trim();
  return /^\d+$/.test(code)?code:'';
 }
+// Preserve the independent contract reference used for accounting; show additional
+// source references in displays, without making duplicate cost-center records.
+export function projectContractDisplay(project){
+ const d=project?.data||{};
+ return [...new Set([d.contract_no,...(Array.isArray(d.contract_numbers)?d.contract_numbers:[])].map(x=>String(x||'').trim()).filter(Boolean))].join('، ');
+}
 export function projectReportingKey(project,id=''){
  return 'record:'+(project?.id||id);
 }
@@ -44,6 +50,6 @@ const normalizeProjectSearch=value=>String(value??'').normalize('NFKC').toLowerC
 export function employeeProjectChoices(projects=[],employee={},query='',user={}){
  const available=projects.filter(p=>p.module==='projects'&&!p.data?._deleted&&!p.data?._archived&&employeeProjectCompanyMatches(p.company,p.data?._shared_companies,employee.company,employee.data?.working_company)&&!(user.role==='project_manager'&&p.id!==employee.data?.project_id&&String(p.data?.manager_email||'').trim().toLowerCase()!==String(user.email||'').trim().toLowerCase()));
  const tokens=normalizeProjectSearch(query).split(/\s+/).filter(Boolean);
- const found=available.filter(p=>{const d=p.data||{},hay=normalizeProjectSearch([d.name,d.reference,d.project_number,d.code,p.code,d.address,p.company,d.main_customer,d.manager_name,d.contract_no,d._project_group_code,projectWorkScopeLabel(p),unifiedProjectCode(p)].join(' '));return tokens.every(t=>hay.includes(t));}).sort((a,b)=>String(a.data?.name||'').localeCompare(String(b.data?.name||''),'ar')||String(a.data?.code||a.code||'').localeCompare(String(b.data?.code||b.code||'')));
+ const found=available.filter(p=>{const d=p.data||{},hay=normalizeProjectSearch([d.name,d.reference,d.project_number,d.code,p.code,d.address,p.company,d.main_customer,d.project_manager_name,d.manager_name,projectContractDisplay(p),d.executing_company,d.department,d.project_status,d.site_engineer,d._project_group_code,projectWorkScopeLabel(p),unifiedProjectCode(p)].join(' '));return tokens.every(t=>hay.includes(t));}).sort((a,b)=>String(a.data?.name||'').localeCompare(String(b.data?.name||''),'ar')||String(a.data?.code||a.code||'').localeCompare(String(b.data?.code||b.code||'')));
  return {available,found};
 }
