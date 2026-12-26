@@ -213,16 +213,16 @@ test('additional special monthly deduction is replaceable, preserves other deduc
  assert.match(ui,/reviewRegister\.map\(g=><CompanyDisclosure key=\{g\.company/);assert.match(ui,/خصم إضافي — لهذا الشهر فقط/);assert.match(ui,/confirmed_other_cents:p\.other_cents/);
 });
 
-test('approved basket keeps all approved amounts but bank/cash execution and individual action require notice for exact revision',()=>{
+test('approved basket exposes bank/cash execution and individual action independently of optional notice',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
  const parent=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- assert.match(ui,/const bank=noticeGateOpen\?notifiedChannel\(approvedBank\):\[\],cash=noticeGateOpen\?notifiedChannel\(approvedCash\):\[\]/);
- assert.match(ui,/g.items.filter\(i=>notifiedKeys.has\(keyFor\(i.row\)\)\)/);
+ assert.match(ui,/const bank=approvedBank,cash=approvedCash/);
+ assert.doesNotMatch(ui,/noticeGateOpen|notifiedKeys|allNotified/);
  assert.match(ui,/receivedBank=sum\(reviewBank\)\+sum\(approvedBank\)/);
  assert.match(ui,/key==='bank'\|\|key==='cash'\)\&\&count===0/);
  assert.match(ui,/disabled=\{saving\|\|!executionReady\(i.row\)\}[^>]*[\s\S]*?اعتماد الصرف<\/button>/);
- assert.match(parent,/!financeNoticePendingRows.length&&financeNoticeConfirmed\(row\)/);
- assert.match(parent,/execution\&\&\(financeNoticePendingRows.length\|\|group.items.some\(i=>!financeNoticeConfirmed\(i.row\)\)\)/);
+ assert.doesNotMatch(parent,/!financeNoticePendingRows.length&&financeNoticeConfirmed\(row\)/);
+ assert.match(parent,/execution&&group.items.some\(i=>!canRecordSalaryPayment\(i.row\)\|\|!cycleIndividualFinanceApproved\(i.row\)\)/);
 });
 
 test('finance schedule panel always exposes the scheduled tab even with no applied plans',()=>{
@@ -333,7 +333,7 @@ test('finance notice loads server-owned recipients in the same dialog, saves set
  assert.match(ui,/finance_notice_recipients_save/);assert.match(ui,/حفظ أسماء وأرقام المستلمين/);
  assert.match(ui,/مستلمو إشعار اعتماد الرواتب/);
  assert.match(ui,/recipientDirty\|\|!noticeValid\|\|!allNoticeOpened/);
- assert.match(ui,/recipientDirty\|\|!noticeValid\|\|!automaticReady\|\|!recipientVersion/);
+ assert.doesNotMatch(ui,/automaticReady|sendAutomaticNotice|الإرسال الآلي عبر واتساب مع PDF/);
  assert.match(ui,/recipientDirty\|\|!noticeValid\|\|!recipientVersion\|\|!phone/);
  assert.match(ui,/new Set\(phones\).size===phones.length/);
  assert.match(ui,/notice.approvalKeys.every\(key=>pendingNoticeKeys.has\(key\)\)/);
@@ -586,11 +586,12 @@ test('inline finance review uses exact payroll gross, additions and each deducti
  assert.match(ui,/<FinanceGrossAmounts row=\{row\}/);
 });
 
-test('approved payment authorization vouchers require a current confirmed notice for the whole basket, and paid vouchers require actual recorded reference',()=>{
+test('approved payment authorization vouchers require exact approval without notice, and paid vouchers require actual recorded reference',()=>{
  const row={...b,module:'payroll',data:{...b.data,month:'2026-12',split_confirmed:true,individual_finance_revision:2,finance_notice_confirmed_revision:2,finance_notice_confirmed_at:'2026-12-23',finance_notice_confirmed_by:'finance',finance_notice_approval_at:b.data.individual_finance_approved_at}};
  const item={row,name:'موظف <اختبار>',number:'30008'},opts={noticeGateOpen:true,date:'2026-12-24',officialName:'شركة اختبار'};
- assert.equal(financeVoucherEligible(row,{noticeGateOpen:false}),false);
- assert.equal(financePaymentVoucherHtml([item],'2026-12',{...opts,noticeGateOpen:false}),'');
+ const unnotified={...row,data:{...row.data,finance_notice_confirmed_at:null,finance_notice_confirmed_revision:null}};
+ assert.equal(financeVoucherEligible(unnotified),true);
+ assert.match(financePaymentVoucherHtml([{...item,row:unnotified}],'2026-12',opts),/معتمد للصرف/);
  assert.equal(financeVoucherEligible(row,opts),true);
  const html=financePaymentVoucherHtml([item],'2026-12',opts);
  assert.match(html,/سند صرف راتب – معتمد للصرف/);
@@ -598,7 +599,7 @@ test('approved payment authorization vouchers require a current confirmed notice
  assert.doesNotMatch(html,/تم توثيق الصرف الفعلي/);
  assert.equal(financePaymentVoucherHtml([item,item],'2026-12',opts),'');
  assert.equal(financePaymentVoucherHtml([item],'2026-11',opts),'');
- for(const bad of [{...row,revision:3},{...row,data:{...row.data,finance_notice_confirmed_at:null}},{...row,data:{...row.data,net:1}},{...row,data:{...row.data,excluded:true}}])assert.equal(financePaymentVoucherHtml([{...item,row:bad}],'2026-12',opts),'');
+ for(const bad of [{...row,revision:3},{...row,data:{...row.data,individual_finance_approved_at:null}},{...row,data:{...row.data,net:1}},{...row,data:{...row.data,excluded:true}}])assert.equal(financePaymentVoucherHtml([{...item,row:bad}],'2026-12',opts),'');
  const paid={...row,status:'paid',data:{...row.data,paid_at:'2026-12-24',payment_reference:'BANK-123'}};
  assert.equal(financeVoucherEligible(paid,opts),false);
  assert.equal(financePaymentVoucherHtml([item],'2026-12',{...opts,paid:true}),'');
@@ -606,15 +607,15 @@ test('approved payment authorization vouchers require a current confirmed notice
  assert.match(paidHtml,/سند صرف راتب موثق/);assert.match(paidHtml,/BANK-123/);assert.match(paidHtml,/تم توثيق الصرف الفعلي/);
  assert.equal(financeVoucherEligible({...paid,data:{...paid.data,payment_reference:''}},{paid:true}),false);
 });
-test('approved execution visibly disables pay and voucher buttons before whole-basket notice; printing uses exact current authorized rows without mutation',()=>{
+test('approved execution enables pay and voucher buttons based only on current eligible approval; printing is read-only',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8'),parent=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- assert.match(ui,/const executionReady=row=>noticeGateOpen&&notifiedKeys.has\(keyFor\(row\)\)&&eligible\(row\)&&financeVoucherEligible\(row,\{noticeGateOpen\}\)/);
+ assert.match(ui,/const executionReady=row=>eligible\(row\)&&financeVoucherEligible\(row\)/);
  assert.match(ui,/disabled=\{saving\|\|!executionReady\(i.row\)\}[^\n]*onClick=\{\(\)=>onRecord\(i.row\)\}>اعتماد الصرف/);
  assert.match(ui,/disabled=\{saving\|\|!executionReady\(i.row\)\} onClick=\{\(\)=>onVoucher\(\[i.row\]\)\}>طباعة سند الصرف/);
  assert.match(ui,/disabled=\{saving\|\|!g.items.every\(i=>executionReady\(i.row\)\)\}/);
  const print=parent.slice(parent.indexOf('function printFinancePaymentVoucher('),parent.indexOf('async function adjustFinanceSplit('));
  assert.match(print,/!financeWorkspaceAllowed\(\)\|\|!canPrintPayroll\(\)/);
- assert.match(print,/!paid&&financeNoticePendingRows.length/);
+ assert.doesNotMatch(print,/financeNoticePendingRows|financeNoticeConfirmed/);
  assert.match(print,/x.id===r.id&&x.revision===r.revision/);
  assert.match(print,/!canRecordSalaryPayment\(r\)\|\|!cycleIndividualFinanceApproved\(r\)/);
  assert.match(print,/financePaymentVoucherHtml/);

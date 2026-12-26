@@ -4082,9 +4082,9 @@ test('finance records an individual payment only against a confirmed, current ha
  for(const d of [{excluded:true},{split_confirmed:false},{paid_at:'now'},{individual_finance_sent_at:null},{individual_finance_revision:7},{individual_finance_approved_revision:7},{individual_finance_approved_at:null}]){
   await run()({...sent,data:{...sent.data,...d}});
  }
- ctx.financeNoticePendingRows=[{id:'other-company'}];await run()(sent);assert.equal(requests.length,0);ctx.financeNoticePendingRows=[];
+ ctx.financeNoticePendingRows=[{id:'other-company'}]; // Pending notices in another company must not block the approved salary.
  reference=null;await run()(sent);reference='  example-1 ';confirm=false;await run()(sent);assert.equal(requests.length,0);
- confirm=true;await run()(sent);assert.match(prompts.at(-1),/3,377\.62/);assert.deepEqual(opened,['P']);
+ confirm=true;await run()({...sent,data:{...sent.data,finance_notice_confirmed_at:null}});assert.match(prompts.at(-1),/3,377\.62/);assert.deepEqual(opened,['P']);
  assert.deepEqual(requests,[{action:'pay_employee_finance',batch_id:'B',batch_revision:4,row_id:'E1',revision:8,confirmed_net_cents:337762,confirm_payment:true,reference:'example-1'}]);
  // Closing while the payment refresh is pending must never reopen the paid batch.
  ctx.refresh=async()=>{ctx.payrollManageCloseGeneration.current++;return [{...sent,status:'paid',data:{...sent.data,paid_at:'now',batch_id:'P'}}]};await run()(sent);assert.deepEqual(opened,['P']);

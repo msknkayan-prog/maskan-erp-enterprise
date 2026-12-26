@@ -1511,9 +1511,15 @@ test('designated finance manager confirms exact approved salaries in one audited
  records.find(r=>r.id===row.data.employee_id).data.sponsor_company=otherCompany;
  const payload={month,confirm_notice:true,items:[{row_id:row.id,batch_id:'batch',batch_revision:7,revision:row.revision,notice_company:otherCompany}]};
  const h=harness(actor,records);
- const blocked=await expectDenied(h,'pay_employee_finance',{batch_id:'batch',batch_revision:7,row_id:row.id,revision:row.revision,confirmed_net_cents:Math.round(row.data.net*100),confirm_payment:true,reference:'test receipt'});
- assert.match(blocked.body.error,/الصرف موقوف/);
+ const missingReference=await expectDenied(h,'pay_employee_finance',{batch_id:'batch',batch_revision:7,row_id:row.id,revision:row.revision,confirmed_net_cents:Math.round(row.data.net*100),confirm_payment:true,reference:''});
+ assert.match(missingReference.body.error,/مرجع الحوالة أو سند الصرف/);
+ const unnotified=harness(actor,records);
+ const gateCheck=await unnotified.request('pay_employee_finance',{batch_id:'batch',batch_revision:7,row_id:row.id,revision:row.revision,confirmed_net_cents:Math.round(row.data.net*100),confirm_payment:true,reference:'test receipt'});
+ assert.match(String(gateCheck.body.error||''),/راجع أيام الغياب وخصمها/); // Reaches the normal attendance validation rather than a notice gate.
+ assert.equal(unnotified.db.record(row.id).data.paid_at,undefined);
  const contacts=await h.request('finance_notice_recipients');
+ assert.equal(contacts.body.automatic_ready,false);assert.equal(contacts.body.automatic_status,'manual_only');
+ await expectDenied(h,'finance_confirm_notice',{...payload,method:'automatic_whatsapp'},400);
  Object.assign(payload,{recipient_version:contacts.body.recipient_version,recipient_roles:contacts.body.contacts.map(c=>c.role)});
  await expectDenied(h,'finance_confirm_notice',{...payload,items:[{...payload.items[0],notice_company:company}]});
  const result=await h.request('finance_confirm_notice',payload);assert.equal(result.status,200,JSON.stringify(result));

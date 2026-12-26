@@ -5,10 +5,10 @@ import {approvedPaidLeaves,eligibleForPayroll,effectiveSuspensionEmployee,suspen
 // Monthly payroll is a company/month batch, immutable after approval except by explicit return.
 // No bank transfer or actual cash payment is performed by this service.
 import {operationalActor} from './gm-execution.mjs';
-import {financeSplitAmounts,financeNoticeConfirmed,financeNoticePending,financeNoticeCoversAll} from '../lib/finance-review.mjs';
+import {financeSplitAmounts,financeNoticePending,financeNoticeCoversAll} from '../lib/finance-review.mjs';
 import {financeWorkspaceAccess,financeDeductionAccess,financeNoticeSponsorCompany} from '../lib/finance-disbursement.mjs';
 import {financeDetailedNoticePdf,financePdfBase64} from '../lib/finance-detailed-notice-pdf.mjs';
-import {financeWhatsAppContacts,financeWhatsAppConfig,financeWhatsAppSummary,financeWhatsAppSubmit,financeWhatsAppAccepted,financeRecipientSettings,financeRecipientDefaultName,financeRecipientVersion} from '../lib/finance-whatsapp.mjs';
+import {financeWhatsAppContacts,financeRecipientSettings,financeRecipientDefaultName,financeRecipientVersion} from '../lib/finance-whatsapp.mjs';
 import {env} from './runtime.ts';
 import {identity} from './erp.ts';
 import {companies,canonicalCompany,permission,isRequestFinanceActor,payrollCompanyScopeAllows,restrictedDirectorPayroll,assignedEmployeeScopeRequired} from './modules.mjs';
@@ -411,8 +411,7 @@ export async function POST(req){
     return records.filter(r=>financeNoticePending(r)&&individualPayrollOpen(batches.get(r.data.batch_id)));
    };
    const recipientResponse=data=>{
-   const config=financeWhatsAppConfig(undefined,data.extra,data.fallbacks,data.override);
-   return {ok:true,status:'finance_notice_recipients',contacts:data.contacts,recipient_version:data.version,automatic_ready:config.ready&&config.documentEnabled,automatic_status:config.ready?(config.documentEnabled?'ready':'document_required'):config.status};
+   return {ok:true,status:'finance_notice_recipients',contacts:data.contacts,recipient_version:data.version,automatic_ready:false,automatic_status:'manual_only'};
   };
   if(action==='finance_notice_recipients'||action==='finance_notice_recipients_save'){
    if(!financeWorkspaceAccess(u,permission))return err('إعداد مستلمي الإشعار مخصص للمدير المالي',403);
@@ -458,15 +457,12 @@ export async function POST(req){
   if(action==='finance_confirm_notice'||action==='finance_notice_pdf'){
    const pdfOnly=action==='finance_notice_pdf';
    if(!financeWorkspaceAccess(u,permission))return err('تأكيد إشعار الصرف مخصص للمدير المالي',403);
-   const automatic=!pdfOnly&&body.method==='automatic_whatsapp';
-   const {extra,fallbacks,contacts,version,override}=pdfOnly?{contacts:[],version:null}:await loadNoticeContacts();
+   if(!pdfOnly&&body.method&&body.method!=='manual_whatsapp_confirmation')return err('الإرسال الآلي متوقف؛ استخدم واتساب يدويًا',400);
+   const {contacts,version,override}=pdfOnly?{contacts:[],version:null}:await loadNoticeContacts();
    const roles=contacts.map(r=>r.role);
-   const config=automatic?financeWhatsAppConfig(undefined,extra,fallbacks,override):null;
-   if(!pdfOnly&&(!automatic&&override||body.recipient_version)&&body.recipient_version!==version)return err('تغيرت بيانات المستلمين؛ أعد فتح إشعار واتساب',409);
-   if(!pdfOnly&&!automatic&&(body.recipient_version!==version||!Array.isArray(body.recipient_roles)||body.recipient_roles.length!==roles.length||!roles.every(role=>body.recipient_roles.includes(role))))return err('أكد إرسال الإشعار لجميع المستلمين المعتمدين',400);
-   if(automatic&&!config.ready)return response({ok:true,status:'whatsapp_'+config.status});
-   if(automatic&&!config.documentEnabled)return response({ok:true,status:'whatsapp_document_required'});
-   const run=async(phase)=>(pdfOnly?db.readTransaction:db.transaction)(async()=>{
+   if(!pdfOnly&&(override||body.recipient_version)&&body.recipient_version!==version)return err('تغيرت بيانات المستلمين؛ أعد فتح إشعار واتساب',409);
+   if(!pdfOnly&&(body.recipient_version!==version||!Array.isArray(body.recipient_roles)||body.recipient_roles.length!==roles.length||!roles.every(role=>body.recipient_roles.includes(role))))return err('أكد إرسال الإشعار لجميع المستلمين المعتمدين',400);
+   return await (pdfOnly?db.readTransaction:db.transaction)(async()=>{
    if(!pdfOnly&&(await loadNoticeContacts()).version!==version)throw Error('تغيرت بيانات المستلمين؛ تحقق من الإرسال وأعد فتح الإشعار');
    if(!financeWorkspaceAccess(u,permission))return err('تأكيد إشعار الصرف مخصص للمدير المالي',403);
    const selected=body.items;
@@ -483,33 +479,17 @@ export async function POST(req){
     const row=byId.get(i.row_id),b=byId.get(i.batch_id),d=row?.data||{};
     if(!b||b.module!=='payroll_batches'||!allowed(u,b.company)||!row||directory&&!managerPayrollScope(u,directory).includes(row))return err('الراتب خارج نطاق الصلاحيات',403);
     if(row.module!=='payroll'||row.company!==b.company||d.batch_id!==b.id||d.month!==body.month||b.data.month!==body.month||b.revision!==i.batch_revision||row.revision!==i.revision||!individualPayrollOpen(b)||row.status==='paid'||d.excluded||d._deleted||d._archived||d.paid_at||!d.individual_finance_sent_at||Number(d.individual_finance_revision)!==row.revision||!d.individual_finance_approved_at||Number(d.individual_finance_approved_revision)!==row.revision||!d.split_confirmed||cents(d.net)<=0||cents(d.bank_amount)+cents(d.cash_amount)!==cents(d.net))throw Error('تغيرت حالة راتب أو اعتماده؛ حدّث كشف الإشعار');
-    if(automatic&&financeNoticeConfirmed(row))throw Error('سبق توثيق إشعار هذا الراتب');
+    
     const sponsor=financeNoticeSponsorCompany(row,noticeEmployees.get(d.employee_id));
     if(!sponsor||i.notice_company!==sponsor)throw Error('تغيرت الشركة الكفيلة أو نسخة الإشعار؛ حدّث الصفحة وأعد تجهيز الإشعار');
     // Only the outgoing aggregate is projected; the original payroll company
-    // and revision remain the authority for the accounting and payment gate.
+    // and revision remain the authority for accounting and optional notice auditing.
     noticeRows.push({...row,company:sponsor});
     if(pdfOnly)continue;
     const next=row.revision+1,updated={...d,individual_finance_revision:next,individual_finance_approved_revision:next,finance_notice_confirmed_at:now,finance_notice_confirmed_by:u.email,finance_notice_approval_at:d.individual_finance_approved_at,finance_notice_confirmed_revision:next};
-    mutations.push({row_id:row.id,expected_revision:row.revision,batch_id:b.id,batch_revision:b.revision,batch_status:b.status,updated_data:JSON.stringify(updated),audit_id:crypto.randomUUID(),audit_action:'payroll_finance_notice_confirmed',audit_details:JSON.stringify({batch_id:b.id,month:body.month,notice_company:sponsor,payroll_company:row.company,net:d.net,bank:d.bank_amount,cash:d.cash_amount,approval_revision:row.revision,confirmed_revision:next,recipient_roles:roles,recipient_version:version,method:automatic?'automatic_whatsapp_accepted':'manual_whatsapp_confirmation'})});
+    mutations.push({row_id:row.id,expected_revision:row.revision,batch_id:b.id,batch_revision:b.revision,batch_status:b.status,updated_data:JSON.stringify(updated),audit_id:crypto.randomUUID(),audit_action:'payroll_finance_notice_confirmed',audit_details:JSON.stringify({batch_id:b.id,month:body.month,notice_company:sponsor,payroll_company:row.company,net:d.net,bank:d.bank_amount,cash:d.cash_amount,approval_revision:row.revision,confirmed_revision:next,recipient_roles:roles,recipient_version:version,method:'manual_whatsapp_confirmation'})});
    }
    if(pdfOnly){const pdf=await financeDetailedNoticePdf(noticeRows,body.month);return response({ok:true,status:'finance_notice_pdf',filename:'Maskan-HR-Payroll-'+body.month+'.pdf',pdf_base64:financePdfBase64(pdf),count:noticeRows.length});}
-   if(automatic){
-    const rowIds=noticeRows.map(r=>r.id);
-    const history=(await db.prepare("SELECT record_id,action,details FROM audit WHERE action IN ('payroll_finance_whatsapp_claim','payroll_finance_whatsapp_result') AND record_id IN (SELECT jsonb_array_elements_text(?::text::jsonb))").bind(JSON.stringify(rowIds)).all()).results;
-    const current=history.flatMap(a=>{try{const d=typeof a.details==='string'?JSON.parse(a.details):a.details;return noticeRows.some(r=>r.id===a.record_id&&r.revision===d.revision)?[{...a,details:d}]:[];}catch{return [];}});
-    const accepted=noticeRows.every(r=>current.some(a=>a.record_id===r.id&&a.action==='payroll_finance_whatsapp_result'&&(a.details.recipient_version===version||!override&&!a.details.recipient_version)&&financeWhatsAppAccepted(a.details.results,roles)));
-    if(phase==='claim'){
-     if(accepted)return {kind:'accepted'};
-     if(current.length)return {kind:'previous_attempt'};
-     const summary=financeWhatsAppSummary(noticeRows);
-     const pdf=await financeDetailedNoticePdf(noticeRows,body.month);
-     const claims=noticeRows.map(r=>({id:crypto.randomUUID(),row_id:r.id,details:JSON.stringify({revision:r.revision,month:body.month,operation:mutation,recipient_version:version})}));
-     await db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT x.id,?,x.row_id,'payroll_finance_whatsapp_claim',?,x.details FROM jsonb_to_recordset(?::text::jsonb) AS x(id text,row_id text,details text)").bind(u.email,now,JSON.stringify(claims)).run();
-     return {kind:'send',summary,pdf,rows:noticeRows.map(r=>({id:r.id,revision:r.revision}))};
-    }
-    if(!accepted)throw Error('لم يؤكد مزود واتساب قبول الإشعار للمستلمين؛ لا يمكن إتاحة الصرف آليًا');
-   }
    const result=await db.prepare(`WITH input AS (
       SELECT * FROM jsonb_to_recordset(?::text::jsonb) AS x(row_id text,expected_revision integer,batch_id text,batch_revision integer,batch_status text,updated_data text,audit_id text,audit_action text,audit_details text)
      ), changed AS (
@@ -525,18 +505,6 @@ export async function POST(req){
    if(Number(result?.updated)!==mutations.length||Number(result?.audited)!==mutations.length)throw Error('تغير المسير؛ لم يتم توثيق الإشعار');
    return response({ok:true,status:'finance_notice_confirmed',count:mutations.length});
    });
-   if(pdfOnly)return await run('pdf');
-   if(!automatic)return await run('manual');
-   const claim=await run('claim');
-   if(claim instanceof Response)return claim;
-   if(claim.kind==='previous_attempt')return response({ok:true,status:'whatsapp_previous_attempt'});
-   if(claim.kind==='send'){
-    const results=await financeWhatsAppSubmit(config,body.month,claim.summary,fetch,claim.pdf);
-    const logged=claim.rows.map(r=>({id:crypto.randomUUID(),row_id:r.id,details:JSON.stringify({revision:r.revision,operation:mutation,recipient_version:version,results})}));
-    await db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT x.id,?,x.row_id,'payroll_finance_whatsapp_result',?,x.details FROM jsonb_to_recordset(?::text::jsonb) AS x(id text,row_id text,details text)").bind(u.email,nowIso(),JSON.stringify(logged)).run();
-    if(!financeWhatsAppAccepted(results,roles))return response({ok:true,status:'whatsapp_incomplete_delivery'});
-   }
-   return await run('finalize');
   }
   // Fetch the exact current employee/payroll snapshot before confirming review.
   if(previewAction)return await (action==='review_preview_open'?db.readTransaction:db.transaction)(async()=>{
@@ -794,7 +762,7 @@ export async function POST(req){
      throw Error('الراتب غير محال للمالية بهذه النسخة أو تم صرفه بالفعل');
     if((approving||adjusting)&&approvedRow(selected)||adjusting&&selected.data.individual_finance_approved_at)throw Error('سبق اعتماد الصرف لهذه النسخة');
     if(!approving&&!adjusting&&!approvedRow(selected))throw Error('يجب اعتماد الصرف أولاً لهذه النسخة من الراتب');
-    if(!approving&&!adjusting&&(!financeNoticeConfirmed(selected)||(await pendingFinanceNotices(month)).length))throw Error('الصرف موقوف حتى تأكيد إرسال جميع الرواتب المعتمدة للشهر إلى جميع مستلمي واتساب');
+    // Optional manual notices never authorize or block an otherwise valid payment.
     const history=financeShared?.history??(scheduling?(await db.prepare("SELECT * FROM records WHERE (module IN ('leave','returns','work_suspensions') AND data::jsonb->>'employee_id'=?) OR (module='employees' AND id=?)").bind(selected.data.employee_id,selected.data.employee_id).all()).results.map(parse):(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions','employees')").all()).results.map(parse));
     const d=sentSuspensionView(selected,history).data;
     if(payrollReturnHold(history,d.employee_id,month))throw Error(payrollHoldReason(payrollReturnHold(history,d.employee_id,month)));
@@ -1572,7 +1540,7 @@ export async function POST(req){
    if(action==='finance_approve'){if(approved||body.confirm_approval!==true)throw Error('سبق الاعتماد أو لم يتم تأكيده');}
    else{
     if(!approved)throw Error('يجب اعتماد الصرف لهذه النسخة من المسير أولاً');
-    if(monthly.some(r=>!r.data.excluded&&Number(r.data.net)>0&&!financeNoticeConfirmed(r))||(await pendingFinanceNotices(batch.data.month)).length)throw Error('لا يمكن صرف المسير الجماعي قبل إشعار كامل السلة؛ أعده للمراجعة عبر السلة الموحدة');
+    // Payment requires current approval and actual payment evidence, not notice delivery.
     if(!String(body.reference||'').trim()||String(body.reference).length>200)throw Error('مرجع الصرف مطلوب');
     if(body.confirm_payment!==true)throw Error('يجب تأكيد الصرف الفعلي قبل إصدار السندات');
    }

@@ -2256,7 +2256,7 @@ function financeDeductionAllowed(){return financeDeductionAccess(user,permission
 function financePaymentEmployee(row){return financeWorkspaceAllowed()&&permittedRead(user,'employees')?employeeById.get(row.data.employee_id):null;}
 function printFinanceDisbursement(group,mode,execution){
  if(!financeWorkspaceAllowed()||!canPrintPayroll()||saving)return;
- if(execution&&(financeNoticePendingRows.length||group.items.some(i=>!financeNoticeConfirmed(i.row))))return notify('أكد إرسال الإشعار للإدارتين قبل طباعة كشف الصرف');
+ if(execution&&group.items.some(i=>!canRecordSalaryPayment(i.row)||!cycleIndividualFinanceApproved(i.row)))return notify('تغير الراتب أو الاعتماد؛ حدّث كشف الصرف');
  const html=combineFinancePrintHtml(financePayerGroups(group).map(payer=>financeDisbursementPrintHtml(payer,mode,payrollMonth,{execution,date:saudiDate(),officialName:companyOfficialName(payer.company,rows)})));
  if(!html)return notify('لا توجد رواتب جاهزة لهذا الكشف');
  const w=window.open('','_blank');if(!w)return notify('اسمح بفتح نافذة الطباعة في المتصفح');
@@ -2264,13 +2264,12 @@ function printFinanceDisbursement(group,mode,execution){
 }
 function printFinancePaymentVoucher(requested,{paid=false}={}){
  if(!financeWorkspaceAllowed()||!canPrintPayroll()||saving||!Array.isArray(requested)||!requested.length)return;
- if(!paid&&financeNoticePendingRows.length)return notify('أكد إرسال كامل الإشعار قبل طباعة سندات الصرف');
  const authorized=paid?financePaidVisible:financeUnifiedRows;
  const current=requested.map(r=>authorized.find(x=>x.id===r.id&&x.revision===r.revision));
- if(current.some(r=>!r||!printablePayrollRow(r)||!financeVoucherEligible(r,{paid,noticeGateOpen:!financeNoticePendingRows.length})||(!paid&&(!canRecordSalaryPayment(r)||!cycleIndividualFinanceApproved(r)))))return notify('تغير الراتب أو حالة الصرف أو الإشعار؛ حدّث المسير قبل الطباعة');
+ if(current.some(r=>!r||!printablePayrollRow(r)||!financeVoucherEligible(r,{paid})||(!paid&&(!canRecordSalaryPayment(r)||!cycleIndividualFinanceApproved(r)))))return notify('تغير الراتب أو حالة الصرف؛ حدّث المسير قبل الطباعة');
  const month=current[0].data.month,payers=new Map();
  for(const row of current){if(!payers.has(row.company))payers.set(row.company,[]);payers.get(row.company).push({row,...registerIdentity(row)});}
- const html=combineFinancePrintHtml([...payers].map(([company,items])=>{const logo=companyLogoPath(company,rows);return financePaymentVoucherHtml(items,month,{paid,noticeGateOpen:!financeNoticePendingRows.length,date:saudiDate(),officialName:companyOfficialName(company,rows),logoUrl:logo?window.location.origin+logo:''});}));
+ const html=combineFinancePrintHtml([...payers].map(([company,items])=>{const logo=companyLogoPath(company,rows);return financePaymentVoucherHtml(items,month,{paid,date:saudiDate(),officialName:companyOfficialName(company,rows),logoUrl:logo?window.location.origin+logo:''});}));
  if(!html)return notify('لا توجد سندات صالحة ضمن الشركة والشهر المحددين');
  const w=window.open('','_blank');if(!w)return notify('اسمح بفتح نافذة الطباعة في المتصفح');
  w.opener=null;w.document.write(html);w.document.close();
@@ -2321,14 +2320,6 @@ function regenerateFinanceFinalNotice(items){
   if(notice)setFinanceFinalNotice(notice);else notify('لا توجد رواتب معتمدة غير مرسلة للشهر');
  }catch(e){setFinanceFinalNotice(null);notify(e.message);}
 }
-async function prepareFinanceFinalNotice(latest,selected){
- if(!financeWorkspaceAllowed()||!latest)return;
- const batches=new Map(latest.filter(r=>r.module==='payroll_batches'&&r.data?.month===payrollMonth).map(r=>[r.id,r]));
- const employees=new Map(latest.filter(r=>r.module==='employees').map(r=>[r.id,r]));
- const changed=latest.filter(r=>r.data?.month===payrollMonth&&financeNoticePending(r)&&individualPayrollOpen(batches.get(r.data.batch_id)));
- try{const notice=buildFinanceFinalNotice(changed,row=>employees.get(row.data.employee_id));if(notice)setFinanceFinalNotice(notice);}
- catch(e){setFinanceFinalNotice(null);notify(e.message);}
-}
 async function downloadFinanceNotice(notice){
  if(!financeWorkspaceAllowed()||saving||!notice?.approvalKeys?.length||notice.month!==payrollMonth)return false;
  const keys=new Set(notice.approvalKeys),items=financeNoticePendingRows.filter(row=>keys.has(row.id+'@'+row.revision));
@@ -2343,11 +2334,11 @@ async function downloadFinanceNotice(notice){
   notify('تم تجهيز الكشف التفصيلي؛ أرفقه في واتساب مع الرسالة لكل مستلم');return true;
  }catch(e){notify(e.message||'تعذر تنزيل الكشف');return false;}finally{setSaving(false);}
 }
-async function confirmFinanceNotice(notice,method='manual_whatsapp_confirmation'){
+async function confirmFinanceNotice(notice){
  if(!financeWorkspaceAllowed()||saving||!notice?.approvalKeys?.length||notice.month!==payrollMonth)return false;
  const keys=new Set(notice.approvalKeys),items=financeNoticePendingRows.filter(row=>keys.has(row.id+'@'+row.revision));
  if(items.length!==keys.size||items.length!==financeNoticePendingRows.length||items.some(row=>!notice.sponsorCompanies?.[row.id]||notice.sponsorCompanies[row.id]!==financeNoticeSponsorCompany(row,employeeById.get(row.data.employee_id)))){notify('تغيرت السلة المعتمدة أو الشركة الكفيلة؛ أعد تجهيز الإشعار لجميع الشركات');return false;}
- setSaving(true);try{const payload=items.map(row=>({row_id:row.id,revision:row.revision,notice_company:notice.sponsorCompanies[row.id],batch_id:financeNoticeBatchMap.get(row.data.batch_id).id,batch_revision:financeNoticeBatchMap.get(row.data.batch_id).revision}));const result=await cyclePost({action:'finance_confirm_notice',method,month:payrollMonth,items:payload,confirm_notice:true,recipient_roles:notice.recipientRoles,recipient_version:notice.recipientVersion});if(result.status==='whatsapp_document_required')throw Error('يلزم إعداد قالب Meta مع مرفق PDF قبل الإرسال الآلي');if(['whatsapp_disabled','whatsapp_incomplete'].includes(result.status))throw Error('الإرسال الآلي غير مفعّل؛ يلزم ربط حساب Meta الرسمي وإعداد الأسرار');if(['whatsapp_previous_attempt','whatsapp_incomplete_delivery'].includes(result.status))throw Error('توجد محاولة إرسال سابقة أو غير مكتملة. تحقق من الاستلام قبل الإرسال اليدوي لتجنب التكرار');if(result.status!=='finance_notice_confirmed')throw Error('لم يتم تأكيد حفظ الإشعار');const latest=await refresh(false,true);if(!latest||!items.every(row=>latest.some(r=>r.id===row.id&&financeNoticeConfirmed(r))))throw Error('تمت محاولة الحفظ؛ حدّث المسير للتحقق من حالة الإشعار');notify('تم توثيق تأكيد الإشعار؛ الصرف الفردي متاح');return true;}catch(e){notify(e.message);return false;}finally{setSaving(false);}
+ setSaving(true);try{const payload=items.map(row=>({row_id:row.id,revision:row.revision,notice_company:notice.sponsorCompanies[row.id],batch_id:financeNoticeBatchMap.get(row.data.batch_id).id,batch_revision:financeNoticeBatchMap.get(row.data.batch_id).revision}));const result=await cyclePost({action:'finance_confirm_notice',method:'manual_whatsapp_confirmation',month:payrollMonth,items:payload,confirm_notice:true,recipient_roles:notice.recipientRoles,recipient_version:notice.recipientVersion});if(result.status!=='finance_notice_confirmed')throw Error('لم يتم تأكيد حفظ الإشعار');const latest=await refresh(false,true);if(!latest||!items.every(row=>latest.some(r=>r.id===row.id&&financeNoticeConfirmed(r))))throw Error('تمت محاولة الحفظ؛ حدّث المسير للتحقق من حالة الإشعار');notify('تم توثيق إرسال الإشعار اليدوي');return true;}catch(e){notify(e.message);return false;}finally{setSaving(false);}
 }
 async function approveFinanceCompanyGroup(items,options={}){
  if(!financeWorkspaceAllowed()||saving||!items.length)return;
@@ -2367,7 +2358,6 @@ async function approveFinanceCompanyGroup(items,options={}){
   const latest=await refresh(false,true);
   if(!latest)return notify('تعذر التحقق؛ حدّث المسير قبل إعادة الاعتماد.');
   const confirmed=selected.filter(row=>latest.some(r=>r.id===row.id&&Number(r.revision)===Number(row.revision)+1&&r.data?.individual_finance_approved_at&&Number(r.data.individual_finance_approved_revision)===Number(r.revision))).length;
-  await prepareFinanceFinalNotice(latest,selected);
   notify('تم التحقق من اعتماد '+confirmed+' من '+selected.length+' راتبًا. لم يسجل أي صرف فعلي.'+(problem?' سبب تعذر الباقي: '+problem:''));
  }finally{setFinanceBulkProgress(null);setSaving(false);}
 }
@@ -2375,11 +2365,10 @@ async function approveSalaryPayment(row,options={}){
  if(saving||!canRecordSalaryPayment(row)||cycleIndividualFinanceApproved(row))return;
  const b=cycleBatchFor(row),d=row.data;
  if(!options.reviewConfirmed&&!window.confirm('اعتماد صرف راتب '+d.employee_name+' بقيمة '+money(d.net)+' ريال؟ هذا اعتماد فقط ولا يسجل دفعاً فعلياً.'))return;
- setSaving(true);try{const result=await cyclePost({action:'approve_employee_finance',batch_id:b.id,batch_revision:b.revision,row_id:row.id,revision:row.revision,confirmed_net_cents:Math.round(Number(d.net)*100),confirm_approval:true});if(result.status!=='finance_approved')throw Error('لم يتأكد الاعتماد');const latest=await refresh(false,true);const current=latest?.find(r=>r.id===row.id&&Number(r.revision)===Number(row.revision)+1&&r.data?.individual_finance_approved_at&&Number(r.data.individual_finance_approved_revision)===Number(r.revision));if(!current)return notify('أكد الخادم الاعتماد؛ حدّث المسير للتحقق قبل إعادة الطلب');await prepareFinanceFinalNotice(latest,[row]);notify('تم التحقق من اعتماد الصرف؛ بانتظار الدفع الفعلي');}catch(e){notify(e.message)}finally{setSaving(false)}
+ setSaving(true);try{const result=await cyclePost({action:'approve_employee_finance',batch_id:b.id,batch_revision:b.revision,row_id:row.id,revision:row.revision,confirmed_net_cents:Math.round(Number(d.net)*100),confirm_approval:true});if(result.status!=='finance_approved')throw Error('لم يتأكد الاعتماد');const latest=await refresh(false,true);const current=latest?.find(r=>r.id===row.id&&Number(r.revision)===Number(row.revision)+1&&r.data?.individual_finance_approved_at&&Number(r.data.individual_finance_approved_revision)===Number(r.revision));if(!current)return notify('أكد الخادم الاعتماد؛ حدّث المسير للتحقق قبل إعادة الطلب');notify('تم التحقق من اعتماد الصرف؛ بانتظار الدفع الفعلي');}catch(e){notify(e.message)}finally{setSaving(false)}
 }
 async function recordSalaryPayment(row,options={}){
  if(saving||!canRecordSalaryPayment(row)||!cycleIndividualFinanceApproved(row))return;
- if(financeNoticePendingRows.length||!financeNoticeConfirmed(row))return notify('الصرف موقوف حتى تأكيد إرسال كامل الرواتب المعتمدة إلى جميع مستلمي واتساب');
  const b=cycleBatchFor(row),d=row.data;
  const value=n=>Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
  const reference=window.prompt('مرجع الحوالة أو سند الصرف لراتب '+d.employee_name+' عن شهر '+d.month);
@@ -2401,7 +2390,7 @@ function reviewOneSubmittedPayroll(row){openPayrollReview([row]);}
 function individualFinanceAction(row){
  if(row.data.individual_payment&&row.data.paid_at&&cycleBatchFor(row)?.status==='paid')return <strong style={{color:'#236240'}}>✓ تم الصرف</strong>;
  if(!cycleIndividualOpen(row)||row.data.excluded)return null;
- if(individualFinanceReserved(row))return <><small style={{color:'#376a4e'}}>{cycleIndividualFinanceApproved(row)?'معتمد للصرف · بانتظار الدفع الفعلي':!cycleIndividualSent(row)||row.data.individual_finance_approved_at?'تغيرت النسخة · أعد للمراجعة':'معتمد فرديًا · أرسل للمالية'}</small>{canRecordSalaryPayment(row)&&(!cycleIndividualFinanceApproved(row)||(!financeNoticePendingRows.length&&financeNoticeConfirmed(row)))&&<button type="button" className="primary" disabled={saving} onClick={()=>cycleIndividualFinanceApproved(row)?recordSalaryPayment(row):approveSalaryPayment(row)}>{cycleIndividualFinanceApproved(row)?'تم الصرف':'اعتماد الصرف'}</button>}{(['admin','finance'].includes(user?.role)||isRequestFinanceActor(user))&&<button type="button" disabled={saving} onClick={()=>cycleIndividualFinance(row,true)}>إعادة الراتب للمراجعة</button>}</>;
+ if(individualFinanceReserved(row))return <><small style={{color:'#376a4e'}}>{cycleIndividualFinanceApproved(row)?'معتمد للصرف · بانتظار الدفع الفعلي':!cycleIndividualSent(row)||row.data.individual_finance_approved_at?'تغيرت النسخة · أعد للمراجعة':'معتمد فرديًا · أرسل للمالية'}</small>{canRecordSalaryPayment(row)&&<button type="button" className="primary" disabled={saving} onClick={()=>cycleIndividualFinanceApproved(row)?recordSalaryPayment(row):approveSalaryPayment(row)}>{cycleIndividualFinanceApproved(row)?'تم الصرف':'اعتماد الصرف'}</button>}{(['admin','finance'].includes(user?.role)||isRequestFinanceActor(user))&&<button type="button" disabled={saving} onClick={()=>cycleIndividualFinance(row,true)}>إعادة الراتب للمراجعة</button>}</>;
  if(!generalProjectsPayrollApproval)return null;
  if(projectsBasketApproved(row,cycleBatchFor(row)))return <small>معتمد · في سلة الإرسال للمالية</small>;
  if(projectsManagerRequest(row)&&!row.data.manager_projects_sent_at)return <small>أعيد للمدير · بانتظار إعادة الإرسال</small>;
