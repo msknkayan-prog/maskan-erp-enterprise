@@ -46,15 +46,16 @@ Deno.serve(async req=>{try{
   const plan=healthInsurancePolicyPlan({user,company,policy:body.policy,previous:policy,revision:body.revision,employees:records,selected:body.selected,confirmed:body.confirmed,policyId:id});
   const stmt=policy?db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='health_insurance_policies' AND revision=?").bind(JSON.stringify(plan.data),now,mutation,id,policy.revision):db.prepare("INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation) VALUES(?,'health_insurance_policies',?,?,?,'approved',1,?,?,?,?)").bind(id,company,company,JSON.stringify(plan.data),user.email,now,now,mutation);
   const write=await stmt.run();if(write.meta.changes!==1)throw Error('تغيرت البوليصة؛ أعد المحاولة');
+  // Bind JSON strings as text first: postgres.js otherwise serializes a JSON string as a JSON scalar.
   // A single locked database transaction updates only the named fields on the exact selected revisions.
   if(plan.changes.length){
    const edits=plan.changes.map(c=>({id:c.row.id,revision:c.row.revision,data:JSON.stringify(c.next)}));
-   const changed=await db.prepare("UPDATE records AS r SET data=x.data,revision=r.revision+1,updated_at=?,mutation=? FROM jsonb_to_recordset(?::jsonb) AS x(id text,revision integer,data text) WHERE r.id=x.id AND r.module='employees' AND r.company=? AND r.revision=x.revision").bind(now,mutation,JSON.stringify(edits),company).run();
+   const changed=await db.prepare("UPDATE records AS r SET data=x.data,revision=r.revision+1,updated_at=?,mutation=? FROM jsonb_to_recordset(?::text::jsonb) AS x(id text,revision integer,data text) WHERE r.id=x.id AND r.module='employees' AND r.company=? AND r.revision=x.revision").bind(now,mutation,JSON.stringify(edits),company).run();
    if(changed.meta.changes!==edits.length)throw Error('تغير سجل الموظف أثناء الحفظ؛ أعد المحاولة');
    const audit=plan.changes.map(c=>({audit_id:crypto.randomUUID(),id:c.row.id,details:JSON.stringify({company,policy_id:id,previous_expiry:c.row.data.health_insurance_expiry||'',previous_policy:c.row.data.health_insurance_policy_number||'',number:plan.data.number,start:plan.data.start,end:plan.data.end})}));
-   await db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT x.audit_id,?,x.id,'health_insurance_employee_updated',?,x.details FROM jsonb_to_recordset(?::jsonb) AS x(audit_id text,id text,details text)").bind(user.email,now,JSON.stringify(audit)).run();
+   await db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT x.audit_id,?,x.id,'health_insurance_employee_updated',?,x.details FROM jsonb_to_recordset(?::text::jsonb) AS x(audit_id text,id text,details text)").bind(user.email,now,JSON.stringify(audit)).run();
   }
   await db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.email,id,'health_insurance_policy_saved',now,JSON.stringify({company,previous:policy?.data||null,next:plan.data,selected:plan.selected,updated:plan.changes.length})).run();
   return json({ok:true,company,policy:{id,revision:(policy?.revision||0)+1,...plan.data},selected:plan.selected,updated:plan.changes.length});
  });
-}catch(e){const status=e.message==='401'?401:e.message==='403'?403:400;return json({error:status===401?'يرجى تسجيل الدخول':status===403?'لا تملك صلاحية إدارة بوليصات هذه الشركة':e.code?'تعذر إتمام الحفظ؛ أعد تحميل النافذة':String(e.message||'تعذر حفظ بيانات التأمين')},status);}});
+}catch(e){if(e.code)console.error('health_insurance_save_db_error',String(e.code),String(e.constraint_name||''));const status=e.message==='401'?401:e.message==='403'?403:400;return json({error:status===401?'يرجى تسجيل الدخول':status===403?'لا تملك صلاحية إدارة بوليصات هذه الشركة':e.code?'تعذر إتمام الحفظ؛ أعد تحميل النافذة':String(e.message||'تعذر حفظ بيانات التأمين')},status);}});
