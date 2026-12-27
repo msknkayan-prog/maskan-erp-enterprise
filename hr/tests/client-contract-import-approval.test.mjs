@@ -25,8 +25,8 @@ function fixture({actor=finance,entry=row,contracts=[],documents=[{id:'doc-1',re
  f.call=async(action,extra={})=>{const res=await post(new Request('https://example.invalid/client-finance',{method:'POST',body:JSON.stringify({action,review_id:f.entry.id,expected_revision:f.entry.review_revision,review_note:'Verified against signed contract',...extra})}));return {status:res.status,body:await res.json()}};
  return f;
 }
-test('source draft does not invent signing date, partial dates, received balances or retention',()=>{const x=importedDraft(row);assert.equal(x.signed_date,'');assert.equal(x.start_date,'');assert.equal(x.opening_received,'');assert.equal(x.retention_percent,'');assert.equal(x.project_record_id,'');assert.equal(x.contract_no,'C-1')});
-test('approval prevents missing and invalid dates and unverified opening receipt',()=>{for(const patch of [{signed_date:''},{signed_date:'2025-02-30'},{start_date:'2027-05-01'},{opening_received:''},{opening_received_date:''},{retention_percent:''},{vat_rate:''},{base_ex_vat:'0'},{opening_received:'120000'}])assert.throws(()=>validateImportedDraft({...d,...patch},row,'2026-12-27'));assert.equal(validateImportedDraft(d,row,'2026-12-27').base_ex_vat,100000)});
+test('source draft does not invent signing date, partial dates or received balances; retention defaults to zero',()=>{const x=importedDraft(row);assert.equal(x.signed_date,'');assert.equal(x.start_date,'');assert.equal(x.opening_received,'');assert.equal(x.retention_percent,'0');assert.equal(x.project_record_id,'');assert.equal(x.contract_no,'C-1')});
+test('approval prevents missing and invalid dates and unverified opening receipt',()=>{for(const patch of [{signed_date:''},{signed_date:'2025-02-30'},{start_date:'2027-05-01'},{opening_received:''},{opening_received_date:''},{retention_percent:'-1'},{retention_percent:'101'},{vat_rate:''},{base_ex_vat:'0'},{opening_received:'120000'}])assert.throws(()=>validateImportedDraft({...d,...patch},row,'2026-12-27'));assert.equal(validateImportedDraft(d,row,'2026-12-27').base_ex_vat,100000)});
 test('contract number normalization detects different punctuation, numeral formats and shared project records',()=>{assert.equal(normalizeImportNumber(' c-١ '),'C1');assert.ok(findImportConflict(row,d,[{company:'A',contract_no:'C ١',project_record_id:'other'}]));assert.ok(findImportConflict(row,d,[{company:'A',contract_no:'other',project_record_id:'p2'}]));assert.equal(findImportConflict(row,d,[{company:'B',contract_no:'C1',project_record_id:'p1'}]),null)});
 test('finance can save incomplete draft with no contract or source modification',async()=>{const f=fixture();const source=structuredClone(f.entry.source_values);const saved=await f.call('save_import_review',{draft:importedDraft(row)});assert.equal(saved.status,200);assert.equal(f.entry.review_revision,1);assert.deepEqual(f.entry.source_values,source);assert.equal(f.contracts.length,0);assert.equal(f.audit[0].action,'client_contract_import_draft_saved')});
 test('authorization rejects project manager, out-of-company and out-of-project edit and approve',async()=>{for(const actor of [{...finance,role:'project_manager',permissions:{'client_finance:view':true,'client_finance:edit':true,'client_finance:approve':true}},{...finance,companies:'["B"]'},{...finance,projects:'["else"]'},{...finance,permissions:{'client_finance:edit':false,'client_finance:approve':false}}]){const f=fixture({actor});assert.equal((await f.call('save_import_review',{draft:d})).status,403);assert.equal((await f.call('approve_import_review',{confirmed:true})).status,403);assert.equal(f.contracts.length,0)}}); 
@@ -196,4 +196,27 @@ test('maintenance rate defaults to 0.005 percent without fabricating project cos
   assert.deepEqual(parsed.errors,[]);
   assert.equal(parsed.rows[0].maintenance_percent,expected);
  }
+});
+
+test('missing guarantee retention never blocks a complete attached contract approval',async()=>{
+ const without={...d};delete without.retention_percent;
+ assert.equal(validateImportedDraft(without,row,'2026-12-27').retention_percent,0);
+ assert.equal(validateImportedDraft({...d,retention_percent:''},row,'2026-12-27').retention_percent,0);
+ assert.equal(importedDraft({...row,source_values:{...row.source_values,'نسبة حجز الضمان %':10}}).retention_percent,'0');
+ assert.equal(importedDraft({...row,review_data:{retention_percent:'3'}}).retention_percent,'3');
+ const ready={...row,review_revision:1,reviewed_at:'2025-01-01',review_data:without,import_documents:[{id:'doc',document_type:'contract'}]};
+ assert.equal(importReviewReadiness(ready,[],[ready],'2026-12-27').ready,true);
+ const f=fixture();assert.equal((await f.call('save_import_review',{draft:without})).status,200);
+ assert.equal(f.entry.review_data.retention_percent,'0');
+ const approved=await f.call('approve_import_review',{confirmed:true});assert.equal(approved.status,200,approved.body.error);
+ assert.equal(f.contracts.length,1);
+});
+test('contract search, filters, page size and bulk actions are compact and remain reachable',()=>{
+ const financial=readFileSync(new URL('../app/client-finance.tsx',import.meta.url),'utf8');
+ const begin=ui.indexOf('className="cf-controls cf-contract-toolbar" role="search"'),end=ui.indexOf('className="cf-controls cf-contract-toolbar cf-contract-bulk-toolbar"');
+ const toolbar=ui.slice(begin,end);
+ for(const label of ['البحث في العقود المستوردة','الشركة المنفذة','مدير المشروع','حالة المراجعة','سبب المراجعة','عدد الصفوف','مسح الفلاتر','مسح البحث'])assert.ok(toolbar.includes(label),label);
+ assert.match(financial,/\.cf-contract-toolbar\{[^}]*flex-wrap:nowrap!important[^}]*overflow-x:auto/);
+ assert.ok(financial.includes('role="search" aria-label="البحث في العقود المسجلة ماليًا"'));
+ assert.ok(ui.includes('cf-contract-bulk-toolbar'));
 });
