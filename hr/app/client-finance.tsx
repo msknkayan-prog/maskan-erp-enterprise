@@ -144,7 +144,8 @@ export default function ClientFinance({user,company,profiles,companyList,project
  const summary=(c)=>{
   const adjust=data.adjustments.filter(x=>x.contract_id===c.id&&x.approved_at);
   const ex=n(c.base_ex_vat)+sum(adjust.map(x=>(x.kind==='extra'?1:-1)*n(x.amount_ex_vat)));
-  const vat=+(ex*n(c.vat_rate)).toFixed(2),all=ex+vat;
+  const exCents=Math.round(ex*100),vatCents=Math.round(exCents*n(c.vat_rate));
+  const vat=vatCents/100,all=(exCents+vatCents)/100;
   const opening=n(c.opening_received),newPaid=sum(data.receipts.filter(x=>x.contract_id===c.id).map(x=>x.amount_inc_vat));
   const paid=opening+newPaid;
   const scheduled=sum(data.installments.filter(x=>x.contract_id===c.id&&x.status!=='cancelled').map(x=>x.amount_ex_vat));
