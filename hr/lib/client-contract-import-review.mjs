@@ -77,7 +77,9 @@ export function importedDraft(row) {
   const choices=options(type);if(choices&&!choices.includes(value))value='';
   initial[key]=value;
  }
- return {...initial,...(row.review_data||{})};
+ const merged={...initial,...(row.review_data||{})};
+ if(!clean(merged.maintenance_percent))merged.maintenance_percent='0.005';
+ return merged;
 }
 export function importedReviewPermissions(user) {
  let p={};try{p=typeof user?.permissions==='string'?JSON.parse(user.permissions||'{}'):(user?.permissions||{})}catch{return {edit:false,approve:false}}
@@ -102,7 +104,7 @@ export function sanitizeImportedDraft(raw,row) {
  const draft={project_record_id:clean(raw.project_record_id)};
  if(draft.project_record_id&&!row.project_record_ids.map(String).includes(draft.project_record_id))throw Error('المشروع المختار خارج نطاق تخصيص العقد أو الصلاحية');
  for(const [key,label,type,,max] of importedDraftFields){
-  const value=clean(raw[key]);
+  const value=clean(raw[key])||(key==='maintenance_percent'?'0.005':'');
   if(raw[key]!=null&&typeof raw[key]!=='string'&&typeof raw[key]!=='number')throw Error('قيمة غير صالحة: '+label);
   if(type==='date'&&value&&!asDate(value))throw Error('أدخل تاريخًا كاملاً وصحيحًا: '+label);
   if(type==='number'&&value){const n=Number(value);if(!Number.isFinite(n)||n<0||n>max||(key==='unit_count'&&(!Number.isInteger(n)||n<1)))throw Error('قيمة غير صالحة: '+label);}
