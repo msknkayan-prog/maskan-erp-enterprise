@@ -39,7 +39,7 @@ test('search input is distinct from the approval note, and bulk selection derive
  const ui=readFileSync(new URL('../app/client-contract-import-review.tsx',import.meta.url),'utf8');
  assert.match(ui,/id="imported-contract-search" type="search"/);
  assert.match(ui,/value=\{query\} onChange=\{e=>setQuery\(e.target.value\)\}/);
- assert.match(ui,/<textarea rows=\{2\} value=\{batchNote\}/);
+ assert.match(ui,/<input className="cf-contract-note" type="text"[^>]*value=\{batchNote\}/);
  assert.match(ui,/const selectableRows=filtered\.flatMap\(g=>g\.entries\)/);
  assert.match(ui,/\{matchedRows\} عقد مطابق/);
 });
