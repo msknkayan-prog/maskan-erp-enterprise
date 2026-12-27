@@ -1,4 +1,4 @@
-import {hrProfileKeys,validateHrProfilePatch,employeeHireDateReviewFlags} from '../lib/hr-profile-fields.mjs';
+import {hrProfileKeys,validateHrProfilePatch,employeeHireDateReviewFlags,hrEmployeeFinanceViewGranted,hrEmployeeFinanceProjection} from '../lib/hr-profile-fields.mjs';
 import {entitlementRounding,validateEntitlementRounding} from '../lib/financial-entitlement-rounding.mjs';
 import {createResignationSettlement,resignationSettlementWorkflow} from './resignation-settlement.mjs';
 import {managerMonthlyReviewReason} from '../lib/manager-payroll-inputs.mjs';
@@ -277,6 +277,7 @@ const sourceRows=snapshot.registerRead.results.map(parse);const suspensionRows=s
  const assignmentCache=new WeakMap();
  const assignmentFor=(employee:any)=>{let assignment=assignmentCache.get(employee);if(!assignment){assignment=employeeManagerAssignment(employee,managerReviewDirectory);assignmentCache.set(employee,assignment);}return assignment;};
  const rows=all.filter((r:any)=>!r.data?._deleted&&(modules as any)[r.module]&&permittedRead(u,r.module)&&visible(u,r,all,false,payrollScope)).map((r:any)=>{
+ if(r.module==='employees'){const hrFinance=hrEmployeeFinanceProjection(u,r);if(hrFinance!==null)r={...r,hr_employee_finance_summary:hrFinance};}
  if(r.module==='employees')r={...r,dashboard_active:isEmployeeAllocationEligible(r,dashboardDecisions,dashboardDate),...(assignedPayrollOnly?{assigned_payroll_visible:managerRegisterIncludes(u,r,assignmentFor(r)),can_edit_employee_profile:canEditAssignedEmployeeProfile(u,r,all)}:{})};
  if(r.module==='employees'&&['project_manager','projects_director'].includes(u.role)){
   const inRegister=managerRegisterIncludes(u,r,assignmentFor(r));
@@ -394,7 +395,7 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
  });
  const hasDelegation=snapshot.delegation;
 const jobClassification=snapshot.classification;
-return json({syncVersion:snapshot.version,jobClassification:jobClassification?{...JSON.parse(jobClassification.data),revision:jobClassification.revision}:{rules:[],revision:0},user:{employee_profile_restricted:assignedEmployeeProfileActor(u),hr_employee_profile_all:hrEmployeeProfileAllGranted(u),can_create_manager_employee_profile:canCreateManagerEmployeeProfile(u),has_gm_delegation:!!hasDelegation,name:u.username||u.displayName,email:u.email,role:u.role,employee_id:u.employee_id,companies:u.companies,projects:u.projects,permissions:u.permissions},rows:currentRows,companies});}catch(e:any){return json({error:e.message==='401'?'يرجى تسجيل الدخول':e.message==='403'?'الحساب غير مخوّل':'تعذر قراءة البيانات'},['401','403'].includes(e.message)?Number(e.message):500);}}
+return json({syncVersion:snapshot.version,jobClassification:jobClassification?{...JSON.parse(jobClassification.data),revision:jobClassification.revision}:{rules:[],revision:0},user:{employee_profile_restricted:assignedEmployeeProfileActor(u),hr_employee_profile_all:hrEmployeeProfileAllGranted(u),hr_employee_finance_view:hrEmployeeFinanceViewGranted(u),can_create_manager_employee_profile:canCreateManagerEmployeeProfile(u),has_gm_delegation:!!hasDelegation,name:u.username||u.displayName,email:u.email,role:u.role,employee_id:u.employee_id,companies:u.companies,projects:u.projects,permissions:u.permissions},rows:currentRows,companies});}catch(e:any){return json({error:e.message==='401'?'يرجى تسجيل الدخول':e.message==='403'?'الحساب غير مخوّل':'تعذر قراءة البيانات'},['401','403'].includes(e.message)?Number(e.message):500);}}
 
 async function pendingManagerUpdates(db:any,employees:any[],now:string,mutation:string){
  const byId=new Map(employees.map(e=>[e.record.id,e.data]));
@@ -751,7 +752,9 @@ if(body.action==='update_member'){
  if(Object.entries(editableGrants).some(([k,v])=>typeof v!=='boolean'||!/^([a-z_]+):(view|create|edit|delete|approve|print|export)$/.test(k)))throw Error('صلاحيات غير صالحة');
  if(body.role==='project_manager'&&existingGrants.department_request_submission)editableGrants.department_request_submission=existingGrants.department_request_submission;
  if(body.role==='hr'&&existingGrants.assigned_payroll_only===true)editableGrants.assigned_payroll_only=true;
- if(body.role!=='hr')delete editableGrants['hr_employee_profile_all:edit'];
+ if(body.role!=='hr'){delete editableGrants['hr_employee_profile_all:edit'];delete editableGrants['hr_employee_finance:view'];}
+ // This specialized grant is for display only: reject any attempted edit/create/delete/approve variant.
+ for(const key of Object.keys(editableGrants))if(key.startsWith('hr_employee_finance:')&&key!=='hr_employee_finance:view')delete editableGrants[key];
  body.permissions=editableGrants;
  if(body.companies!=='*'&&(!Array.isArray(body.companies)||body.companies.some(c=>!companies.includes(c))))throw Error('نطاق الشركات غير صالح');
  if(body.projects!=='*'&&(!Array.isArray(body.projects)||body.projects.some(id=>typeof id!=='string')))throw Error('نطاق المشاريع غير صالح');

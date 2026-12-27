@@ -68,3 +68,41 @@ export function employeeHireDateReviewFlags(previous,date){
  const flags=Array.isArray(previous)?previous.filter(flag=>!['تاريخ التعيين غير متوفر','تاريخ التعيين يحتاج استكمال'].includes(flag)):[];
  return date?flags:[...flags,'تاريخ التعيين يحتاج استكمال'];
 }
+
+// Explicit employee-register-only read grant, independent of general payroll permission.
+export const hrEmployeeFinancePermission='hr_employee_finance:view';
+export function hrEmployeeFinanceViewGranted(user){
+ if(user?.role!=='hr'||user.is_active===false)return false;
+ try {
+  const p=typeof user.permissions==='string'?JSON.parse(user.permissions||'{}'):user.permissions||{};
+  return p['hr_employee_profile_all:edit']===true&&p[hrEmployeeFinancePermission]===true&&p['employees:view']!==false;
+ } catch{return false;}
+}
+export const hrEmployeeFinanceFields=[
+ ['salary','الأجر الشهري الإجمالي'],['basic','الراتب الأساسي'],['housing','بدل السكن'],['transport','بدل النقل'],
+ ['bank_amount','مبلغ التحويل البنكي الشهري'],['cash_amount','المبلغ النقدي الشهري'],['payment_method','طريقة الصرف'],
+ ['bank','اسم البنك'],['iban','الآيبان (آخر 4 أرقام فقط)']
+].map(([key,label])=>({key,label,type:'employee_finance_readonly'}));
+// Called only for employee rows that passed the register's company/project visibility filter.
+export function hrEmployeeFinanceProjection(user,row){
+ if(!hrEmployeeFinanceViewGranted(user)||row?.module!=='employees'||row.data?._deleted||row.data?._archived)return null;
+ const d=row.data||{},summary={};
+ for(const key of ['salary','basic','housing','transport','bank_amount','cash_amount']){
+  const value=d[key];
+  if(value!==null&&value!==undefined&&String(value).trim()!==''&&Number.isFinite(Number(value)))summary[key]=Number(value);
+ }
+ if(!Object.hasOwn(summary,'cash_amount')&&Object.hasOwn(summary,'salary')&&Object.hasOwn(summary,'bank_amount')&&summary.salary>=summary.bank_amount)summary.cash_amount=(Math.round(summary.salary*100)-Math.round(summary.bank_amount*100))/100;
+ if(['bank','cash','mixed'].includes(d.payment_method))summary.payment_method=d.payment_method;
+ if(typeof d.bank==='string'&&d.bank.trim())summary.bank=d.bank.trim().slice(0,300);
+ if(typeof d.iban==='string'&&d.iban.trim()){
+  const clean=d.iban.replace(/\s/g,'');const digits=clean.match(/\d{4}$/);
+  if(digits&&clean.length>=8)summary.iban='•••• '+digits[0];
+ }
+ return summary;
+}
+export function hrEmployeeFinanceDisplay(summary,key){
+ const value=summary?.[key];
+ if(value===null||value===undefined||value==='')return 'غير مسجل';
+ if(key==='payment_method')return ({bank:'تحويل بنكي',cash:'كاش',mixed:'كاش وتحويل بنكي'})[value]||'غير مسجل';
+ return typeof value==='number'?value.toLocaleString('ar-SA',{minimumFractionDigits:2,maximumFractionDigits:2})+' ر.س':String(value);
+}

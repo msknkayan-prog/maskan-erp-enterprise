@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {stripTypeScriptTypes} from 'node:module';
 import {webcrypto} from 'node:crypto';
 import * as modules from '../backend/modules.mjs';
-import {hrProfileKeys,validateHrProfilePatch,employeeHireDateReviewFlags,groupedEmployeeEditorFields} from '../lib/hr-profile-fields.mjs';
+import {hrProfileKeys,validateHrProfilePatch,employeeHireDateReviewFlags,groupedEmployeeEditorFields,hrEmployeeFinanceViewGranted,hrEmployeeFinanceProjection,hrEmployeeFinanceFields,hrEmployeeFinanceDisplay} from '../lib/hr-profile-fields.mjs';
 import * as roster from '../backend/project-manager-roster.mjs';
 import * as handoff from '../lib/manager-payroll-handoff.mjs';
 import * as monthlyInputs from '../lib/manager-payroll-inputs.mjs';
@@ -387,7 +387,7 @@ const registerSource="const snapshot={registerRead:await db.prepare('SELECT * FR
 const compileBranch=(source,context)=>new Function(...Object.keys(context),stripTypeScriptTypes('async function run(){\n'+source+'\n}',{mode:'strip'})+'\nreturn run();')(...Object.values(context));
 const profileSource=between(erpSource,'const managerProfileFields=','export async function GET');
 const profileHelpers=new Function('permittedRead','permittedWrite','permission','visible','managerRegisterIncludes','employeeManagerAssignment','isAuthorizedProjectManagerAccount','magdiProjectManagerName',profileSource+'\nreturn {managerProfileFields,hrEmployeeProfileAllGranted,assignedEmployeeProfileActor,canCreateManagerEmployeeProfile,canEditAssignedEmployeeProfile};')(modules.permittedRead,modules.permittedWrite,modules.permission,modules.visible,employeeAssignment.managerRegisterIncludes,employeeAssignment.employeeManagerAssignment,roster.isAuthorizedProjectManagerAccount,roster.magdiProjectManagerName);
-const erpContext=(u,db)=>({...dependencies,...employeeAssignment,...managerEmployeeStatus,...profileHelpers,hrProfileKeys,validateHrProfilePatch,employeeHireDateReviewFlags,nextContractExpiry:modules.nextContractExpiry,u,db,mayAssignEmployee,payrollMonthDays,parse:row=>({...row,data:JSON.parse(row.data)}),json:value=>value,now:'2026-12-20T00:00:00Z',mutation:'test-mutation'});
+const erpContext=(u,db)=>({...dependencies,...employeeAssignment,...managerEmployeeStatus,...profileHelpers,hrProfileKeys,validateHrProfilePatch,employeeHireDateReviewFlags,hrEmployeeFinanceProjection,hrEmployeeFinanceViewGranted,nextContractExpiry:modules.nextContractExpiry,u,db,mayAssignEmployee,payrollMonthDays,parse:row=>({...row,data:JSON.parse(row.data)}),json:value=>value,now:'2026-12-20T00:00:00Z',mutation:'test-mutation'});
 
 test('real ERP monthly inputs: every assigned manager role sees and enforces the post-send lock',async()=>{
  for(const [label,original] of actors){
@@ -1836,4 +1836,35 @@ test('employee form always renders hire date first and retains every authorized 
  assert.ok(ui.includes("employeeEditorModalRef.current.scrollTop=0"));
  assert.ok(ui.includes("wideHrEmployeeForm&&restrictedEmployeeEditable('leave_restart_date')"));
  assert.ok(ui.includes("غير مسجل — أدخل تاريخ التعيين الصحيح"));
+});
+
+test('explicit HR financial register grant shows reference payroll amounts of visible employees without payroll access or edit',async()=>{
+ const actor={...baseActor,role:'hr',companies:'*',projects:'*',permissions:JSON.stringify({...permissions,assigned_payroll_only:true,'salary_data:view':false,'salary_data:edit':false,'cost_changes:edit':false,'employees:view':true,'employees:edit':true,'manager_employee_profile:edit':true,'hr_employee_profile_all:edit':true,'hr_employee_finance:view':true})};
+ const records=fixture(actor);const target=records.find(r=>r.id==='other-worker');
+ Object.assign(target.data,{salary:7000,basic:4550,housing:1750,transport:700,bank_amount:5000,cash_amount:2000,payment_method:'mixed',bank:'Example Bank',iban:'SA0000000000000000005432'});
+ const db=database(records),project=await compileBranch(registerSource+'\nreturn rows;',erpContext(actor,db));
+ const row=project.find(r=>r.id===target.id);
+ assert.deepEqual(row.hr_employee_finance_summary,{salary:7000,basic:4550,housing:1750,transport:700,bank_amount:5000,cash_amount:2000,payment_method:'mixed',bank:'Example Bank',iban:'•••• 5432'});
+ assert.equal(row.data.salary,undefined);assert.equal(row.data.iban,undefined);assert.ok(!JSON.stringify(row).includes('SA0000000000000000005432'));
+ assert.ok(!project.some(r=>r.id==='other-salary'));
+ const source=between(erpSource,"if(body.action==='save_manager_employee_profile'){","if(body.action==='save_manager_assignment')");
+ for(const [key,value] of Object.entries({salary:'9999',basic:'9999',housing:'9999',transport:'9999',bank_amount:'1',cash_amount:'1',bank:'Other',iban:'Other',payment_method:'cash'})){
+  await assert.rejects(compileBranch(source,{...erpContext(actor,db),body:{action:'save_manager_employee_profile',id:target.id,revision:target.revision,changes:{[key]:value}}}),/حقول تعديل/);
+ }
+ assert.equal(db.record(target.id).data.salary,7000);assert.equal(db.record('other-salary').revision,13);
+ for(const u of [{...actor,permissions:JSON.stringify({...JSON.parse(actor.permissions),'hr_employee_finance:view':false})},{...actor,role:'project_manager'},{...actor,is_active:false}]){
+  assert.equal(hrEmployeeFinanceProjection(u,target),null);
+ }
+ const scoped={...actor,companies:JSON.stringify([otherCompany])};
+ const visible=await compileBranch(registerSource+'\nreturn rows;',erpContext(scoped,db));assert.ok(!visible.some(r=>r.id===target.id));
+ assert.equal(hrEmployeeFinanceProjection(actor,{...target,data:{...target.data,_archived:true}}),null);
+});
+test('financial register section never adds editable fields or raw account number',()=>{
+ const fields=groupedEmployeeEditorFields(hrEmployeeFinanceFields);
+ assert.equal(fields[0].sectionId,'finance');assert.ok(fields.slice(1).every(f=>f.type==='employee_finance_readonly'));
+ assert.ok(hrEmployeeFinanceFields.every(f=>!hrProfileKeys.includes(f.key)));
+ assert.equal(hrEmployeeFinanceDisplay({},'salary'),'غير مسجل');assert.equal(hrEmployeeFinanceDisplay({payment_method:'mixed'},'payment_method'),'كاش وتحويل بنكي');
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.ok(ui.includes("user?.hr_employee_finance_view===true"));assert.ok(ui.includes("f.type==='employee_finance_readonly'?<label"));
+ assert.ok(ui.includes("readOnly aria-label={f.label+' (عرض فقط)'} value={hrEmployeeFinanceDisplay"));
 });
