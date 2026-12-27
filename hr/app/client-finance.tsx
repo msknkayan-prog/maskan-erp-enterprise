@@ -16,7 +16,7 @@ import {projectSelectionGroups,projectChoiceDetail,financeProjectChoices,contrac
 function ContractProjectOptions({projects}){return projectSelectionGroups(projects).map(group=>group.projects.length===1?<option key={group.key} value={group.projects[0].id}>{group.name} · {projectChoiceDetail(group.projects[0])}</option>:<optgroup key={group.key} label={group.name}>{group.projects.map(p=><option key={p.id} value={p.id}>{projectChoiceDetail(p)}</option>)}</optgroup>);}
 const kinds=['سباكة وكهرباء','تشطيبات عامة','أعمال عظم','أعمال تكييف','أعمال دفاع مدني'];
 const n=x=>Number(x||0);
-const laterReviewNote=value=>String(value||'').split(/\r?\n/).find(line=>line.startsWith('مراجعة لاحقة مطلوبة:'))||'';
+const laterReviewNote=value=>String(value||'').split(/\r?\n/).find(line=>/^(مراجعة لاحقة مطلوبة:|مراجعة إلزامية قبل المطالبة:|مراجعة لاحقة:|مراجعة مالية مطلوبة:)/.test(line.trim()))||'';
 const dateOnly=v=>String(v??'').slice(0,10);
 const money=x=>n(x).toLocaleString('ar-SA',{minimumFractionDigits:2,maximumFractionDigits:2});
 const today=()=>new Date(Date.now()+3*3600000).toISOString().slice(0,10);
