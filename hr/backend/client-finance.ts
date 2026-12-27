@@ -24,6 +24,7 @@ const projectMetrics=(b,prior={},start)=>{
  if(type&&!['فيلا','شقة','دور','مكتب','مسطح','أخرى'].includes(type))throw Error('نوع الوحدة غير صالح');
  return [num('project_progress_percent',100),closure,num('unit_count',2147483647,true),type,num('actual_project_cost',1e12),num('maintenance_percent',100)];
 };
+const contractExtra=(b,prior={})=>[str(b.proposed_project_name??prior.proposed_project_name,250),str(b.department??prior.department,250),str(b.site_engineer??prior.site_engineer,250),str(b.proposed_department??prior.proposed_department,250),str(b.contract_addendum??prior.contract_addendum,2000),str(b.contract_attachment_reference??prior.contract_attachment_reference,2000)];
 const unique=(r)=>r?.results||[];
 const managerProjectScope=async(db,u)=>{
  if(u.role!=='project_manager')return null;
@@ -175,8 +176,8 @@ export async function POST(req){
   keyset.add(signature);
   const id=crypto.randomUUID();
   result.push({id,company,number});
-  statements.push(db.prepare('INSERT INTO client_contracts(id,company,customer,project_name,project_manager,start_date,end_date,contract_no,contract_type,signed_date,base_ex_vat,vat_rate,notes,created_by,customer_phone,customer_email,customer_vat_no,site_location,contract_subject,client_reference,retention_percent,project_progress_percent,closure_date,unit_count,unit_type,actual_project_cost,maintenance_percent,contract_status,opening_received,opening_received_date,project_record_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-    .bind(id,company,customer,project,manager,start,end,number,type,signed,base,vat,str(x.notes,3000),u.email,str(x.customer_phone,50),str(x.customer_email,200),str(x.customer_vat_no,40),str(x.site_location,400),str(x.contract_subject,1000),str(x.client_reference,120),retention,...projectMetrics(x,{},start),['active','completed','suspended'].includes(x.contract_status)?x.contract_status:'active',...openingValues(x,{},base*(1+vat)),str(x.project_record_id)||null));
+  statements.push(db.prepare('INSERT INTO client_contracts(id,company,customer,project_name,project_manager,start_date,end_date,contract_no,contract_type,signed_date,base_ex_vat,vat_rate,notes,created_by,customer_phone,customer_email,customer_vat_no,site_location,contract_subject,client_reference,retention_percent,project_progress_percent,closure_date,unit_count,unit_type,actual_project_cost,maintenance_percent,contract_status,opening_received,opening_received_date,project_record_id,proposed_project_name,department,site_engineer,proposed_department,contract_addendum,contract_attachment_reference) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .bind(id,company,customer,project,manager,start,end,number,type,signed,base,vat,str(x.notes,3000),u.email,str(x.customer_phone,50),str(x.customer_email,200),str(x.customer_vat_no,40),str(x.site_location,400),str(x.contract_subject,1000),str(x.client_reference,120),retention,...projectMetrics(x,{},start),['active','completed','suspended'].includes(x.contract_status)?x.contract_status:'active',...openingValues(x,{},base*(1+vat)),str(x.project_record_id)||null,...contractExtra(x)));
   statements.push(db.prepare('INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)')
     .bind(crypto.randomUUID(),u.email,id,'client_contract_bulk_import',new Date().toISOString(),JSON.stringify({company,contract_no:number})));
  }
@@ -200,9 +201,9 @@ export async function POST(req){
  if(!Number.isFinite(vat)||vat<0||vat>1)throw Error('نسبة الضريبة غير صالحة');
  const id=crypto.randomUUID();
  const retention=amt(b.retention_percent??0);if(retention>100)throw Error('نسبة حجز الضمان لا تتجاوز 100%');
- await db.prepare('INSERT INTO client_contracts(id,company,customer,project_name,project_manager,start_date,end_date,contract_no,contract_type,signed_date,base_ex_vat,vat_rate,notes,created_by,customer_phone,customer_email,customer_vat_no,site_location,contract_subject,client_reference,retention_percent,project_progress_percent,closure_date,unit_count,unit_type,actual_project_cost,maintenance_percent,contract_status,opening_received,opening_received_date,project_record_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+ await db.prepare('INSERT INTO client_contracts(id,company,customer,project_name,project_manager,start_date,end_date,contract_no,contract_type,signed_date,base_ex_vat,vat_rate,notes,created_by,customer_phone,customer_email,customer_vat_no,site_location,contract_subject,client_reference,retention_percent,project_progress_percent,closure_date,unit_count,unit_type,actual_project_cost,maintenance_percent,contract_status,opening_received,opening_received_date,project_record_id,proposed_project_name,department,site_engineer,proposed_department,contract_addendum,contract_attachment_reference) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
  .bind(id,company,customer,project,manager,start,end,number,type,signed,base,vat,str(b.notes,3000),u.email,
- str(b.customer_phone,50),str(b.customer_email,200),str(b.customer_vat_no,40),str(b.site_location,400),str(b.contract_subject,1000),str(b.client_reference,120),retention,...projectMetrics(b,{},start),['active','completed','suspended'].includes(b.contract_status)?b.contract_status:'active',...openingValues(b,{},base*(1+vat)),str(b.project_record_id)||null).run();
+ str(b.customer_phone,50),str(b.customer_email,200),str(b.customer_vat_no,40),str(b.site_location,400),str(b.contract_subject,1000),str(b.client_reference,120),retention,...projectMetrics(b,{},start),['active','completed','suspended'].includes(b.contract_status)?b.contract_status:'active',...openingValues(b,{},base*(1+vat)),str(b.project_record_id)||null,...contractExtra(b)).run();
  await addAudit(db,u,id,'client_contract_created',{contract_no:number,company});return json({ok:true,id});
  }
  const c=await row(db,str(b.contract_id),u);
@@ -266,11 +267,11 @@ export async function POST(req){
  const receipts=unique(await db.prepare('SELECT paid_at,amount_inc_vat FROM client_receipts WHERE contract_id=?').bind(c.id).all());
  if(opening[0]>0&&receipts.some(r=>String(r.paid_at).slice(0,10)<=opening[1]))throw Error('توجد دفعات مسجلة حتى تاريخ الرصيد الافتتاحي؛ لا تجمعها مرة أخرى ضمن الرصيد الافتتاحي');
  if(opening[0]+receipts.reduce((v,r)=>v+Number(r.amount_inc_vat),0)>(await checkTotal(db,{...c,base_ex_vat:newBase}))*(1+newVat)+.02)throw Error('إجمالي التحصيل يتجاوز قيمة العقد');
- await db.prepare('UPDATE client_contracts SET customer=?,project_name=?,project_manager=?,start_date=?,end_date=?,signed_date=?,contract_type=?,base_ex_vat=?,vat_rate=?,customer_phone=?,customer_email=?,customer_vat_no=?,site_location=?,contract_subject=?,client_reference=?,retention_percent=?,notes=?,contract_status=?,project_progress_percent=?,closure_date=?,unit_count=?,unit_type=?,actual_project_cost=?,maintenance_percent=?,opening_received=?,opening_received_date=?,project_record_id=?,updated_at=now() WHERE id=?')
+ await db.prepare('UPDATE client_contracts SET customer=?,project_name=?,project_manager=?,start_date=?,end_date=?,signed_date=?,contract_type=?,base_ex_vat=?,vat_rate=?,customer_phone=?,customer_email=?,customer_vat_no=?,site_location=?,contract_subject=?,client_reference=?,retention_percent=?,notes=?,contract_status=?,project_progress_percent=?,closure_date=?,unit_count=?,unit_type=?,actual_project_cost=?,maintenance_percent=?,opening_received=?,opening_received_date=?,project_record_id=?,proposed_project_name=?,department=?,site_engineer=?,proposed_department=?,contract_addendum=?,contract_attachment_reference=?,updated_at=now() WHERE id=?')
  .bind(str(b.customer||c.customer),str(b.project_name||c.project_name),str(b.project_manager||c.project_manager),start,end,signed,str(b.contract_type||c.contract_type),newBase,newVat,
  str(b.customer_phone??c.customer_phone,50),str(b.customer_email??c.customer_email,200),str(b.customer_vat_no??c.customer_vat_no,40),
  str(b.site_location??c.site_location,400),str(b.contract_subject??c.contract_subject,1000),str(b.client_reference??c.client_reference,120),retention,str(b.notes??c.notes,3000),
- ['active','completed','suspended'].includes(b.contract_status)?b.contract_status:c.contract_status,...projectMetrics(b,c,start),...opening,str(b.project_record_id||c.project_record_id)||null,c.id).run();
+ ['active','completed','suspended'].includes(b.contract_status)?b.contract_status:c.contract_status,...projectMetrics(b,c,start),...opening,str(b.project_record_id||c.project_record_id)||null,...contractExtra(b,c),c.id).run();
  await addAudit(db,u,c.id,'client_contract_updated',{customer:b.customer,manager:b.project_manager,previous_opening:c.opening_received,opening_received:opening[0],opening_received_date:opening[1]});return json({ok:true});
  }
  if(action==='approve_ai_schedule'){
