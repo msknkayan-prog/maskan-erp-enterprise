@@ -3665,7 +3665,7 @@ test('project manager finance scope requires current assignment and configured p
  const api=readFileSync(new URL('../backend/client-finance.ts',import.meta.url),'utf8');
  const start=api.indexOf('const managerProjectScope=');const end=api.indexOf('const openingValues=',start);
  const fn=new Function('unique',api.slice(start,end)+';return managerProjectScope;')(r=>r.results||[]);
- const db={prepare:()=>({all:async()=>({results:[{id:'p1',company:'A',data:JSON.stringify({name:'P',manager_email:'manager@example.com'})}]})})};
+ const db={prepare:()=>({read:async()=>({results:[{id:'p1',company:'A',data:JSON.stringify({name:'P',manager_email:'manager@example.com'})}]})})};
  const u={role:'project_manager',email:'manager@example.com',projects:'["p1"]'};
  const c={company:'A',project_name:'P'};
  assert.equal((await fn(db,u))(c),true);
