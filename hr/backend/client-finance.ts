@@ -238,7 +238,10 @@ const importedReviewAction=async(db,u,b,action)=>{
   return json({ok:true,revision:Number(entry.review_revision)+1,status:'pending'});
  }
  if(b.confirmed!==true)throw Error('أكد مراجعة العقد والمبالغ قبل الاعتماد');
- const note=str(b.review_note||entry.review_note,3000);
+ const previousReviewNote=String(entry.review_note??'');
+ const approvalNote=str(b.review_note,3000);
+ // Preserve the original review evidence; store the full new batch note separately in audit.
+ const note=b.bulk===true?[...new Set([previousReviewNote,approvalNote].filter(Boolean))].join('\n').slice(0,Math.max(3000,previousReviewNote.length)):str(b.review_note||entry.review_note,3000);
  if(!note)throw Error('سجل ملاحظة المراجعة أو سبب الربط قبل الاعتماد');
  let id,status,reviewData=entry.review_data||{};
  let documents=[];
@@ -272,7 +275,7 @@ const importedReviewAction=async(db,u,b,action)=>{
  }
  await promoteImportDocuments(db,documents,id);
  await db.prepare("UPDATE client_contract_import_review SET review_status=?,review_data=?::jsonb,review_note=?,approved_contract_id=?,approved_at=now(),approved_by=?,review_revision=review_revision+1,reviewed_at=now(),reviewed_by=? WHERE id=? AND review_status='pending'").bind(status,JSON.stringify(reviewData),note,id,u.email,u.email,entry.id).run();
- await addAudit(db,u,entry.id,linking?'client_contract_import_linked':'client_contract_import_approved',{source_row:entry.source_row,contract_id:id,note,revision:Number(entry.review_revision)+1});
+ await addAudit(db,u,entry.id,linking?'client_contract_import_linked':'client_contract_import_approved',{source_row:entry.source_row,contract_id:id,note,...(b.bulk===true?{batch_approval_note:approvalNote,previous_review_note:previousReviewNote}:{}),revision:Number(entry.review_revision)+1});
  return json({ok:true,id,status,revision:Number(entry.review_revision)+1});
 };
 // Reversible, row-specific archive. Never delete a project, financial contract or file.
@@ -298,14 +301,15 @@ const archiveImportReview=async(db,u,b,action)=>{
 // Independent transactions isolate incomplete/stale rows and preserve successful approvals.
 const bulkApproveImportReviews=async(db,u,b)=>{
  if(!allowed(u,'view')||!importedReviewPermissions(u).approve)throw Error('ليس لديك صلاحية اعتماد العقود المستوردة');
- if(b.confirmed!==true||!str(b.review_note,3000))throw Error('أكد المراجعة واكتب ملاحظة الاعتماد الجماعي');
+ if(b.confirmed!==true)throw Error('أكد مراجعة العقود المكتملة قبل الاعتماد الجماعي');
+ const approvalNote=str(b.review_note,3000)||'تم تأكيد مراجعة واعتماد العقد المكتمل ضمن الاعتماد الجماعي.';
  if(!Array.isArray(b.entries)||!b.entries.length||b.entries.length>10)throw Error('حدد من 1 إلى 10 عقود في كل دفعة');
  const ids=new Set();
  for(const e of b.entries){if(!e||typeof e.review_id!=='string'||!Number.isInteger(e.expected_revision)||ids.has(e.review_id))throw Error('قائمة العقود غير صالحة أو مكررة');ids.add(e.review_id);}
  const results=[];
  for(const e of b.entries){
   try{
-   const response=await db.transaction(()=>importedReviewAction(db,u,{...e,confirmed:true,review_note:b.review_note,bulk:true},'approve_import_review'));
+   const response=await db.transaction(()=>importedReviewAction(db,u,{...e,confirmed:true,review_note:approvalNote,bulk:true},'approve_import_review'));
    const result=await response.json();results.push({review_id:e.review_id,ok:true,id:result.id,duplicate:!!result.duplicate,status:result.status});
   }catch(err){results.push({review_id:e.review_id,ok:false,error:str(err?.message||'تعذر اعتماد العقد',500)});}
  }

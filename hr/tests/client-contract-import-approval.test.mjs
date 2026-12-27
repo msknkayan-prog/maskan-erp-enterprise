@@ -143,3 +143,37 @@ test('payment certificate uses confirmed opening credit and prevents duplicated 
  assert.ok(migration.includes('client_installment_contractual_gross'));
  assert.ok(migration.includes('round(due.net/(1+c.vat_rate),2)'));
 });
+
+test('bulk approval accepts an omitted or blank optional note, records confirmation and preserves the individual review evidence',async()=>{
+ for(const review_note of [undefined,'','   ','مراجعة إضافية من المدير العام']){
+  const f=fixture();
+  const prior='مراجعة العقد الأصلية وتأكيد تاريخ الرصيد الافتتاحي';
+  await f.call('save_import_review',{draft:d,review_note:prior});
+  const entry={review_id:f.entry.id,expected_revision:f.entry.review_revision};
+  const result=await f.call('bulk_approve_import_reviews',{confirmed:true,entries:[entry],review_note});
+  assert.equal(result.status,200,result.body.error);
+  assert.equal(result.body.results[0].ok,true,result.body.results[0].error);
+  assert.equal(f.contracts.length,1);
+  assert.ok(f.entry.review_note.includes(prior));
+  const audit=f.audit.find(x=>x.action==='client_contract_import_approved');
+  assert.equal(audit.details.previous_review_note,prior);
+  assert.equal(audit.details.batch_approval_note,review_note?.trim()||'تم تأكيد مراجعة واعتماد العقد المكتمل ضمن الاعتماد الجماعي.');
+  assert.ok(f.entry.review_note.includes(audit.details.batch_approval_note));
+ }
+});
+test('bulk approval still requires explicit confirmation and preserves security and duplicate protections with no note',async()=>{
+ const f=fixture();await f.call('save_import_review',{draft:d,review_note:''});
+ const entries=[{review_id:f.entry.id,expected_revision:1}];
+ const result=await f.call('bulk_approve_import_reviews',{confirmed:false,entries,review_note:''});
+ assert.notEqual(result.status,200);
+ assert.equal(f.contracts.length,0);
+ assert.equal(f.entry.review_status,'pending');
+});
+test('bulk controls are enabled for ready records without typing a note; default note is recorded server-side',()=>{
+ assert.doesNotMatch(ui,/!batchNote\.trim\(\)/);
+ assert.match(ui,/loading\|\|!readyFiltered\.length\} onClick=\{\(\)=>bulk\(readyFiltered\)\}/);
+ assert.match(ui,/loading\|\|!selectedReady\.length\} onClick=\{\(\)=>bulk\(selectedReady\)\}/);
+ assert.match(ui,/ملاحظة الاعتماد الجماعي \(اختيارية\)/);
+ assert.match(ui,/batchLock\.current=true/);
+ assert.match(ui,/batchLock\.current=false/);
+});
