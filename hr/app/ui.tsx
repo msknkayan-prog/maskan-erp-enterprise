@@ -78,7 +78,7 @@ import {organizationDirectory,matchingManager,organizationGroups,approvedPayroll
 const money=n=>Number(n||0).toLocaleString('ar-SA',{maximumFractionDigits:2});
 const payrollWholeMoney=n=>(Math.round(Number(n||0)*100)/100).toLocaleString('ar-SA',{minimumFractionDigits:0,maximumFractionDigits:0});
 // Build metadata reflects the actually deployed commit; no manually maintained V counter.
-import {groupedProjectOptions as groupApprovedProjects,employeeProjectChoices,unifiedProjectCode,summarizeUnifiedCosts,projectWorkScopeLabel,projectWorkScope} from '../lib/project-groups.mjs';
+import {projectSelectionGroups as groupApprovedProjects,projectChoiceDetail,employeeProjectChoices,unifiedProjectCode,summarizeUnifiedCosts,projectWorkScopeLabel,projectWorkScope} from '../lib/project-groups.mjs';
 import {projectAllocationParts,validProjectAllocation,apportionCost,projectCostRegister,visibleProjectCostTotals,projectCostExportSheets} from '../lib/project-cost-register.mjs';
 import {releaseVersion} from '../lib/release-version.mjs';
 import {retainUnchangedProjection,firstById,createInFlightRequestGroup,applyPayrollWorkflowPatches,createSnapshotValueReader,createRegisterSearchMatcher} from '../lib/workspace-performance.mjs';
@@ -364,6 +364,7 @@ function ProjectStaffAssignment({project,rows,member,disabled,onAssign,managerOp
  return <div style={{display:'grid',gap:4,padding:'6px 16px',borderInlineStart:'2px solid #d4c29a'}}><small>تخصيص الموظفين لهذا المدير (دون تغيير إدارة المشروع)</small>{staff.map(e=>{const a=employeeManagerAssignment(e,rows);const assigned=a.email===email;const locked=employeeAssignmentLocked(a,email);const owner=employeeRegisterValue(e,'manager',rows)||'غير محدد';return <div key={e.id} className="permission-staff-row"><label style={{display:'flex',gap:8,alignItems:'center'}}><input type="checkbox" aria-label={'تخصيص '+(e.data?.name||e.id)} disabled={disabled||locked} checked={assigned} onChange={event=>{if(locked)return;const checked=event.target.checked;if(window.confirm((checked?'تخصيص ':'إلغاء تخصيص ')+(e.data?.name||e.code)+' لهذا المدير؟ لن يتغير مدير المشروع.'))onAssign([{id:e.id,revision:e.revision,assigned:checked}])}}/><span><strong>{e.data?.name||e.code}</strong> · {e.data?.code||e.code||'—'}<small style={{display:'block',color:locked?'#875b26':undefined}}>المدير الفعلي: {owner} · {locked?'مقفل':assigned?'مخصص لهذا المدير':'متاح للتخصيص'}</small></span></label><PermissionManagerTransfer key={e.id+':'+e.revision} employee={e} rows={rows} managerOptions={managerOptions} disabled={disabled} onTransfer={onTransfer}/></div>})}{!staff.length&&<small>لا يوجد موظفون ضمن شركة العمل</small>}</div>;
 }
 function groupedProjectOptions(projects){return groupApprovedProjects(projects);}
+function ProjectSelectOptions({projects}){return groupedProjectOptions(projects).map(group=>group.projects.length===1?<option key={group.key} value={group.projects[0].id}>{group.name} · {projectChoiceDetail(group.projects[0])}</option>:<optgroup key={group.key} label={group.name}>{group.projects.map(p=><option key={p.id} value={p.id}>{projectChoiceDetail(p)}</option>)}</optgroup>);}
 function ManagerProjectPicker({projects,employeeIndex,companies,managerEmail,mode,selected,onModeChange,onSelectedChange,disabled=false,member,onStaffAssign,managerOptions,onTransfer}){
  const [query,setQuery]=useState('');
  const normalize=v=>String(v??'').normalize('NFKC').toLowerCase().trim();
@@ -1253,7 +1254,7 @@ function renderProjectAssignment(){return (<div style={{display:'grid',gap:8}}>
   return <fieldset disabled={locked}><legend>توزيع تكلفة الموظف على المشاريع</legend>
    {parts.length===0&&<small>تُحمّل التكلفة كاملة على المشروع الأساسي عند اختياره.</small>}
    {parts.map((part,i)=><div key={i} style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:6}}>
-    <select aria-label={'مشروع التكلفة '+(i+1)} value={part.project_id} onChange={e=>update(parts.map((v,j)=>j===i?{...v,project_id:e.target.value}:v))}><option value="">اختر المشروع</option>{options.filter(r=>r.id===part.project_id||!parts.some(v=>v.project_id===r.id)).map(r=><option key={r.id} value={r.id}>{r.data.name||r.code}</option>)}</select>
+    <select aria-label={'مشروع التكلفة '+(i+1)} value={part.project_id} onChange={e=>update(parts.map((v,j)=>j===i?{...v,project_id:e.target.value}:v))}><option value="">اختر المشروع</option><ProjectSelectOptions projects={options.filter(r=>r.id===part.project_id||!parts.some(v=>v.project_id===r.id))}/></select>
     <input aria-label={'نسبة التكلفة للمشروع '+(i+1)} type="number" min="0.01" max="100" step="0.01" value={part.percent} onChange={e=>update(parts.map((v,j)=>j===i?{...v,percent:e.target.value}:v))}/> % <button type="button" onClick={()=>update(parts.filter((_,j)=>j!==i))}>إزالة</button>
    </div>)}
    {parts.length>0&&<p role="status">مجموع النسب {money(parts.reduce((n,p)=>n+Number(p.percent||0),0))}% من 100%</p>}
@@ -1506,13 +1507,14 @@ const employeeProjectIds=useMemo(()=>new Set(scoped.filter(r=>r.module==='employ
 const registerProjects=useMemo(()=>rows.filter(r=>r.module==='projects'&&!r.data?._deleted&&(!company||r.company===company||employeeProjectIds.has(r.id))),[rows,company,employeeProjectIds]);
 const managerProjectDirectory=useMemo(()=>organizationDirectory(rows,scoped.filter(r=>r.module==='employees'),registerProjects,members),[rows,scoped,registerProjects,members]);
 const projectFilterChoices=registerProjects.filter(r=>(!employeeFieldFilters.project_manager_filter||managerProjectDirectory.some(m=>m.key===employeeFieldFilters.project_manager_filter&&m.projects.some(p=>p.id===r.id)))).sort((a,b)=>String(a.data?.name||'').localeCompare(String(b.data?.name||''),'ar'));
+const projectFilterGroups=groupedProjectOptions(projectFilterChoices);
 const activeEmployeeFilters=Object.entries(employeeFieldFilters).filter(([key,value])=>value&&(['project_manager_filter','project_filter'].includes(key)||availableEmployeeFields.some(f=>f.key===key)));
 const employeeStatusLabel=r=>{if(hasSalaryHold(r))return 'إيقاف الراتب';const raw=String(employeeRegisterRead(r,'employment_status')||'').trim();return enumOptions.employment.find(([value])=>value===raw)?.[1]||raw||'غير محددة';};
 const employeeStatusChoices=useMemo(()=>[...new Set(['إيقاف الراتب',...enumOptions.employment.map(([,label])=>label),...scoped.filter(r=>r.module==='employees'&&Boolean(r.data?._archived)===showArchivedEmployees).map(employeeStatusLabel)])],[scoped,showArchivedEmployees,employeeRegisterRead]);
 const employeeFilterMatch=(r)=>activeEmployeeFilters.every(([key,expected])=>{
  if(key==='employment_status')return employeeStatusLabel(r)===expected;
  if(key==='project_manager_filter')return matchingManager(r,rows,expected);
- if(key==='project_filter')return employeeHasProject(r.data,expected);
+ if(key==='project_filter'){const group=projectFilterGroups.find(g=>g.key===expected||g.projects.some(p=>p.id===expected));return group?group.projects.some(p=>employeeHasProject(r.data,p.id)):employeeHasProject(r.data,expected);}
  if(key==='job')return normalizedJobTitle(r.data?.job||r.data?.job_title)===expected;
  if(key==='gender')return String(r.data?.gender||'')===expected;
  if(key==='sponsorship')return (employeeRegisterRead(r,key)||'غير محددة')===expected;
@@ -3148,9 +3150,9 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
   </select>
  </label>
  <label style={{display:'flex',alignItems:'center',gap:5,fontSize:12}}>المشروع
-  <select aria-label="فلترة باسم المشروع" value={projectFilterChoices.some(p=>p.id===employeeFieldFilters.project_filter)?employeeFieldFilters.project_filter:''} onChange={e=>setEmployeeFieldFilters(old=>({...old,project_filter:e.target.value}))} style={{minWidth:170,maxWidth:290,padding:'6px 8px'}}>
+  <select aria-label="فلترة باسم المشروع" value={projectFilterGroups.find(g=>g.key===employeeFieldFilters.project_filter||g.projects.some(p=>p.id===employeeFieldFilters.project_filter))?.key||''} onChange={e=>setEmployeeFieldFilters(old=>({...old,project_filter:e.target.value}))} style={{minWidth:170,maxWidth:290,padding:'6px 8px'}}>
    <option value="">جميع المشاريع</option>
-   {projectFilterChoices.map(p=><option key={p.id} value={p.id}>{p.data?.name||p.code||'غير محدد'}{!company?' — '+companyDisplayName(p.company):''}</option>)}
+   {projectFilterGroups.map(g=><option key={g.key} value={g.key}>{g.name}</option>)}
   </select>
  </label>
  {user?.role==='admin'&&permittedWrite(user||{},'employees')&&<button type="button" onClick={()=>setJobManagementOpen(true)}>إدارة ودمج المسميات الوظيفية</button>}
@@ -3985,7 +3987,7 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
    <small style={{display:'block',marginTop:5,color:'#81745c'}}>{available.length} اسم مسجل · {activeCount} مرتبط بحساب اعتماد. {chosen&&!chosen.hasLogin?'سيُحفظ اسم المدير دون صلاحية اعتماد حتى ربط حساب نشط.':newHire.manager&&!chosen?'اختر الاسم من نتائج البحث قبل الحفظ.':''}</small>
   </div>;
  })()}
- <label>المشروع<select value={newHire.project_id||''} onChange={e=>setNewHire(prev=>({...prev,project_id:e.target.value}))}><option value="">بدون تكليف مشروع حاليًا</option>{rows.filter(r=>r.module==='projects'&&!r.data?._archived&&!r.data?._deleted&&(r.company===edit.company||(r.data?._shared_companies||[]).includes(edit.company))).map(r=><option key={r.id} value={r.id}>{r.data?.name||r.code} · {r.data?.code||r.code} · {companyDisplayName(r.company)}</option>)}</select></label>
+ <label>المشروع<select value={newHire.project_id||''} onChange={e=>setNewHire(prev=>({...prev,project_id:e.target.value}))}><option value="">بدون تكليف مشروع حاليًا</option><ProjectSelectOptions projects={rows.filter(r=>r.module==='projects'&&!r.data?._archived&&!r.data?._deleted&&(r.company===edit.company||(r.data?._shared_companies||[]).includes(edit.company)))}/></select></label>
  <label>حالة الكفالة<select value={newHire.sponsorship||'unknown'} onChange={e=>setNewHire(prev=>({...prev,sponsorship:e.target.value}))}><option value="unknown">غير محدد</option><option value="yes">على كفالة الشركة</option><option value="no">خارج الكفالة</option></select></label>
  <small style={{gridColumn:'1 / -1'}}>سيُنشئ الحفظ سجل الموظف ورقمه الوظيفي ورقم نموذج التعيين، وتُحسب فترة التجربة من تاريخ المباشرة. لن يُنشأ سجل مكرر إذا سبق تسجيل رقم الهوية لدى الشركة.</small>
  </div>}

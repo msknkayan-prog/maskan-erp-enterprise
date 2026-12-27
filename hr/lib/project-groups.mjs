@@ -1,4 +1,4 @@
-import {employeeProjectCompanyMatches} from './employee-project-company.mjs';
+import {canonicalCompany,employeeProjectCompanyMatches} from './employee-project-company.mjs';
 // Contract cost centers are independent even if a legacy reporting group shares a name.
 export function unifiedProjectCode(project){
  const d=project?.data||{};
@@ -50,6 +50,56 @@ const normalizeProjectSearch=value=>String(value??'').normalize('NFKC').toLowerC
 export function employeeProjectChoices(projects=[],employee={},query='',user={}){
  const available=projects.filter(p=>p.module==='projects'&&!p.data?._deleted&&!p.data?._archived&&employeeProjectCompanyMatches(p.company,p.data?._shared_companies,employee.company,employee.data?.working_company)&&!(user.role==='project_manager'&&p.id!==employee.data?.project_id&&String(p.data?.manager_email||'').trim().toLowerCase()!==String(user.email||'').trim().toLowerCase()));
  const tokens=normalizeProjectSearch(query).split(/\s+/).filter(Boolean);
- const found=available.filter(p=>{const d=p.data||{},hay=normalizeProjectSearch([d.name,d.reference,d.project_number,d.code,p.code,d.address,p.company,d.main_customer,d.project_manager_name,d.manager_name,projectContractDisplay(p),d.executing_company,d.department,d.project_status,d.site_engineer,d._project_group_code,projectWorkScopeLabel(p),unifiedProjectCode(p)].join(' '));return tokens.every(t=>hay.includes(t));}).sort((a,b)=>String(a.data?.name||'').localeCompare(String(b.data?.name||''),'ar')||String(a.data?.code||a.code||'').localeCompare(String(b.data?.code||b.code||'')));
+ const found=available.filter(p=>{const d=p.data||{},hay=normalizeProjectSearch([d.name,...(Array.isArray(d._approved_project_name_aliases)?d._approved_project_name_aliases:[]),d.reference,d.project_number,d.code,p.code,d.address,p.company,d.main_customer,d.project_manager_name,d.manager_name,projectContractDisplay(p),d.executing_company,d.department,d.project_status,d.site_engineer,d._project_group_code,projectWorkScopeLabel(p),unifiedProjectCode(p)].join(' '));return tokens.every(t=>hay.includes(t));}).sort((a,b)=>String(a.data?.name||'').localeCompare(String(b.data?.name||''),'ar')||String(a.data?.code||a.code||'').localeCompare(String(b.data?.code||b.code||'')));
  return {available,found};
+}
+
+// Display-only grouping. Every authorized cost-center ID stays selectable.
+// Never use this key to merge, transfer, authorize, or aggregate accounting records.
+const selectionName=value=>String(value??'').normalize('NFC').trim().replace(/\s+/g,' ');
+export function projectSelectionGroups(projects=[]){
+ const groups=new Map(),seen=new Set();
+ for(const p of projects){
+  if(!p?.id||p.module!=='projects'||p.data?._deleted||p.data?._archived||seen.has(p.id))continue;
+  seen.add(p.id);
+  const name=selectionName(p.data?.name)||'مشروع بدون اسم';
+  const key='display:'+name;
+  if(!groups.has(key))groups.set(key,{key,name,projects:[]});
+  groups.get(key).projects.push(p);
+ }
+ return [...groups.values()].map(group=>{
+  const projects=group.projects.sort((a,b)=>String(a.company||'').localeCompare(String(b.company||''),'ar')||String(a.data?.code||a.code||'').localeCompare(String(b.data?.code||b.code||''),'ar',{numeric:true})||String(a.id).localeCompare(String(b.id)));
+  return {...group,projects,scope:[...new Set(projects.map(projectWorkScopeLabel))].join(' / '),code:projects.length===1?unifiedProjectCode(projects[0]):projects.length+' مراكز تخصيص'};
+ }).sort((a,b)=>a.name.localeCompare(b.name,'ar')||a.key.localeCompare(b.key));
+}
+export function projectChoiceDetail(project){
+ const d=project.data||{};
+ return ['الرمز '+(d.code||project.code||project.id),project.company,projectContractDisplay(project)?'العقد '+projectContractDisplay(project):'',d.department||''].filter(Boolean).join(' · ');
+}
+export function financeProjectChoices(profiles=[],companyKey='',selectedId=''){
+ const company=canonicalCompany(companyKey);
+ if(!company)return [];
+ return profiles.filter(p=>p.module==='projects'&&!p.data?._deleted&&!p.data?._archived&&p.data?.name&&
+  (canonicalCompany(p.company)===company||(Array.isArray(p.data?._shared_companies)&&p.data._shared_companies.some(c=>canonicalCompany(c)===company)))&&
+  (p.id===selectedId||!['allocation_group','allocation_alias'].includes(p.data?._approved_project_name_role)));
+}
+// Import matches approved primary/alternative names; a numbered contract must not
+// be silently attached to a different numbered contract with the same project title.
+export function contractProjectMatches(profiles,row){
+ let choices=financeProjectChoices(profiles,row.company,row.project_record_id);
+ const approved=selectionName(row.proposed_project_name),previous=selectionName(row.project_name);
+ const nameMatches=(p,name)=>name&&[p.data.name,...(Array.isArray(p.data._approved_project_name_aliases)?p.data._approved_project_name_aliases:[])].some(n=>selectionName(n)===name);
+ const preferred=choices.filter(p=>nameMatches(p,approved));
+ choices=preferred.length?preferred:choices.filter(p=>nameMatches(p,previous));
+ const contract=String(row.contract_no||'').trim().toUpperCase();
+ if(contract){
+  const matches=choices.filter(p=>String(p.data.contract_no||'').trim().toUpperCase()===contract);
+  choices=matches.length?matches:choices.filter(p=>!String(p.data.contract_no||'').trim());
+ }
+ const department=selectionName(row.department);
+ if(department&&choices.some(p=>selectionName(p.data.department)===department))choices=choices.filter(p=>selectionName(p.data.department)===department);
+ // A real company-specific contract record is preferred over a shared allocation.
+ const own=choices.filter(p=>canonicalCompany(p.company)===canonicalCompany(row.company));
+ if(own.length)choices=own;
+ return choices;
 }
