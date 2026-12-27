@@ -64,12 +64,14 @@ test('review interface supports bulk, real staged files and review-only default'
 test('appendix upload is explicit in each register and review editor, and uses scoped upload/download APIs',()=>{
  const ledger=readFileSync(new URL('../app/client-finance.tsx',import.meta.url),'utf8');
  const cell=readFileSync(new URL('../app/contract-appendix-cell.tsx',import.meta.url),'utf8');
- assert.match(ui,/'رقم العقد','ملحقات العقد \(ملفات\)','نوع العقد'/);
- assert.match(ledger,/'رقم العقد','ملحقات العقد \(ملفات\)','الشركة المنفذة'/);
+ assert.match(ui,/'رقم العقد','العقد الأساسي \(ملفات\)','ملحقات العقد \(ملفات\)','نوع العقد'/);
+ assert.match(ledger,/'رقم العقد','العقد الأساسي \(ملفات\)','ملحقات العقد \(ملفات\)','الشركة المنفذة'/);
  assert.match(ui,/upload\(files,'contract_appendix'\)/);
  assert.match(ui,/editable=\{permission.edit&&r.review_status==='pending'\}/);
  assert.match(ledger,/editable=\{canEdit&&c.contract_status!=='archived'\}/);
- assert.ok(cell.includes("document_type:'contract_appendix'"));
+ assert.ok(cell.includes("documentType='contract_appendix'"));
+ assert.ok(cell.includes('document_type:documentType'));
+ assert.ok(ui.includes('documentType="contract"'));assert.ok(ledger.includes('documentType="contract"'));
  assert.ok(cell.includes("review?'upload_import_review':'upload'"));
  assert.ok(cell.includes("review?'import_download':'download'"));
  assert.ok(cell.includes("review?'review_id':'contract_id'"));
