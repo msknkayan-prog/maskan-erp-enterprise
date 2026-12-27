@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {stripTypeScriptTypes} from 'node:module';
 import {webcrypto} from 'node:crypto';
 import * as modules from '../backend/modules.mjs';
-import {hrProfileKeys,validateHrProfilePatch} from '../lib/hr-profile-fields.mjs';
+import {hrProfileKeys,validateHrProfilePatch,employeeHireDateReviewFlags,groupedEmployeeEditorFields} from '../lib/hr-profile-fields.mjs';
 import * as roster from '../backend/project-manager-roster.mjs';
 import * as handoff from '../lib/manager-payroll-handoff.mjs';
 import * as monthlyInputs from '../lib/manager-payroll-inputs.mjs';
@@ -387,7 +387,7 @@ const registerSource="const snapshot={registerRead:await db.prepare('SELECT * FR
 const compileBranch=(source,context)=>new Function(...Object.keys(context),stripTypeScriptTypes('async function run(){\n'+source+'\n}',{mode:'strip'})+'\nreturn run();')(...Object.values(context));
 const profileSource=between(erpSource,'const managerProfileFields=','export async function GET');
 const profileHelpers=new Function('permittedRead','permittedWrite','permission','visible','managerRegisterIncludes','employeeManagerAssignment','isAuthorizedProjectManagerAccount','magdiProjectManagerName',profileSource+'\nreturn {managerProfileFields,hrEmployeeProfileAllGranted,assignedEmployeeProfileActor,canCreateManagerEmployeeProfile,canEditAssignedEmployeeProfile};')(modules.permittedRead,modules.permittedWrite,modules.permission,modules.visible,employeeAssignment.managerRegisterIncludes,employeeAssignment.employeeManagerAssignment,roster.isAuthorizedProjectManagerAccount,roster.magdiProjectManagerName);
-const erpContext=(u,db)=>({...dependencies,...employeeAssignment,...managerEmployeeStatus,...profileHelpers,hrProfileKeys,validateHrProfilePatch,nextContractExpiry:modules.nextContractExpiry,u,db,mayAssignEmployee,payrollMonthDays,parse:row=>({...row,data:JSON.parse(row.data)}),json:value=>value,now:'2026-12-20T00:00:00Z',mutation:'test-mutation'});
+const erpContext=(u,db)=>({...dependencies,...employeeAssignment,...managerEmployeeStatus,...profileHelpers,hrProfileKeys,validateHrProfilePatch,employeeHireDateReviewFlags,nextContractExpiry:modules.nextContractExpiry,u,db,mayAssignEmployee,payrollMonthDays,parse:row=>({...row,data:JSON.parse(row.data)}),json:value=>value,now:'2026-12-20T00:00:00Z',mutation:'test-mutation'});
 
 test('real ERP monthly inputs: every assigned manager role sees and enforces the post-send lock',async()=>{
  for(const [label,original] of actors){
@@ -1803,3 +1803,37 @@ test('explicit HR register authority grants administrative editing for other man
  assert.ok(ui.includes("body")&&ui.includes("save_manager_employee_profile"));
  assert.ok(ui.includes("wideHrEmployeeForm||managerEmployeeRole||Boolean(edit?.profileOnly"));
  });
+
+test('authorized HR can supply missing hire date and adjust leave settlement with unchanged payroll and unrelated review flags',async()=>{
+ const actor={...baseActor,role:'hr',companies:'*',projects:'*',permissions:JSON.stringify({...permissions,assigned_payroll_only:true,'salary_data:view':false,'employees:view':true,'employees:edit':true,'manager_employee_profile:edit':true,'hr_employee_profile_all:edit':true})};
+ const records=fixture(actor);const target=records.find(r=>r.id==='other-worker');
+ Object.assign(target.data,{hire_date:'',salary:7000,bank:'private',iban:'private',_review_flags:['تاريخ التعيين غير متوفر','رقم الإقامة أو الهوية غير متوفر']});
+ const db=database(records),source=between(erpSource,"if(body.action==='save_manager_employee_profile'){","if(body.action==='save_manager_assignment')");
+ const invoke=changes=>compileBranch(source,{...erpContext(actor,db),body:{action:'save_manager_employee_profile',id:target.id,revision:db.record(target.id).revision,changes}});
+ const projected=await compileBranch(registerSource+'\nreturn rows;',erpContext(actor,db));const row=projected.find(r=>r.id===target.id);
+ assert.equal(row.can_edit_employee_profile,true);assert.equal(row.data.hire_date,'');assert.ok(!row.data.salary);
+ await assert.rejects(invoke({leave_restart_date:'2026-01-01'}),/تاريخ تسوية/);
+ await assert.rejects(invoke({hire_date:'2027-01-01'}),/تاريخ التعيين/);
+ assert.equal((await invoke({hire_date:'2023-05-01',leave_restart_date:'2025-05-01'})).ok,true);
+ const updated=db.record(target.id);
+ assert.equal(updated.data.hire_date,'2023-05-01');assert.equal(updated.data.leave_restart_date,'2025-05-01');assert.deepEqual(updated.data._review_flags,['رقم الإقامة أو الهوية غير متوفر']);
+ assert.equal(updated.data.salary,7000);assert.equal(updated.data.iban,'private');assert.equal(db.record('other-salary').revision,13);
+ await assert.rejects(invoke({leave_restart_date:'2023-04-30'}),/تاريخ تسوية/);
+ await assert.rejects(invoke({hire_date:'2025-06-01'}),/تاريخ تسوية/);
+ assert.equal(db.record(target.id).data.hire_date,'2023-05-01');
+});
+test('employee form always renders hire date first and retains every authorized field exactly once',()=>{
+ const fields=modules.modules.employees.fields.filter(f=>f.type!=='internal'&&!['salary','basic','bank_amount','cash_amount','payment_method','bank','iban'].includes(f.key));
+ const grouped=groupedEmployeeEditorFields(fields);
+ assert.equal(grouped[0].sectionId,'employment');assert.equal(grouped[1].key,'hire_date');
+ const data=grouped.filter(f=>f.type!=='employee_section');
+ assert.deepEqual(data.map(f=>f.key).sort(),fields.map(f=>f.key).sort());
+ assert.ok(!grouped.some(f=>f.sectionId==='finance'));
+ assert.ok(grouped.some(f=>f.key==='leave_restart_date'));
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.match(ui,/type="date" aria-label="تاريخ التعيين" max=\{today\}/);
+ assert.ok(ui.includes("employeeEditorFields.filter(f=>"));
+ assert.ok(ui.includes("employeeEditorModalRef.current.scrollTop=0"));
+ assert.ok(ui.includes("wideHrEmployeeForm&&restrictedEmployeeEditable('leave_restart_date')"));
+ assert.ok(ui.includes("غير مسجل — أدخل تاريخ التعيين الصحيح"));
+});
