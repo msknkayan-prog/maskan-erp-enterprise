@@ -40,7 +40,7 @@ export const importedDraftFields=[
  ['vat_rate','ضريبة القيمة المضافة %','number',32,100],
  ['opening_received','الرصيد الافتتاحي المحصل (ر.س)','number',43,1e12],
  ['opening_received_date','تاريخ الرصيد الافتتاحي','date',44],
- ['retention_percent','حجز الضمان % (0 إن لم يوجد)','number',38,100],
+ ['retention_percent','حجز الضمان % (اختياري، الافتراضي 0)','number',38,100],
  ['project_progress_percent','نسبة الإنجاز %','number',14,100],
  ['closure_date','تاريخ الإغلاق','date',17],
  ['unit_count','عدد الوحدات','number',20,2147483647],
@@ -79,6 +79,8 @@ export function importedDraft(row) {
  }
  const merged={...initial,...(row.review_data||{})};
  if(!clean(merged.maintenance_percent))merged.maintenance_percent='0.005';
+ // The current operational default is zero; any explicit review entry remains editable.
+ if(!clean(row.review_data?.retention_percent))merged.retention_percent='0';
  return merged;
 }
 export function importedReviewPermissions(user) {
@@ -104,7 +106,7 @@ export function sanitizeImportedDraft(raw,row) {
  const draft={project_record_id:clean(raw.project_record_id)};
  if(draft.project_record_id&&!row.project_record_ids.map(String).includes(draft.project_record_id))throw Error('المشروع المختار خارج نطاق تخصيص العقد أو الصلاحية');
  for(const [key,label,type,,max] of importedDraftFields){
-  const value=clean(raw[key])||(key==='maintenance_percent'?'0.005':'');
+  const value=clean(raw[key])||(key==='maintenance_percent'?'0.005':key==='retention_percent'?'0':'');
   if(raw[key]!=null&&typeof raw[key]!=='string'&&typeof raw[key]!=='number')throw Error('قيمة غير صالحة: '+label);
   if(type==='date'&&value&&!asDate(value))throw Error('أدخل تاريخًا كاملاً وصحيحًا: '+label);
   if(type==='number'&&value){const n=Number(value);if(!Number.isFinite(n)||n<0||n>max||(key==='unit_count'&&(!Number.isInteger(n)||n<1)))throw Error('قيمة غير صالحة: '+label);}
@@ -117,7 +119,7 @@ export function sanitizeImportedDraft(raw,row) {
 export const roundFinancial=value=>Math.round((value+Number.EPSILON)*100)/100;
 export function validateImportedDraft(raw,row,today) {
  const d=sanitizeImportedDraft(raw,row);
- const required=['project_record_id','customer','contract_no','contract_type','contract_status','signed_date','start_date','end_date','project_manager','base_ex_vat','vat_rate','opening_received','retention_percent'];
+ const required=['project_record_id','customer','contract_no','contract_type','contract_status','signed_date','start_date','end_date','project_manager','base_ex_vat','vat_rate','opening_received'];
  const missing=required.filter(k=>!d[k]).map(k=>k==='project_record_id'?'رمز المشروع المعتمد':importedDraftFields.find(x=>x[0]===k)?.[1]||k);
  if(missing.length)throw Error('استكمل البيانات الإلزامية: '+missing.join('، '));
  if(!normalizeImportNumber(d.contract_no))throw Error('رقم العقد يجب أن يحتوي على أحرف أو أرقام');
