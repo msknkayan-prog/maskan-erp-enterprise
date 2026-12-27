@@ -557,7 +557,7 @@ const deleteAttachedContract=async(doc)=>{
   </nav>
   {error&&<div className="cf-alert">{error}<button onClick={()=>setError('')}>إغلاق</button></div>}{notice&&<div className="cf-ok">{notice}</div>}
   {workspaceOpen&&<section className="cf-workspace-panel" id={tab==='claims'?'cf-claim-workspace':'cf-contract-workspace'} aria-label={tab==='claims'?'المطالبات المالية والاستحقاقات':'إدارة العقود والاستحقاقات'}>
-  <div className="cf-head"><h3>{tab==='claims'?'المطالبات المالية والاستحقاقات':'إدارة العقود والاستحقاقات'}</h3><button type="button" onClick={()=>setWorkspaceOpen(false)}>إغلاق النافذة</button></div>
+  <div className="cf-head"><h3>{tab==='claims'?'المطالبات المالية واستحقاقات العملاء':'إدارة العقود والاستحقاقات'}</h3><button type="button" onClick={()=>setWorkspaceOpen(false)}>إغلاق النافذة</button></div>
   {tab!=='claims'?<>
    <div className="cf-actions" style={{display:'flex',flexWrap:'wrap',gap:8,marginBottom:12}}>
     <button type="button" onClick={downloadTemplate}>تنزيل قالب Excel</button>
