@@ -41,6 +41,15 @@ const row=async(db,id,u,lock=false)=>{const r=await db.prepare('SELECT * FROM cl
 const input=async req=>{const b=await req.text();if(b.length>850000)throw Error('ملف الاستيراد كبير جدًا؛ قسم العقود إلى مجموعات لا تتجاوز 500 عقد');return JSON.parse(b||'{}')};
 const fail=e=>json({error:e.message||'تعذر إتمام العملية'},/صلاحية|403/.test(String(e.message))?403:400);
 const addAudit=async(db,u,id,action,details)=>{await db.prepare('INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.email,id,action,new Date().toISOString(),JSON.stringify(details)).run()};
+// The seal is retrieved only from the exact company's active identity and an already-issued claim.
+const claimBrand=async(db,company)=>{
+ const profile=await db.prepare("SELECT id,data FROM records WHERE module='company_profiles' AND company=? AND coalesce(data::jsonb->>'_deleted','false')<>'true' AND coalesce(data::jsonb->>'_archived','false')<>'true' ORDER BY updated_at DESC LIMIT 1").bind(company).first();
+ if(!profile)return {identity:{},stamp:null};
+ const p=typeof profile.data==='string'?JSON.parse(profile.data):profile.data||{};
+ const stamp=await db.prepare("SELECT id,key,mime FROM files WHERE record_id=? AND name LIKE 'COMPANY-STAMP-%' AND mime IN ('image/png','image/jpeg','image/webp') ORDER BY at DESC,id DESC LIMIT 1").bind(profile.id).first();
+ const identity=Object.fromEntries(['name','english_name','commercial_registration','bank_name','iban','bank_account'].map(k=>[k,str(p[k],300)]));
+ return {identity,stamp};
+};
 const checkTotal=async(db,c,additional=0)=>{
  const a=await db.prepare("SELECT kind,amount_ex_vat,approved_at FROM client_adjustments WHERE contract_id=?").bind(c.id).all();
  const extra=unique(a).filter(x=>x.approved_at).reduce((n,x)=>n+(x.kind==='extra'?1:-1)*Number(x.amount_ex_vat),0);
@@ -100,6 +109,20 @@ const downloadAttachment=async(db,doc,p)=>{
 export async function GET(req){
  try{const u=await identity();if(!allowed(u))throw Error('ليس لديك صلاحية عرض المطالبات');const db=env.DB;
  const p=new URL(req.url).searchParams;
+ if(p.get('claim_stamp')){
+  const perms=typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{};
+  if(u.role==='project_manager'&&perms['client_finance:print']!==true)throw Error('ليس لديك صلاحية طباعة المطالبات');
+  const cl=await db.prepare("SELECT id,contract_id,status,certificate_data FROM client_claims WHERE id=? AND status='issued'").bind(p.get('claim_stamp')).readFirst();
+  if(!cl)throw Error('الختم متاح للمطالبة الصادرة فقط');
+  const c=await row(db,cl.contract_id,u);
+  const snapshot=typeof cl.certificate_data==='string'?JSON.parse(cl.certificate_data):cl.certificate_data||{};
+  const stampId=snapshot.stamp_file_id;
+  if(!stampId)return new Response(null,{status:404,headers:{'Cache-Control':'private, no-store'}});
+  const file=await db.prepare("SELECT f.key,f.mime FROM files f JOIN records p ON p.id=f.record_id WHERE f.id=? AND p.module='company_profiles' AND p.company=? AND f.name LIKE 'COMPANY-STAMP-%' AND f.mime IN ('image/png','image/jpeg','image/webp')").bind(stampId,c.company).readFirst();
+  if(!file)return new Response(null,{status:404,headers:{'Cache-Control':'private, no-store'}});
+  const object=await env.BUCKET.get(file.key);if(!object)return new Response(null,{status:404,headers:{'Cache-Control':'private, no-store'}});
+  return new Response(object.body,{headers:{'Content-Type':file.mime,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+ }
  if(p.get('import_review')==='1'){
   const contract_import_review=await importedReview(db,u);
   return json({contract_import_review});
@@ -377,9 +400,10 @@ export async function POST(req){
  const perms=typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{};
  const isApproving=action==='approve_adjustment';
  const isDeleting=['archive_contract','delete_contract','restore_contract'].includes(action);
- const certifying=action==='approve_due_installment';
- if(u.role==='project_manager'&&!certifying&&!(action==='update_project_progress'&&allowed(u,'progress')))throw Error('ليس لديك صلاحية تنفيذ هذه الحركة المالية');
- if(certifying){if(!canCertify(u,perms))throw Error('ليس لديك صلاحية اعتماد الدفعات المستحقة');}
+ const certifying=action==='approve_due_installment',installmentProgress=action==='update_installment_progress';
+ if(u.role==='project_manager'&&!certifying&&!(action==='update_project_progress'&&allowed(u,'progress'))&&!(installmentProgress&&(canCertify(u,perms)||allowed(u,'progress'))))throw Error('ليس لديك صلاحية تنفيذ هذه الحركة المالية');
+ if(installmentProgress){if(!(allowed(u,'edit')||canCertify(u,perms)||allowed(u,'progress')))throw Error('ليس لديك صلاحية تحديث تحقق شرط الدفعة');}
+ else if(certifying){if(!canCertify(u,perms))throw Error('ليس لديك صلاحية اعتماد الدفعات المستحقة');}
  else if(action==='update_project_progress'){if(!allowed(u,'progress'))throw Error('ليس لديك صلاحية تحديث الإنجاز');}
  else if(isApproving){
    if(!(u.role==='admin'||u.role==='projects_director'||perms['client_finance:approve']===true))throw Error('ليس لديك صلاحية اعتماد ملاحق العقود');
@@ -440,7 +464,7 @@ export async function POST(req){
  str(b.customer_phone,50),str(b.customer_email,200),str(b.customer_vat_no,40),str(b.site_location,400),str(b.contract_subject,1000),str(b.client_reference,120),retention,...projectMetrics(b,{},start),['active','completed','suspended'].includes(b.contract_status)?b.contract_status:'active',...openingValues(b,{},base*(1+vat)),str(b.project_record_id)||null,...contractExtra(b)).run();
  await addAudit(db,u,id,'client_contract_created',{contract_no:number,company});return json({ok:true,id});
  }
- const c=await row(db,str(b.contract_id),u,isDeleting||certifying||action==='save_opening_allocation');
+ const c=await row(db,str(b.contract_id),u,isDeleting||certifying||installmentProgress||action==='save_opening_allocation'||action==='issue_claim');
  if(String(c.notes||'').split('\n').some(line=>line.trim().startsWith('مراجعة إلزامية قبل المطالبة:'))&&['approve_due_installment','approve_ai_schedule','add_installment','add_installment_item','save_opening_allocation','issue_claim','record_claim_client_approval','add_receipt','add_adjustment','approve_adjustment'].includes(action))throw Error('العقد معتمد إدارياً؛ استكمل المراجعة الموثقة وأزل تنبيه المراجعة الإلزامية من بيانات العقد قبل تنفيذ حركة مالية.');
  if(action==='save_opening_allocation'){
   if(!(u.role==='admin'||u.role==='finance'||perms['client_finance:approve']===true))throw Error('ليس لديك صلاحية تسوية الرصيد الافتتاحي');
@@ -454,6 +478,17 @@ export async function POST(req){
   for(const e of entries)await db.prepare('UPDATE client_installments SET opening_credit_inc_vat=?,opening_credit_confirmed_at=now(),opening_credit_confirmed_by=? WHERE id=? AND contract_id=?').bind(e.value,u.email,e.id,c.id).run();
   await addAudit(db,u,c.id,'client_opening_credit_allocated',{allocations:entries,opening_received:c.opening_received,opening_received_date:c.opening_received_date});return json({ok:true});
  }
+ if(installmentProgress){
+  if(!['active','completed'].includes(c.contract_status))throw Error('العقد مؤرشف أو متوقف');
+  const i=await db.prepare('SELECT * FROM client_installments WHERE id=? AND contract_id=? FOR UPDATE').bind(str(b.installment_id,40),c.id).first();
+  if(!i||i.status!=='scheduled'||i.pm_approved_at||await db.prepare('SELECT id FROM client_claims WHERE installment_id=?').bind(i.id).first())throw Error('لا يمكن تعديل تحقق الشرط بعد اعتماد الدفعة أو إنشاء مطالبة');
+  if(b.progress_percent===''||b.progress_percent==null)throw Error('أدخل نسبة تحقق شرط الدفعة');
+  const progress=amt(b.progress_percent);if(progress>100)throw Error('النسبة يجب أن تكون بين 0 و100');
+  if(Number(b.expected_progress_percent)!==Number(i.progress_percent))throw Error('تغيرت نسبة الدفعة، حدّث العقد أولًا');
+  await db.prepare('UPDATE client_installments SET progress_percent=? WHERE id=? AND contract_id=? AND pm_approved_at IS NULL').bind(progress,i.id,c.id).run();
+  await addAudit(db,u,c.id,'client_installment_progress_updated',{installment_id:i.id,previous:i.progress_percent,progress});
+  return json({ok:true,progress_percent:progress});
+ }
  if(certifying){
   if(!['active','completed'].includes(c.contract_status))throw Error('العقد مؤرشف أو متوقف');
   const i=await db.prepare('SELECT * FROM client_installments WHERE id=? AND contract_id=? FOR UPDATE').bind(str(b.installment_id,40),c.id).first();
@@ -461,6 +496,7 @@ export async function POST(req){
   const existing=await db.prepare('SELECT * FROM client_claims WHERE installment_id=? AND contract_id=?').bind(i.id,c.id).first();
   if(existing?.certificate_data&&existing.status!=='cancelled')return json({ok:true,claim:existing,duplicate:true});
   if(existing||i.pm_approved_at)throw Error('الدفعة مرتبطة بمطالبة سابقة. راجع سجل المطالبات');
+  if(Number(i.progress_percent)!==100)throw Error('احفظ تحقق شرط الدفعة بنسبة 100% قبل الاعتماد؛ لا تعني نسبة الدفعة من العقد تحقق إنجازها');
   const expected=i.payment_percent==null?null:Number(i.payment_percent);
   const due=await db.prepare('SELECT client_installment_net_due(?::uuid) AS net').bind(i.id).first();
   if(due?.net==null)throw Error('راجع توزيع الرصيد الافتتاحي أو حجز الضمان أو التحصيلات غير المرتبطة أولًا');
@@ -469,7 +505,7 @@ export async function POST(req){
   if(b.confirmed!==true||b.payment_percent!==expected||b.amount_ex_vat!==Number(i.amount_ex_vat)||
      b.vat_rate!==Number(c.vat_rate)||b.contract_no!==c.contract_no)throw Error('راجع الدفعة والنسبة والقيمة قبل الاعتماد');
   const approved=await db.prepare(`UPDATE client_installments SET pm_approved_by=?,pm_approved_name=?,pm_approved_at=now()
-    WHERE id=? AND contract_id=? AND status='scheduled' AND pm_approved_at IS NULL
+    WHERE id=? AND contract_id=? AND status='scheduled' AND pm_approved_at IS NULL AND progress_percent=100
     AND (due_date IS NULL OR due_date<=(now() AT TIME ZONE 'Asia/Riyadh')::date) RETURNING id`)
     .bind(u.email,str(u.username||u.email,150),i.id,c.id).first();
   if(!approved)throw Error('لم يحل تاريخ استحقاق الدفعة أو سبق اعتمادها');
@@ -669,9 +705,14 @@ export async function POST(req){
  if(action==='issue_claim'){
  const cl=await db.prepare('SELECT * FROM client_claims WHERE id=? AND contract_id=?').bind(str(b.claim_id),c.id).first();
  if(!cl?.certificate_data||cl.status!=='ready')throw Error('المطالبة غير موجودة أو سبق إصدارها');
+ if(!['active','completed'].includes(c.contract_status))throw Error('العقد مؤرشف أو متوقف');
+ const payable=await db.prepare('SELECT client_installment_net_due(?::uuid) AS net').bind(cl.installment_id).first();
+ if(payable?.net==null||Math.round(Number(payable.net)*100)!==Math.round(Number(cl.amount_inc_vat)*100))throw Error('تغير صافي الدفعة بعد الاعتماد؛ أعد مراجعتها مع المالية قبل الإصدار');
  const submitted=new Date(Date.now()+3*3600000).toISOString().slice(0,10);
- await db.prepare("UPDATE client_claims SET status='issued',issued_at=now(),submitted_at=?,raised_at=?,created_by=? WHERE id=? AND status='ready'").bind(submitted,submitted,u.email,cl.id).run();
- await addAudit(db,u,c.id,'client_claim_issued',{claim_no:cl.claim_no,claim_id:cl.id});return json({ok:true});
+ const brand=await claimBrand(db,c.company);
+ const snapshot={issued_company_identity:brand.identity,stamp_file_id:brand.stamp?.id||null};
+ await db.prepare("UPDATE client_claims SET status='issued',issued_at=now(),submitted_at=?,raised_at=?,created_by=?,certificate_data=certificate_data || ?::text::jsonb WHERE id=? AND status='ready'").bind(submitted,submitted,u.email,JSON.stringify(snapshot),cl.id).run();
+ await addAudit(db,u,c.id,'client_claim_issued',{claim_no:cl.claim_no,claim_id:cl.id,stamp_file_id:brand.stamp?.id||null});return json({ok:true,claim:{...cl,status:'issued',submitted_at:submitted,raised_at:submitted,issued_at:new Date().toISOString(),created_by:u.email,certificate_data:{...(typeof cl.certificate_data==='string'?JSON.parse(cl.certificate_data):cl.certificate_data),...snapshot}}});
  }
  if(action==='record_claim_client_approval'){
  const cl=await db.prepare('SELECT * FROM client_claims WHERE id=? AND contract_id=?').bind(str(b.claim_id),c.id).first();
