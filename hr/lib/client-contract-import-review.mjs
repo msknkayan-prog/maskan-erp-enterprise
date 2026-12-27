@@ -89,6 +89,14 @@ export function importedReviewPermissions(user) {
  const approve=visible&&p['client_finance:approve']!==false&&((user.role==='finance'&&p['client_finance:edit']!==false)||p['client_finance:approve']===true);
  return {edit,approve};
 }
+// Same deletion entitlement as the approved ledger; view/active scope is required.
+export function importedReviewCanArchive(user) {
+ if(!user||user.is_active===false||user.role==='project_manager')return false;
+ let p={};try{p=typeof user.permissions==='string'?JSON.parse(user.permissions||'{}'):(user.permissions||{})}catch{return false;}
+ if(user.role==='admin')return true;
+ const visible=p['client_finance:view']!==false&&(['finance','hr','projects_director'].includes(user.role)||p['client_finance:view']===true);
+ return visible&&p['client_finance:delete']!==false&&(user.role==='finance'||p['client_finance:delete']===true);
+}
 export function sanitizeImportedDraft(raw,row) {
  if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('بيانات العقد غير صالحة');
  const draft={project_record_id:clean(raw.project_record_id)};
@@ -145,3 +153,4 @@ export function importReviewReadiness(row,contracts,rows,today) {
   return {ready:true,reason:''};
  }catch(e){return {ready:false,reason:e.message};}
 }
+

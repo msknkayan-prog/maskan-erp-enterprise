@@ -1,7 +1,7 @@
 // @ts-nocheck
 import {env} from './runtime.ts';
 import {identity} from './erp.ts';
-import {scopeImportedContract,importedReviewPermissions,sanitizeImportedDraft,validateImportedDraft,findImportConflict,normalizeImportNumber,pendingImportConflict,importedDraft} from '../lib/client-contract-import-review.mjs';
+import {scopeImportedContract,importedReviewPermissions,importedReviewCanArchive,sanitizeImportedDraft,validateImportedDraft,findImportConflict,normalizeImportNumber,pendingImportConflict,importedDraft} from '../lib/client-contract-import-review.mjs';
 const json=(x,status=200)=>Response.json(x,{status,headers:{'Cache-Control':'private, no-store'}});
 const allowed=(u,action='view')=>{
  const p=typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):(u.permissions||{});
@@ -161,6 +161,7 @@ const importedReviewAction=async(db,u,b,action)=>{
  const scoped=scopeImportedContract(u,entry);
  if(!scoped)throw Error('ليس لديك صلاحية على هذا المشروع أو الشركة');
  if(entry.alias_of_row!=null)throw Error('هذا اسم بديل لسجل آخر؛ اعتمد السجل الرئيسي فقط');
+ if(entry.review_status==='archived')throw Error('هذا السجل محذوف من المراجعة؛ استعده أولًا من الأرشيف');
  if(entry.review_status!=='pending'){
   if(!saving&&entry.approved_contract_id){
    if(entry.review_data?.project_record_id&&!scoped.project_record_ids.map(String).includes(String(entry.review_data.project_record_id)))throw Error('ليس لديك صلاحية على العقد المالي المرتبط');
@@ -223,6 +224,26 @@ const importedReviewAction=async(db,u,b,action)=>{
  await db.prepare("UPDATE client_contract_import_review SET review_status=?,review_data=?::jsonb,review_note=?,approved_contract_id=?,approved_at=now(),approved_by=?,review_revision=review_revision+1,reviewed_at=now(),reviewed_by=? WHERE id=? AND review_status='pending'").bind(status,JSON.stringify(reviewData),note,id,u.email,u.email,entry.id).run();
  await addAudit(db,u,entry.id,linking?'client_contract_import_linked':'client_contract_import_approved',{source_row:entry.source_row,contract_id:id,note,revision:Number(entry.review_revision)+1});
  return json({ok:true,id,status,revision:Number(entry.review_revision)+1});
+};
+// Reversible, row-specific archive. Never delete a project, financial contract or file.
+const archiveImportReview=async(db,u,b,action)=>{
+ if(!allowed(u,'view')||!importedReviewCanArchive(u))throw Error('ليس لديك صلاحية حذف أو استعادة العقود المستوردة');
+ if(b.confirmed!==true)throw Error('أكد عملية الحذف أو الاستعادة');
+ const entry=await db.prepare('SELECT * FROM client_contract_import_review WHERE id=? FOR UPDATE').bind(str(b.review_id,40)).first();
+ if(!entry)throw Error('سجل العقد المستورد غير موجود');
+ const scoped=scopeImportedContract(u,entry);
+ if(!scoped||scoped.project_record_ids.length!==entry.project_record_ids.length)throw Error('ليس لديك صلاحية على جميع تخصيصات هذا العقد');
+ if(entry.alias_of_row!=null||entry.approved_contract_id||!['pending','archived'].includes(entry.review_status))throw Error('لا يمكن حذف سجل معتمد أو مرتبط أو اسم بديل من سلة المراجعة');
+ const restoring=action==='restore_import_review',target=restoring?'pending':'archived';
+ if(entry.review_status===target)return json({ok:true,duplicate:true,status:target,revision:Number(entry.review_revision)});
+ if(!Number.isInteger(b.expected_revision)||Number(entry.review_revision)!==b.expected_revision)throw Error('تم تحديث السجل من مستخدم آخر؛ أعد تحميل العقود قبل الحذف أو الاستعادة');
+ if(restoring){
+  await db.prepare("UPDATE client_contract_import_review SET review_status='pending',archived_at=NULL,archived_by=NULL,review_revision=review_revision+1 WHERE id=? AND review_status='archived'").bind(entry.id).run();
+ }else{
+  await db.prepare("UPDATE client_contract_import_review SET review_status='archived',archived_at=now(),archived_by=?,review_revision=review_revision+1 WHERE id=? AND review_status='pending'").bind(u.email,entry.id).run();
+ }
+ await addAudit(db,u,entry.id,restoring?'client_contract_import_restored':'client_contract_import_archived',{source_row:entry.source_row,contract_no:entry.review_data?.contract_no||entry.source_contract_no||'',revision:Number(entry.review_revision)+1});
+ return json({ok:true,status:target,revision:Number(entry.review_revision)+1});
 };
 // Independent transactions isolate incomplete/stale rows and preserve successful approvals.
 const bulkApproveImportReviews=async(db,u,b)=>{
@@ -304,6 +325,7 @@ export async function POST(req){
   await db.prepare('UPDATE client_contract_import_documents SET deleted_at=now(),deleted_by=? WHERE id=?').bind(u.email,d.id).run();
   await addAudit(db,u,entry.id,'client_contract_import_document_removed',{id:d.id,name:d.name});return json({ok:true});
  }
+ if(['archive_import_review','restore_import_review'].includes(action))return archiveImportReview(db,u,b,action);
  if(['save_import_review','approve_import_review','link_import_review'].includes(action))return importedReviewAction(db,u,b,action);
  const perms=typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{};
  const isApproving=action==='approve_adjustment';
@@ -610,3 +632,4 @@ export async function POST(req){
  });
  }catch(e){return fail(e)}
 }
+

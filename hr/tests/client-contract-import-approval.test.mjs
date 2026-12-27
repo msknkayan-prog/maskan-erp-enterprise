@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {scopeImportedContract,importedReviewPermissions,importedDraft,importedDraftFields,sanitizeImportedDraft,validateImportedDraft,findImportConflict,normalizeImportNumber,pendingImportConflict,importedDraft as draftSource,importReviewReadiness} from '../lib/client-contract-import-review.mjs';
+import {scopeImportedContract,importedReviewPermissions,importedReviewCanArchive,importedDraft,importedDraftFields,sanitizeImportedDraft,validateImportedDraft,findImportConflict,normalizeImportNumber,pendingImportConflict,importedDraft as draftSource,importReviewReadiness} from '../lib/client-contract-import-review.mjs';
 const src=readFileSync(new URL('../backend/client-finance.ts',import.meta.url),'utf8');
 const ui=readFileSync(new URL('../app/client-contract-import-review.tsx',import.meta.url),'utf8');
-const fn=new Function('env','identity','scopeImportedContract','importedReviewPermissions','sanitizeImportedDraft','validateImportedDraft','findImportConflict','normalizeImportNumber','pendingImportConflict','importedDraft',src.replace(/^import\b[^;\n]*;\r?\n/gm,'').replace(/^export /gm,'')+'\nreturn POST;');
+const fn=new Function('env','identity','scopeImportedContract','importedReviewPermissions','importedReviewCanArchive','sanitizeImportedDraft','validateImportedDraft','findImportConflict','normalizeImportNumber','pendingImportConflict','importedDraft',src.replace(/^import\b[^;\n]*;\r?\n/gm,'').replace(/^export /gm,'')+'\nreturn POST;');
 const admin={role:'admin',companies:'*',projects:'*',email:'admin@example.invalid'};
 const finance={...admin,role:'finance',email:'finance@example.invalid'};
 const row={id:'review-1',company:'A',source_row:2,project_name:'Approved project',project_record_ids:['p1','p2'],source_values:{'رقم العقد':'C-1','تاريخ بداية المشروع':'2025','المبلغ الواصل':1000},review_status:'pending',review_revision:0,review_data:{},review_note:'',alias_of_row:null};
@@ -15,11 +15,13 @@ function fixture({actor=finance,entry=row,contracts=[],documents=[{id:'doc-1',re
  async first(){if(sql.startsWith('SELECT * FROM client_contract_import_review'))return args[0]===f.entry.id?structuredClone(f.entry):null;if(sql.startsWith('SELECT id FROM client_documents'))return f.financialDocuments.find(d=>d.contract_id===args[0]&&d.content_hash===args[1]&&d.document_type===args[2]);if(sql.startsWith('SELECT id,company,data FROM records'))return projects.find(p=>p.id===args[0]);if(sql.startsWith('SELECT * FROM client_contracts'))return f.contracts.find(c=>c.id===args[0]);throw Error('unexpected query '+sql)},
  async all(){if(sql.startsWith('SELECT * FROM client_contract_import_documents'))return {results:f.documents.filter(d=>d.review_id===args[0])};if(sql.startsWith('SELECT * FROM client_contract_import_review WHERE company='))return {results:[f.entry]};if(sql.startsWith('SELECT id,company,contract_no,project_name'))return {results:f.contracts.filter(c=>c.company===args[0])};throw Error('unexpected query '+sql)},
  async run(){if(sql.startsWith('UPDATE client_contract_import_review SET review_data=')){f.entry.review_data=JSON.parse(args[0]);f.entry.review_note=args[1];f.entry.review_revision++;f.entry.reviewed_at='2025-09-01';f.entry.reviewed_by=args[2];}
+ else if(sql.startsWith("UPDATE client_contract_import_review SET review_status='archived'")){assert.equal(args[1],f.entry.id);f.entry.review_status='archived';f.entry.archived_at='2026-12-27T00:00:00Z';f.entry.archived_by=args[0];f.entry.review_revision++;}
+ else if(sql.startsWith("UPDATE client_contract_import_review SET review_status='pending'")){assert.equal(args[0],f.entry.id);f.entry.review_status='pending';f.entry.archived_at=null;f.entry.archived_by=null;f.entry.review_revision++;}
  else if(sql.startsWith('UPDATE client_contract_import_review SET review_status=')){f.entry.review_status=args[0];f.entry.review_data=JSON.parse(args[1]);f.entry.review_note=args[2];f.entry.approved_contract_id=args[3];f.entry.approved_by=args[4];f.entry.review_revision++;}
  else if(sql.startsWith('INSERT INTO client_contracts')){assert.equal(args.length,37);f.contracts.push({id:args[0],company:args[1],customer:args[2],project_name:args[3],contract_no:args[7],base_ex_vat:args[10],vat_rate:args[11],opening_received:args[28],project_record_id:args[30],contract_status:args[27]});}
  else if(sql.startsWith('INSERT INTO client_documents'))f.financialDocuments.push({id:args[0],contract_id:args[1],name:args[2],document_type:args[7],content_hash:args[8]});else if(sql.startsWith('UPDATE client_contract_import_documents SET financial_document_id'))f.documents.find(d=>d.id===args[1]).financial_document_id=args[0];else if(sql.startsWith('INSERT INTO audit'))f.audit.push({record_id:args[2],action:args[3],details:JSON.parse(args[5])});else throw Error('unexpected write '+sql)}
  }}}}};
- const post=fn({DB:db},async()=>actor,scopeImportedContract,importedReviewPermissions,sanitizeImportedDraft,validateImportedDraft,findImportConflict,normalizeImportNumber,pendingImportConflict,importedDraft);
+ const post=fn({DB:db},async()=>actor,scopeImportedContract,importedReviewPermissions,importedReviewCanArchive,sanitizeImportedDraft,validateImportedDraft,findImportConflict,normalizeImportNumber,pendingImportConflict,importedDraft);
  f.call=async(action,extra={})=>{const res=await post(new Request('https://example.invalid/client-finance',{method:'POST',body:JSON.stringify({action,review_id:f.entry.id,expected_revision:f.entry.review_revision,review_note:'Verified against signed contract',...extra})}));return {status:res.status,body:await res.json()}};
  return f;
 }
@@ -82,4 +84,44 @@ test('approval transfers attached appendices once without converting them into f
  assert.ok(f.documents.every(x=>x.financial_document_id));assert.ok(!f.events.some(q=>/INSERT INTO client_adjustments|INSERT INTO client_claims|INSERT INTO client_receipts/.test(q)));
  await f.call('approve_import_review',{confirmed:true,expected_revision:1});assert.equal(f.financialDocuments.length,2);
  const missing=fixture({documents:[annex]});await missing.call('save_import_review',{draft:d});assert.notEqual((await missing.call('approve_import_review',{confirmed:true})).status,200);assert.equal(missing.contracts.length,0);
+});
+
+test('deleting an imported row archives only its own review ID; preserves source, draft and all attachments',async()=>{
+ const f=fixture();await f.call('save_import_review',{draft:d});const draft=structuredClone(f.entry.review_data),source=structuredClone(f.entry.source_values),docs=structuredClone(f.documents);
+ const response=await f.call('archive_import_review',{confirmed:true});assert.equal(response.status,200,response.body.error);assert.equal(f.entry.review_status,'archived');assert.equal(f.entry.review_revision,2);
+ assert.deepEqual(f.entry.review_data,draft);assert.deepEqual(f.entry.source_values,source);assert.deepEqual(f.documents,docs);assert.equal(f.contracts.length,0);
+ assert.ok(!f.events.some(q=>/DELETE FROM|UPDATE records|UPDATE client_contracts|UPDATE client_contract_import_documents|INSERT INTO client_claims/i.test(q)));
+ assert.equal(f.audit.at(-1).action,'client_contract_import_archived');
+ assert.equal((await f.call('archive_import_review',{confirmed:true,expected_revision:1})).body.duplicate,true);
+ assert.equal(importReviewReadiness({...f.entry,import_documents:docs},[],[f.entry],'2026-12-27').ready,false);
+ assert.notEqual((await f.call('approve_import_review',{confirmed:true})).status,200);
+ const restored=await f.call('restore_import_review',{confirmed:true});assert.equal(restored.status,200,restored.body.error);assert.equal(f.entry.review_status,'pending');assert.equal(f.entry.review_revision,3);assert.equal(f.entry.archived_at,null);assert.deepEqual(f.documents,docs);assert.deepEqual(f.entry.review_data,draft);assert.equal(f.audit.at(-1).action,'client_contract_import_restored');
+});
+test('archive permission, full company/project scope, confirmation and stale revisions are enforced',async()=>{
+ for(const actor of [{...finance,role:'project_manager',permissions:{'client_finance:view':true,'client_finance:delete':true}},{...finance,permissions:{'client_finance:delete':false}},{...finance,permissions:{'client_finance:view':false}},{...finance,is_active:false},{...finance,companies:'["B"]'},{...finance,projects:'["p1"]'}]){
+  const f=fixture({actor});assert.equal((await f.call('archive_import_review',{confirmed:true})).status,403);assert.equal(f.entry.review_status,'pending');
+ }
+ const f=fixture();assert.notEqual((await f.call('archive_import_review',{confirmed:false})).status,200);assert.notEqual((await f.call('archive_import_review',{confirmed:true,expected_revision:9})).status,200);
+ for(const entry of [{...row,review_status:'approved',approved_contract_id:'c1'},{...row,review_status:'linked',approved_contract_id:'c1'},{...row,alias_of_row:5}]){
+  const f=fixture({entry});assert.notEqual((await f.call('archive_import_review',{confirmed:true})).status,200);assert.equal(f.entry.review_status,entry.review_status);
+ }
+});
+test('archiving an incomplete duplicate removes it from pending conflicts without changing the sibling record',()=>{
+ const current={...row,review_revision:1,review_data:d,reviewed_at:'2026-12-27',import_documents:[{id:'primary',document_type:'contract'}]};
+ const sibling={...current,id:'review-2',source_row:3,review_data:{...d,contract_no:'C-2'}};
+ assert.equal(importReviewReadiness(current,[],[current,sibling],'2026-12-27').ready,false);
+ assert.equal(importReviewReadiness(current,[],[current,{...sibling,review_status:'archived'}],'2026-12-27').ready,true);
+ assert.equal(sibling.review_status,'pending');
+});
+test('visible per-contract selection includes incomplete pending rows but sends only ready IDs to bulk approval',()=>{
+ assert.ok(ui.includes('تحديد جميع العقود المطابقة'));
+ assert.ok(ui.includes("permission.approve&&pending?<input type=\"checkbox\""));
+ assert.ok(ui.includes("const selectableRows=filtered.flatMap(g=>g.entries).filter(r=>r.review_status==='pending')"));
+ assert.ok(ui.includes('const selectedReady=readyFiltered.filter(r=>checked.includes(r.id))'));
+ assert.ok(ui.includes('onClick={()=>bulk(selectedReady)}'));
+ assert.ok(ui.includes('selectedIncomplete'));
+ assert.ok(ui.includes("action:restoring?'restore_import_review':'archive_import_review'"));
+ assert.ok(ui.includes('rowSpan={entries.length}'));
+ assert.ok(ui.includes('حذف العقد'));
+ assert.ok(ui.includes('استعادة العقد'));
 });

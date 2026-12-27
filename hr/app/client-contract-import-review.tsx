@@ -2,7 +2,7 @@
 'use client';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import ContractAppendixCell from './contract-appendix-cell';
-import {groupImportedContracts,contractImportColumns,sourceRowKey,importedDraft,importedDraftFields,importedReviewPermissions,importedContractTypes,importedUnitTypes,importedStatuses,validateImportedDraft,roundFinancial,importReviewReadiness} from '../lib/client-contract-import-review.mjs';
+import {groupImportedContracts,contractImportColumns,sourceRowKey,importedDraft,importedDraftFields,importedReviewPermissions,importedReviewCanArchive,importedContractTypes,importedUnitTypes,importedStatuses,validateImportedDraft,roundFinancial,importReviewReadiness} from '../lib/client-contract-import-review.mjs';
 const field=(row,index)=>row.source_values?.[contractImportColumns[index]];
 const fmt=(value,index)=>{
  if(value===null||value===undefined||value==='')return 'غير مسجل';
@@ -13,9 +13,9 @@ const fmt=(value,index)=>{
  return String(value);
 };
 const money=v=>v===null||v===undefined||v===''||!Number.isFinite(Number(v))?'غير مسجل':Number(v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
-const stateKey=r=>r.review_status==='approved'?'approved':r.review_status==='linked'?'linked':Number(r.review_revision)>0?'draft':'pending';
-const stateLabels={ready:'جاهز للاعتماد',pending:'قيد المراجعة',draft:'مسودة محفوظة',approved:'معتمد ماليًا',linked:'مرتبط بعقد قائم'};
-const stateColors={ready:['#dceee2','#22593b'],pending:['#fff3da','#875d21'],draft:['#eaf0f6','#37536b'],approved:['#dceee2','#22593b'],linked:['#e6eee7','#31593f']};
+const stateKey=r=>r.review_status==='archived'?'archived':r.review_status==='approved'?'approved':r.review_status==='linked'?'linked':Number(r.review_revision)>0?'draft':'pending';
+const stateLabels={ready:'جاهز للاعتماد',pending:'قيد المراجعة',draft:'مسودة محفوظة',approved:'معتمد ماليًا',linked:'مرتبط بعقد قائم',archived:'العقود المحذوفة'};
+const stateColors={ready:['#dceee2','#22593b'],pending:['#fff3da','#875d21'],draft:['#eaf0f6','#37536b'],approved:['#dceee2','#22593b'],linked:['#e6eee7','#31593f'],archived:['#f5e9e8','#8a3732']};
 const statusBadge=(row,ready=false)=>{const k=ready?'ready':stateKey(row),c=stateColors[k];return <span style={{display:'inline-block',padding:'5px 9px',borderRadius:6,background:c[0],color:c[1],fontWeight:600,whiteSpace:'nowrap'}}>{stateLabels[k]}</span>};
 const fieldSets=[
  ['بيانات العقد والمشروع',importedDraftFields.slice(0,8)],
@@ -114,12 +114,13 @@ function ReviewEditor({row,projects,contracts,permission,onClose,onReload,onAppr
  </div></div>;
 }
 export default function ContractImportReview({rows,loading=false,error='',onReload,company,profiles=[],user,contracts=[],onApproved=()=>{},onOpenContract=()=>{}}){
- const permission=importedReviewPermissions(user);
+ const permission=importedReviewPermissions(user),canArchive=importedReviewCanArchive(user);
  const [open,setOpen]=useState(true),[query,setQuery]=useState(''),[filter,setFilter]=useState(''),[companyFilter,setCompanyFilter]=useState(''),[stateFilter,setStateFilter]=useState('review'),[managerFilter,setManagerFilter]=useState(''),[limit,setLimit]=useState(50),[pageSize,setPageSize]=useState(50),[selected,setSelected]=useState(''),[editing,setEditing]=useState(null);
  const [scrollMax,setScrollMax]=useState(0),[scrollPosition,setScrollPosition]=useState(0),[notice,setNotice]=useState('');
  const [checked,setChecked]=useState([]),[batchNote,setBatchNote]=useState(''),[batchBusy,setBatchBusy]=useState(false),[batchResults,setBatchResults]=useState([]);
- const tableRef=useRef(null);
- useEffect(()=>{setLimit(pageSize);setSelected('')},[company,query,filter,companyFilter,stateFilter,managerFilter,pageSize]);
+ const [archiveBusy,setArchiveBusy]=useState(''),[archiveError,setArchiveError]=useState('');
+ const tableRef=useRef(null),selectAllRef=useRef(null);
+ useEffect(()=>{setLimit(pageSize);setSelected('');setChecked([]);setArchiveError('')},[company,query,filter,companyFilter,stateFilter,managerFilter,pageSize]);
  useEffect(()=>{setCompanyFilter('')},[company]);
  const scopeRows=useMemo(()=>rows.filter(row=>!company||row.company===company),[rows,company]);
  const companyOptions=[...new Set(scopeRows.map(r=>r.company))].sort((a,b)=>a.localeCompare(b,'ar'));
@@ -139,11 +140,27 @@ export default function ContractImportReview({rows,loading=false,error='',onRelo
   return (!term||blob.includes(term))&&(!filter||reasons(g).some(r=>r.includes(filter)))&&g.entries.some(matchState)&&(!managerFilter||g.entries.some(r=>managerOf(r)===managerFilter));
  }).map(g=>({...g,entries:g.entries.filter(r=>matchState(r)&&(!managerFilter||managerOf(r)===managerFilter))})).filter(g=>g.entries.length);
  const mainRows=scoped.filter(r=>r.alias_of_row==null),mainCount=mainRows.length;
- const counts=mainRows.reduce((acc,row)=>{acc[stateOf(row)]++;return acc},{ready:0,pending:0,draft:0,approved:0,linked:0});
- const readyFiltered=filtered.flatMap(g=>g.entries).filter(r=>readiness.get(r.id)?.ready);
+ const counts=mainRows.reduce((acc,row)=>{acc[stateOf(row)]++;return acc},{ready:0,pending:0,draft:0,approved:0,linked:0,archived:0});
+ const selectableRows=filtered.flatMap(g=>g.entries).filter(r=>r.review_status==='pending');
+ const readyFiltered=selectableRows.filter(r=>readiness.get(r.id)?.ready);
+ const selectedRows=selectableRows.filter(r=>checked.includes(r.id));
  const selectedReady=readyFiltered.filter(r=>checked.includes(r.id));
+ const selectedIncomplete=selectedRows.length-selectedReady.length;
+ const allSelected=selectableRows.length>0&&selectedRows.length===selectableRows.length;
+ useEffect(()=>{if(selectAllRef.current)selectAllRef.current.indeterminate=selectedRows.length>0&&!allSelected},[selectedRows.length,allSelected]);
+ const archive=async(row,restoring=false)=>{
+  if(!canArchive||batchBusy||archiveBusy||loading)return;
+  const contractNo=row.review_data?.contract_no||row.source_contract_no||'غير مسجل';
+  if(!window.confirm((restoring?'استعادة':'حذف من سلة المراجعة')+' العقد '+contractNo+' (صف '+row.source_row+') - '+row.company+'؟ '+(restoring?'سيعود العقد للمراجعة دون اعتماده.':'سيتم نقله إلى العقود المحذوفة مع حفظ جميع بياناته ومرفقاته؛ لا يتأثر المشروع أو أي عقد آخر.')))return;
+  setArchiveBusy(row.id);setArchiveError('');setNotice('');
+  try{
+   const response=await fetch('/api/client-finance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:restoring?'restore_import_review':'archive_import_review',review_id:row.id,expected_revision:Number(row.review_revision),confirmed:true}),signal:AbortSignal.timeout(45000)});
+   const result=await response.json();if(!response.ok||!result.ok)throw Error(result.error||'تعذر تنفيذ العملية');
+   setChecked(prev=>prev.filter(id=>id!==row.id));setSelected('');setNotice(restoring?'تمت استعادة العقد إلى سلة المراجعة.':'تم نقل العقد إلى العقود المحذوفة؛ يمكن استعادته في أي وقت.');await onReload();
+  }catch(e){setArchiveError(e.name==='TimeoutError'?'انتهت مهلة الطلب؛ حدّث السجل للتحقق قبل إعادة المحاولة.':e.message)}finally{setArchiveBusy('')}
+ };
  const bulk=async eligible=>{
-  if(!permission.approve||batchBusy||!eligible.length)return;
+  if(!permission.approve||batchBusy||archiveBusy||!eligible.length)return;
   if(!batchNote.trim()){setNotice('أدخل ملاحظة الاعتماد الجماعي أولًا.');return;}
   if(!window.confirm('اعتماد '+eligible.length+' عقدًا مكتملًا ونقل مرفقاتها للسجل المالي؟ لن تصدر مطالبات أو تحصيلات من الاستيراد تلقائيًا.'))return;
   setBatchBusy(true);setBatchResults([]);setNotice('');
@@ -169,23 +186,23 @@ export default function ContractImportReview({rows,loading=false,error='',onRelo
    {Object.entries(stateLabels).map(([key,label])=><button key={key} type="button" aria-pressed={stateFilter===key} onClick={()=>setStateFilter(v=>v===key?'review':key)} style={{padding:'12px 10px',background:stateColors[key][0],color:stateColors[key][1],border:stateFilter===key?'2px solid '+stateColors[key][1]:'1px solid #dce2dd',borderRadius:8,textAlign:'right'}}>{label}<strong style={{display:'block',fontSize:20,marginTop:4}}>{counts[key]}</strong></button>)}
   </div>
   <div className="cf-preview" role="note" style={{marginBottom:12}}>العقود تحت المراجعة لا تدخل في الذمم أو المطالبات. بعد الحفظ والاعتماد تنتقل إلى السجل المالي؛ المطالبات تصدر وفق الدفعات المعتمدة. جميع قيم الملف الأصلية محفوظة.</div>
-  {error&&<div role="alert" className="cf-alert">{error} <button type="button" onClick={onReload} disabled={loading}>إعادة المحاولة</button></div>}{notice&&<div role="status" className="cf-ok">{notice}</div>}
+  {error&&<div role="alert" className="cf-alert">{error} <button type="button" onClick={onReload} disabled={loading}>إعادة المحاولة</button></div>}{notice&&<div role="status" className="cf-ok">{notice}</div>}{archiveError&&<div role="alert" className="cf-alert">{archiveError}</div>}
   {loading&&!rows.length?<p role="status">جارٍ تحميل العقود المستوردة…</p>:!scoped.length&&!error?<div className="cf-empty">لا توجد سجلات مستوردة ضمن نطاق الشركة والصلاحيات المحددة.</div>:null}
   {scopeRows.length>0&&<>
   <div className="cf-controls" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10,alignItems:'end',padding:'10px 0'}}>
    <label style={{gridColumn:'span 2'}}>البحث في العقود<input type="search" placeholder="العميل، المشروع، رقم العقد أو رمز التخصيص" value={query} onChange={e=>setQuery(e.target.value)}/></label>
    {!company&&<label>الشركة المنفذة<select value={companyFilter} onChange={e=>setCompanyFilter(e.target.value)}><option value="">جميع الشركات</option>{companyOptions.map(c=><option key={c}>{c}</option>)}</select></label>}
    <label>مدير المشروع<select value={managerFilter} onChange={e=>setManagerFilter(e.target.value)}><option value="">جميع المدراء</option>{managerOptions.map(m=><option key={m}>{m}</option>)}</select></label>
-   <label>حالة المراجعة<select value={stateFilter} onChange={e=>setStateFilter(e.target.value)}><option value="review">سلة المراجعة (غير المعتمدة)</option><option value="">جميع الحالات / الأرشيف</option>{Object.entries(stateLabels).map(([k,t])=><option key={k} value={k}>{t}</option>)}</select></label>
+   <label>حالة المراجعة<select value={stateFilter} onChange={e=>setStateFilter(e.target.value)}><option value="review">سلة المراجعة (غير المعتمدة)</option><option value="">جميع الحالات بما فيها المحذوفة</option>{Object.entries(stateLabels).map(([k,t])=><option key={k} value={k}>{t}</option>)}</select></label>
    <label>سبب المراجعة<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="">جميع السجلات</option><option value="رقم العقد غير مسجل">رقم العقد مفقود</option><option value="رقم العقد مكرر">رقم مكرر في الملف</option><option value="رقم العقد في الملف يختلف">اختلاف الرقم عن المشروع</option><option value="الرصيد الافتتاحي">الرصيد الافتتاحي</option><option value="يتجاوز">تسوية المبلغ</option><option value="عقد مؤرشف">عقد قائم مؤرشف</option><option value="عدة رموز">تعدد رموز التخصيص</option></select></label>
    <button type="button" onClick={clear}>مسح الفلاتر</button>
   </div>
-  {permission.approve&&<div style={{display:'flex',flexWrap:'wrap',alignItems:'end',gap:8,padding:12,background:'#f5f8f5',border:'1px solid #d6e2d9',borderRadius:8,marginBottom:10}}><div style={{flex:'1 1 240px'}}><strong>الاعتماد الجماعي · {readyFiltered.length} جاهز ضمن النتائج</strong><label style={{display:'block',marginTop:6}}>ملاحظة الاعتماد<input value={batchNote} onChange={e=>setBatchNote(e.target.value)} disabled={batchBusy} maxLength={3000} placeholder="تمت مراجعة بيانات العقود والمرفقات" style={{width:'100%'}}/></label></div><button type="button" disabled={batchBusy||!readyFiltered.length} onClick={()=>setChecked(readyFiltered.map(r=>r.id))}>تحديد المكتملة ({readyFiltered.length})</button><button type="button" disabled={batchBusy||!checked.length} onClick={()=>setChecked([])}>مسح التحديد</button><button type="button" disabled={batchBusy||loading||!selectedReady.length||!batchNote.trim()} onClick={()=>bulk(selectedReady)}>اعتماد المحدد ({selectedReady.length})</button><button type="button" className="cf-primary" disabled={batchBusy||loading||!readyFiltered.length||!batchNote.trim()} onClick={()=>bulk(readyFiltered)}>{batchBusy?'جارٍ اعتماد العقود…':'اعتماد جميع المكتملة ('+readyFiltered.length+')'}</button></div>}
+  {permission.approve&&<div style={{display:'flex',flexWrap:'wrap',alignItems:'end',gap:8,padding:12,background:'#f5f8f5',border:'1px solid #d6e2d9',borderRadius:8,marginBottom:10}}><div style={{flex:'1 1 240px'}}><strong>الاعتماد الجماعي · {selectedRows.length} محدد · {selectedReady.length} جاهز للإضافة</strong>{selectedIncomplete>0&&<small style={{display:'block',color:'#8b662c'}}>{selectedIncomplete} عقد محدد غير مكتمل سيبقى في سلة المراجعة.</small>}<label style={{display:'block',marginTop:6}}>ملاحظة الاعتماد<input value={batchNote} onChange={e=>setBatchNote(e.target.value)} disabled={batchBusy||!!archiveBusy} maxLength={3000} placeholder="تمت مراجعة بيانات العقود والمرفقات" style={{width:'100%'}}/></label></div><button type="button" disabled={batchBusy||!!archiveBusy||!selectableRows.length} onClick={()=>setChecked(selectableRows.map(r=>r.id))}>تحديد جميع النتائج ({selectableRows.length})</button><button type="button" disabled={batchBusy||!!archiveBusy||!readyFiltered.length} onClick={()=>setChecked(readyFiltered.map(r=>r.id))}>تحديد المكتملة ({readyFiltered.length})</button><button type="button" disabled={batchBusy||!!archiveBusy||!checked.length} onClick={()=>setChecked([])}>مسح التحديد</button><button type="button" disabled={batchBusy||!!archiveBusy||loading||!selectedReady.length||!batchNote.trim()} onClick={()=>bulk(selectedReady)}>اعتماد وإضافة المحدد المكتمل ({selectedReady.length})</button><button type="button" className="cf-primary" disabled={batchBusy||!!archiveBusy||loading||!readyFiltered.length||!batchNote.trim()} onClick={()=>bulk(readyFiltered)}>{batchBusy?'جارٍ اعتماد العقود…':'اعتماد جميع المكتملة ('+readyFiltered.length+')'}</button></div>}
   {batchResults.some(r=>!r.ok)&&<details open style={{margin:'8px 0'}}><summary>العقود التي بقيت للمراجعة ({batchResults.filter(r=>!r.ok).length})</summary><ul>{batchResults.filter(r=>!r.ok).map(r=><li key={r.review_id}>{scopeRows.find(x=>x.id===r.review_id)?.project_name||'العقد'}: {r.error}</li>)}</ul></details>}
   <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',margin:'4px 0 8px'}}><strong>{filtered.length} مشروعًا مطابقًا</strong><label>عدد الصفوف <select value={pageSize} onChange={e=>setPageSize(Number(e.target.value))}><option value={50}>50</option><option value={100}>100</option><option value={5000}>عرض الكل</option></select></label></div>
-  <div ref={tableRef} onScroll={syncScroll} className="cf-table" style={{width:'100%',overflow:'auto',maxHeight:540,border:'1px solid #d6d9d1',borderRadius:6}}><table style={{minWidth:2080,borderCollapse:'separate',borderSpacing:0}}><thead style={{position:'sticky',top:0,zIndex:2}}><tr>{['المشروع المعتمد','الشركة المنفذة','اسم العميل','رقم العقد','ملحقات العقد (ملفات)','نوع العقد','مدير المشروع','قبل الضريبة (ر.س)','شامل الضريبة (ر.س)','المبلغ الواصل (ر.س)','المتبقي (ر.س)','نسبة الإنجاز','حالة المراجعة','الإجراء'].map(h=><th key={h} style={{padding:'10px 8px',whiteSpace:'nowrap'}}>{h}</th>)}</tr></thead><tbody>
-  {filtered.slice(0,limit).map((group,i)=><ReactFragment key={group.key} index={i} group={group} selected={selected} setSelected={setSelected} permission={permission} onEdit={setEditing} onOpenContract={onOpenContract} readiness={readiness} checked={checked} setChecked={setChecked} batchBusy={batchBusy} onReload={onReload}/>)}
-  {!filtered.length&&<tr><td colSpan={14}>لا توجد سجلات مطابقة.</td></tr>}
+  <div ref={tableRef} onScroll={syncScroll} className="cf-table" style={{width:'100%',overflow:'auto',maxHeight:540,border:'1px solid #d6d9d1',borderRadius:6}}><table style={{minWidth:2140,borderCollapse:'separate',borderSpacing:0}}><thead style={{position:'sticky',top:0,zIndex:2}}><tr><th style={{minWidth:66,textAlign:'center'}}>{permission.approve?<label style={{display:'grid',justifyItems:'center',gap:3}}><input ref={selectAllRef} aria-label="تحديد جميع العقود المطابقة" type="checkbox" checked={allSelected} disabled={batchBusy||!!archiveBusy||!selectableRows.length} onChange={e=>setChecked(e.target.checked?selectableRows.map(r=>r.id):[])}/>تحديد الكل</label>:'تحديد'}</th>{['المشروع المعتمد','الشركة المنفذة','اسم العميل','رقم العقد','ملحقات العقد (ملفات)','نوع العقد','مدير المشروع','قبل الضريبة (ر.س)','شامل الضريبة (ر.س)','المبلغ الواصل (ر.س)','المتبقي (ر.س)','نسبة الإنجاز','حالة المراجعة','الإجراء'].map(h=><th key={h} style={{padding:'10px 8px',whiteSpace:'nowrap'}}>{h}</th>)}</tr></thead><tbody>
+  {filtered.slice(0,limit).map((group,i)=><ReactFragment key={group.key} index={i} group={group} selected={selected} setSelected={setSelected} permission={permission} onEdit={setEditing} onOpenContract={onOpenContract} readiness={readiness} checked={checked} setChecked={setChecked} batchBusy={batchBusy||!!archiveBusy} onReload={onReload} canArchive={canArchive} onArchive={archive} archiveBusy={archiveBusy}/>)}
+  {!filtered.length&&<tr><td colSpan={15}>لا توجد سجلات مطابقة.</td></tr>}
   </tbody></table></div>
   <div style={{display:'flex',alignItems:'center',gap:10,border:'1px solid #deddd3',borderTop:0,padding:'8px 10px',background:'#f6f7f3',borderRadius:'0 0 6px 6px'}}><small style={{whiteSpace:'nowrap'}}>السحب الأفقي</small><input aria-label="شريط سحب الجدول الأفقي" dir="ltr" type="range" min={0} max={Math.max(1,scrollMax)} value={Math.max(0,scrollMax-scrollPosition)} onChange={e=>{if(tableRef.current)tableRef.current.scrollLeft=-(scrollMax-Number(e.target.value));}} disabled={!scrollMax} style={{width:'100%',accentColor:'#9f8036',cursor:'ew-resize'}}/></div>
   <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',paddingTop:10}}><small>عرض {Math.min(limit,filtered.length)} من {filtered.length} مشروعًا</small>{filtered.length>limit&&<button type="button" onClick={()=>setLimit(v=>v+pageSize)}>عرض المزيد</button>}</div>
@@ -194,11 +211,10 @@ export default function ContractImportReview({rows,loading=false,error='',onRelo
   {editing&&<ReviewEditor key={editing.id} row={editing} projects={projects} contracts={contracts} permission={permission} onClose={()=>setEditing(null)} onReload={onReload} onApproved={approved}/>}
  </section>;
 }
-function ReactFragment({group,index,selected,setSelected,permission,onEdit,onOpenContract,readiness,checked,setChecked,batchBusy,onReload}){
+function ReactFragment({group,index,selected,setSelected,permission,onEdit,onOpenContract,readiness,checked,setChecked,batchBusy,onReload,canArchive,onArchive,archiveBusy}){
  const entries=group.entries;
  const aliasCount=entries.reduce((n,r)=>n+r.aliases.length,0);
- const selectedHere=selected===group.key;
- const column=fn=>entries.map(r=><div key={r.id||sourceRowKey(r)} style={{padding:'3px 0'}}>{fn(r)}</div>);
+ const detail=entries.find(r=>r.id===selected);
  const values=r=>{
   const d=r.review_data||{};
   const edited=Number(r.review_revision)>0&&d.base_ex_vat!==undefined;
@@ -207,14 +223,24 @@ function ReactFragment({group,index,selected,setSelected,permission,onEdit,onOpe
   return {base:edited?d.base_ex_vat:field(r,10),gross:edited?gross:field(r,11),received,remaining:edited?(gross!=null&&received!==''&&received!=null?roundFinancial(gross-Number(received)):null):field(r,13)};
  };
  const bg=index%2?'#f7f9f7':'#fff';
- return <><tr style={{background:bg}}>
- <td style={{minWidth:245,padding:9}}><strong>{group.name}</strong><div><small>{group.codes.length?group.codes.join(' · '):'مرتبط بمعرّف المشروع المعتمد'}{entries.length>1?' · عدة سجلات مصدر':''}{aliasCount?' · '+aliasCount+' اسم بديل':''}</small></div></td>
- <td>{group.company}</td><td>{column(r=>r.review_data?.customer||r.customer)}</td><td dir="ltr" style={amountStyle}>{column(r=>r.review_data?.contract_no||r.source_contract_no||'غير مسجل')}</td>
- <td style={{minWidth:165,verticalAlign:'top'}}>{column(r=><ContractAppendixCell key={r.id} targetId={r.id} review documents={r.import_documents||[]} editable={permission.edit&&r.review_status==='pending'} disabled={batchBusy} onReload={onReload} subject={r.review_data?.contract_no||r.source_contract_no||group.name}/>)}</td>
- <td>{column(r=>r.review_data?.contract_type||fmt(field(r,30),30))}</td><td>{column(r=>r.review_data?.project_manager||fmt(field(r,8),8))}</td>
- {['base','gross','received','remaining'].map(key=><td key={key} dir="ltr" style={amountStyle}>{column(r=>money(values(r)[key]))}</td>)}
- <td dir="ltr" style={amountStyle}>{column(r=>r.review_data?.project_progress_percent!==undefined?(r.review_data.project_progress_percent!==''?r.review_data.project_progress_percent+'%':'غير مسجل'):fmt(field(r,14),14))}</td>
- <td>{column(r=><>{statusBadge(r,readiness.get(r.id)?.ready)}{r.review_status==='pending'&&!readiness.get(r.id)?.ready&&<small style={{display:'block',maxWidth:260,whiteSpace:'normal',color:'#8b662c'}}>{readiness.get(r.id)?.reason}</small>}<small style={{display:'block'}}>{(r.import_documents||[]).length} مرفق محفوظ</small></>)}</td><td style={{minWidth:175}}>{column(r=>['approved','linked'].includes(r.review_status)?(r.approved_contract_id&&<button type="button" onClick={()=>onOpenContract(r.approved_contract_id)}>فتح العقد المالي</button>):(permission.edit||permission.approve)&&<div>{permission.approve&&readiness.get(r.id)?.ready&&<label style={{display:'block'}}><input type="checkbox" checked={checked.includes(r.id)} disabled={batchBusy} onChange={e=>setChecked(prev=>e.target.checked?[...new Set([...prev,r.id])]:prev.filter(id=>id!==r.id))}/> تحديد للاعتماد</label>}<button type="button" className="cf-primary" disabled={batchBusy} onClick={()=>onEdit(r)}>{entries.length>1?'مراجعة الصف '+r.source_row:'تعديل واعتماد'}</button></div>)}<button type="button" onClick={()=>setSelected(selectedHere?'':group.key)}>{selectedHere?'إغلاق التفاصيل':'عرض جميع الحقول'}</button></td>
- </tr>{selectedHere&&<tr><td colSpan={14}>{entries.map(row=><div key={sourceRowKey(row)}><ImportedDetails row={row}/>{row.aliases.map(alias=><ImportedDetails key={sourceRowKey(alias)} row={alias} alias/>)}</div>)}</td></tr>}</>;
+ return <>{entries.map((r,i)=>{
+ const pending=r.review_status==='pending',archived=r.review_status==='archived',ready=readiness.get(r.id)?.ready;
+ const number=r.review_data?.contract_no||r.source_contract_no||'غير مسجل';
+ return <tr key={r.id||sourceRowKey(r)} style={{background:checked.includes(r.id)?'#edf6ed':bg}}>
+ <td style={{textAlign:'center',verticalAlign:'middle',minWidth:66}}>{permission.approve&&pending?<input type="checkbox" aria-label={'تحديد العقد '+number+' صف '+r.source_row} checked={checked.includes(r.id)} disabled={batchBusy} onChange={e=>setChecked(prev=>e.target.checked?[...new Set([...prev,r.id])]:prev.filter(id=>id!==r.id))} style={{width:18,height:18,accentColor:'#285143',cursor:'pointer'}}/>:'—'}</td>
+ {i===0&&<><td rowSpan={entries.length} style={{minWidth:245,padding:9,background:bg}}><strong>{group.name}</strong><div><small>{group.codes.length?group.codes.join(' · '):'مرتبط بمعرّف المشروع المعتمد'}{entries.length>1?' · عدة سجلات مصدر':''}{aliasCount?' · '+aliasCount+' اسم بديل':''}</small></div></td><td rowSpan={entries.length} style={{background:bg}}>{group.company}</td></>}
+ <td>{r.review_data?.customer||r.customer}</td><td dir="ltr" style={amountStyle}>{number}{entries.length>1&&<small style={{display:'block'}} dir="rtl">صف {r.source_row}</small>}</td>
+ <td style={{minWidth:165,verticalAlign:'top'}}><ContractAppendixCell key={r.id} targetId={r.id} review documents={r.import_documents||[]} editable={permission.edit&&r.review_status==='pending'} disabled={batchBusy} onReload={onReload} subject={number}/></td>
+ <td>{r.review_data?.contract_type||fmt(field(r,30),30)}</td><td>{r.review_data?.project_manager||fmt(field(r,8),8)}</td>
+ {['base','gross','received','remaining'].map(key=><td key={key} dir="ltr" style={amountStyle}>{money(values(r)[key])}</td>)}
+ <td dir="ltr" style={amountStyle}>{r.review_data?.project_progress_percent!==undefined?(r.review_data.project_progress_percent!==''?r.review_data.project_progress_percent+'%':'غير مسجل'):fmt(field(r,14),14)}</td>
+ <td>{statusBadge(r,ready)}{pending&&!ready&&<small style={{display:'block',maxWidth:260,whiteSpace:'normal',color:'#8b662c'}}>{readiness.get(r.id)?.reason}</small>}{archived&&r.archived_at&&<small style={{display:'block'}}>تاريخ الحذف: {String(r.archived_at).slice(0,10)}</small>}<small style={{display:'block'}}>{(r.import_documents||[]).length} مرفق محفوظ</small></td>
+ <td style={{minWidth:185}}><div style={{display:'flex',gap:5,flexWrap:'wrap',alignItems:'center'}}>
+ {['approved','linked'].includes(r.review_status)?(r.approved_contract_id&&<button type="button" onClick={()=>onOpenContract(r.approved_contract_id)}>فتح العقد المالي</button>):pending&&(permission.edit||permission.approve)&&<button type="button" className="cf-primary" disabled={batchBusy} onClick={()=>onEdit(r)}>{entries.length>1?'مراجعة الصف '+r.source_row:'تعديل واعتماد'}</button>}
+ {canArchive&&pending&&<button type="button" className="cf-delete-action" disabled={batchBusy} onClick={()=>onArchive(r,false)} aria-label={'حذف العقد '+number+' صف '+r.source_row}>{archiveBusy===r.id?'جارٍ التنفيذ…':'حذف العقد'}</button>}
+ {canArchive&&archived&&<button type="button" disabled={batchBusy} onClick={()=>onArchive(r,true)}>{archiveBusy===r.id?'جارٍ التنفيذ…':'استعادة العقد'}</button>}
+ <button type="button" onClick={()=>setSelected(detail?.id===r.id?'':r.id)}>{detail?.id===r.id?'إغلاق التفاصيل':'عرض جميع الحقول'}</button>
+ </div></td>
+ </tr>;
+ })}{detail&&<tr><td colSpan={15}><ImportedDetails row={detail}/>{detail.aliases.map(alias=><ImportedDetails key={sourceRowKey(alias)} row={alias} alias/>)}</td></tr>}</>;
 }
-
