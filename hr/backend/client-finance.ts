@@ -441,6 +441,7 @@ export async function POST(req){
  await addAudit(db,u,id,'client_contract_created',{contract_no:number,company});return json({ok:true,id});
  }
  const c=await row(db,str(b.contract_id),u,isDeleting||certifying||action==='save_opening_allocation');
+ if(String(c.notes||'').split('\n').some(line=>line.trim().startsWith('مراجعة إلزامية قبل المطالبة:'))&&['approve_due_installment','approve_ai_schedule','add_installment','add_installment_item','save_opening_allocation','issue_claim','record_claim_client_approval','add_receipt','add_adjustment','approve_adjustment'].includes(action))throw Error('العقد معتمد إدارياً؛ استكمل المراجعة الموثقة وأزل تنبيه المراجعة الإلزامية من بيانات العقد قبل تنفيذ حركة مالية.');
  if(action==='save_opening_allocation'){
   if(!(u.role==='admin'||u.role==='finance'||perms['client_finance:approve']===true))throw Error('ليس لديك صلاحية تسوية الرصيد الافتتاحي');
   if(b.confirmed!==true||!['active','completed'].includes(c.contract_status))throw Error('أكد مراجعة توزيع الرصيد الافتتاحي');
