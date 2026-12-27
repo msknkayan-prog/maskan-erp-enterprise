@@ -1762,8 +1762,12 @@ test('explicit HR register authority grants administrative editing for other man
  await assert.rejects(invoke({phone:'333'},{...actor,companies:JSON.stringify([otherCompany])}),/403/);
  await assert.rejects(invoke({phone:'333'},{...actor,permissions:JSON.stringify({...JSON.parse(actor.permissions),'employees:edit':false})}),/403/);
  await assert.rejects(invoke({opening_leave:'-2'}),/رصيد إجازات/);
- assert.equal((await invoke({phone:'222',hire_date:'2021-01-01',opening_leave:'7.25',opening_leave_confirmed:'yes'})).ok,true);
- assert.equal(db.record(foreign.id).data.hire_date,'2021-01-01');assert.equal(db.record(foreign.id).data.opening_leave,'7.25');
+ await assert.rejects(invoke({bank_amount:'1000'}),/حقول تعديل/);
+ await assert.rejects(invoke({working_company:otherCompany}),/حقول تعديل/);
+ await assert.rejects(invoke({contract_expiry_mode:'manual',contract_expiry:'2019-01-01'}),/انتهاء عقد/);
+ await assert.rejects(invoke({probation_start:'2026-12-10',probation_end:'2026-12-01'}),/فترة التجربة/);
+ assert.equal((await invoke({phone:'222',hire_date:'2021-01-01',opening_leave:'7.25',opening_leave_confirmed:'yes',contract_start:'2026-01-01',contract_expiry_mode:'auto',probation_start:'2021-01-01',probation_end:'2021-03-31',sponsorship:'yes'})).ok,true);
+ assert.equal(db.record(foreign.id).data.hire_date,'2021-01-01');assert.equal(db.record(foreign.id).data.opening_leave,'7.25');assert.equal(db.record(foreign.id).data.contract_start,'2026-01-01');assert.equal(db.record(foreign.id).data.probation,'90 يومًا');assert.equal(db.record(foreign.id).data.sponsor_company,company);
  assert.equal(db.record(foreign.id).data.phone,'222');assert.equal(db.record(foreign.id).data.salary,6000);assert.equal(db.record(foreign.id).data.iban,'private iban');
  assert.equal(db.record('other-salary').revision,13);assert.equal(db.audit.at(-1).details.profile_scope,'hr_visible_register');
 });
@@ -1790,4 +1794,12 @@ test('explicit HR register authority grants administrative editing for other man
  records.push({id:'visible-deduction',module:'scheduled_deductions',company,status:'draft',revision:1,data},{id:'foreign-deduction',module:'scheduled_deductions',company,status:'draft',revision:1,data:{...data,employee_id:'other-worker'}});
  const rows=await compileBranch(registerSource+'\nreturn rows;',erpContext(actor,database(records)));
  const own=rows.find(r=>r.id==='visible-deduction');assert.equal(own.data.deduction_type,'scheduled_absence');assert.equal(own.data.amount,300);assert.equal(own.data.employee_id,'worker');assert.equal(own.data.employee_snapshot,undefined);assert.equal(rows.some(r=>r.id==='foreign-deduction'),false);
+ });
+
+ test('authorized HR uses the full employee register form with the narrow profile save route',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.ok(ui.includes("edit.profileOnly&&!wideHrEmployeeForm&&<ManagerEmployeeProfileEditor"));
+ assert.ok(ui.includes("edit.profileOnly&&!wideHrEmployeeForm||edit.managerCreateOnly"));
+ assert.ok(ui.includes("body")&&ui.includes("save_manager_employee_profile"));
+ assert.ok(ui.includes("wideHrEmployeeForm||managerEmployeeRole||Boolean(edit?.profileOnly"));
  });

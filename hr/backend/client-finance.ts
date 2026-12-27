@@ -35,7 +35,7 @@ const managerProjectScope=async(db,u)=>{
 const canCertify=(u,p)=>u.role==='project_manager'&&u.is_active!==false&&!!u.email&&
  p['client_finance:view']===true&&p['client_installments:approve']===true;
 const openingValues=(b,c={},total)=>{const raw=b.opening_received===undefined?c.opening_received:b.opening_received;const value=amt(raw||0);const cutoff=b.opening_received_date===undefined?c.opening_received_date:b.opening_received_date;const at=cutoff?date(cutoff):null;if(value>0&&!at)throw Error('حدد تاريخ الرصيد الافتتاحي');if(at&&at>new Date(Date.now()+3*3600000).toISOString().slice(0,10))throw Error('تاريخ الرصيد الافتتاحي في المستقبل');if(value>total+.005)throw Error('الرصيد الافتتاحي يتجاوز قيمة العقد');return [value,at];};
-const row=async(db,id,u)=>{const r=await db.prepare('SELECT * FROM client_contracts WHERE id=?').bind(id).first();if(!r)throw Error('العقد غير موجود');checkCompany(u,r.company);const permitted=await managerProjectScope(db,u);if(permitted&&!permitted(r))throw Error('ليس لديك صلاحية على هذا المشروع');return r};
+const row=async(db,id,u,lock=false)=>{const r=await db.prepare('SELECT * FROM client_contracts WHERE id=?'+(lock?' FOR UPDATE':'')).bind(id).first();if(!r)throw Error('العقد غير موجود');checkCompany(u,r.company);const permitted=await managerProjectScope(db,u);if(permitted&&!permitted(r))throw Error('ليس لديك صلاحية على هذا المشروع');return r};
 const input=async req=>{const b=await req.text();if(b.length>850000)throw Error('ملف الاستيراد كبير جدًا؛ قسم العقود إلى مجموعات لا تتجاوز 500 عقد');return JSON.parse(b||'{}')};
 const fail=e=>json({error:e.message||'تعذر إتمام العملية'},/صلاحية|403/.test(String(e.message))?403:400);
 const addAudit=async(db,u,id,action,details)=>{await db.prepare('INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.email,id,action,new Date().toISOString(),JSON.stringify(details)).run()};
@@ -150,7 +150,7 @@ export async function POST(req){
  else if(isApproving){
    if(!(u.role==='admin'||u.role==='projects_director'||perms['client_finance:approve']===true))throw Error('ليس لديك صلاحية اعتماد ملاحق العقود');
  }else if(isDeleting){
-   if(!(u.role==='admin'||u.role==='finance'||perms['client_finance:delete']===true))throw Error('ليس لديك صلاحية حذف أو استعادة العقود');
+   if(!(u.role==='admin'||(perms['client_finance:delete']!==false&&(u.role==='finance'||perms['client_finance:delete']===true))))throw Error('ليس لديك صلاحية حذف أو استعادة العقود');
  }else if(!allowed(u,'edit'))throw Error('ليس لديك صلاحية تحرير العقود المالية');
  if(action==='bulk_import_contracts'){
  const list=b.contracts;
@@ -206,7 +206,7 @@ export async function POST(req){
  str(b.customer_phone,50),str(b.customer_email,200),str(b.customer_vat_no,40),str(b.site_location,400),str(b.contract_subject,1000),str(b.client_reference,120),retention,...projectMetrics(b,{},start),['active','completed','suspended'].includes(b.contract_status)?b.contract_status:'active',...openingValues(b,{},base*(1+vat)),str(b.project_record_id)||null,...contractExtra(b)).run();
  await addAudit(db,u,id,'client_contract_created',{contract_no:number,company});return json({ok:true,id});
  }
- const c=await row(db,str(b.contract_id),u);
+ const c=await row(db,str(b.contract_id),u,isDeleting);
  if(certifying){
   if(!['active','completed'].includes(c.contract_status))throw Error('العقد مؤرشف أو متوقف');
   const i=await db.prepare('SELECT * FROM client_installments WHERE id=? AND contract_id=? FOR UPDATE').bind(str(b.installment_id,40),c.id).first();
@@ -328,21 +328,20 @@ export async function POST(req){
  if(u.role!=='admin'&&u.role!=='finance'&&!(typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{})['client_finance:delete'])throw Error('ليس لديك صلاحية حذف أو استعادة العقود');
  if(action==='restore_contract'){
   if(c.contract_status!=='archived')throw Error('العقد غير مؤرشف');
-  await db.prepare("UPDATE client_contracts SET contract_status='active',updated_at=now() WHERE id=?").bind(c.id).run();
+  const prior=await db.prepare("SELECT details FROM audit WHERE record_id=? AND action='client_contract_archived' ORDER BY at DESC LIMIT 1").bind(c.id).first();
+   let status='active';
+   try{const detail=typeof prior?.details==='string'?JSON.parse(prior.details):prior?.details;if(['active','completed','suspended'].includes(detail?.prior_status))status=detail.prior_status;}catch{}
+   await db.prepare("UPDATE client_contracts SET contract_status=?,updated_at=now() WHERE id=?").bind(status,c.id).run();
   await addAudit(db,u,c.id,'client_contract_restored',{contract_no:c.contract_no});
   return json({ok:true,restored:true});
  }
  const entities=['client_installments','client_adjustments','client_receipts','client_claims','client_documents','client_ai_imports'];
  const counts=await Promise.all(entities.map(t=>db.prepare('SELECT count(*) AS n FROM '+t+' WHERE contract_id=?').bind(c.id).first()));
  const linked=counts.reduce((n,x)=>n+Number(x?.n||0),0);
- if(action==='delete_contract'&&linked===0&&!Number(c.opening_received)){
-   await db.prepare('DELETE FROM client_contracts WHERE id=?').bind(c.id).run();
-   await addAudit(db,u,c.id,'client_contract_deleted',{contract_no:c.contract_no,company:c.company});
-   return json({ok:true,deleted:true});
- }
+  // Both removal actions are reversible; financial records and attachments remain intact.
  if(c.contract_status==='archived')throw Error('العقد مؤرشف بالفعل');
  await db.prepare("UPDATE client_contracts SET contract_status='archived',updated_at=now() WHERE id=?").bind(c.id).run();
- await addAudit(db,u,c.id,'client_contract_archived',{contract_no:c.contract_no,linked_records:linked});
+ await addAudit(db,u,c.id,'client_contract_archived',{contract_no:c.contract_no,company:c.company,prior_status:c.contract_status,linked_records:linked});
  return json({ok:true,archived:true,linked_records:linked});
  }
  if(c.contract_status==='archived')throw Error('العقد مؤرشف ولا يمكن تسجيل دفعات أو إصدار مطالبة');
