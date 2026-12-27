@@ -36,7 +36,7 @@ const managerProjectScope=async(db,u)=>{
 };
 const canCertify=(u,p)=>u.role==='project_manager'&&u.is_active!==false&&!!u.email&&
  p['client_finance:view']===true&&p['client_installments:approve']===true;
-const openingValues=(b,c={},total)=>{const raw=b.opening_received===undefined?c.opening_received:b.opening_received;const value=amt(raw||0);const cutoff=b.opening_received_date===undefined?c.opening_received_date:b.opening_received_date;const at=cutoff?date(cutoff):null;if(value>0&&!at)throw Error('حدد تاريخ الرصيد الافتتاحي');if(at&&at>new Date(Date.now()+3*3600000).toISOString().slice(0,10))throw Error('تاريخ الرصيد الافتتاحي في المستقبل');if(value>total+.005)throw Error('الرصيد الافتتاحي يتجاوز قيمة العقد');return [value,at];};
+const openingValues=(b,c={},total,allowUnchangedHistoricalExcess=false)=>{const raw=b.opening_received===undefined?c.opening_received:b.opening_received;const value=amt(raw||0);const cutoff=b.opening_received_date===undefined?c.opening_received_date:b.opening_received_date;const at=cutoff?date(cutoff):null;if(value>0&&!at)throw Error('حدد تاريخ الرصيد الافتتاحي');if(at&&at>new Date(Date.now()+3*3600000).toISOString().slice(0,10))throw Error('تاريخ الرصيد الافتتاحي في المستقبل');if(value>total+.005&&!(allowUnchangedHistoricalExcess&&value===Number(c.opening_received||0)&&String(at||'')===String(c.opening_received_date||'').slice(0,10)))throw Error('الرصيد الافتتاحي يتجاوز قيمة العقد');return [value,at];};
 const row=async(db,id,u,lock=false)=>{const r=await db.prepare('SELECT * FROM client_contracts WHERE id=?'+(lock?' FOR UPDATE':'')).bind(id).first();if(!r)throw Error('العقد غير موجود');checkCompany(u,r.company);const permitted=await managerProjectScope(db,u);if(permitted&&!permitted(r))throw Error('ليس لديك صلاحية على هذا المشروع');return r};
 const input=async req=>{const b=await req.text();if(b.length>850000)throw Error('ملف الاستيراد كبير جدًا؛ قسم العقود إلى مجموعات لا تتجاوز 500 عقد');return JSON.parse(b||'{}')};
 const fail=e=>json({error:e.message||'تعذر إتمام العملية'},/صلاحية|403/.test(String(e.message))?403:400);
@@ -513,11 +513,16 @@ export async function POST(req){
  if(!Number.isFinite(newVat)||newVat<0||newVat>1)throw Error('نسبة ضريبة غير صالحة');
  if((Number(existing?.count)||Number(payment?.count)||Number(c.opening_received))&&(newBase!==Number(c.base_ex_vat)||Math.abs(newVat-Number(c.vat_rate))>0.00001))throw Error('لا يمكن تغيير القيمة الأساسية أو الضريبة بعد تسجيل دفعات أو تحصيل؛ استخدم ملحقًا معتمدًا');
  const retention=amt(b.retention_percent??c.retention_percent);if(retention>100)throw Error('نسبة الحجز غير صالحة');
- const opening=openingValues(b,c,(await checkTotal(db,{...c,base_ex_vat:newBase}))*(1+newVat));
+ const historicalTotal=(await checkTotal(db,c))*(1+Number(c.vat_rate));
+ const updatedTotal=(await checkTotal(db,{...c,base_ex_vat:newBase}))*(1+newVat);
+ const unchangedContractAmount=Math.abs(updatedTotal-historicalTotal)<.005;
+ const opening=openingValues(b,c,updatedTotal,unchangedContractAmount);
  if((opening[0]!==Number(c.opening_received||0)||String(opening[1]||'')!==String(c.opening_received_date||'').slice(0,10)||retention!==Number(c.retention_percent||0))&&(await db.prepare('SELECT id FROM client_installments WHERE contract_id=? AND (opening_credit_confirmed_at IS NOT NULL OR pm_approved_at IS NOT NULL) LIMIT 1').bind(c.id).first()))throw Error('لا يمكن تعديل الرصيد الافتتاحي أو حجز الضمان بعد تسوية الدفعات أو اعتمادها');
  const receipts=unique(await db.prepare('SELECT paid_at,amount_inc_vat FROM client_receipts WHERE contract_id=?').bind(c.id).all());
  if(opening[0]>0&&receipts.some(r=>String(r.paid_at).slice(0,10)<=opening[1]))throw Error('توجد دفعات مسجلة حتى تاريخ الرصيد الافتتاحي؛ لا تجمعها مرة أخرى ضمن الرصيد الافتتاحي');
- if(opening[0]+receipts.reduce((v,r)=>v+Number(r.amount_inc_vat),0)>(await checkTotal(db,{...c,base_ex_vat:newBase}))*(1+newVat)+.02)throw Error('إجمالي التحصيل يتجاوز قيمة العقد');
+ const receiptsTotal=receipts.reduce((v,r)=>v+Number(r.amount_inc_vat),0);
+ const unchangedHistoricalOpening=unchangedContractAmount&&opening[0]===Number(c.opening_received||0)&&String(opening[1]||'')===String(c.opening_received_date||'').slice(0,10);
+ if(opening[0]+receiptsTotal>updatedTotal+.02&&!unchangedHistoricalOpening)throw Error('إجمالي التحصيل يتجاوز قيمة العقد');
  await db.prepare('UPDATE client_contracts SET customer=?,project_name=?,project_manager=?,start_date=?,end_date=?,signed_date=?,contract_type=?,base_ex_vat=?,vat_rate=?,customer_phone=?,customer_email=?,customer_vat_no=?,site_location=?,contract_subject=?,client_reference=?,retention_percent=?,notes=?,contract_status=?,project_progress_percent=?,closure_date=?,unit_count=?,unit_type=?,actual_project_cost=?,maintenance_percent=?,opening_received=?,opening_received_date=?,project_record_id=?,proposed_project_name=?,department=?,site_engineer=?,proposed_department=?,contract_addendum=?,contract_attachment_reference=?,updated_at=now() WHERE id=?')
  .bind(str(b.customer||c.customer),str(b.project_name||c.project_name),str(b.project_manager||c.project_manager),start,end,signed,str(b.contract_type||c.contract_type),newBase,newVat,
  str(b.customer_phone??c.customer_phone,50),str(b.customer_email??c.customer_email,200),str(b.customer_vat_no??c.customer_vat_no,40),
