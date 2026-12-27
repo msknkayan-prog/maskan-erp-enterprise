@@ -59,7 +59,7 @@ const fieldSets=[
  ['بيانات التنفيذ والتكاليف',importedDraftFields.slice(14,24)],
  ['بيانات العميل والمستندات',importedDraftFields.slice(24)]
 ];
-const laterReviewNote=value=>String(value||'').split(/\r?\n/).find(line=>line.startsWith('مراجعة لاحقة مطلوبة:'))||'';
+const laterReviewNote=value=>String(value||'').split(/\r?\n/).find(line=>/^(مراجعة لاحقة مطلوبة:|مراجعة إلزامية قبل المطالبة:|مراجعة لاحقة:|مراجعة مالية مطلوبة:)/.test(line.trim()))||'';
 const amountStyle={whiteSpace:'nowrap',fontVariantNumeric:'tabular-nums',textAlign:'center'};
 function ImportedDetails({row,alias=false}){
  return <div className="cf-contract-source-panel" style={{margin:'10px 0',padding:12,border:'1px solid #d9d2bb',borderRadius:8,background:'#fff'}}>
