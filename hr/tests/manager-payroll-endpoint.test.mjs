@@ -1625,9 +1625,9 @@ test('finance loan review is scoped and read-only, reports actual repayment sepa
 test('finance approval preview loads scoped loan and scheduled-deduction details read-only for the same payroll revision',async()=>{
  const actor={...generalActor,role:'finance',email:'altoom1900@gmail.com',companies:JSON.stringify([company]),permissions:{'salary_data:view':true,'payroll:view':true,'payroll_batches:view':true,'payroll:pay':true,'payroll_batches:pay':true}};
  const {records,items}=preparedBulk(generalActor),item=items[0],row=records.find(r=>r.id===item.row_id);Object.assign(row.data,{advance_deduction:0,advance_allocations:[],scheduled_deduction:150,scheduled_deduction_allocations:[{deduction_id:'review-deduction',amount:150}],net:3850,bank_amount:2500,cash_amount:1350,individual_finance_sent_at:'2026-12-22',individual_finance_sent_by:'admin',individual_finance_revision:row.revision});
- const plan={id:'review-deduction',module:'scheduled_deductions',company:row.company,status:'approved',revision:4,data:{employee_id:row.data.employee_id,document_no:'SD-TEST',amount:600,monthly_deduction:150,first_month:'2026-11',date:'2026-11-01',projects_approval_decision:'approve',notes:'سبب تجريبي'}};
+ const plan={id:'review-deduction',module:'scheduled_deductions',company:row.company,status:'approved',revision:4,data:{employee_id:row.data.employee_id,document_no:'SD-TEST',deduction_type:'scheduled_absence',amount:600,monthly_deduction:150,first_month:'2026-11',date:'2026-11-01',projects_approval_decision:'approve',notes:'سبب تجريبي'}};
  records.push(plan,{...plan,id:'wrong-employee',data:{...plan.data,employee_id:'other'}},{...plan,id:'other-company',company:otherCompany},{...plan,id:'pending',status:'draft'},{...plan,id:'deleted',data:{...plan.data,_deleted:true}},{id:'paid-prev-batch',module:'payroll_batches',company:row.company,status:'paid',revision:1,data:{month:'2026-11'}},{id:'paid-prev-row',module:'payroll',company:row.company,status:'paid',revision:1,data:{month:'2026-11',batch_id:'paid-prev-batch',employee_id:row.data.employee_id,scheduled_deduction_allocations:[{deduction_id:plan.id,amount:150}]}});
- const h=harness(actor,records),payload={...item,confirmed_net_cents:385000,review_only:true,include_scheduled:true};const result=await h.request('finance_schedule_options',payload);assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.body.advance_review.details.length,0);const review=result.body.scheduled_review;assert.equal(review.complete,true);assert.equal(review.details.length,1);const d=review.details[0];assert.deepEqual([d.original_cents,d.repaid_cents,d.balance_cents,d.current_cents,d.projected_balance_cents],[60000,15000,45000,15000,30000]);assert.equal(d.notes,'سبب تجريبي');assert.equal(h.db.transactions,0);assert.equal(h.db.readTransactions,1);assert.equal(h.db.writes.length,0);assert.equal(h.db.audit.length,0);
+ const h=harness(actor,records),payload={...item,confirmed_net_cents:385000,review_only:true,include_scheduled:true};const result=await h.request('finance_schedule_options',payload);assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.body.advance_review.details.length,0);const review=result.body.scheduled_review;assert.equal(review.complete,true);assert.equal(review.details.length,1);const d=review.details[0];assert.deepEqual([d.original_cents,d.repaid_cents,d.balance_cents,d.current_cents,d.projected_balance_cents],[60000,15000,45000,15000,30000]);assert.equal(d.notes,'سبب تجريبي');assert.equal(d.deduction_type,'scheduled_absence');assert.equal(h.db.transactions,0);assert.equal(h.db.readTransactions,1);assert.equal(h.db.writes.length,0);assert.equal(h.db.audit.length,0);
  await expectDenied(h,'finance_schedule_options',{...payload,revision:row.revision-1});await expectDenied(harness(generalActor,records),'finance_schedule_options',payload,403);
 });
 
@@ -1767,3 +1767,27 @@ test('explicit HR register authority grants administrative editing for other man
  assert.equal(db.record(foreign.id).data.phone,'222');assert.equal(db.record(foreign.id).data.salary,6000);assert.equal(db.record(foreign.id).data.iban,'private iban');
  assert.equal(db.record('other-salary').revision,13);assert.equal(db.audit.at(-1).details.profile_scope,'hr_visible_register');
 });
+
+ test('scheduled deduction categories retain the existing installment math, and manager views remain assigned-only',()=>{
+  const data={employee_id:'worker',deduction_type:'scheduled_absence',amount:300,date:'2026-12-27',installments:3,first_month:'2026-12',notes:'غياب سابق غير مخصوم'};
+  const normal=modules.normalize('scheduled_deductions',{company,data});
+  assert.equal(normal.deduction_type,'scheduled_absence');assert.equal(normal.monthly_deduction,100);assert.equal(normal.final_installment,100);
+  assert.throws(()=>modules.normalize('scheduled_deductions',{company,data:{...data,deduction_type:'invalid'}}),/اختيار غير صالح/);
+  assert.throws(()=>modules.normalize('scheduled_deductions',{company,data:{...data,deduction_type:''}}),/نوع الخصم/);
+  assert.equal(modules.normalize('scheduled_deductions',{id:'legacy',company,data:{...data,deduction_type:''}}).deduction_type,'unclassified');
+  for(const role of ['project_manager','projects_director']){
+   const actor={...baseActor,role,permissions:{...permissions,'scheduled_deductions:view':false,'scheduled_deductions:edit':true}};
+   const records=fixture(actor);const own={id:'d-own',module:'scheduled_deductions',company,status:'draft',data};const foreign={...own,id:'d-foreign',data:{...data,employee_id:'other-worker'}};
+   assert.equal(modules.permittedRead(actor,'scheduled_deductions'),true);
+   assert.equal(modules.visible(actor,own,records),true);assert.equal(modules.visible(actor,foreign,records),false);
+   if(role==='project_manager')for(const action of ['create','edit','delete','approve'])assert.equal(modules.permission(actor,'scheduled_deductions',action),false);
+  }
+ });
+
+ test('actual manager register exposes the assigned deduction even without general salary-data access',async()=>{
+ const actor={...baseActor,permissions:{...permissions,'salary_data:view':false,'scheduled_deductions:view':false}};
+ const records=fixture(actor),data={employee_id:'worker',deduction_type:'scheduled_absence',amount:300,installments:3,first_month:month,notes:'غياب سابق',employee_snapshot:{salary:9000,iban:'secret'}};
+ records.push({id:'visible-deduction',module:'scheduled_deductions',company,status:'draft',revision:1,data},{id:'foreign-deduction',module:'scheduled_deductions',company,status:'draft',revision:1,data:{...data,employee_id:'other-worker'}});
+ const rows=await compileBranch(registerSource+'\nreturn rows;',erpContext(actor,database(records)));
+ const own=rows.find(r=>r.id==='visible-deduction');assert.equal(own.data.deduction_type,'scheduled_absence');assert.equal(own.data.amount,300);assert.equal(own.data.employee_id,'worker');assert.equal(own.data.employee_snapshot,undefined);assert.equal(rows.some(r=>r.id==='foreign-deduction'),false);
+ });

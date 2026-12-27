@@ -82,7 +82,7 @@ export function financeScheduledReviewDetails(row,context,companyAllowed){
   if(current>balance)complete=false;
   const first=String(r.first_month||'');
   const state=current>0?'applied':Array.isArray(r.deferred_months)&&r.deferred_months.includes(d.month)?'deferred':first&&first>d.month?'future':'not_applied';
-  details.push({id:req.id,document:r.document_no||req.code||'',date:String(r.date||r.projects_approval_at||'').slice(0,10),notes:String(r.notes||'').slice(0,1000),first_month:first,original_cents:original,repaid_cents:paid,balance_cents:balance,current_cents:current,projected_balance_cents:current<=balance?balance-current:null,state});
+  details.push({id:req.id,deduction_type:r.deduction_type||'unclassified',document:r.document_no||req.code||'',date:String(r.date||r.projects_approval_at||'').slice(0,10),notes:String(r.notes||'').slice(0,1000),first_month:first,original_cents:original,repaid_cents:paid,balance_cents:balance,current_cents:current,projected_balance_cents:current<=balance?balance-current:null,state});
  }
  const allocated=details.reduce((sum,r)=>sum+r.current_cents,0);
  if(allocated!==expected)complete=false;

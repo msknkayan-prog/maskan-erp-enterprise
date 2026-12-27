@@ -2,6 +2,7 @@
 'use client';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {financeCompanyColor,financePayrollCompany,financeNoticeSponsorCompany,financeCompanyMatches,financeWorkflowGroups,filterFinanceReviewGroups,filterFinanceCompanyReview,filterFinanceEmployeeItems,financeDeductionTotals,financeVoucherEligible,payrollDeductionBreakdown,financeReviewSelectionKey,updateFinanceReviewSelection,selectedFinanceReviewItems} from '../lib/finance-disbursement.mjs';
+import {deductionTypeLabel} from '../lib/deduction-types.mjs';
 import {canonicalCompany,companyDisplayName} from '../lib/modules.mjs';
 import {executiveWhatsAppPhone,noticeRecipientDraftMatches} from '../lib/finance-handoff-notice.mjs';
 import {financeSplitAmounts,financeNoticeConfirmed,financeNoticeAccent} from '../lib/finance-review.mjs';
@@ -256,7 +257,7 @@ function FinanceAdvanceDetails({row,onLoad,saving,enabled=true,showAmount=false,
       <small>الرصيد المتوقع لا يعد سدادًا فعليًا قبل توثيق صرف الراتب.</small>
     </>}
    </>}
-   {scheduledResult&&<><strong>سجل الخصومات المجدولة</strong>{!scheduledResult.complete&&<p role="alert">لم تتطابق تفاصيل الجدولة مع خصم المسير؛ راجع سجل الخصومات.</p>}{scheduledResult.details.length===0?<small>{scheduledResult.complete?'لا توجد خصومات مجدولة معتمدة برصيد متبقٍ.':'تعذر مطابقة الخصومات المجدولة.'}</small>:scheduledResult.details.map((p,i)=><div className="finance-advance-card" key={p.id}><div className="finance-advance-title"><strong>{p.document||'خصم مجدول '+(i+1)}</strong><small>{p.date||''} · {loanStates[p.state]||'للمراجعة'}</small></div>{p.notes&&<small>السبب: {p.notes}</small>}<div className="finance-advance-grid">{[['أصل الخصم',p.original_cents],['المسدد وفق سجل الجدولة',p.repaid_cents],['المتبقي قبل المسير',p.balance_cents],['خصم هذا الشهر',p.current_cents],['المتبقي المتوقع',p.projected_balance_cents]].map(([label,cents])=><div key={label}><small>{label}</small><strong dir="ltr">{loanMoney(cents)}</strong></div>)}</div>{p.first_month&&<small>بداية الاستقطاع: {p.first_month}</small>}</div>)}<small>القسط الظاهر في المسير لا يعد سدادًا فعليًا.</small></>}
+   {scheduledResult&&<><strong>سجل الخصومات المجدولة</strong>{!scheduledResult.complete&&<p role="alert">لم تتطابق تفاصيل الجدولة مع خصم المسير؛ راجع سجل الخصومات.</p>}{scheduledResult.details.length===0?<small>{scheduledResult.complete?'لا توجد خصومات مجدولة معتمدة برصيد متبقٍ.':'تعذر مطابقة الخصومات المجدولة.'}</small>:scheduledResult.details.map((p,i)=><div className="finance-advance-card" key={p.id}><div className="finance-advance-title"><strong>{deductionTypeLabel(p.deduction_type)}{p.document?' · '+p.document:''}</strong><small>{p.date||''} · {loanStates[p.state]||'للمراجعة'}</small></div>{p.notes&&<small>السبب: {p.notes}</small>}<div className="finance-advance-grid">{[['أصل الخصم',p.original_cents],['المسدد وفق سجل الجدولة',p.repaid_cents],['المتبقي قبل المسير',p.balance_cents],['خصم هذا الشهر',p.current_cents],['المتبقي المتوقع',p.projected_balance_cents]].map(([label,cents])=><div key={label}><small>{label}</small><strong dir="ltr">{loanMoney(cents)}</strong></div>)}</div>{p.first_month&&<small>بداية الاستقطاع: {p.first_month}</small>}</div>)}<small>القسط الظاهر في المسير لا يعد سدادًا فعليًا.</small></>}
   </div>}
  </div>;
 }
