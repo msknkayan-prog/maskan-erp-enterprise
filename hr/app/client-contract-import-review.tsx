@@ -18,7 +18,7 @@ function ImportedDetails({row,alias=false}){
   <div className="cf-table" style={{overflowX:'auto'}}><table><thead><tr><th>الحقل الأصلي في الملف</th><th>القيمة كما وردت</th></tr></thead><tbody>{contractImportColumns.map((name,i)=><tr key={name}><td>{name}</td><td style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{fmt(row.source_values?.[name],i)}</td></tr>)}</tbody></table></div>
  </div>;
 }
-export default function ContractImportReview({rows,company,profiles=[]}){
+export default function ContractImportReview({rows,loading=false,error='',onReload,company,profiles=[]}){
  const [open,setOpen]=useState(true),[query,setQuery]=useState(''),[filter,setFilter]=useState(''),[limit,setLimit]=useState(50),[selected,setSelected]=useState('');
  useEffect(()=>{setLimit(50);setSelected('')},[company,query,filter]);
  const scoped=useMemo(()=>rows.filter(row=>!company||row.company===company),[rows,company]);
@@ -32,17 +32,20 @@ export default function ContractImportReview({rows,company,profiles=[]}){
   return (!term||blob.includes(term))&&(!filter||why.some(r=>r.includes(filter)));
  });
  const mainCount=scoped.filter(r=>r.alias_of_row==null).length;
- if(!scoped.length)return null;
  return <section aria-label="العقود المستوردة قيد المراجعة" style={{border:'1px solid #d5cfbb',borderRadius:10,margin:'16px 0',overflow:'hidden'}}>
-  <div className="cf-head"><div><h3>العقود المستوردة — قيد استكمال البيانات ({mainCount})</h3><small>{groups.length} مشروعًا مرتبطًا · {scoped.length} صفًا محفوظًا من الملف</small></div><button type="button" onClick={()=>setOpen(v=>!v)}>{open?'طي السجل':'عرض السجل'}</button></div>
+  <div className="cf-head"><div><h3>سجل العقود المستوردة — قيد استكمال البيانات {loading&&!rows.length?'': '('+mainCount+')'}</h3><small role="status">{loading&&!rows.length?'جارٍ تحميل سجل العقود من الملف…':groups.length+' مشروعًا مرتبطًا · '+scoped.length+' صفًا محفوظًا من الملف'}</small></div><div className="cf-actions"><button type="button" disabled={loading} onClick={onReload}>تحديث العقود المستوردة</button><button type="button" onClick={()=>setOpen(v=>!v)}>{open?'طي السجل':'عرض السجل'}</button></div></div>
   {open&&<div style={{padding:12}}>
   <div className="cf-alert" role="note">البيانات أدناه محفوظة من الملف للمراجعة؛ لا تدخل في الذمم أو المطالبات أو سندات الاستلام حتى استكمال البيانات والتحقق من الأرصدة. لم تتغير تخصيصات المشاريع والموظفين.</div>
+  {error&&<div role="alert" className="cf-alert">{error} <button type="button" onClick={onReload} disabled={loading}>إعادة المحاولة</button></div>}
+  {loading&&!rows.length?<p role="status">جارٍ تحميل العقود المستوردة…</p>:!scoped.length&&!error?<div className="cf-empty">لا توجد سجلات مستوردة ضمن نطاق الشركة والصلاحيات المحددة.</div>:null}
+  {scoped.length>0&&<>
   <div className="cf-controls"><label>بحث في السجل المستورد<input type="search" placeholder="العميل أو المشروع أو رقم العقد" value={query} onChange={e=>setQuery(e.target.value)}/></label><label>سبب المراجعة<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="">جميع السجلات</option><option value="رقم العقد غير مسجل">رقم العقد مفقود</option><option value="رقم العقد مكرر">رقم عقد مكرر</option><option value="رقم العقد في الملف يختلف">اختلاف الرقم عن المشروع</option><option value="الرصيد الافتتاحي">الرصيد الافتتاحي</option><option value="يتجاوز">مبلغ يحتاج تسوية</option><option value="عقد مؤرشف">عقد قائم مؤرشف</option><option value="عدة رموز">تعدد رموز التخصيص</option></select></label><button type="button" onClick={()=>{setQuery('');setFilter('')}}>مسح الفلاتر</button><span>{filtered.length} مشروعًا مطابقًا</span></div>
   <div className="cf-table" style={{overflow:'auto',maxHeight:560}}><table style={{minWidth:1200}}><thead style={{position:'sticky',top:0,zIndex:1}}><tr>{['المشروع المعتمد','الشركة المنفذة','اسم العميل','رقم العقد في الملف','قيمة المشروع قبل الضريبة','إجمالي العقد شامل الضريبة','المبلغ الواصل','المتبقي في الملف','حالة المراجعة','الإجراء'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>
   {filtered.slice(0,limit).map(group=><ReactFragment key={group.key} group={group} selected={selected} setSelected={setSelected}/>)}
   {!filtered.length&&<tr><td colSpan={10}>لا توجد سجلات مطابقة.</td></tr>}
   </tbody></table></div>
   {filtered.length>limit&&<button type="button" onClick={()=>setLimit(v=>v+50)}>عرض المزيد ({Math.min(limit,filtered.length)} من {filtered.length})</button>}
+  </>}
   </div>}
  </section>;
 }

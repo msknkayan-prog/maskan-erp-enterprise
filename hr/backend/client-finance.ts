@@ -30,7 +30,7 @@ const unique=(r)=>r?.results||[];
 const managerProjectScope=async(db,u)=>{
  if(u.role!=='project_manager')return null;
  let ids=[];try{const p=JSON.parse(u.projects||'[]');if(Array.isArray(p))ids=p.map(String);}catch{}
- const projects=unique(await db.prepare("SELECT id,company,data FROM records WHERE module='projects'").all()).map(r=>({...r,d:JSON.parse(r.data||'{}')})).filter(r=>!r.d._deleted&&!r.d._archived);
+ const projects=unique(await db.prepare("SELECT id,company,data FROM records WHERE module='projects'").read()).map(r=>({...r,d:JSON.parse(r.data||'{}')})).filter(r=>!r.d._deleted&&!r.d._archived);
  return c=>{const matches=projects.filter(r=>(r.company===c.company||(r.d._shared_companies||[]).includes(c.company))&&(c.project_record_id?String(r.id)===String(c.project_record_id):String(r.d.name||'').trim()===String(c.project_name||'').trim()));if(matches.length!==1)return false;const p=matches[0];return (u.projects==='*'||ids.includes(String(p.id)))&&String(p.d.manager_email||'').trim().toLowerCase()===String(u.email||'').trim().toLowerCase();};
 };
 const canCertify=(u,p)=>u.role==='project_manager'&&u.is_active!==false&&!!u.email&&
@@ -59,21 +59,37 @@ const contractSource=async(db,contractId,id)=>{
  if(!doc)throw Error('حدد مرفق عقد نشطًا من هذا العقد');
  return doc;
 };
-const allData=async(db,u)=>{
+// The imported source register is independently readable and never reconciles or issues claims.
+const importedReview=async(db,u,permitted=undefined)=>{
+ if(permitted===undefined)permitted=await managerProjectScope(db,u);
+ const rows=unique(await db.prepare('SELECT * FROM client_contract_import_review ORDER BY source_file_id,source_version,source_row LIMIT 5000').read());
+ return rows.map(r=>scopeImportedContract(u,r,permitted)).filter(Boolean);
+};
+const allData=async(db,u,includeReview=true)=>{
  const permitted=await managerProjectScope(db,u);
- const cc=unique(await db.prepare('SELECT * FROM client_contracts ORDER BY created_at DESC LIMIT 5000').all()).filter(c=>{try{checkCompany(u,c.company);return !permitted||permitted(c)}catch{return false}});
- const ids=new Set(cc.map(x=>x.id));
- const get=async t=>unique(await db.prepare('SELECT * FROM '+t+(t==='client_documents'?' WHERE deleted_at IS NULL':'')+' ORDER BY created_at DESC LIMIT 20000').all()).filter(x=>ids.has(x.contract_id));
- const docs=unique(await db.prepare(`SELECT d.id,d.contract_id,d.name,d.mime,d.size,d.document_type,d.created_at,d.adjustment_id,d.claim_id,d.receipt_id,d.replaces_document_id,d.uploaded_by,d.content_hash,
+ const tables=['client_installments','client_installment_items','client_adjustments','client_claims','client_receipts'];
+ // A consistent read-only snapshot replaces sequential transactions for each ledger.
+ const batches=await db.readBatch([
+  db.prepare('SELECT * FROM client_contracts ORDER BY created_at DESC LIMIT 5000'),
+  ...tables.map(t=>db.prepare('SELECT * FROM '+t+' ORDER BY created_at DESC LIMIT 20000')),
+  db.prepare(`SELECT d.id,d.contract_id,d.name,d.mime,d.size,d.document_type,d.created_at,d.adjustment_id,d.claim_id,d.receipt_id,d.replaces_document_id,d.uploaded_by,d.content_hash,
   d.ai_draft IS NOT NULL AS has_draft,
   EXISTS(SELECT 1 FROM client_ai_imports a JOIN client_documents s ON s.id=a.document_id WHERE a.contract_id=d.contract_id AND (s.id=d.id OR s.content_hash=d.content_hash)) AS imported
-  FROM client_documents d WHERE d.deleted_at IS NULL ORDER BY d.created_at DESC LIMIT 20000`).all()).filter(d=>ids.has(d.contract_id));
- const review=unique(await db.prepare('SELECT * FROM client_contract_import_review ORDER BY source_file_id,source_version,source_row LIMIT 5000').read()).map(r=>scopeImportedContract(u,r,permitted)).filter(Boolean);
- return {contract_import_review:review,contracts:cc,installments:await get('client_installments'),installment_items:await get('client_installment_items'),adjustments:await get('client_adjustments'),claims:await get('client_claims'),receipts:await get('client_receipts'),documents:docs};
+  FROM client_documents d WHERE d.deleted_at IS NULL ORDER BY d.created_at DESC LIMIT 20000`)
+ ]);
+ const cc=unique(batches[0]).filter(c=>{try{checkCompany(u,c.company);return !permitted||permitted(c)}catch{return false}});
+ const ids=new Set(cc.map(x=>x.id));
+ const get=i=>unique(batches[i]).filter(x=>ids.has(x.contract_id));
+ const review=includeReview?await importedReview(db,u,permitted):[];
+ return {contract_import_review:review,contracts:cc,installments:get(1),installment_items:get(2),adjustments:get(3),claims:get(4),receipts:get(5),documents:get(6)};
 };
 export async function GET(req){
  try{const u=await identity();if(!allowed(u))throw Error('ليس لديك صلاحية عرض المطالبات');const db=env.DB;
  const p=new URL(req.url).searchParams;
+ if(p.get('import_review')==='1'){
+  const contract_import_review=await importedReview(db,u);
+  return json({contract_import_review});
+ }
  if(p.get('ai_document')){
   if(!allowed(u,'edit'))throw Error('ليس لديك صلاحية استخراج الدفعات');
   const c=await row(db,p.get('contract_id'),u);
@@ -84,7 +100,7 @@ export async function GET(req){
  if(p.get('download')){const doc=await db.prepare('SELECT * FROM client_documents WHERE id=? AND deleted_at IS NULL').bind(p.get('download')).first();if(!doc)throw Error('المرفق غير موجود');await row(db,doc.contract_id,u);const blob=await env.BUCKET.get(doc.blob_key);if(!blob)throw Error('ملف المرفق غير موجود');return new Response(blob.body,{headers:{'Content-Type':doc.mime,'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(doc.name),'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});}
  // Only manager-approved installments can be reconciled.
  await db.prepare('SELECT auto_generate_client_claims()').first();
- return json(await allData(db,u));
+ return json(await allData(db,u,p.get('exclude_import_review')!=='1'));
  }catch(e){return fail(e)}
 }
 export async function POST(req){
