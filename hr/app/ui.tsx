@@ -1291,9 +1291,9 @@ const employeeFinanceKeys=['salary','basic','housing','transport','bank_amount',
 const employeeFinanceVisible=permission(user||{},'salary_data','view')||!wideHrEmployeeForm&&rows.some(r=>r.module==='employees'&&r.employee_finance_summary);
 const managerEmployeeFieldVisible=key=>!['bank','iban'].includes(key)&&(!employeeFinanceKeys.includes(key)||(employeeFinanceVisible&&employeeFinanceKeys.includes(key)));
 const restrictedEmployeeForm=module==='employees'&&Boolean(edit?.id)&&(wideHrEmployeeForm||managerEmployeeRole||Boolean(edit?.profileOnly||edit?.can_edit_employee_profile));
-const restrictedEmployeeEditable=key=>Boolean(edit?.profileOnly)&&managerProfileFieldEnabled(edit,key,(m,a)=>permission(user||{},m,a),editableProfileFields);
 const employeeEditorModalRef=useRef(null);
 useEffect(()=>{if(module==='employees'&&edit?.id&&employeeEditorModalRef.current)employeeEditorModalRef.current.scrollTop=0;},[module,edit?.id,edit?.profileOnly,employeeReadOnly]);
+const restrictedEmployeeEditable=key=>Boolean(edit?.profileOnly)&&managerProfileFieldEnabled(edit,key,(m,a)=>permission(user||{},m,a),editableProfileFields);
 
 function restrictedEmployeeValue(field){
  const key=field.key,d=edit?.data||{};if(key==='employment_status'&&hasSalaryHold(edit))return 'إيقاف الراتب';
