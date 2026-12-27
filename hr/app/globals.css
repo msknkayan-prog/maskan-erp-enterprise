@@ -1365,3 +1365,47 @@ body{line-height:1.55}
     margin-top: 2px !important;
   }
 }
+
+
+/* Contract registers: each record is a dense RTL row; horizontal scrolling
+   preserves all displayed fields, status reasons, attachments and action labels. */
+@media screen {
+ .client-finance .cf-contract-horizontal {
+  width:100%;max-width:100%;min-width:0;overflow:auto!important;scrollbar-width:auto;
+  scrollbar-color:#ae9258 #f5f1e6;overscroll-behavior-inline:contain;
+ }
+ .client-finance .cf-contract-horizontal > table {
+  width:max-content!important;min-width:100%;table-layout:auto!important;border-spacing:0;
+ }
+ .client-finance .cf-contract-horizontal > table > :is(thead,tbody) > tr > :is(th,td) {
+  white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal!important;
+  max-width:none!important;vertical-align:middle!important;
+  padding:5px 8px!important;font-size:12px;line-height:1.35;
+ }
+ .client-finance .cf-contract-horizontal > table > tbody > tr.cf-contract-summary-row:hover > td {background:#edf3ed}
+ .client-finance .cf-contract-horizontal > table > tbody > tr.cf-contract-summary-row > td button {
+  padding:5px 8px!important;min-height:28px!important;font-size:11px!important;
+  margin:0!important;white-space:nowrap!important;flex-shrink:0;
+ }
+ .client-finance .cf-contract-horizontal .cf-contract-inline {
+  display:inline-flex!important;flex-flow:row nowrap!important;align-items:center!important;
+  gap:8px!important;width:max-content!important;max-width:none!important;white-space:nowrap!important;
+ }
+ .client-finance .cf-contract-horizontal .cf-contract-inline > :is(small,strong,span,button,a,label) {
+  display:inline-block;flex:0 0 auto;white-space:nowrap!important;overflow-wrap:normal!important;
+  max-width:none!important;margin:0!important;word-break:normal!important;
+ }
+ .client-finance .cf-contract-horizontal .cf-contract-inline > .cf-contract-inline {display:inline-flex}
+ .client-finance .cf-contract-horizontal .cf-contract-inline small {font-size:11px;line-height:1.35}
+ .client-finance .cf-contract-horizontal .cf-contract-file-links > a + a {border-inline-start:1px solid #d5c8aa;padding-inline-start:8px}
+ .client-finance .cf-contract-horizontal > table > tbody > .cf-contract-detail-row > td {white-space:normal!important}
+ .client-finance .cf-contract-source-panel {
+  position:sticky;inset-inline-start:0;width:min(86vw,1500px);max-width:100%;min-width:0;
+  overflow:hidden;white-space:normal!important;
+ }
+ .client-finance .cf-contract-source-reasons {display:flex;flex-flow:row nowrap;gap:12px;overflow-x:auto;padding:6px 0;white-space:nowrap}
+ .client-finance .cf-contract-source-scroll {max-width:100%;overflow-x:auto}
+ .client-finance .cf-contract-horizontal::-webkit-scrollbar {height:13px;width:10px}
+ .client-finance .cf-contract-horizontal::-webkit-scrollbar-thumb {background:#ae9258;border-radius:8px;border:2px solid #f5f1e6}
+ .client-finance .cf-contract-horizontal::-webkit-scrollbar-track {background:#f5f1e6}
+}
