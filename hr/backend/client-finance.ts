@@ -144,13 +144,13 @@ const editableImportEntry=async(db,u,id)=>{
 // target and every attachment parameter. Temporary keys never appear in document registers.
 const ATTACHMENT_MAX=25*1024*1024,ATTACHMENT_PART=2*1024*1024,ATTACHMENT_TTL=30*60*1000;
 const attachmentMagic=mime=>mime==='application/pdf'?'255044462d':mime==='image/png'?'89504e470d0a1a0a':'ffd8ff';
+const validMime=(hex,mime)=>typeof hex==='string'&&hex.startsWith(attachmentMagic(mime));
 const uploadData=async(db,u,p,req,mime)=>{
  const phase=p.get('upload_phase');
- const signature=attachmentMagic(mime);
  if(!phase){
   const bytes=Buffer.from(await req.arrayBuffer());
   if(!bytes.length||bytes.length>8388608)throw Error('استخدم الرفع المجزأ للملفات التي تتجاوز 8 ميجابايت');
-  if(!bytes.subarray(0,8).toString('hex').startsWith(signature))throw Error('محتوى الملف لا يطابق نوع PDF أو الصورة');
+  if(!validMime(bytes.subarray(0,8).toString('hex'),mime))throw Error('محتوى الملف لا يطابق نوع PDF أو الصورة');
   const hash=Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex');
   return {size:bytes.length,hash,store:key=>db.prepare("INSERT INTO blobs(key,bytes) VALUES(?,decode(?,'hex'))").bind(key,bytes.toString('hex')).run(),cleanup:async()=>{}};
  }
@@ -169,7 +169,7 @@ const uploadData=async(db,u,p,req,mime)=>{
   const bytes=Buffer.from(await req.arrayBuffer());
   if(bytes.length!==Math.min(ATTACHMENT_PART,size-index*ATTACHMENT_PART))throw Error('حجم جزء المرفق غير مطابق');
   if(index===0){
-   if(!bytes.subarray(0,8).toString('hex').startsWith(signature))throw Error('محتوى الملف لا يطابق نوع PDF أو الصورة');
+   if(!validMime(bytes.subarray(0,8).toString('hex'),mime))throw Error('محتوى الملف لا يطابق نوع PDF أو الصورة');
    // Delete only expired transient parts, never document or other blob prefixes.
    await db.prepare("DELETE FROM blobs WHERE key LIKE 'client-upload/%' AND split_part(key,'/',2) < ?").bind(String(now-ATTACHMENT_TTL)).run();
   }
@@ -178,7 +178,7 @@ const uploadData=async(db,u,p,req,mime)=>{
  }
  if(phase!=='commit')throw Error('مرحلة رفع غير معتمدة');
  const complete=await db.prepare("SELECT parts::int,octet_length(bytes)::int AS size,encode(sha256(bytes),'hex') AS hash,encode(substring(bytes from 1 for 8),'hex') AS magic FROM (SELECT count(*) AS parts,string_agg(bytes,''::bytea ORDER BY key) AS bytes FROM blobs WHERE key LIKE ?) b").bind(pattern).first();
- if(complete?.parts!==count||complete?.size!==size||!complete?.magic?.startsWith(signature))throw Error('المرفق غير مكتمل؛ أعد رفعه');
+ if(complete?.parts!==count||complete?.size!==size||!validMime(complete?.magic,mime))throw Error('المرفق غير مكتمل؛ أعد رفعه');
  return {size,hash:complete.hash,store:key=>db.prepare("INSERT INTO blobs(key,bytes) SELECT ?,string_agg(bytes,''::bytea ORDER BY key) FROM blobs WHERE key LIKE ?").bind(key,pattern).run(),cleanup};
 };
 
