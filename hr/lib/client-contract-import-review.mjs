@@ -127,3 +127,21 @@ export function findImportConflict(row,draft,contracts) {
  const code=normalizeImportNumber(draft.contract_no), name=clean(row.project_name).normalize('NFKC').replace(/\s+/g,' ');
  return contracts.find(c=>c.company===row.company&&(code&&normalizeImportNumber(c.contract_no)===code||row.project_record_ids.map(String).includes(String(c.project_record_id||''))||(!c.project_record_id&&clean(c.project_name).normalize('NFKC').replace(/\s+/g,' ')===name)))||null;
 }
+
+export function pendingImportConflict(row,draft,rows) {
+ const code=normalizeImportNumber(draft.contract_no), ids=new Set(row.project_record_ids.map(String));
+ return rows.find(r=>r.id!==row.id&&r.alias_of_row==null&&r.review_status==='pending'&&r.company===row.company&&
+  ((code&&normalizeImportNumber(importedDraft(r).contract_no)===code)||r.project_record_ids.some(id=>ids.has(String(id)))))||null;
+}
+export function importReviewReadiness(row,contracts,rows,today) {
+ if(row.alias_of_row!=null||row.review_status!=='pending')return {ready:false,reason:'ليس عقدًا رئيسيًا قيد المراجعة'};
+ try{
+  const d=validateImportedDraft(importedDraft(row),row,today);
+  if(!row.reviewed_at||Number(row.review_revision)<1)throw Error('احفظ مسودة البيانات المراجعة أولًا');
+  validateImportedDraft(row.review_data,row,today);
+  if(!(row.import_documents||[]).some(d=>d.document_type==='contract'&&!d.deleted_at))throw Error('أرفق نسخة العقد الفعلية');
+  if(findImportConflict(row,d,contracts))throw Error('يوجد عقد مالي بنفس الرقم أو المشروع؛ راجع الربط');
+  if(pendingImportConflict(row,d,rows))throw Error('تعارض مع سجل مستورد آخر بنفس الرقم أو المشروع');
+  return {ready:true,reason:''};
+ }catch(e){return {ready:false,reason:e.message};}
+}

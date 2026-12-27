@@ -1,7 +1,7 @@
 // @ts-nocheck
 import {env} from './runtime.ts';
 import {identity} from './erp.ts';
-import {scopeImportedContract,importedReviewPermissions,sanitizeImportedDraft,validateImportedDraft,findImportConflict,normalizeImportNumber} from '../lib/client-contract-import-review.mjs';
+import {scopeImportedContract,importedReviewPermissions,sanitizeImportedDraft,validateImportedDraft,findImportConflict,normalizeImportNumber,pendingImportConflict,importedDraft} from '../lib/client-contract-import-review.mjs';
 const json=(x,status=200)=>Response.json(x,{status,headers:{'Cache-Control':'private, no-store'}});
 const allowed=(u,action='view')=>{
  const p=typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):(u.permissions||{});
@@ -60,9 +60,10 @@ const contractSource=async(db,contractId,id)=>{
  return doc;
 };
 // The imported source register is independently readable and never reconciles or issues claims.
+const importDocumentProjection="COALESCE((SELECT jsonb_agg(jsonb_build_object('id',d.id,'name',d.name,'mime',d.mime,'size',d.size,'document_type',d.document_type,'created_at',d.created_at,'financial_document_id',d.financial_document_id) ORDER BY d.created_at) FROM client_contract_import_documents d WHERE d.review_id=r.id AND d.deleted_at IS NULL),'[]'::jsonb) AS import_documents";
 const importedReview=async(db,u,permitted=undefined)=>{
  if(permitted===undefined)permitted=await managerProjectScope(db,u);
- const rows=unique(await db.prepare('SELECT * FROM client_contract_import_review ORDER BY source_file_id,source_version,source_row LIMIT 5000').read());
+ const rows=unique(await db.prepare('SELECT r.*, '+importDocumentProjection+' FROM client_contract_import_review r ORDER BY source_file_id,source_version,source_row LIMIT 5000').read());
  return rows.map(r=>scopeImportedContract(u,r,permitted)).filter(Boolean);
 };
 const allData=async(db,u,includeReview=true)=>{
@@ -90,6 +91,14 @@ export async function GET(req){
   const contract_import_review=await importedReview(db,u);
   return json({contract_import_review});
  }
+ if(p.get('import_download')){
+  const doc=await db.prepare('SELECT * FROM client_contract_import_documents WHERE id=? AND deleted_at IS NULL').bind(p.get('import_download')).readFirst();
+  if(!doc)throw Error('المرفق غير موجود');
+  const entry=await db.prepare('SELECT * FROM client_contract_import_review WHERE id=?').bind(doc.review_id).readFirst();
+  if(!entry||!scopeImportedContract(u,entry,await managerProjectScope(db,u)))throw Error('ليس لديك صلاحية على هذا العقد');
+  const blob=await env.BUCKET.get(doc.blob_key);if(!blob)throw Error('ملف المرفق غير موجود');
+  return new Response(blob.body,{headers:{'Content-Type':doc.mime,'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(doc.name),'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+ }
  if(p.get('ai_document')){
   if(!allowed(u,'edit'))throw Error('ليس لديك صلاحية استخراج الدفعات');
   const c=await row(db,p.get('contract_id'),u);
@@ -104,6 +113,45 @@ export async function GET(req){
  }catch(e){return fail(e)}
 }
 // Review approval is atomic, project-scoped and never changes employee/project records or issues claims.
+const stagedDocuments=async(db,id)=>unique(await db.prepare('SELECT * FROM client_contract_import_documents WHERE review_id=? AND deleted_at IS NULL ORDER BY created_at').bind(id).all());
+const promoteImportDocuments=async(db,documents,contractId)=>{
+ for(const d of documents){
+  const existing=await db.prepare('SELECT id FROM client_documents WHERE contract_id=? AND content_hash=? AND document_type=? AND deleted_at IS NULL ORDER BY created_at LIMIT 1').bind(contractId,d.content_hash,d.document_type).first();
+  const id=existing?.id||crypto.randomUUID();
+  if(!existing)await db.prepare('INSERT INTO client_documents(id,contract_id,name,mime,size,blob_key,uploaded_by,document_type,content_hash) VALUES(?,?,?,?,?,?,?,?,?)').bind(id,contractId,d.name,d.mime,d.size,d.blob_key,d.uploaded_by,d.document_type,d.content_hash).run();
+  await db.prepare('UPDATE client_contract_import_documents SET financial_document_id=? WHERE id=?').bind(id,d.id).run();
+ }
+};
+const editableImportEntry=async(db,u,id)=>{
+ if(!allowed(u,'view')||!importedReviewPermissions(u).edit)throw Error('ليس لديك صلاحية تعديل العقود المستوردة');
+ const entry=await db.prepare('SELECT * FROM client_contract_import_review WHERE id=? FOR UPDATE').bind(str(id,40)).first();
+ if(!entry||!scopeImportedContract(u,entry)||entry.alias_of_row!=null||entry.review_status!=='pending')throw Error('العقد غير متاح للتعديل أو ليس لديك صلاحية عليه');
+ return entry;
+};
+const uploadImportDocument=async(db,u,p,req)=>{
+ if(!allowed(u,'view')||!importedReviewPermissions(u).edit)throw Error('ليس لديك صلاحية رفع المستندات');
+ const name=str(p.get('name'),180),mime=str(req.headers.get('content-type'),100),documentType=str(p.get('document_type')||'contract');
+ if(!['contract','contract_appendix'].includes(documentType))throw Error('نوع المرفق غير معتمد');
+ if(!name||!(/\.pdf$|\.png$|\.jpe?g$/i.test(name))||!['application/pdf','image/png','image/jpeg'].includes(mime))throw Error('يسمح بإرفاق PDF أو صورة JPG/PNG فقط');
+ const bytes=await req.arrayBuffer();if(!bytes.byteLength||bytes.byteLength>8388608)throw Error('الحد الأقصى للمرفق 8 ميجابايت');
+ const magic=new Uint8Array(bytes);
+ const validMime=mime==='application/pdf'?new TextDecoder().decode(magic.slice(0,5))==='%PDF-':mime==='image/png'?magic.length>=8&&[137,80,78,71,13,10,26,10].every((v,i)=>magic[i]===v):magic.length>=3&&magic[0]===255&&magic[1]===216&&magic[2]===255;
+ if(!validMime)throw Error('محتوى الملف لا يطابق نوع PDF أو الصورة');
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
+ return db.transaction(async()=>{
+  const entry=await editableImportEntry(db,u,p.get('review_id'));
+  const docs=await stagedDocuments(db,entry.id),existing=docs.find(d=>d.content_hash===hash&&d.document_type===documentType);
+  if(existing)return json({ok:true,duplicate:true,document:{id:existing.id,name:existing.name,mime:existing.mime,size:existing.size,document_type:existing.document_type}});
+  if(docs.length>=30)throw Error('الحد الأقصى 30 مرفقًا للعقد');
+  const id=crypto.randomUUID(),key='client-import/'+entry.id+'/'+id;
+  // Decode the hex bytea parameter in the same transaction as the document metadata.
+  const chunks=[];for(let i=0;i<magic.length;i+=16384)chunks.push(Array.from(magic.subarray(i,i+16384),v=>v.toString(16).padStart(2,'0')).join(''));const hex=chunks.join('');
+  await db.prepare("INSERT INTO blobs(key,bytes) VALUES(?,decode(?,'hex'))").bind(key,hex).run();
+  await db.prepare('INSERT INTO client_contract_import_documents(id,review_id,name,mime,size,blob_key,content_hash,document_type,uploaded_by) VALUES(?,?,?,?,?,?,?,?,?)').bind(id,entry.id,name,mime,bytes.byteLength,key,hash,documentType,u.email).run();
+  await addAudit(db,u,entry.id,'client_contract_import_document_uploaded',{id,name,document_type:documentType});
+  return json({ok:true,document:{id,name,mime,size:bytes.byteLength,document_type:documentType}});
+ });
+};
 const importedReviewAction=async(db,u,b,action)=>{
  const permission=importedReviewPermissions(u);
  const saving=action==='save_import_review',linking=action==='link_import_review';
@@ -142,12 +190,14 @@ const importedReviewAction=async(db,u,b,action)=>{
  const note=str(b.review_note||entry.review_note,3000);
  if(!note)throw Error('سجل ملاحظة المراجعة أو سبب الربط قبل الاعتماد');
  let id,status,reviewData=entry.review_data||{};
+ let documents=[];
  if(linking){
   const c=await db.prepare('SELECT * FROM client_contracts WHERE id=? FOR UPDATE').bind(str(b.existing_contract_id,40)).first();
   if(!c||c.company!==entry.company||!scoped.project_record_ids.map(String).includes(String(c.project_record_id||'')))throw Error('العقد المحدد لا ينتمي إلى الشركة والمشروع المرتبطين بالسجل');
   if(c.contract_status==='archived')throw Error('العقد مؤرشف؛ راجعه واستعده وفق الصلاحيات قبل الربط');
   await getProject(c.project_record_id);
   reviewData={...reviewData,project_record_id:c.project_record_id};
+  documents=await stagedDocuments(db,entry.id);
   id=c.id;status='linked';
  }else{
   if(!entry.reviewed_at||Number(entry.review_revision)<1)throw Error('احفظ مسودة العقد المستورد أولاً، ثم اعتمدها');
@@ -157,19 +207,43 @@ const importedReviewAction=async(db,u,b,action)=>{
   const existing=unique(await db.prepare('SELECT id,company,contract_no,project_name,project_record_id,contract_status FROM client_contracts WHERE company=? FOR SHARE').bind(entry.company).all());
   const conflict=findImportConflict(entry,draft,existing);
   if(conflict)throw Error('يوجد عقد مالي مرتبط بنفس المشروع أو رقم العقد ('+conflict.contract_no+'). لا يمكن إنشاء نسخة مكررة؛ استخدم ربط بعقد قائم بعد المراجعة.');
+  if(b.bulk===true){
+   const rows=unique(await db.prepare("SELECT * FROM client_contract_import_review WHERE company=? AND review_status='pending' AND alias_of_row IS NULL").bind(entry.company).all());
+   if(pendingImportConflict(entry,draft,rows))throw Error('تعارض مع سجل آخر في سلة المراجعة؛ راجع رقم العقد والمشروع');
+  }
+  documents=await stagedDocuments(db,entry.id);
+  if(!documents.some(d=>d.document_type==='contract'))throw Error('أرفق نسخة العقد الفعلية قبل الاعتماد');
   const number=str(draft.contract_no,90),vat=Number(draft.vat_rate)/100,base=draft.base_ex_vat;
   id=crypto.randomUUID();status='approved';
   await db.prepare('INSERT INTO client_contracts(id,company,customer,project_name,project_manager,start_date,end_date,contract_no,contract_type,signed_date,base_ex_vat,vat_rate,notes,created_by,customer_phone,customer_email,customer_vat_no,site_location,contract_subject,client_reference,retention_percent,project_progress_percent,closure_date,unit_count,unit_type,actual_project_cost,maintenance_percent,contract_status,opening_received,opening_received_date,project_record_id,proposed_project_name,department,site_engineer,proposed_department,contract_addendum,contract_attachment_reference) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
    .bind(id,entry.company,draft.customer,str(project.d.name,250),draft.project_manager,draft.start_date,draft.end_date,number,draft.contract_type,draft.signed_date,base,vat,str(draft.notes,3000),u.email,str(draft.customer_phone,50),str(draft.customer_email,200),str(draft.customer_vat_no,40),str(draft.site_location,400),str(draft.contract_subject,1000),str(draft.client_reference,120),draft.retention_percent,...projectMetrics(draft,{},draft.start_date),draft.contract_status,...openingValues(draft,{},base*(1+vat)),project.id,...contractExtra(draft)).run();
   await addAudit(db,u,id,'client_contract_created_from_import_review',{source_review_id:entry.id,source_row:entry.source_row,contract_no:number,company:entry.company,project_record_id:project.id});
  }
+ await promoteImportDocuments(db,documents,id);
  await db.prepare("UPDATE client_contract_import_review SET review_status=?,review_data=?::jsonb,review_note=?,approved_contract_id=?,approved_at=now(),approved_by=?,review_revision=review_revision+1,reviewed_at=now(),reviewed_by=? WHERE id=? AND review_status='pending'").bind(status,JSON.stringify(reviewData),note,id,u.email,u.email,entry.id).run();
  await addAudit(db,u,entry.id,linking?'client_contract_import_linked':'client_contract_import_approved',{source_row:entry.source_row,contract_id:id,note,revision:Number(entry.review_revision)+1});
  return json({ok:true,id,status,revision:Number(entry.review_revision)+1});
 };
+// Independent transactions isolate incomplete/stale rows and preserve successful approvals.
+const bulkApproveImportReviews=async(db,u,b)=>{
+ if(!allowed(u,'view')||!importedReviewPermissions(u).approve)throw Error('ليس لديك صلاحية اعتماد العقود المستوردة');
+ if(b.confirmed!==true||!str(b.review_note,3000))throw Error('أكد المراجعة واكتب ملاحظة الاعتماد الجماعي');
+ if(!Array.isArray(b.entries)||!b.entries.length||b.entries.length>10)throw Error('حدد من 1 إلى 10 عقود في كل دفعة');
+ const ids=new Set();
+ for(const e of b.entries){if(!e||typeof e.review_id!=='string'||!Number.isInteger(e.expected_revision)||ids.has(e.review_id))throw Error('قائمة العقود غير صالحة أو مكررة');ids.add(e.review_id);}
+ const results=[];
+ for(const e of b.entries){
+  try{
+   const response=await db.transaction(()=>importedReviewAction(db,u,{...e,confirmed:true,review_note:b.review_note,bulk:true},'approve_import_review'));
+   const result=await response.json();results.push({review_id:e.review_id,ok:true,id:result.id,duplicate:!!result.duplicate,status:result.status});
+  }catch(err){results.push({review_id:e.review_id,ok:false,error:str(err?.message||'تعذر اعتماد العقد',500)});}
+ }
+ return json({ok:true,results});
+};
 export async function POST(req){
  try{const u=await identity();
  const db=env.DB,p=new URL(req.url).searchParams;
+ if(p.get('action')==='upload_import_review')return await uploadImportDocument(db,u,p,req);
  if(p.get('action')==='upload'){if(!allowed(u,'edit'))throw Error('ليس لديك صلاحية رفع مستندات العقود');const c=await row(db,p.get('contract_id'),u);const name=str(p.get('name'),180);const mime=str(req.headers.get('content-type')||'application/pdf',100);
  const documentType=str(p.get('document_type')||'contract');
  if(c.contract_status==='archived')throw Error('لا يمكن تعديل مرفقات عقد مؤرشف');
@@ -221,7 +295,15 @@ export async function POST(req){
  await addAudit(db,u,c.id,replacingId?'client_contract_file_replaced':'client_contract_file',{id,name,document_type:documentType,adjustment_id:adjustmentId,claim_id:claimId,replaces_document_id:replacingId});return json({ok:true,id});
  }
  const b=await input(req),action=str(b.action,40);
+ if(action==='bulk_approve_import_reviews')return await bulkApproveImportReviews(db,u,b);
  return await db.transaction(async()=>{
+ if(action==='delete_import_review_document'){
+  const entry=await editableImportEntry(db,u,b.review_id);
+  const d=await db.prepare('SELECT * FROM client_contract_import_documents WHERE id=? AND review_id=? AND deleted_at IS NULL').bind(str(b.document_id,40),entry.id).first();
+  if(!d||d.financial_document_id)throw Error('المرفق غير متاح للحذف');
+  await db.prepare('UPDATE client_contract_import_documents SET deleted_at=now(),deleted_by=? WHERE id=?').bind(u.email,d.id).run();
+  await addAudit(db,u,entry.id,'client_contract_import_document_removed',{id:d.id,name:d.name});return json({ok:true});
+ }
  if(['save_import_review','approve_import_review','link_import_review'].includes(action))return importedReviewAction(db,u,b,action);
  const perms=typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{};
  const isApproving=action==='approve_adjustment';

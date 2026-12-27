@@ -1,25 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {scopeImportedContract,importedReviewPermissions,importedDraft,importedDraftFields,sanitizeImportedDraft,validateImportedDraft,findImportConflict,normalizeImportNumber} from '../lib/client-contract-import-review.mjs';
+import {scopeImportedContract,importedReviewPermissions,importedDraft,importedDraftFields,sanitizeImportedDraft,validateImportedDraft,findImportConflict,normalizeImportNumber,pendingImportConflict,importedDraft as draftSource,importReviewReadiness} from '../lib/client-contract-import-review.mjs';
 const src=readFileSync(new URL('../backend/client-finance.ts',import.meta.url),'utf8');
 const ui=readFileSync(new URL('../app/client-contract-import-review.tsx',import.meta.url),'utf8');
-const fn=new Function('env','identity','scopeImportedContract','importedReviewPermissions','sanitizeImportedDraft','validateImportedDraft','findImportConflict','normalizeImportNumber',src.replace(/^import\b[^;\n]*;\r?\n/gm,'').replace(/^export /gm,'')+'\nreturn POST;');
+const fn=new Function('env','identity','scopeImportedContract','importedReviewPermissions','sanitizeImportedDraft','validateImportedDraft','findImportConflict','normalizeImportNumber','pendingImportConflict','importedDraft',src.replace(/^import\b[^;\n]*;\r?\n/gm,'').replace(/^export /gm,'')+'\nreturn POST;');
 const admin={role:'admin',companies:'*',projects:'*',email:'admin@example.invalid'};
 const finance={...admin,role:'finance',email:'finance@example.invalid'};
 const row={id:'review-1',company:'A',source_row:2,project_name:'Approved project',project_record_ids:['p1','p2'],source_values:{'رقم العقد':'C-1','تاريخ بداية المشروع':'2025','المبلغ الواصل':1000},review_status:'pending',review_revision:0,review_data:{},review_note:'',alias_of_row:null};
 const d={...importedDraft(row),project_record_id:'p1',customer:'Customer',contract_no:'C-1',contract_type:'أعمال عظم',contract_status:'active',signed_date:'2025-01-01',start_date:'2025-01-01',end_date:'2027-01-01',project_manager:'Manager',base_ex_vat:'100000',vat_rate:'15',opening_received:'1000',opening_received_date:'2025-03-01',retention_percent:'0',project_progress_percent:'10'};
-function fixture({actor=finance,entry=row,contracts=[],projects=[{id:'p1',company:'A',data:JSON.stringify({name:'Current project',manager_name:'Manager'})}]}={}){
- const f={entry:structuredClone(entry),contracts:structuredClone(contracts),audit:[],events:[]};
- const db={transaction:async work=>{const snapshot=structuredClone({entry:f.entry,contracts:f.contracts,audit:f.audit});try{return await work()}catch(e){Object.assign(f,snapshot);throw e}},prepare(sql){f.events.push(sql);return {bind(...args){return {
- async first(){if(sql.startsWith('SELECT * FROM client_contract_import_review'))return structuredClone(f.entry);if(sql.startsWith('SELECT id,company,data FROM records'))return projects.find(p=>p.id===args[0]);if(sql.startsWith('SELECT * FROM client_contracts'))return f.contracts.find(c=>c.id===args[0]);throw Error('unexpected query '+sql)},
- async all(){if(sql.startsWith('SELECT id,company,contract_no,project_name'))return {results:f.contracts.filter(c=>c.company===args[0])};throw Error('unexpected query '+sql)},
+function fixture({actor=finance,entry=row,contracts=[],documents=[{id:'doc-1',review_id:'review-1',name:'contract.pdf',mime:'application/pdf',size:100,blob_key:'staged',content_hash:'a'.repeat(64),document_type:'contract',uploaded_by:'finance@example.invalid'}],projects=[{id:'p1',company:'A',data:JSON.stringify({name:'Current project',manager_name:'Manager'})}]}={}){
+ const f={entry:structuredClone(entry),contracts:structuredClone(contracts),audit:[],events:[],documents:structuredClone(documents),financialDocuments:[]};
+ const db={transaction:async work=>{const snapshot=structuredClone({entry:f.entry,contracts:f.contracts,audit:f.audit,documents:f.documents,financialDocuments:f.financialDocuments});try{return await work()}catch(e){Object.assign(f,snapshot);throw e}},prepare(sql){f.events.push(sql);return {bind(...args){return {
+ async first(){if(sql.startsWith('SELECT * FROM client_contract_import_review'))return args[0]===f.entry.id?structuredClone(f.entry):null;if(sql.startsWith('SELECT id FROM client_documents'))return f.financialDocuments.find(d=>d.contract_id===args[0]&&d.content_hash===args[1]&&d.document_type===args[2]);if(sql.startsWith('SELECT id,company,data FROM records'))return projects.find(p=>p.id===args[0]);if(sql.startsWith('SELECT * FROM client_contracts'))return f.contracts.find(c=>c.id===args[0]);throw Error('unexpected query '+sql)},
+ async all(){if(sql.startsWith('SELECT * FROM client_contract_import_documents'))return {results:f.documents.filter(d=>d.review_id===args[0])};if(sql.startsWith('SELECT * FROM client_contract_import_review WHERE company='))return {results:[f.entry]};if(sql.startsWith('SELECT id,company,contract_no,project_name'))return {results:f.contracts.filter(c=>c.company===args[0])};throw Error('unexpected query '+sql)},
  async run(){if(sql.startsWith('UPDATE client_contract_import_review SET review_data=')){f.entry.review_data=JSON.parse(args[0]);f.entry.review_note=args[1];f.entry.review_revision++;f.entry.reviewed_at='2025-09-01';f.entry.reviewed_by=args[2];}
  else if(sql.startsWith('UPDATE client_contract_import_review SET review_status=')){f.entry.review_status=args[0];f.entry.review_data=JSON.parse(args[1]);f.entry.review_note=args[2];f.entry.approved_contract_id=args[3];f.entry.approved_by=args[4];f.entry.review_revision++;}
  else if(sql.startsWith('INSERT INTO client_contracts')){assert.equal(args.length,37);f.contracts.push({id:args[0],company:args[1],customer:args[2],project_name:args[3],contract_no:args[7],base_ex_vat:args[10],vat_rate:args[11],opening_received:args[28],project_record_id:args[30],contract_status:args[27]});}
- else if(sql.startsWith('INSERT INTO audit'))f.audit.push({record_id:args[2],action:args[3],details:JSON.parse(args[5])});else throw Error('unexpected write '+sql)}
+ else if(sql.startsWith('INSERT INTO client_documents'))f.financialDocuments.push({id:args[0],contract_id:args[1],name:args[2],document_type:args[7],content_hash:args[8]});else if(sql.startsWith('UPDATE client_contract_import_documents SET financial_document_id'))f.documents.find(d=>d.id===args[1]).financial_document_id=args[0];else if(sql.startsWith('INSERT INTO audit'))f.audit.push({record_id:args[2],action:args[3],details:JSON.parse(args[5])});else throw Error('unexpected write '+sql)}
  }}}}};
- const post=fn({DB:db},async()=>actor,scopeImportedContract,importedReviewPermissions,sanitizeImportedDraft,validateImportedDraft,findImportConflict,normalizeImportNumber);
+ const post=fn({DB:db},async()=>actor,scopeImportedContract,importedReviewPermissions,sanitizeImportedDraft,validateImportedDraft,findImportConflict,normalizeImportNumber,pendingImportConflict,importedDraft);
  f.call=async(action,extra={})=>{const res=await post(new Request('https://example.invalid/client-finance',{method:'POST',body:JSON.stringify({action,review_id:f.entry.id,expected_revision:f.entry.review_revision,review_note:'Verified against signed contract',...extra})}));return {status:res.status,body:await res.json()}};
  return f;
 }
@@ -33,3 +33,27 @@ test('approval creates one financial contract, uses canonical project, and never
 test('approval refuses existing duplicate number or another contract on any linked project record',async()=>{for(const c of [{id:'old',company:'A',project_record_id:'other',contract_no:'c ١',contract_status:'active'},{id:'old',company:'A',project_record_id:'p2',contract_no:'old',contract_status:'archived'}]){const f=fixture({contracts:[c]});await f.call('save_import_review',{draft:d});const res=await f.call('approve_import_review',{confirmed:true});assert.notEqual(res.status,200);assert.match(res.body.error,/مكرر/);assert.equal(f.contracts.length,1);assert.equal(f.entry.review_status,'pending')}});
 test('linking records a reviewed existing contract without editing financial amounts and rejects archived or foreign project',async()=>{const c={id:'old',company:'A',project_record_id:'p1',contract_no:'old',contract_status:'active',base_ex_vat:500};const f=fixture({contracts:[c]});const res=await f.call('link_import_review',{confirmed:true,existing_contract_id:'old'});assert.equal(res.status,200,res.body.error);assert.equal(f.entry.review_status,'linked');assert.deepEqual(f.contracts,[c]);for(const patch of [{contract_status:'archived'},{project_record_id:'other'},{company:'B'}]){const f2=fixture({contracts:[{...c,...patch}]});assert.notEqual((await f2.call('link_import_review',{confirmed:true,existing_contract_id:'old'})).status,200);assert.equal(f2.entry.review_status,'pending')}});
 test('UI has edit, save, approval, existing link, search filters and synchronized lower horizontal control',()=>{for(const p of ['save_import_review','approve_import_review','link_import_review','expected_revision','تعديل واعتماد','شريط سحب الجدول الأفقي','البحث في العقود','حالة المراجعة','مدير المشروع','عرض الكل'])assert.ok(ui.includes(p),p);assert.ok(ui.includes('tableRef.current.scrollLeft'));assert.ok(ui.includes('contractImportColumns.map'))});
+
+test('readiness requires saved valid draft and a real primary attachment; conflicts stay in review',()=>{
+ const ready={...row,review_revision:1,reviewed_at:'2025-01-01',review_data:d,import_documents:[{id:'doc',document_type:'contract'}]};
+ assert.equal(importReviewReadiness(ready,[],[ready],'2026-12-27').ready,true);
+ for(const patch of [{review_revision:0},{import_documents:[]},{review_data:{...d,signed_date:''}}])assert.equal(importReviewReadiness({...ready,...patch},[],[ready],'2026-12-27').ready,false);
+ const duplicate={...ready,id:'another',project_record_ids:['other'],review_data:{...d,contract_no:'c ١'}};
+ assert.equal(importReviewReadiness(ready,[],[ready,duplicate],'2026-12-27').ready,false);
+});
+test('bulk independently approves complete record and skips inaccessible record; retry does not duplicate contract, attachments or receipts',async()=>{
+ const f=fixture();await f.call('save_import_review',{draft:d});
+ const entries=[{review_id:f.entry.id,expected_revision:1},{review_id:'missing',expected_revision:1}];
+ const res=await f.call('bulk_approve_import_reviews',{confirmed:true,entries});
+ assert.equal(res.status,200,res.body.error);assert.deepEqual(res.body.results.map(r=>r.ok),[true,false]);
+ assert.equal(f.contracts.length,1);assert.equal(f.financialDocuments.length,1);assert.equal(f.documents[0].financial_document_id,f.financialDocuments[0].id);
+ const retry=await f.call('bulk_approve_import_reviews',{confirmed:true,entries:[entries[0]]});assert.equal(retry.body.results[0].duplicate,true);assert.equal(f.contracts.length,1);assert.equal(f.financialDocuments.length,1);
+ assert.ok(!f.events.some(q=>/UPDATE records|INSERT INTO client_claims|INSERT INTO client_receipts/.test(q)));
+});
+test('bulk does not approve a draft without attached contract; repeated selection and unauthorized actors rejected',async()=>{
+ const f=fixture({documents:[]});await f.call('save_import_review',{draft:d});const one={review_id:f.entry.id,expected_revision:1};
+ const r=await f.call('bulk_approve_import_reviews',{confirmed:true,entries:[one]});assert.equal(r.body.results[0].ok,false);assert.match(r.body.results[0].error,/أرفق/);assert.equal(f.contracts.length,0);assert.equal(f.entry.review_status,'pending');
+ assert.notEqual((await f.call('bulk_approve_import_reviews',{confirmed:true,entries:[one,one]})).status,200);
+ const no=fixture({actor:{...finance,role:'project_manager'}});assert.equal((await no.call('bulk_approve_import_reviews',{confirmed:true,entries:[one]})).status,403);
+});
+test('review interface supports bulk, real staged files and review-only default',()=>{for(const p of ['bulk_approve_import_reviews','upload_import_review','import_download','delete_import_review_document','اعتماد جميع المكتملة',"useState('review')"])assert.ok(ui.includes(p),p)});
