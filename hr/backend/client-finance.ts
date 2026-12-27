@@ -16,7 +16,7 @@ const checkCompany=(u,company)=>{const allowedCompanies=scope(u);if(allowedCompa
 const str=(s,n=250)=>String(s??'').trim().slice(0,n);
 const amt=x=>{const n=Number(x);if(!Number.isFinite(n)||n<0||n>1e12)throw Error('قيمة مالية غير صالحة');return Math.round(n*100)/100};
 const date=x=>{const s=str(x,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(s)||!Number.isFinite(Date.parse(s)))throw Error('التاريخ غير صالح');return s};
-// Optional project measurements: null means not recorded, never zero by default.
+// Optional project measurements remain null when unrecorded; maintenance defaults to 0.005 percent.
 const projectMetrics=(b,prior={},start)=>{
  const get=k=>Object.prototype.hasOwnProperty.call(b,k)?b[k]:prior[k];
  const num=(k,max,integer=false)=>{const raw=get(k);if(raw===''||raw===null||raw===undefined)return null;const v=Number(raw);if(!Number.isFinite(v)||v<0||v>max||(integer&&(!Number.isInteger(v)||v<1)))throw Error('قيمة غير صالحة: '+k);return v;};
@@ -24,7 +24,7 @@ const projectMetrics=(b,prior={},start)=>{
  if(closure&&start&&closure<start)throw Error('تاريخ الإغلاق يسبق بداية المشروع');
  const type=str(get('unit_type'),40)||null;
  if(type&&!['فيلا','شقة','دور','مكتب','مسطح','أخرى'].includes(type))throw Error('نوع الوحدة غير صالح');
- return [num('project_progress_percent',100),closure,num('unit_count',2147483647,true),type,num('actual_project_cost',1e12),num('maintenance_percent',100)];
+ return [num('project_progress_percent',100),closure,num('unit_count',2147483647,true),type,num('actual_project_cost',1e12),(num('maintenance_percent',100)??0.005)];
 };
 const contractExtra=(b,prior={})=>[str(b.proposed_project_name??prior.proposed_project_name,250),str(b.department??prior.department,250),str(b.site_engineer??prior.site_engineer,250),str(b.proposed_department??prior.proposed_department,250),str(b.contract_addendum??prior.contract_addendum,2000),str(b.contract_attachment_reference??prior.contract_attachment_reference,2000)];
 const unique=(r)=>r?.results||[];
