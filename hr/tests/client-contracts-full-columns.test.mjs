@@ -19,3 +19,11 @@ test('rejects missing dates and receipt cutoff from source data without guessing
  assert.equal(parsed.rows[0].opening_received,'1000');
  assert.equal(parsed.rows[0].project_progress_percent,'50');
 });
+
+test('derived formulas are not executed; formulas in input columns are rejected',()=>{
+ const vals=contractColumns.map(([k])=>k==='vat_rate'?'15':k==='project_progress_percent'?'50%':record[k]??'');
+ const archive=unzipSync(buildContractsXlsx([vals])),path='xl/worksheets/sheet1.xml';
+ const xml=strFromU8(archive[path]);const replaceCell=(text,ref,formula)=>text.replace(new RegExp('<c r="'+ref+'"[^>]*>[\\s\\S]*?<\\/c>'),'<c r="'+ref+'"><f>'+formula+'</f><v>100</v></c>');
+ archive[path]=strToU8(replaceCell(xml,'L2','K2*1.15'));assert.deepEqual(parseContractsXlsx(zipSync(archive)).errors,[]);
+ archive[path]=strToU8(replaceCell(xml,'K2','1+1'));assert.ok(parseContractsXlsx(zipSync(archive)).errors.some(x=>x.includes('صيغة')));
+});

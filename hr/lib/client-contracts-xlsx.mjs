@@ -127,6 +127,6 @@ export function exportContractRows(contracts,summary){
  return contracts.map(c=>{
   const b=summary(c);
   const derived={vat_amount:b.vat,total_inc_vat:b.all,amount_paid:b.paid,amount_remaining:b.remaining,earned:b.earned,due:b.due,unitCost:b.unitCost,maintenance:b.maintenance,profit:b.profit,profitPercent:b.profitPercent,contract_attachment_count:b.contract_attachment_count,new_received:b.newPaid};
-  return contractColumns.map(([key])=>key==='vat_rate'?Number(c.vat_rate||0)*100:key==='project_progress_percent'?(c[key]==null?'':String(c[key])+'%'):key==='contract_status'?({active:'ساري',completed:'مكتمل',suspended:'متوقف',archived:'مؤرشف'}[c[key]]||''):Object.hasOwn(derived,key)?derived[key]??'':c[key]??'');
+  return contractColumns.map(([key])=>key==='vat_rate'?Number(c.vat_rate||0)*100:key==='opening_received'?Number(c.opening_received||0):key==='project_progress_percent'?(c[key]==null?'':String(c[key])+'%'):key==='contract_status'?({active:'ساري',completed:'مكتمل',suspended:'متوقف',archived:'مؤرشف'}[c[key]]||''):Object.hasOwn(derived,key)?derived[key]??'':c[key]??'');
  });
 }

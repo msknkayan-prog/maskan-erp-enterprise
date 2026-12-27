@@ -1318,25 +1318,27 @@ test('official financial claims inherit per-company bank, tax, and commercial re
 
 test('Excel contract template round-trips and preserves contract IDs as text',async()=>{
  const {buildContractsXlsx,parseContractsXlsx,contractColumns,exportContractRows}=await import('../lib/client-contracts-xlsx.mjs');
- const raw=[['مسكن الكيان','000123','عميل اختبار','مشروع اختبار','مدير المشروع','أعمال تكييف','2026-11-11','2026-11-12','2027-01-30','10000','15','','','','','','','','0']];
+ const sample={company:'مسكن الكيان',contract_no:'000123',customer:'عميل اختبار',project_name:'مشروع اختبار',project_manager:'مدير المشروع',contract_type:'أعمال تكييف',signed_date:'2026-11-11',start_date:'2026-11-12',end_date:'2027-01-30',base_ex_vat:'10000',vat_rate:'15',notes:'0'};
+ const raw=[contractColumns.map(([k])=>sample[k]??'')];
  const bytes=buildContractsXlsx(raw);
  const parsed=parseContractsXlsx(bytes);
  assert.equal(parsed.errors.length,0);
  assert.equal(parsed.rows.length,1);
  assert.equal(parsed.rows[0].contract_no,'000123');
  assert.equal(parsed.rows[0].customer,'عميل اختبار');
- assert.equal(contractColumns[1][1],'رقم العقد');
+ assert.equal(contractColumns.find(([k])=>k==='contract_no')[1],'رقم العقد');
  const summed=exportContractRows([{contract_no:'000123',company:'مسكن الكيان',vat_rate:.15}],()=>({vat:1500,all:11500,paid:1000,remaining:10500}));
  assert.equal(summed[0].length,contractColumns.length);
- assert.equal(summed[0][10],15);
+ assert.equal(summed[0][contractColumns.findIndex(([k])=>k==='vat_rate')],15);
  assert.equal(summed[0][contractColumns.findIndex(([k])=>k==='amount_remaining')],10500);
 });
 test('Excel contract import catches duplicates, invalid dates and protects against formulas',async()=>{
- const {buildContractsXlsx,parseContractsXlsx}=await import('../lib/client-contracts-xlsx.mjs');
- const a=['مسكن الكيان','000123','عميل','مشروع','مدير','أعمال تكييف','2026-11-11','2026-11-12','2027-01-30','1000','15','','','','','','','',''];
+ const {buildContractsXlsx,parseContractsXlsx,contractColumns}=await import('../lib/client-contracts-xlsx.mjs');
+ const sample={company:'مسكن الكيان',contract_no:'000123',customer:'عميل',project_name:'مشروع',project_manager:'مدير',contract_type:'أعمال تكييف',signed_date:'2026-11-11',start_date:'2026-11-12',end_date:'2027-01-30',base_ex_vat:'1000',vat_rate:'15'};
+ const a=contractColumns.map(([k])=>sample[k]??'');
  const parsed=parseContractsXlsx(buildContractsXlsx([a,a]));
  assert.ok(parsed.errors.some(e=>e.includes('مكرر')));
- const dated=[...a];dated[7]='11/11/2026';
+ const dated=[...a];dated[contractColumns.findIndex(([k])=>k==='start_date')]='31/02/2026';
  assert.ok(parseContractsXlsx(buildContractsXlsx([dated])).errors.some(e=>e.includes('التاريخ')));
  const backend=readFileSync(new URL('../backend/client-finance.ts',import.meta.url),'utf8');
  assert.match(backend,/bulk_import_contracts/);
@@ -1349,9 +1351,10 @@ test('Excel contract import catches duplicates, invalid dates and protects again
 });
 
 test('contract XLSX importer supports Excel namespace-prefixed worksheet XML',async()=>{
- const {buildContractsXlsx,parseContractsXlsx}=await import('../lib/client-contracts-xlsx.mjs');
+ const {buildContractsXlsx,parseContractsXlsx,contractColumns}=await import('../lib/client-contracts-xlsx.mjs');
  const {unzipSync,zipSync,strFromU8,strToU8}=await import('fflate');
- const values=[['مسكن الكيان','0005','عميل','مشروع','مدير','أعمال تكييف','2026-11-11','2026-11-12','2027-01-01','25000','15','','','','','','','','']];
+ const sample={company:'مسكن الكيان',contract_no:'0005',customer:'عميل',project_name:'مشروع',project_manager:'مدير',contract_type:'أعمال تكييف',signed_date:'2026-11-11',start_date:'2026-11-12',end_date:'2027-01-01',base_ex_vat:'25000',vat_rate:'15'};
+ const values=[contractColumns.map(([k])=>sample[k]??'')];
  const archive=unzipSync(buildContractsXlsx(values));
  const path='xl/worksheets/sheet1.xml';
  let xml=strFromU8(archive[path]);
