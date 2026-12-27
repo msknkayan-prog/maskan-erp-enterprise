@@ -1,0 +1,10 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {scopeImportedContract,groupImportedContracts,contractImportColumns} from '../lib/client-contract-import-review.mjs';
+const row={source_file_id:'file',source_version:1,source_row:2,company:'A',project_name:'P',project_record_ids:['p1','p2'],source_values:{a:null}};
+const admin={role:'admin',companies:'*',projects:'*'};
+test('retains source and all columns without fabricating values',()=>{assert.equal(contractImportColumns.length,46);assert.deepEqual(scopeImportedContract(admin,row),row);assert.equal(scopeImportedContract(admin,row).source_values.a,null)});
+test('restrict company scope and inactive accounts',()=>{assert.equal(scopeImportedContract({...admin,companies:'["B"]'},row),null);assert.equal(scopeImportedContract({...admin,is_active:false},row),null);assert.equal(scopeImportedContract({...admin,companies:null},row),null)});
+test('restrict project identifiers, including shared centers',()=>{assert.deepEqual(scopeImportedContract({...admin,projects:'["p2"]'},row).project_record_ids,['p2']);assert.equal(scopeImportedContract({...admin,projects:'["else"]'},row),null)});
+test('manager must match existing manager project authorization',()=>{const u={...admin,role:'project_manager'};assert.equal(scopeImportedContract(u,row),null);assert.deepEqual(scopeImportedContract(u,row,c=>c.project_record_id==='p2').project_record_ids,['p2'])});
+test('same project and alias are not duplicated; conflicting contract records remain inspectable',()=>{const groups=groupImportedContracts([row,{...row,source_row:3,project_record_ids:['p2','p1']},{...row,source_row:4,alias_of_row:2}]);assert.equal(groups.length,1);assert.equal(groups[0].entries.length,2);assert.equal(groups[0].entries[0].aliases[0].source_row,4)});
+test('same name from different assigned companies or projects not incorrectly merged',()=>{assert.equal(groupImportedContracts([row,{...row,source_row:5,company:'B'},{...row,source_row:6,project_record_ids:['p3']}]).length,3)});

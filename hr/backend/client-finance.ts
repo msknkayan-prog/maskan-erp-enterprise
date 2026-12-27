@@ -1,6 +1,7 @@
 // @ts-nocheck
 import {env} from './runtime.ts';
 import {identity} from './erp.ts';
+import {scopeImportedContract} from '../lib/client-contract-import-review.mjs';
 const json=(x,status=200)=>Response.json(x,{status,headers:{'Cache-Control':'private, no-store'}});
 const allowed=(u,action='view')=>{
  const p=typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):(u.permissions||{});
@@ -67,7 +68,8 @@ const allData=async(db,u)=>{
   d.ai_draft IS NOT NULL AS has_draft,
   EXISTS(SELECT 1 FROM client_ai_imports a JOIN client_documents s ON s.id=a.document_id WHERE a.contract_id=d.contract_id AND (s.id=d.id OR s.content_hash=d.content_hash)) AS imported
   FROM client_documents d WHERE d.deleted_at IS NULL ORDER BY d.created_at DESC LIMIT 20000`).all()).filter(d=>ids.has(d.contract_id));
- return {contracts:cc,installments:await get('client_installments'),installment_items:await get('client_installment_items'),adjustments:await get('client_adjustments'),claims:await get('client_claims'),receipts:await get('client_receipts'),documents:docs};
+ const review=unique(await db.prepare('SELECT * FROM client_contract_import_review ORDER BY source_file_id,source_version,source_row LIMIT 5000').read()).map(r=>scopeImportedContract(u,r,permitted)).filter(Boolean);
+ return {contract_import_review:review,contracts:cc,installments:await get('client_installments'),installment_items:await get('client_installment_items'),adjustments:await get('client_adjustments'),claims:await get('client_claims'),receipts:await get('client_receipts'),documents:docs};
 };
 export async function GET(req){
  try{const u=await identity();if(!allowed(u))throw Error('ليس لديك صلاحية عرض المطالبات');const db=env.DB;

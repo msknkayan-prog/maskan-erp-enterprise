@@ -3,6 +3,7 @@
 import {DraftField} from './draft-field';
 import {installSinglePagePrint} from '../lib/single-page-print.mjs';
 import PaymentCertificate from './payment-certificate';
+import ContractImportReview from './client-contract-import-review';
 import {useEffect,useMemo,useState,useRef} from 'react';
 import {companyLogoPath,companyOfficialName} from '../lib/company-brand.mjs';
 import {buildContractsXlsx,parseContractsXlsx,exportContractRows} from '../lib/client-contracts-xlsx.mjs';
@@ -410,6 +411,7 @@ const deleteAttachedContract=async(doc)=>{
  </div></div>
   {error&&<div className="cf-alert">{error}<button onClick={()=>setError('')}>إغلاق</button></div>}{notice&&<div className="cf-ok">{notice}</div>}
   <div className="cf-brief"><div><small>إجمالي المستحق من العملاء</small><strong>{money(totalReceivable)} ر.س</strong></div><div><small>مطالبات جاهزة للإصدار</small><strong>{pendingClaims.length}</strong></div><div><small>دفعات متأخرة دون إصدار</small><strong>{overdue.length}</strong></div><div><small>مستخدم إصدار المطالبات</small><strong>{user?.email||'—'}</strong></div></div>
+  <ContractImportReview rows={data.contract_import_review||[]} company={company} profiles={profiles}/>
   <div className="cf-controls"><div className="cf-actions" aria-label="قوائم العقود"><button type="button" className={!showArchived?'cf-primary':''} aria-pressed={!showArchived} onClick={()=>openContractList(false)}>سجل العقود ({companyContracts.length-archivedCount})</button><button type="button" className={showArchived?'cf-primary':'cf-delete-action'} aria-pressed={showArchived} onClick={()=>openContractList(true)}>العقود المحذوفة / المؤرشفة ({archivedCount})</button></div><label>البحث في العقود<input type="search" placeholder="اسم العميل أو المشروع أو رقم العقد" value={search} onChange={e=>setSearch(e.target.value)}/></label>{!showArchived&&<label>حالة المشروع<select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="">جميع الحالات</option>{Object.entries(projectStatusLabels).filter(([k])=>k!=='archived').map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>}<button onClick={reload} disabled={loading}>تحديث المستحقات</button><span>{contracts.length} عقد</span></div>
   {loading&&<p>جارٍ تحميل بيانات العملاء والعقود…</p>}
   <div className="cf-head"><h3>{showArchived?'قائمة العقود المحذوفة والمؤرشفة':'السجل الموحد للعقود والمشاريع'}</h3><button type="button" onClick={()=>setRegisterOpen(v=>!v)}>{registerOpen?'طي الجدول':'عرض الجدول'}</button></div>
