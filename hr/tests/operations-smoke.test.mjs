@@ -1513,7 +1513,7 @@ test('Compact AI review displays ten numbered placeholders filled by extracted i
 test('Each contract card has working edit and safe delete controls with explicit confirmations',()=>{
  const ui=readFileSync(new URL('../app/client-finance.tsx',import.meta.url),'utf8');
  const css=readFileSync(new URL('../app/globals.css',import.meta.url),'utf8');
- for(const token of ['cf-contract-record-actions','تعديل العقد','حذف العقد','openEditContract(c)','archiveContract(c)','confirm(','res.deleted','contract_id:target.id'])assert.ok(ui.includes(token),token);
+ for(const token of ['cf-contract-record-actions','تعديل العقد','حذف العقد','openEditContract(c)','archiveContract(c)','confirm(',"action:'archive_contract'",'contract_id:target.id','قائمة العقود المحذوفة'])assert.ok(ui.includes(token),token);
  assert.match(css,/\.cf-contract-record-actions/);
  assert.match(ui,/canArchive&&\['delete_contract','archive_contract','restore_contract'\]/);
  assert.match(ui,/contract_id:currentRecord\.id/);
@@ -4540,7 +4540,8 @@ test('employee financial summary follows assignment and financial view permissio
  assert.deepEqual(run(user.email,d,{...user,role:'hr'},{...row,assigned_payroll_visible:true},true,false,true).employee_finance_summary,{salary:5000,basic:3000});
  assert.ok(ui.includes('البيانات المالية للموظف المخصص لك — عرض فقط'));
  assert.ok(ui.includes('employeeFinanceVisible&&employeeFinanceKeys.includes(key)'));
- assert.ok(ui.includes('managerEmployeeRole||edit.can_edit_employee_profile?openManagerProfile(edit):setEmployeeReadOnly(false)'));
+ assert.ok(ui.includes('managerEmployeeRole||wideHrEmployeeForm||edit.can_edit_employee_profile?openManagerProfile(edit):setEmployeeReadOnly(false)'));
+ assert.ok(ui.includes("!wideHrEmployeeForm||permission(user||{},'salary_data','view')"));
 });
 
 
