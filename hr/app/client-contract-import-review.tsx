@@ -5,6 +5,40 @@ import {uploadContractAttachment,handleAttachmentDownload} from '../lib/contract
 import {useEffect,useMemo,useRef,useState} from 'react';
 import ContractAppendixCell from './contract-appendix-cell';
 import {groupImportedContracts,contractImportColumns,sourceRowKey,importedDraft,importedDraftFields,importedReviewPermissions,importedReviewCanArchive,importedContractTypes,importedUnitTypes,importedStatuses,validateImportedDraft,roundFinancial,importReviewReadiness} from '../lib/client-contract-import-review.mjs';
+
+/* Pin the first three visual RTL columns. Explicit classes are necessary because
+   grouped project/company cells span multiple rows; nth-child would pin the wrong cells. */
+const pinnedColumnsCss=`
+.cf-import-pinned {
+ --cf-pin-select-width:72px; --cf-pin-project-width:280px; --cf-pin-company-width:130px;
+ --cf-pin-project-right:72px; --cf-pin-company-right:352px;
+}
+.client-finance .cf-import-pinned > table > :is(thead,tbody) > tr > :is(.cf-pin-select,.cf-pin-project,.cf-pin-company) {
+ position:sticky; box-sizing:border-box; white-space:normal!important;
+ overflow-wrap:anywhere!important; word-break:normal!important;
+}
+.client-finance .cf-import-pinned > table > :is(thead,tbody) > tr > .cf-pin-select {
+ right:0; width:var(--cf-pin-select-width); min-width:var(--cf-pin-select-width); max-width:var(--cf-pin-select-width)!important;
+ text-align:center;
+}
+.client-finance .cf-import-pinned > table > :is(thead,tbody) > tr > .cf-pin-project {
+ right:var(--cf-pin-project-right); width:var(--cf-pin-project-width); min-width:var(--cf-pin-project-width); max-width:var(--cf-pin-project-width)!important;
+}
+.client-finance .cf-import-pinned > table > :is(thead,tbody) > tr > .cf-pin-company {
+ right:var(--cf-pin-company-right); width:var(--cf-pin-company-width); min-width:var(--cf-pin-company-width); max-width:var(--cf-pin-company-width)!important;
+ box-shadow:-4px 0 6px -4px rgba(40,56,49,.45);
+}
+.cf-import-pinned > table > tbody > .cf-contract-summary-row > :is(.cf-pin-select,.cf-pin-project,.cf-pin-company) {z-index:1}
+.cf-import-pinned > table > thead > tr > :is(.cf-pin-select,.cf-pin-project,.cf-pin-company) {z-index:3}
+.client-finance .cf-import-pinned > table > :is(thead,tbody) > tr > :is(.cf-pin-select,.cf-pin-project) > .cf-contract-inline {
+ display:flex!important; flex-wrap:wrap!important; width:100%!important; max-width:100%!important; gap:4px!important; white-space:normal!important;
+}
+.client-finance .cf-import-pinned > table > :is(thead,tbody) > tr > .cf-pin-project > .cf-contract-inline > :is(strong,small) {
+ white-space:normal!important; overflow-wrap:anywhere!important; max-width:100%!important;
+}
+.client-finance .cf-import-pinned > table > thead > tr > .cf-pin-select > label {font-size:11px;line-height:1.2}
+`;
+
 const field=(row,index)=>row.source_values?.[contractImportColumns[index]];
 const fmt=(value,index)=>{
  if(value===null||value===undefined||value==='')return 'غير مسجل';
@@ -172,7 +206,26 @@ export default function ContractImportReview({rows,loading=false,error='',onRelo
   finally{setChecked([]);try{await onReload();await onApproved();}catch(e){setNotice(prev=>prev+' تعذر تحديث العرض؛ اضغط تحديث العقود المستوردة للتحقق من السجل.');}finally{batchLock.current=false;setBatchBusy(false)}}
  };
  const syncScroll=()=>{const el=tableRef.current;if(!el)return;setScrollMax(Math.max(0,el.scrollWidth-el.clientWidth));setScrollPosition(Math.abs(el.scrollLeft));};
- useEffect(()=>{const el=tableRef.current;if(!el)return;syncScroll();const resize=new ResizeObserver(syncScroll);resize.observe(el);if(el.firstElementChild)resize.observe(el.firstElementChild);return ()=>resize.disconnect()},[open,filtered.length,limit,selected]);
+ useEffect(()=>{
+  const el=tableRef.current;if(!el)return;
+  const table=el.querySelector(':scope > table'),first=table?.querySelector('thead .cf-pin-select'),second=table?.querySelector('thead .cf-pin-project');
+  const setPx=(name,value)=>{const next=value+'px';if(el.style.getPropertyValue(name)!==next)el.style.setProperty(name,next)};
+  const syncLayout=()=>{
+   const width=el.clientWidth;
+   // Keep a usable scrolling area on small displays, without hiding any frozen column.
+   setPx('--cf-pin-select-width',width<550?58:72);
+   setPx('--cf-pin-project-width',Math.max(86,Math.min(300,Math.round(width*.31))));
+   setPx('--cf-pin-company-width',Math.max(70,Math.min(132,Math.round(width*.19))));
+   if(first&&second){
+    const a=first.getBoundingClientRect().width,b=second.getBoundingClientRect().width;
+    setPx('--cf-pin-project-right',a);setPx('--cf-pin-company-right',a+b);
+   }
+   syncScroll();
+  };
+  syncLayout();const resize=new ResizeObserver(syncLayout);
+  resize.observe(el);if(table)resize.observe(table);if(first)resize.observe(first);if(second)resize.observe(second);
+  return ()=>resize.disconnect();
+ },[open,filtered.length,limit,selected]);
  const clear=()=>{setQuery('');setFilter('');setCompanyFilter('');setStateFilter('review');setManagerFilter('');setChecked([])};
  const approved=id=>{setNotice('تم اعتماد أو ربط السجل بالعقد المالي. افتح العقد المالي لمراجعة الدفعات والمطالبات.');onApproved(id)};
  return <section aria-label="العقود المستوردة قيد المراجعة" style={{border:'1px solid #d5cfbb',borderRadius:10,margin:'16px 0',background:'#fff',overflow:'hidden'}}>
@@ -203,7 +256,8 @@ export default function ContractImportReview({rows,loading=false,error='',onRelo
   {batchResults.some(r=>!r.ok)&&<details open style={{margin:'8px 0'}}><summary>العقود التي بقيت للمراجعة ({batchResults.filter(r=>!r.ok).length})</summary><ul>{batchResults.filter(r=>!r.ok).map(r=><li key={r.review_id}>{scopeRows.find(x=>x.id===r.review_id)?.project_name||'العقد'}: {r.error}</li>)}</ul></details>}
   <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',margin:'4px 0 8px'}}><strong>{filtered.length} مشروعًا · {matchedRows} عقدًا مطابقًا</strong><label>عدد الصفوف <select value={pageSize} onChange={e=>setPageSize(Number(e.target.value))}><option value={50}>50</option><option value={100}>100</option><option value={5000}>عرض الكل</option></select></label></div>
   <div style={{display:'flex',alignItems:'center',gap:10,border:'1px solid #deddd3', padding:'8px 10px',background:'#f6f7f3',borderRadius:'6px 6px 0 0'}}><small style={{whiteSpace:'nowrap'}}>السحب الأفقي</small><input aria-label="شريط سحب الجدول الأفقي العلوي" dir="ltr" type="range" min={0} max={Math.max(1,scrollMax)} value={Math.max(0,scrollMax-scrollPosition)} onChange={e=>{if(tableRef.current)tableRef.current.scrollLeft=-(scrollMax-Number(e.target.value));}} disabled={!scrollMax} style={{width:'100%',accentColor:'#9f8036',cursor:'ew-resize'}}/></div>
-  <div ref={tableRef} onScroll={syncScroll} className="cf-table cf-contract-dense cf-contract-horizontal" style={{width:'100%',overflow:'auto',maxHeight:'72vh',border:'1px solid #d6d9d1',borderRadius:6}}><table style={{minWidth:1960,borderCollapse:'separate',borderSpacing:0}}><thead style={{position:'sticky',top:0,zIndex:2}}><tr><th style={{minWidth:42,textAlign:'center'}}>{permission.approve?<label className="cf-contract-inline" style={{justifyContent:'center'}}><input ref={selectAllRef} aria-label="تحديد جميع العقود المطابقة" type="checkbox" checked={allSelected} disabled={batchBusy||!!archiveBusy||!selectableRows.length} onChange={e=>setChecked(e.target.checked?selectableRows.map(r=>r.id):[])}/>تحديد الكل</label>:'تحديد'}</th>{['المشروع المعتمد','الشركة المنفذة','اسم العميل','رقم العقد','العقد الأساسي (ملفات)','ملحقات العقد (ملفات)','نوع العقد','مدير المشروع','قبل الضريبة (ر.س)','شامل الضريبة (ر.س)','المبلغ الواصل (ر.س)','المتبقي (ر.س)','نسبة الإنجاز','حالة المراجعة','الإجراء'].map(h=><th key={h} style={{padding:'7px 6px',whiteSpace:'nowrap'}}>{h}</th>)}</tr></thead><tbody>
+  <style>{pinnedColumnsCss}</style>
+  <div ref={tableRef} dir="rtl" onScroll={syncScroll} className="cf-table cf-contract-dense cf-contract-horizontal cf-import-pinned" style={{width:'100%',overflow:'auto',maxHeight:'72vh',border:'1px solid #d6d9d1',borderRadius:6}}><table style={{minWidth:1960,borderCollapse:'separate',borderSpacing:0}}><thead style={{position:'sticky',top:0,zIndex:2}}><tr><th className="cf-pin-select" style={{textAlign:'center'}}>{permission.approve?<label className="cf-contract-inline" style={{justifyContent:'center'}}><input ref={selectAllRef} aria-label="تحديد جميع العقود المطابقة" type="checkbox" checked={allSelected} disabled={batchBusy||!!archiveBusy||!selectableRows.length} onChange={e=>setChecked(e.target.checked?selectableRows.map(r=>r.id):[])}/>تحديد الكل</label>:'تحديد'}</th>{['المشروع المعتمد','الشركة المنفذة','اسم العميل','رقم العقد','العقد الأساسي (ملفات)','ملحقات العقد (ملفات)','نوع العقد','مدير المشروع','قبل الضريبة (ر.س)','شامل الضريبة (ر.س)','المبلغ الواصل (ر.س)','المتبقي (ر.س)','نسبة الإنجاز','حالة المراجعة','الإجراء'].map((h,i)=><th key={h} className={i===0?'cf-pin-project':i===1?'cf-pin-company':undefined} style={{padding:'7px 6px',whiteSpace:'nowrap'}}>{h}</th>)}</tr></thead><tbody>
   {filtered.slice(0,limit).map((group,i)=><ReactFragment key={group.key} index={i} group={group} selected={selected} setSelected={setSelected} permission={permission} onEdit={setEditing} onOpenContract={onOpenContract} readiness={readiness} checked={checked} setChecked={setChecked} batchBusy={batchBusy||!!archiveBusy} onReload={onReload} canArchive={canArchive} onArchive={archive} archiveBusy={archiveBusy}/>)}
   {!filtered.length&&<tr><td colSpan={16}>لا توجد سجلات مطابقة للبحث والفلاتر الحالية. جرّب مسح البحث أو تغيير حالة المراجعة.</td></tr>}
   </tbody></table></div>
@@ -230,8 +284,8 @@ function ReactFragment({group,index,selected,setSelected,permission,onEdit,onOpe
  const pending=r.review_status==='pending',archived=r.review_status==='archived',ready=readiness.get(r.id)?.ready;
  const number=r.review_data?.contract_no||r.source_contract_no||'غير مسجل';
  return <tr className="cf-contract-summary-row" key={r.id||sourceRowKey(r)} style={{background:checked.includes(r.id)?'#edf6ed':bg}}>
- <td style={{textAlign:'center',verticalAlign:'middle',minWidth:42}}>{permission.approve&&pending?<input type="checkbox" aria-label={'تحديد العقد '+number+' صف '+r.source_row} checked={checked.includes(r.id)} disabled={batchBusy} onChange={e=>setChecked(prev=>e.target.checked?[...new Set([...prev,r.id])]:prev.filter(id=>id!==r.id))} style={{width:18,height:18,accentColor:'#285143',cursor:'pointer'}}/>:'—'}</td>
- {i===0&&<><td rowSpan={entries.length} style={{minWidth:205,padding:6,background:bg}}><div className="cf-contract-inline"><strong>{group.name}</strong><small>{group.codes.length?group.codes.join(' · '):'مرتبط بمعرّف المشروع المعتمد'}{entries.length>1?' · عدة سجلات مصدر':''}{aliasCount?' · '+aliasCount+' اسم بديل':''}</small></div></td><td rowSpan={entries.length} style={{background:bg}}>{group.company}</td></>}
+ <td className="cf-pin-select" style={{textAlign:'center',verticalAlign:'middle',background:checked.includes(r.id)?'#edf6ed':bg}}>{permission.approve&&pending?<input type="checkbox" aria-label={'تحديد العقد '+number+' صف '+r.source_row} checked={checked.includes(r.id)} disabled={batchBusy} onChange={e=>setChecked(prev=>e.target.checked?[...new Set([...prev,r.id])]:prev.filter(id=>id!==r.id))} style={{width:18,height:18,accentColor:'#285143',cursor:'pointer'}}/>:'—'}</td>
+ {i===0&&<><td className="cf-pin-project" rowSpan={entries.length} style={{padding:6,background:bg}}><div className="cf-contract-inline"><strong>{group.name}</strong><small>{group.codes.length?group.codes.join(' · '):'مرتبط بمعرّف المشروع المعتمد'}{entries.length>1?' · عدة سجلات مصدر':''}{aliasCount?' · '+aliasCount+' اسم بديل':''}</small></div></td><td className="cf-pin-company" rowSpan={entries.length} style={{background:bg}}>{group.company}</td></>}
  <td>{r.review_data?.customer||r.customer}</td><td dir="ltr" style={amountStyle}><span className="cf-contract-inline">{number}{entries.length>1&&<small dir="rtl">صف {r.source_row}</small>}</span></td>
  <td style={{minWidth:125,verticalAlign:'middle'}}><ContractAppendixCell key={r.id+'-primary'} targetId={r.id} review documentType="contract" documents={r.import_documents||[]} editable={permission.edit&&r.review_status==='pending'} disabled={batchBusy} onReload={onReload} subject={number}/></td>
  <td style={{minWidth:125,verticalAlign:'middle'}}><ContractAppendixCell key={r.id} targetId={r.id} review documents={r.import_documents||[]} editable={permission.edit&&r.review_status==='pending'} disabled={batchBusy} onReload={onReload} subject={number}/></td>
