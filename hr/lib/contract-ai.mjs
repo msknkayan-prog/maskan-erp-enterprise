@@ -3,7 +3,12 @@
 const amount=x=>{if(x==null||x==='')return null;
  const normalized=String(x).trim().replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632)).replace(/٫/g,'.').replace(/٬/g,'').replace(/[٪%]$/,'');
  const value=Number(normalized);return Number.isFinite(value)&&value>=0&&value<1e12?Math.round(value*100)/100:null};
-const validDate=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&!Number.isNaN(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,30)===x;
+const validDate=x=>{
+ if(typeof x!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(x))return false;
+ const [year,month,day]=x.split('-').map(Number);
+ const leap=year%4===0&&(year%100!==0||year%400===0);
+ return year>=1&&month>=1&&month<=12&&day>=1&&day<=[31,leap?29:28,31,30,31,30,31,31,30,31,30,31][month-1];
+};
 const text=(x,n=300)=>String(x??'').trim().slice(0,n);
 export function normalizeContractAIResult(raw){
  const result=typeof raw==='string'?JSON.parse(raw):raw;
