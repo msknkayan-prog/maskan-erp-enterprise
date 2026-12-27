@@ -102,6 +102,7 @@ export function parseContractsXlsx(bytes,{maxRows=500,maxBytes=5*1024*1024}={}){
   if((legacySource||row.opening_received==='')&&numeric(raw.amount_paid)!==''&&Number(numeric(raw.amount_paid))>0)row.opening_received=numeric(raw.amount_paid);
   if(row.opening_received===''&&numeric(raw.amount_paid)!==''&&(!Number.isFinite(Number(numeric(raw.amount_paid)))||Number(numeric(raw.amount_paid))<0))parseErrors.push('السطر '+line+': المبلغ الواصل غير صالح');
   if(!row.maintenance_percent)row.maintenance_percent='0.005';
+  if(!row.retention_percent)row.retention_percent='0';
   if(row.unit_type==='فلا'||row.unit_type==='فلّا')row.unit_type='فيلا';if(row.unit_type==='أدوار')row.unit_type='دور';
   imported.push(row);
  }
