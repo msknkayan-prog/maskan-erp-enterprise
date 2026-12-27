@@ -57,3 +57,29 @@ test('bulk does not approve a draft without attached contract; repeated selectio
  const no=fixture({actor:{...finance,role:'project_manager'}});assert.equal((await no.call('bulk_approve_import_reviews',{confirmed:true,entries:[one]})).status,403);
 });
 test('review interface supports bulk, real staged files and review-only default',()=>{for(const p of ['bulk_approve_import_reviews','upload_import_review','import_download','delete_import_review_document','اعتماد جميع المكتملة',"useState('review')"])assert.ok(ui.includes(p),p)});
+
+
+test('appendix upload is explicit in each register and review editor, and uses scoped upload/download APIs',()=>{
+ const ledger=readFileSync(new URL('../app/client-finance.tsx',import.meta.url),'utf8');
+ const cell=readFileSync(new URL('../app/contract-appendix-cell.tsx',import.meta.url),'utf8');
+ assert.match(ui,/'رقم العقد','ملحقات العقد \(ملفات\)','نوع العقد'/);
+ assert.match(ledger,/'رقم العقد','ملحقات العقد \(ملفات\)','الشركة المنفذة'/);
+ assert.match(ui,/upload\(files,'contract_appendix'\)/);
+ assert.match(ui,/editable=\{permission.edit&&r.review_status==='pending'\}/);
+ assert.match(ledger,/editable=\{canEdit&&c.contract_status!=='archived'\}/);
+ assert.ok(cell.includes("document_type:'contract_appendix'"));
+ assert.ok(cell.includes("review?'upload_import_review':'upload'"));
+ assert.ok(cell.includes("review?'import_download':'download'"));
+ assert.ok(cell.includes("review?'review_id':'contract_id'"));
+ assert.ok(cell.includes('multiple hidden disabled='));
+ assert.ok(!cell.includes('replaces_document_id'));
+});
+test('approval transfers attached appendices once without converting them into financial adjustments or primary contracts',async()=>{
+ const primary={id:'doc-1',review_id:row.id,name:'contract.pdf',mime:'application/pdf',size:100,blob_key:'primary',content_hash:'a'.repeat(64),document_type:'contract',uploaded_by:finance.email};
+ const annex={...primary,id:'annex-1',name:'annex.pdf',blob_key:'annex',content_hash:'b'.repeat(64),document_type:'contract_appendix'};
+ const f=fixture({documents:[primary,annex]});await f.call('save_import_review',{draft:d});const result=await f.call('approve_import_review',{confirmed:true});
+ assert.equal(result.status,200,result.body.error);assert.equal(f.contracts.length,1);assert.deepEqual(f.financialDocuments.map(x=>x.document_type),['contract','contract_appendix']);
+ assert.ok(f.documents.every(x=>x.financial_document_id));assert.ok(!f.events.some(q=>/INSERT INTO client_adjustments|INSERT INTO client_claims|INSERT INTO client_receipts/.test(q)));
+ await f.call('approve_import_review',{confirmed:true,expected_revision:1});assert.equal(f.financialDocuments.length,2);
+ const missing=fixture({documents:[annex]});await missing.call('save_import_review',{draft:d});assert.notEqual((await missing.call('approve_import_review',{confirmed:true})).status,200);assert.equal(missing.contracts.length,0);
+});
