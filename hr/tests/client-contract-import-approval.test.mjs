@@ -177,3 +177,23 @@ test('bulk controls are enabled for ready records without typing a note; default
  assert.match(ui,/batchLock\.current=true/);
  assert.match(ui,/batchLock\.current=false/);
 });
+
+
+test('maintenance rate defaults to 0.005 percent without fabricating project costs or changing source evidence',async()=>{
+ const source={...row,source_values:{...row.source_values},review_data:{}};
+ assert.equal(importedDraft(source).maintenance_percent,'0.005');
+ assert.equal(sanitizeImportedDraft({project_record_id:'p1'},source).maintenance_percent,'0.005');
+ assert.equal(importedDraft({...source,review_data:{maintenance_percent:'0'}}).maintenance_percent,'0');
+ const {projectMetrics}=await import('../lib/contract-project-metrics.mjs');
+ assert.equal(projectMetrics({actual_project_cost:100000,maintenance_percent:0.005},{all:115000,ex:100000,paid:0}).maintenance,5);
+ assert.equal(projectMetrics({actual_project_cost:1000000,maintenance_percent:0.005},{all:1150000,ex:1000000,paid:0}).maintenance,50);
+ assert.equal(projectMetrics({actual_project_cost:null,maintenance_percent:0.005},{all:115000,ex:100000,paid:0}).maintenance,null);
+ const {buildContractsXlsx,parseContractsXlsx,contractColumns}=await import('../lib/client-contracts-xlsx.mjs');
+ const x={company:'A',contract_no:'T1',customer:'Customer',project_name:'Project',project_manager:'Manager',contract_type:'أعمال تكييف',signed_date:'2026-12-01',start_date:'2026-12-02',end_date:'2027-02-01',base_ex_vat:100000,vat_rate:15,actual_project_cost:100000,maintenance:500};
+ for(const [rate,expected] of [[undefined,'0.005'],['0','0'],['0.005','0.005']]){
+  const values={...x,maintenance_percent:rate};
+  const parsed=parseContractsXlsx(buildContractsXlsx([contractColumns.map(([key])=>values[key]??'')]));
+  assert.deepEqual(parsed.errors,[]);
+  assert.equal(parsed.rows[0].maintenance_percent,expected);
+ }
+});
