@@ -233,7 +233,7 @@ const importedReviewAction=async(db,u,b,action)=>{
   const draft=sanitizeImportedDraft(b.draft,scoped);
   if(draft.project_record_id)await getProject(draft.project_record_id);
   const note=str(b.review_note,3000);
-  await db.prepare("UPDATE client_contract_import_review SET review_data=?::jsonb,review_note=?,review_revision=review_revision+1,reviewed_at=now(),reviewed_by=? WHERE id=? AND review_status='pending'").bind(JSON.stringify(draft),note,u.email,entry.id).run();
+  await db.prepare("UPDATE client_contract_import_review SET review_data=?::text::jsonb,review_note=?,review_revision=review_revision+1,reviewed_at=now(),reviewed_by=? WHERE id=? AND review_status='pending'").bind(JSON.stringify(draft),note,u.email,entry.id).run();
   await addAudit(db,u,entry.id,'client_contract_import_draft_saved',{source_row:entry.source_row,revision:Number(entry.review_revision)+1,changed_fields:Object.keys(draft).filter(k=>String(draft[k]??'')!==String(entry.review_data?.[k]??'')),contract_no:draft.contract_no});
   return json({ok:true,revision:Number(entry.review_revision)+1,status:'pending'});
  }
@@ -274,7 +274,7 @@ const importedReviewAction=async(db,u,b,action)=>{
   await addAudit(db,u,id,'client_contract_created_from_import_review',{source_review_id:entry.id,source_row:entry.source_row,contract_no:number,company:entry.company,project_record_id:project.id});
  }
  await promoteImportDocuments(db,documents,id);
- await db.prepare("UPDATE client_contract_import_review SET review_status=?,review_data=?::jsonb,review_note=?,approved_contract_id=?,approved_at=now(),approved_by=?,review_revision=review_revision+1,reviewed_at=now(),reviewed_by=? WHERE id=? AND review_status='pending'").bind(status,JSON.stringify(reviewData),note,id,u.email,u.email,entry.id).run();
+ await db.prepare("UPDATE client_contract_import_review SET review_status=?,review_data=?::text::jsonb,review_note=?,approved_contract_id=?,approved_at=now(),approved_by=?,review_revision=review_revision+1,reviewed_at=now(),reviewed_by=? WHERE id=? AND review_status='pending'").bind(status,JSON.stringify(reviewData),note,id,u.email,u.email,entry.id).run();
  await addAudit(db,u,entry.id,linking?'client_contract_import_linked':'client_contract_import_approved',{source_row:entry.source_row,contract_id:id,note,...(b.bulk===true?{batch_approval_note:approvalNote,previous_review_note:previousReviewNote}:{}),revision:Number(entry.review_revision)+1});
  return json({ok:true,id,status,revision:Number(entry.review_revision)+1});
 };
