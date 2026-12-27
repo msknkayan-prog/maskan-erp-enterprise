@@ -4,7 +4,7 @@ import {createResignationSettlement,resignationSettlementWorkflow} from './resig
 import {managerMonthlyReviewReason} from '../lib/manager-payroll-inputs.mjs';
 import {isEmployeeSave,runEmployeeSave} from '../lib/employee-save-transport.mjs';
 import {normalizedJobTitle} from '../lib/job-titles.mjs';
-import {leaveAdministrativeActions,requestReturnToPrevious,directManagerReturnReview,canReviewReturnedRequest,returnedReviewReady,markReturnedRequestReviewed,canReopenRejectedLeave,reopenRejectedLeave} from '../lib/request-approval.mjs';
+import {leaveAdministrativeActions,requestReturnToPrevious,directManagerReturnReview,canReviewReturnedRequest,returnedReviewReady,markReturnedRequestReviewed,canReopenRejectedLeave,reopenRejectedLeave,canReviewLeaveAsDirector} from '../lib/request-approval.mjs';
 import {departmentChoices} from '../lib/department-review.mjs';
 import {scopeIncludes} from '../lib/employee-manager-scope.mjs';
 import {isEmployeeAllocationEligible,employeeManagerAssignment,employeeAssignmentLocked,employeeRequestManager,managerRegisterIncludes,effectiveEmployeeManagerDisplay} from '../lib/employee-manager-scope.mjs';
@@ -1290,6 +1290,7 @@ if(body.action==='backfill_appointment_numbers'){
 }
 const mod=body.module;if(u.role==='project_manager'&&['scheduled_deductions','payroll','payroll_batches'].includes(mod)||restrictedDirectorPayroll(u)&&['payroll','payroll_batches'].includes(mod))throw Error('403');if(!(modules as any)[mod])throw Error('نافذة غير معروفة');const old=body.id?await db.prepare('SELECT * FROM records WHERE id=? AND module=?').bind(body.id,mod).first<any>():null;if(body.id&&!old)throw Error('السجل غير موجود');if(old&&!visible(u,parse(old),u.role==='admin'&&mod==='employees'?[]:(await db.prepare('SELECT * FROM records').all()).results.map(parse)))throw Error('403');if(old&&old.revision!==body.revision)throw Error('تغير السجل؛ حدّث الصفحة');
 if(old&&JSON.parse(old.data)?._deleted)throw Error('هذا الطلب محذوف ولا يمكن تعديله أو إرساله للاعتماد');
+if(mod==='leave'&&(body.action==='reject_leave_request'||body.action==='transition'&&body.decision==='reject'))throw Error('تم إلغاء رفض طلب الإجازة؛ استخدم المراجعة والتعديل أو الإعادة للتصحيح');
 if(body.action==='prepare_resignation_settlement'){
  if(mod!=='resignations'||!old||old.status!=='approved'||u.is_active===false||!['admin','hr'].includes(u.role)||!permission(u,'resignations','approve'))throw Error('إعداد المخالصة للطلب المعتمد متاح لشؤون الموظفين أو المدير العام فقط');
  return await db.transaction(async()=>{
@@ -1745,7 +1746,7 @@ if(body.action==='return_rejected_leave_to_manager'){
  if(!result[0]?.meta?.changes)throw Error('لا يمكن الإرجاع لوجود مستحقات أو مباشرة مرتبطة أو لتغير الطلب');
  return json({ok:true,status:returned.status});
 }
-if(['reject_leave_request','delete_leave_request'].includes(body.action)&&old?.status==='approved'){
+if(body.action==='delete_leave_request'&&old?.status==='approved'){
  if(mod!=='leave'||u.role!=='admin'||u.is_active===false||!permittedWrite(u,mod))throw Error('403');
  const remove=body.action==='delete_leave_request',reason=String(body.note||'').trim();
  if(!reason||reason.length>2000)throw Error('أدخل سبب الإجراء (حتى 2000 حرف)');
@@ -1815,22 +1816,6 @@ if(['reject_leave_request','delete_leave_request'].includes(body.action)&&old?.s
   return json({ok:true,status,deleted:remove,linked_cancelled:children.length,payroll_review:payroll.length,payroll_recalculated:recalculated});
  });
 }
-if(body.action==='reject_leave_request'){
- if(mod!=='leave'||!old)throw Error('403');
- const details=JSON.parse(old.data||'{}');
- if(!leaveAdministrativeActions(u,{...old,data:details}).reject)throw Error('لا يمكن رفض هذا الطلب في حالته الحالية أو خارج صلاحياتك');
- const reason=String(body.note||'').trim();
- if(!reason||reason.length>2000)throw Error('أدخل سبب الرفض (حتى 2000 حرف)');
- const returned=requestReturnToPrevious(old.status,details,u,reason,now);
-  const updated=returned.data;
- const result=await db.batch([
-  db.prepare(`UPDATE records SET status=?,data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='leave' AND status=? AND revision=?
-   AND NOT EXISTS(SELECT 1 FROM records child WHERE child.module IN ('leave_dues','returns') AND child.data::jsonb->>'leave_id'=? AND COALESCE(child.data::jsonb->>'_deleted','false')<>'true')`).bind(returned.status,JSON.stringify(updated),now,mutation,old.id,old.status,old.revision,old.id),
-  db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,old.id,'transition',now,JSON.stringify({from:old.status,to:returned.status,note:reason,administrative_rejection:true,return_review:returned.review,previous_tracking:returned.previous_tracking}),old.id,mutation)
- ]);
- if(!result[0]?.meta?.changes)throw Error('تعذر الرفض لوجود مستحقات أو مباشرة مرتبطة أو لتغير الطلب؛ حدّث السجل وراجع الارتباطات');
- return json({ok:true});
-}
 if(body.action==='delete_leave_request'){
  if(mod!=='leave'||!old||!['admin','hr'].includes(u.role)||!permittedWrite(u,mod)||!permission(u,mod,'delete'))throw Error('403');
  const details=JSON.parse(old.data||'{}');
@@ -1848,15 +1833,16 @@ if(body.action==='delete_leave_request'){
  if(!result[0]?.meta?.changes)throw Error('تعذر الحذف لوجود بيان مستحقات أو محضر مباشرة مرتبط، أو لتغير الطلب. حدّث السجل.');
  return json({ok:true,deleted:true});
 }
-if(body.action==='amend_approved_leave'){
- if(mod!=='leave'||!old||u.role!=='admin'||!permittedWrite(u,mod)||!permission(u,mod,'edit'))throw Error('403');
+if(body.action==='amend_approved_leave'||body.action==='amend_pending_leave'){
+ const pending=body.action==='amend_pending_leave';
+ if(mod!=='leave'||!old||!canReviewLeaveAsDirector(u,{...old,data:JSON.parse(old.data||'{}')})||(pending?old.status==='approved':old.status!=='approved'))throw Error('403');
  const reason=String(body.reason||'').trim();
  if(!reason||reason.length>1000)throw Error('أدخل سبب التعديل الموثق في حدود 1000 حرف');
  return await db.transaction(async()=>{
-  const fresh=await db.prepare("SELECT * FROM records WHERE id=? AND module='leave' AND status='approved' AND revision=?").bind(old.id,old.revision).first();
-  if(!fresh)throw Error('تغير الطلب أو لم يعد معتمدًا؛ حدّث السجل');
+  const fresh=await db.prepare("SELECT * FROM records WHERE id=? AND module='leave' AND status=? AND revision=? FOR UPDATE").bind(old.id,old.status,old.revision).first();
+  if(!fresh)throw Error('تغير الطلب أو مرحلته؛ حدّث السجل');
   const previous=JSON.parse(fresh.data||'{}');
-  if(previous._deleted||previous._archived)throw Error('الطلب غير متاح للتعديل');
+  if(!canReviewLeaveAsDirector(u,{...fresh,data:previous}))throw Error('الطلب غير متاح للتعديل');
   const raw=body.changes||{};
   // No reassignment, status, financial ledger, approvals or return fields from the client.
   const materialFields=['leave_type','leave_payment','start','end','holiday_policy','holiday_dates','ticket','ticket_due_date','last_work_day'];
@@ -1875,6 +1861,7 @@ if(body.action==='amend_approved_leave'){
   if(!employeeRecord)throw Error('سجل الموظف غير موجود');
   const employee=JSON.parse(employeeRecord.data||'{}');
   const paidDues=dues.some(r=>r.status==='paid'||r.data.paid_at||r.data.payment_reference)||Boolean((Array.isArray(employee.leave_payment_ledger)?employee.leave_payment_ledger:[]).some(x=>x.leave_id===fresh.id));
+  if(pending&&(paidDues||dues.some(r=>!['draft','rejected','cancelled','returned'].includes(r.status))||await db.prepare("SELECT id FROM records WHERE module='returns' AND data::jsonb->>'leave_id'=? AND COALESCE(data::jsonb->>'_deleted','false')<>'true' LIMIT 1").bind(fresh.id).first()))throw Error('الطلب مرتبط بصرف أو مستحقات معتمدة أو مباشرة؛ أعد الارتباط للمراجعة أولًا');
   const commands=[];
   let duesReset=0,payrollReview=0,payrollRecalculated=0;
   if(material){
@@ -1907,20 +1894,20 @@ if(body.action==='amend_approved_leave'){
    const otherLeaves=(await db.prepare("SELECT id,data FROM records WHERE module='leave' AND status='approved' AND data::jsonb->>'employee_id'=?").bind(previous.employee_id).all()).results;
    if(otherLeaves.some(r=>{const d=JSON.parse(r.data);return r.id!==fresh.id&&!d._deleted&&!d._archived&&d.start<=next.end&&d.end>=next.start}))throw Error('الفترة الجديدة تتداخل مع إجازة معتمدة أخرى');
    const from=[String(previous.start||next.start),String(next.start)].sort()[0].slice(0,7),to=[String(previous.end||next.end),String(next.end)].sort().at(-1).slice(0,7);
-   const payroll=(await db.prepare("SELECT p.*,b.status AS batch_status FROM records p JOIN records b ON b.id=p.data::jsonb->>'batch_id' AND b.module='payroll_batches' WHERE p.module='payroll' AND p.data::jsonb->>'employee_id'=? AND p.data::jsonb->>'month' BETWEEN ? AND ?").bind(previous.employee_id,from,to).all()).results.map(parse).filter(r=>!r.data.excluded&&!r.data._deleted&&!r.data._archived);
+   const payroll=pending?[]:(await db.prepare("SELECT p.*,b.status AS batch_status FROM records p JOIN records b ON b.id=p.data::jsonb->>'batch_id' AND b.module='payroll_batches' WHERE p.module='payroll' AND p.data::jsonb->>'employee_id'=? AND p.data::jsonb->>'month' BETWEEN ? AND ?").bind(previous.employee_id,from,to).all()).results.map(parse).filter(r=>!r.data.excluded&&!r.data._deleted&&!r.data._archived);
    if(payroll.some(r=>r.status==='paid'||r.data.paid_at||individualFinanceReserved(r)||r.data.manager_projects_sent_at||r.data.projects_basket_approved_at||!['draft','manager_review'].includes(r.batch_status)))throw Error('توجد رواتب معتمدة أو مرسلة أو مصروفة للفترة المتأثرة؛ أعد غير المصروف للمراجعة أو وثّق التسوية المالية أولًا');
    const paidDays=next.leave_type==='annual'?Math.max(0,Number(next.days)-Number(next.unpaid_days||0)):next.leave_type==='unpaid'?0:Number(next.days);
    for(const r of dues){
-    if(r.status==='rejected')continue;
+    if(r.status==='rejected'||pending&&r.status==='cancelled')continue;
     const d=r.data,travel=next.ticket==='no'?0:Number(d.travel_amount||0);
     const net=Math.round((Number(d.salary_basis||0)/30*paidDays+travel+Number(d.other_amount||0)-Number(d.deductions||0))*100)/100;
     if(!Number.isFinite(net)||net<0)throw Error('راجع خصومات مستحقات الإجازة قبل تعديل المدة');
-    const revised={...d,days:paidDays,travel_amount:travel,...entitlementRounding(net),awaiting_leave_approval:false,dues_approval:{},leave_amended_at:now,leave_amended_by:u.email};
+    const revised={...d,days:paidDays,travel_amount:travel,...entitlementRounding(net),awaiting_leave_approval:pending,dues_approval:{},leave_amended_at:now,leave_amended_by:u.email};
     commands.push(db.prepare("UPDATE records SET status='draft',data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND status=?").bind(JSON.stringify(revised),now,mutation,r.id,r.revision,r.status));
     commands.push(db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,r.id,'leave_dues_recalculated_after_amendment',now,JSON.stringify({leave_id:fresh.id,old_days:d.days,new_days:paidDays,old_net:d.net,new_net:revised.net,entitlement_rounding:revised.entitlement_rounding,previous_status:r.status,previous_approval:d.dues_approval||null,reason}),r.id,mutation));
     duesReset++;
    }
-   const attendance=(await db.prepare("SELECT * FROM records WHERE (module IN ('leave','returns','work_suspensions') AND json_extract(data,'$.employee_id')=?) OR (module='employees' AND id=?)").bind(previous.employee_id,previous.employee_id).all()).results.map(parse);
+   const attendance=pending?[]:(await db.prepare("SELECT * FROM records WHERE (module IN ('leave','returns','work_suspensions') AND json_extract(data,'$.employee_id')=?) OR (module='employees' AND id=?)").bind(previous.employee_id,previous.employee_id).all()).results.map(parse);
    const corrected=attendance.map(r=>r.id===fresh.id?{...r,data:next}:r);
    for(const r of payroll){
     const d=r.data;
@@ -1952,9 +1939,13 @@ if(body.action==='amend_approved_leave'){
   const changed=Object.keys(next).filter(k=>JSON.stringify(next[k])!==JSON.stringify(previous[k]));
   if(!changed.length)return json({ok:true,unchanged:true,dues_reset:0,payroll_review:0});
   const before=Object.fromEntries(changed.map(k=>[k,previous[k]??null])),after=Object.fromEntries(changed.map(k=>[k,next[k]??null]));
-  next._last_approved_amendment={at:now,by:u.email,reason,fields:changed};
-  const result=await db.batch([db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='leave' AND revision=? AND status='approved'").bind(JSON.stringify(next),now,mutation,fresh.id,fresh.revision),
-   db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,fresh.id,'approved_leave_amended',now,JSON.stringify({reason,before,after,dues_reset:duesReset,payroll_review:payrollReview,payroll_recalculated:payrollRecalculated,paid_amounts_preserved:true}),fresh.id,mutation),...commands]);
+  if(pending){
+   next._last_director_review={at:now,by:u.email,reason,fields:changed,status:fresh.status};
+   // Updating a returned request does not impersonate the assigned direct manager.
+   if(next.return_review?.to===fresh.status){next.return_review={...next.return_review};delete next.return_review.reviewed_at;delete next.return_review.reviewed_by;delete next.return_review.reviewed_revision;}
+  }else next._last_approved_amendment={at:now,by:u.email,reason,fields:changed};
+  const result=await db.batch([db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='leave' AND revision=? AND status=?").bind(JSON.stringify(next),now,mutation,fresh.id,fresh.revision,fresh.status),
+   db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,fresh.id,pending?'pending_leave_reviewed_by_director':'approved_leave_amended',now,JSON.stringify({reason,before,after,stage:fresh.status,dues_reset:duesReset,payroll_review:payrollReview,payroll_recalculated:payrollRecalculated,paid_amounts_preserved:true}),fresh.id,mutation),...commands]);
   if(result.some(r=>r.meta?.changes!==1))throw Error('تغيرت السجلات المرتبطة؛ أعد فتح الطلب قبل الحفظ');
   return json({ok:true,dues_reset:duesReset,payroll_review:payrollReview,payroll_recalculated:payrollRecalculated});
  });

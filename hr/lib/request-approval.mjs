@@ -98,6 +98,12 @@ export function requestStageTimestamp(row,stage){
 // Administrative actions are independent of the department's ordered approval stage.
 // Final approved leave cancellation is reserved for the general manager; the server validates all financial and return links.
 export const pendingLeaveStatuses=['draft','returned','project_manager','projects_director','hr','finance'];
+// The general manager may review a saved leave without deciding its approval stage.
+export function canReviewLeaveAsDirector(user,row){
+ if(!user||user.is_active===false||user.role!=='admin'||row?.module!=='leave'||row.data?._deleted||row.data?._archived||row.data?._approved_cancellation||!permittedRead(user,'leave')||!permittedWrite(user,'leave')||!permission(user,'leave','edit'))return false;
+ if(row.status==='approved')return true;
+ return pendingLeaveStatuses.includes(row.status)&&!row.data?.paid_at&&!row.data?.payment_reference&&!row.data?.actual_return&&!row.data?.return_record_id;
+}
 export function leaveAdministrativeActions(user,row){
  const unavailable={approveAll:false,reject:false,remove:false};
  if(!user||user.is_active===false||!['admin','hr'].includes(user.role)||row?.module!=='leave'||row.data?._archived||row.data?._deleted||!permittedRead(user,'leave'))return unavailable;
@@ -106,12 +112,12 @@ export function leaveAdministrativeActions(user,row){
  const final=row.status==='approved';
  const paid=Boolean(row.data?.paid_at||row.data?.payment_reference);
  const finalAccess=user.role==='admin'&&!paid&&permittedWrite(user,'leave');
- if(final)return {approveAll:false,reject:finalAccess&&permission(user,'leave','approve'),remove:finalAccess&&permission(user,'leave','delete')};
+ if(final)return {approveAll:false,reject:false,remove:finalAccess&&permission(user,'leave','delete')};
  if(row.data?._approved_cancellation)return unavailable;
  const approve=permission(user,'leave','approve');
  return {
   approveAll:!linked&&user.role==='admin'&&approve&&pending&&row.status!=='returned'&&(!directManagerReturnReview(row)||returnedReviewReady(row)),
-  reject:!linked&&approve&&pending,
+  reject:false,
   remove:!linked&&!['paid','cancelled','completed'].includes(row.status)&&permittedWrite(user,'leave')&&permission(user,'leave','delete')
  };
 }

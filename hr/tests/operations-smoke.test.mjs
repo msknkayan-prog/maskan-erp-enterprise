@@ -4618,7 +4618,7 @@ test('internal manager account labels never leak synthetic login addresses in op
 });
 
 test('leave administrative actions protect pending versus linked and closed requests',async()=>{
- const {leaveAdministrativeActions,pendingLeaveStatuses}=await import('../lib/request-approval.mjs');
+ const {leaveAdministrativeActions,pendingLeaveStatuses,canReviewLeaveAsDirector}=await import('../lib/request-approval.mjs');
  const admin={role:'admin',email:'admin@example.invalid',is_active:true};
  const hr={role:'hr',email:'hr@example.invalid',is_active:true};
  for(const status of pendingLeaveStatuses){
@@ -4626,7 +4626,8 @@ test('leave administrative actions protect pending versus linked and closed requ
   assert.equal(leaveAdministrativeActions(admin,row).approveAll,status!=='returned');
   assert.equal(leaveAdministrativeActions(hr,row).approveAll,false);
   for(const user of [admin,hr]){
-   assert.equal(leaveAdministrativeActions(user,row).reject,true);
+   assert.equal(leaveAdministrativeActions(user,row).reject,false);
+   assert.equal(canReviewLeaveAsDirector(user,row),user.role==='admin');
    assert.equal(leaveAdministrativeActions(user,row).remove,true);
    assert.equal(leaveAdministrativeActions({...user,is_active:false},row).reject,false);
    assert.equal(leaveAdministrativeActions(user,{...row,data:{payment_reference:'PAID'}}).reject,false);
@@ -4640,15 +4641,16 @@ test('leave administrative actions protect pending versus linked and closed requ
  }
  for(const status of ['approved','paid','rejected','cancelled','completed'])assert.equal(leaveAdministrativeActions(hr,{module:'leave',status,data:{}}).reject,false);
 });
-test('leave administrative controls appear on notification, inbox, register and saved modal; rejection is scoped and audited',()=>{
+test('leave administrative controls appear on notification, inbox, register and saved modal; director review is scoped and audited',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  assert.equal((ui.match(/\{leaveRequestActions\(r\)\}/g)||[]).length,2);
  assert.match(ui,/leaveRequestActions\(row\)/);
  assert.match(ui,/leaveRequestActions\(\{\.\.\.edit,module\}\)[\s\S]*?<form onSubmit=\{save\}><fieldset/);
- assert.match(ui,/action:'reject_leave_request',module:'leave'/);
- assert.match(backend,/if\(body.action==='reject_leave_request'\)[\s\S]*?!leaveAdministrativeActions\(u,\{\.\.\.old,data:details\}\)\.reject/);
- assert.match(backend,/administrative_rejection:true/);
+ assert.doesNotMatch(ui,/action:'reject_leave_request',module:'leave'/);
+ assert.match(ui,/مراجعة وتعديل الطلب/);
+ assert.match(backend,/body.action==='reject_leave_request'\|\|body.action==='transition'&&body.decision==='reject'/);
+ assert.match(backend,/pending_leave_reviewed_by_director/);
  assert.match(backend,/reject_leave_request[\s\S]*?NOT EXISTS\(SELECT 1 FROM records child/);
 });
 
@@ -4808,16 +4810,16 @@ test('return hold is projected from full attendance records and removed from all
 test('GM can amend approved leave, as a separate audited action, with a protected paid ledger',()=>{
  const erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- const handler=erp.slice(erp.indexOf("if(body.action==='amend_approved_leave')"),erp.indexOf("if(body.action==='amend_suspension')"));
- assert.ok(handler.includes("u.role!=='admin'"));
- assert.ok(handler.includes("status='approved' AND revision=?"));
+ const handler=erp.slice(erp.indexOf("if(body.action==='amend_approved_leave'||body.action==='amend_pending_leave')"),erp.indexOf("if(body.action==='amend_suspension')"));
+ assert.ok(handler.includes("canReviewLeaveAsDirector(u"));
+ assert.ok(handler.includes("status=? AND revision=? FOR UPDATE"));
  assert.ok(handler.includes("approved_leave_amended"));
  assert.ok(handler.includes("if(paidDues)throw Error"));
  assert.ok(handler.includes("fresh.id);"));
  assert.ok(handler.includes("UPDATE records SET status='draft'"));
  assert.ok(handler.includes("leave_dues_recalculated_after_amendment"));
  assert.ok(ui.includes('تعديل الإجازة المعتمدة'));
- assert.ok(ui.includes("action:'amend_approved_leave'"));
+ assert.ok(ui.includes("action:pending?'amend_pending_leave':'amend_approved_leave'"));
 });
 
 test('integrity report validates actual working company instead of sponsorship registration company', async()=>{
