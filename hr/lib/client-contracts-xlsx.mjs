@@ -101,7 +101,7 @@ export function parseContractsXlsx(bytes,{maxRows=500,maxBytes=5*1024*1024}={}){
   if((legacySource||row.opening_received==='')&&mapped.some((k,j)=>k==='amount_paid'&&formulaRows[i].has(j)&&values[j]===''))parseErrors.push('السطر '+line+': المبلغ الواصل بصيغة دون قيمة مخزنة؛ احفظ قيمة ثابتة.');
   if((legacySource||row.opening_received==='')&&numeric(raw.amount_paid)!==''&&Number(numeric(raw.amount_paid))>0)row.opening_received=numeric(raw.amount_paid);
   if(row.opening_received===''&&numeric(raw.amount_paid)!==''&&(!Number.isFinite(Number(numeric(raw.amount_paid)))||Number(numeric(raw.amount_paid))<0))parseErrors.push('السطر '+line+': المبلغ الواصل غير صالح');
-  if(!row.maintenance_percent&&numeric(raw.maintenance)!==''&&Number(row.actual_project_cost)>0&&Number.isFinite(Number(numeric(raw.maintenance))))row.maintenance_percent=String(Number(numeric(raw.maintenance))/Number(row.actual_project_cost)*100);
+  if(!row.maintenance_percent)row.maintenance_percent='0.005';
   if(row.unit_type==='فلا'||row.unit_type==='فلّا')row.unit_type='فيلا';if(row.unit_type==='أدوار')row.unit_type='دور';
   imported.push(row);
  }
