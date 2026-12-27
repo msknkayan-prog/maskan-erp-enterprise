@@ -1,5 +1,6 @@
 // @ts-nocheck
 import {env} from './runtime.ts';
+import {Buffer} from 'node:buffer';
 import {identity} from './erp.ts';
 import {scopeImportedContract,importedReviewPermissions,importedReviewCanArchive,sanitizeImportedDraft,validateImportedDraft,findImportConflict,normalizeImportNumber,pendingImportConflict,importedDraft} from '../lib/client-contract-import-review.mjs';
 const json=(x,status=200)=>Response.json(x,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -84,6 +85,18 @@ const allData=async(db,u,includeReview=true)=>{
  const review=includeReview?await importedReview(db,u,permitted):[];
  return {contract_import_review:review,contracts:cc,installments:get(1),installment_items:get(2),adjustments:get(3),claims:get(4),receipts:get(5),documents:get(6)};
 };
+const downloadAttachment=async(db,doc,p)=>{
+ if(p.get('download_info')==='1')return json({name:doc.name,mime:doc.mime,size:Number(doc.size)});
+ if(p.has('download_part')){
+  const part=Number(p.get('download_part')),chunk=2*1024*1024,size=Number(doc.size);
+  if(!Number.isSafeInteger(part)||part<0||part>=Math.ceil(size/chunk))throw Error('جزء تنزيل غير صالح');
+  const row=await db.prepare('SELECT substring(bytes from ? for ?) AS bytes FROM blobs WHERE key=?').bind(part*chunk+1,Math.min(chunk,size-part*chunk),doc.blob_key).readFirst();
+  if(!row?.bytes)throw Error('ملف المرفق غير موجود');
+  return new Response(new Uint8Array(row.bytes),{headers:{'Content-Type':'application/octet-stream','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+ }
+ const blob=await env.BUCKET.get(doc.blob_key);if(!blob)throw Error('ملف المرفق غير موجود');
+ return new Response(blob.body,{headers:{'Content-Type':doc.mime,'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(doc.name),'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+};
 export async function GET(req){
  try{const u=await identity();if(!allowed(u))throw Error('ليس لديك صلاحية عرض المطالبات');const db=env.DB;
  const p=new URL(req.url).searchParams;
@@ -96,8 +109,7 @@ export async function GET(req){
   if(!doc)throw Error('المرفق غير موجود');
   const entry=await db.prepare('SELECT * FROM client_contract_import_review WHERE id=?').bind(doc.review_id).readFirst();
   if(!entry||!scopeImportedContract(u,entry,await managerProjectScope(db,u)))throw Error('ليس لديك صلاحية على هذا العقد');
-  const blob=await env.BUCKET.get(doc.blob_key);if(!blob)throw Error('ملف المرفق غير موجود');
-  return new Response(blob.body,{headers:{'Content-Type':doc.mime,'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(doc.name),'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+  return await downloadAttachment(db,doc,p);
  }
  if(p.get('ai_document')){
   if(!allowed(u,'edit'))throw Error('ليس لديك صلاحية استخراج الدفعات');
@@ -106,7 +118,7 @@ export async function GET(req){
   const {draft,imported,...doc}=await contractSource(db,c.id,p.get('ai_document'));
   return json({document:doc,contract:{id:c.id,contract_no:c.contract_no,base_ex_vat:await checkTotal(db,c),vat_rate:c.vat_rate,start_date:c.start_date,end_date:c.end_date},already_imported:imported,draft});
  }
- if(p.get('download')){const doc=await db.prepare('SELECT * FROM client_documents WHERE id=? AND deleted_at IS NULL').bind(p.get('download')).first();if(!doc)throw Error('المرفق غير موجود');await row(db,doc.contract_id,u);const blob=await env.BUCKET.get(doc.blob_key);if(!blob)throw Error('ملف المرفق غير موجود');return new Response(blob.body,{headers:{'Content-Type':doc.mime,'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(doc.name),'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});}
+ if(p.get('download')){const doc=await db.prepare('SELECT * FROM client_documents WHERE id=? AND deleted_at IS NULL').bind(p.get('download')).first();if(!doc)throw Error('المرفق غير موجود');await row(db,doc.contract_id,u);return await downloadAttachment(db,doc,p);}
  // Only manager-approved installments can be reconciled.
  await db.prepare('SELECT auto_generate_client_claims()').first();
  return json(await allData(db,u,p.get('exclude_import_review')!=='1'));
@@ -128,28 +140,66 @@ const editableImportEntry=async(db,u,id)=>{
  if(!entry||!scopeImportedContract(u,entry)||entry.alias_of_row!=null||entry.review_status!=='pending')throw Error('العقد غير متاح للتعديل أو ليس لديك صلاحية عليه');
  return entry;
 };
+// Preserve byte-exact attachments; multipart staging is scoped to the authenticated user,
+// target and every attachment parameter. Temporary keys never appear in document registers.
+const ATTACHMENT_MAX=25*1024*1024,ATTACHMENT_PART=2*1024*1024,ATTACHMENT_TTL=30*60*1000;
+const attachmentMagic=mime=>mime==='application/pdf'?'255044462d':mime==='image/png'?'89504e470d0a1a0a':'ffd8ff';
+const uploadData=async(db,u,p,req,mime)=>{
+ const phase=p.get('upload_phase');
+ const signature=attachmentMagic(mime);
+ if(!phase){
+  const bytes=Buffer.from(await req.arrayBuffer());
+  if(!bytes.length||bytes.length>8388608)throw Error('استخدم الرفع المجزأ للملفات التي تتجاوز 8 ميجابايت');
+  if(!bytes.subarray(0,8).toString('hex').startsWith(signature))throw Error('محتوى الملف لا يطابق نوع PDF أو الصورة');
+  const hash=Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex');
+  return {size:bytes.length,hash,store:key=>db.prepare("INSERT INTO blobs(key,bytes) VALUES(?,decode(?,'hex'))").bind(key,bytes.toString('hex')).run(),cleanup:async()=>{}};
+ }
+ const match=/^(\d{13})-([a-f0-9-]{36})$/i.exec(p.get('upload_id')||'');
+ const size=Number(p.get('upload_size')),now=Date.now();
+ if(!match||!Number.isSafeInteger(size)||size<=ATTACHMENT_PART||size>ATTACHMENT_MAX||Math.abs(now-Number(match[1]))>ATTACHMENT_TTL)throw Error('جلسة رفع غير صالحة أو انتهت؛ اختر الملف مجددًا');
+ const scope=JSON.stringify([String(u.email).toLowerCase(),mime,size,...['action','review_id','contract_id','document_type','name','adjustment_id','claim_id','receipt_id','replaces_document_id'].map(k=>p.get(k)||'')]);
+ const digest=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(scope))).toString('hex');
+ const prefix='client-upload/'+match[1]+'/'+digest+'/'+match[2]+'/';
+ const pattern=prefix+'%',count=Math.ceil(size/ATTACHMENT_PART);
+ const cleanup=()=>db.prepare('DELETE FROM blobs WHERE key LIKE ?').bind(pattern).run();
+ if(phase==='abort'){await cleanup();return {reply:json({ok:true})};}
+ if(phase==='part'){
+  const index=Number(p.get('upload_part'));
+  if(p.get('upload_part')===null||!Number.isSafeInteger(index)||index<0||index>=count)throw Error('رقم جزء المرفق غير صالح');
+  const bytes=Buffer.from(await req.arrayBuffer());
+  if(bytes.length!==Math.min(ATTACHMENT_PART,size-index*ATTACHMENT_PART))throw Error('حجم جزء المرفق غير مطابق');
+  if(index===0){
+   if(!bytes.subarray(0,8).toString('hex').startsWith(signature))throw Error('محتوى الملف لا يطابق نوع PDF أو الصورة');
+   // Delete only expired transient parts, never document or other blob prefixes.
+   await db.prepare("DELETE FROM blobs WHERE key LIKE 'client-upload/%' AND split_part(key,'/',2) < ?").bind(String(now-ATTACHMENT_TTL)).run();
+  }
+  await db.prepare("INSERT INTO blobs(key,bytes) VALUES(?,decode(?,'hex')) ON CONFLICT(key) DO UPDATE SET bytes=excluded.bytes").bind(prefix+String(index).padStart(3,'0'),bytes.toString('hex')).run();
+  return {reply:json({ok:true,part:index})};
+ }
+ if(phase!=='commit')throw Error('مرحلة رفع غير معتمدة');
+ const complete=await db.prepare("SELECT parts::int,octet_length(bytes)::int AS size,encode(sha256(bytes),'hex') AS hash,encode(substring(bytes from 1 for 8),'hex') AS magic FROM (SELECT count(*) AS parts,string_agg(bytes,''::bytea ORDER BY key) AS bytes FROM blobs WHERE key LIKE ?) b").bind(pattern).first();
+ if(complete?.parts!==count||complete?.size!==size||!complete?.magic?.startsWith(signature))throw Error('المرفق غير مكتمل؛ أعد رفعه');
+ return {size,hash:complete.hash,store:key=>db.prepare("INSERT INTO blobs(key,bytes) SELECT ?,string_agg(bytes,''::bytea ORDER BY key) FROM blobs WHERE key LIKE ?").bind(key,pattern).run(),cleanup};
+};
+
 const uploadImportDocument=async(db,u,p,req)=>{
  if(!allowed(u,'view')||!importedReviewPermissions(u).edit)throw Error('ليس لديك صلاحية رفع المستندات');
  const name=str(p.get('name'),180),mime=str(req.headers.get('content-type'),100),documentType=str(p.get('document_type')||'contract');
  if(!['contract','contract_appendix'].includes(documentType))throw Error('نوع المرفق غير معتمد');
  if(!name||!(/\.pdf$|\.png$|\.jpe?g$/i.test(name))||!['application/pdf','image/png','image/jpeg'].includes(mime))throw Error('يسمح بإرفاق PDF أو صورة JPG/PNG فقط');
- const bytes=await req.arrayBuffer();if(!bytes.byteLength||bytes.byteLength>8388608)throw Error('الحد الأقصى للمرفق 8 ميجابايت');
- const magic=new Uint8Array(bytes);
- const validMime=mime==='application/pdf'?new TextDecoder().decode(magic.slice(0,5))==='%PDF-':mime==='image/png'?magic.length>=8&&[137,80,78,71,13,10,26,10].every((v,i)=>magic[i]===v):magic.length>=3&&magic[0]===255&&magic[1]===216&&magic[2]===255;
- if(!validMime)throw Error('محتوى الملف لا يطابق نوع PDF أو الصورة');
- const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
  return db.transaction(async()=>{
   const entry=await editableImportEntry(db,u,p.get('review_id'));
+  const upload=await uploadData(db,u,p,req,mime);if(upload.reply)return upload.reply;
+  const hash=upload.hash;
   const docs=await stagedDocuments(db,entry.id),existing=docs.find(d=>d.content_hash===hash&&d.document_type===documentType);
-  if(existing)return json({ok:true,duplicate:true,document:{id:existing.id,name:existing.name,mime:existing.mime,size:existing.size,document_type:existing.document_type}});
+  if(existing){await upload.cleanup();return json({ok:true,duplicate:true,document:{id:existing.id,name:existing.name,mime:existing.mime,size:existing.size,document_type:existing.document_type}});}
   if(docs.length>=30)throw Error('الحد الأقصى 30 مرفقًا للعقد');
   const id=crypto.randomUUID(),key='client-import/'+entry.id+'/'+id;
-  // Decode the hex bytea parameter in the same transaction as the document metadata.
-  const chunks=[];for(let i=0;i<magic.length;i+=16384)chunks.push(Array.from(magic.subarray(i,i+16384),v=>v.toString(16).padStart(2,'0')).join(''));const hex=chunks.join('');
-  await db.prepare("INSERT INTO blobs(key,bytes) VALUES(?,decode(?,'hex'))").bind(key,hex).run();
-  await db.prepare('INSERT INTO client_contract_import_documents(id,review_id,name,mime,size,blob_key,content_hash,document_type,uploaded_by) VALUES(?,?,?,?,?,?,?,?,?)').bind(id,entry.id,name,mime,bytes.byteLength,key,hash,documentType,u.email).run();
+  await upload.store(key);
+  await db.prepare('INSERT INTO client_contract_import_documents(id,review_id,name,mime,size,blob_key,content_hash,document_type,uploaded_by) VALUES(?,?,?,?,?,?,?,?,?)').bind(id,entry.id,name,mime,upload.size,key,hash,documentType,u.email).run();
+  await upload.cleanup();
   await addAudit(db,u,entry.id,'client_contract_import_document_uploaded',{id,name,document_type:documentType});
-  return json({ok:true,document:{id,name,mime,size:bytes.byteLength,document_type:documentType}});
+  return json({ok:true,document:{id,name,mime,size:upload.size,document_type:documentType}});
  });
 };
 const importedReviewAction=async(db,u,b,action)=>{
@@ -265,7 +315,7 @@ export async function POST(req){
  try{const u=await identity();
  const db=env.DB,p=new URL(req.url).searchParams;
  if(p.get('action')==='upload_import_review')return await uploadImportDocument(db,u,p,req);
- if(p.get('action')==='upload'){if(!allowed(u,'edit'))throw Error('ليس لديك صلاحية رفع مستندات العقود');const c=await row(db,p.get('contract_id'),u);const name=str(p.get('name'),180);const mime=str(req.headers.get('content-type')||'application/pdf',100);
+ if(p.get('action')==='upload')return await db.transaction(async()=>{if(!allowed(u,'edit'))throw Error('ليس لديك صلاحية رفع مستندات العقود');const c=await row(db,p.get('contract_id'),u,true);const name=str(p.get('name'),180);const mime=str(req.headers.get('content-type')||'application/pdf',100);
  const documentType=str(p.get('document_type')||'contract');
  if(c.contract_status==='archived')throw Error('لا يمكن تعديل مرفقات عقد مؤرشف');
  const replacingId=str(p.get('replaces_document_id'),40)||null;
@@ -293,28 +343,21 @@ export async function POST(req){
   if(!payment)throw Error('السند لا يتبع العقد');
  }
  if(!name||!(/\.pdf$|\.png$|\.jpe?g$/i.test(name))||!['application/pdf','image/png','image/jpeg'].includes(mime))throw Error('يسمح بإرفاق PDF أو صورة JPG/PNG فقط');
- const bytes=await req.arrayBuffer();if(bytes.byteLength<1||bytes.byteLength>8388608)throw Error('الحد الأقصى للمرفق 8 ميجابايت');
- const magic=new Uint8Array(bytes);
- const validMime=mime==='application/pdf'?new TextDecoder().decode(magic.slice(0,5))==='%PDF-':mime==='image/png'?magic.length>=8&&[137,80,78,71,13,10,26,10].every((v,i)=>magic[i]===v):magic.length>=3&&magic[0]===255&&magic[1]===216&&magic[2]===255;
- if(!validMime)throw Error('محتوى الملف لا يطابق نوع PDF أو الصورة');
- const hash=['contract','contract_appendix'].includes(documentType)?Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join(''):null;
- const key='client-finance/'+c.id+'/'+crypto.randomUUID();await env.BUCKET.put(key,bytes);
- const id=crypto.randomUUID();
- try{
-  const statements=[db.prepare('INSERT INTO client_documents(id,contract_id,name,mime,size,blob_key,uploaded_by,document_type,adjustment_id,claim_id,receipt_id,replaces_document_id,content_hash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
-    .bind(id,c.id,name,mime,bytes.byteLength,key,u.email,documentType,adjustmentId,claimId,receiptId,replacingId,hash)];
-  if(replacingId)statements.push(db.prepare('UPDATE client_documents SET deleted_at=now(),deleted_by=? WHERE id=? AND contract_id=? AND deleted_at IS NULL').bind(u.email,replacingId,c.id));
-  await db.transaction(async()=>{
-   if(replacingId){
-    const locked=await db.prepare('SELECT id FROM client_documents WHERE id=? AND contract_id=? AND deleted_at IS NULL FOR UPDATE').bind(replacingId,c.id).first();
-    if(!locked||await db.prepare('SELECT id FROM client_ai_imports WHERE document_id=?').bind(replacingId).first())throw Error('تغيّر المرفق أو اعتمدت دفعاته. حدّث الصفحة');
-   }
-   await db.batch(statements);
-  });
+ const upload=await uploadData(db,u,p,req,mime);if(upload.reply)return upload.reply;
+ const hash=['contract','contract_appendix'].includes(documentType)?upload.hash:null;
+ const key='client-finance/'+c.id+'/'+crypto.randomUUID(),id=crypto.randomUUID();
+ await upload.store(key);
+ const statements=[db.prepare('INSERT INTO client_documents(id,contract_id,name,mime,size,blob_key,uploaded_by,document_type,adjustment_id,claim_id,receipt_id,replaces_document_id,content_hash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
+   .bind(id,c.id,name,mime,upload.size,key,u.email,documentType,adjustmentId,claimId,receiptId,replacingId,hash)];
+ if(replacingId){
+  const locked=await db.prepare('SELECT id FROM client_documents WHERE id=? AND contract_id=? AND deleted_at IS NULL FOR UPDATE').bind(replacingId,c.id).first();
+  if(!locked||await db.prepare('SELECT id FROM client_ai_imports WHERE document_id=?').bind(replacingId).first())throw Error('تغيّر المرفق أو اعتمدت دفعاته. حدّث الصفحة');
+  statements.push(db.prepare('UPDATE client_documents SET deleted_at=now(),deleted_by=? WHERE id=? AND contract_id=? AND deleted_at IS NULL').bind(u.email,replacingId,c.id));
  }
- catch(e){await env.BUCKET.delete(key);throw e;}
+ await db.batch(statements);
+ await upload.cleanup();
  await addAudit(db,u,c.id,replacingId?'client_contract_file_replaced':'client_contract_file',{id,name,document_type:documentType,adjustment_id:adjustmentId,claim_id:claimId,replaces_document_id:replacingId});return json({ok:true,id});
- }
+ });
  const b=await input(req),action=str(b.action,40);
  if(action==='bulk_approve_import_reviews')return await bulkApproveImportReviews(db,u,b);
  return await db.transaction(async()=>{

@@ -40,7 +40,7 @@ export async function POST(req:Request){
   };
   if(verification.draft&&refresh!==true)return respond(verification.draft,true,true);
   const doc=verification.document;
-  if(doc.size>8*1024*1024||doc.size<100)return fail('حجم المستند غير مدعوم',413);
+  if(doc.size>8*1024*1024||doc.size<100)return fail('تم حفظ المرفق؛ التحليل الآلي يدعم ملفات حتى 8 ميجابايت فقط. راجع بنود العقد يدويًا أو ارفع ملحقًا أصغر.',413);
   if(!['application/pdf','image/png','image/jpeg'].includes(doc.mime))return fail('يتطلب التحليل ملف PDF أو صورة JPG/PNG');
   const download=await fetch(finance+'?download='+encodeURIComponent(document_id),{headers,cache:'no-store'});
   if(!download.ok)return fail('تعذر قراءة مرفق العقد بعد التحقق من الصلاحيات',download.status);
