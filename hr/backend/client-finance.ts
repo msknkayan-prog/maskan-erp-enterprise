@@ -72,7 +72,7 @@ const allData=async(db,u,includeReview=true)=>{
  // A consistent read-only snapshot replaces sequential transactions for each ledger.
  const batches=await db.readBatch([
   db.prepare('SELECT * FROM client_contracts ORDER BY created_at DESC LIMIT 5000'),
-  ...tables.map(t=>db.prepare('SELECT * FROM '+t+' ORDER BY created_at DESC LIMIT 20000')),
+  ...tables.map(t=>db.prepare('SELECT *'+(t==='client_installments'?', client_installment_contractual_gross(id) AS contractual_gross, client_installment_net_due(id) AS net_due':'')+' FROM '+t+' ORDER BY created_at DESC LIMIT 20000')),
   db.prepare(`SELECT d.id,d.contract_id,d.name,d.mime,d.size,d.document_type,d.created_at,d.adjustment_id,d.claim_id,d.receipt_id,d.replaces_document_id,d.uploaded_by,d.content_hash,
   d.ai_draft IS NOT NULL AS has_draft,
   EXISTS(SELECT 1 FROM client_ai_imports a JOIN client_documents s ON s.id=a.document_id WHERE a.contract_id=d.contract_id AND (s.id=d.id OR s.content_hash=d.content_hash)) AS imported
@@ -393,7 +393,19 @@ export async function POST(req){
  str(b.customer_phone,50),str(b.customer_email,200),str(b.customer_vat_no,40),str(b.site_location,400),str(b.contract_subject,1000),str(b.client_reference,120),retention,...projectMetrics(b,{},start),['active','completed','suspended'].includes(b.contract_status)?b.contract_status:'active',...openingValues(b,{},base*(1+vat)),str(b.project_record_id)||null,...contractExtra(b)).run();
  await addAudit(db,u,id,'client_contract_created',{contract_no:number,company});return json({ok:true,id});
  }
- const c=await row(db,str(b.contract_id),u,isDeleting);
+ const c=await row(db,str(b.contract_id),u,isDeleting||certifying||action==='save_opening_allocation');
+ if(action==='save_opening_allocation'){
+  if(!(u.role==='admin'||u.role==='finance'||perms['client_finance:approve']===true))throw Error('ليس لديك صلاحية تسوية الرصيد الافتتاحي');
+  if(b.confirmed!==true||!['active','completed'].includes(c.contract_status))throw Error('أكد مراجعة توزيع الرصيد الافتتاحي');
+  const rows=unique(await db.prepare("SELECT *,client_installment_contractual_gross(id) AS contractual_gross FROM client_installments WHERE contract_id=? AND status='scheduled' ORDER BY sequence_no FOR UPDATE").bind(c.id).all());
+  if(!rows.length||rows.some(i=>i.pm_approved_at))throw Error('لا يمكن تعديل التوزيع بعد اعتماد أي دفعة');
+  if((await db.prepare("SELECT id FROM client_claims WHERE contract_id=? AND status<>'cancelled' LIMIT 1").bind(c.id).first()))throw Error('توجد مطالبات سابقة؛ راجع التسوية المالية');
+  if(!Array.isArray(b.allocations)||b.allocations.length!==rows.length||new Set(b.allocations.map(x=>x.id)).size!==rows.length)throw Error('حدد المبلغ السابق لجميع الدفعات');
+  const entries=rows.map(i=>{const a=b.allocations.find(x=>x.id===i.id);if(!a||a.amount_inc_vat===''||a.amount_inc_vat==null)throw Error('حدد مبلغ كل دفعة صراحة');const value=amt(a.amount_inc_vat),gross=amt(i.contractual_gross);if(value>gross)throw Error('المبلغ السابق أكبر من الدفعة '+i.installment_no);return {id:i.id,value}});
+  if(Math.round(entries.reduce((v,e)=>v+e.value,0)*100)!==Math.round(Number(c.opening_received||0)*100))throw Error('مجموع التوزيع لا يساوي الرصيد الافتتاحي');
+  for(const e of entries)await db.prepare('UPDATE client_installments SET opening_credit_inc_vat=?,opening_credit_confirmed_at=now(),opening_credit_confirmed_by=? WHERE id=? AND contract_id=?').bind(e.value,u.email,e.id,c.id).run();
+  await addAudit(db,u,c.id,'client_opening_credit_allocated',{allocations:entries,opening_received:c.opening_received,opening_received_date:c.opening_received_date});return json({ok:true});
+ }
  if(certifying){
   if(!['active','completed'].includes(c.contract_status))throw Error('العقد مؤرشف أو متوقف');
   const i=await db.prepare('SELECT * FROM client_installments WHERE id=? AND contract_id=? FOR UPDATE').bind(str(b.installment_id,40),c.id).first();
@@ -402,6 +414,10 @@ export async function POST(req){
   if(existing?.certificate_data&&existing.status!=='cancelled')return json({ok:true,claim:existing,duplicate:true});
   if(existing||i.pm_approved_at)throw Error('الدفعة مرتبطة بمطالبة سابقة. راجع سجل المطالبات');
   const expected=i.payment_percent==null?null:Number(i.payment_percent);
+  const due=await db.prepare('SELECT client_installment_net_due(?::uuid) AS net').bind(i.id).first();
+  if(due?.net==null)throw Error('راجع توزيع الرصيد الافتتاحي أو حجز الضمان أو التحصيلات غير المرتبطة أولًا');
+  if(Number(due.net)<=0)throw Error('الدفعة مغطاة بالرصيد السابق؛ لا مطالبة جديدة');
+  if(b.net_due_inc_vat!==Number(due.net))throw Error('تغير صافي المستحق؛ أعد تحميل العقد وراجعه');
   if(b.confirmed!==true||b.payment_percent!==expected||b.amount_ex_vat!==Number(i.amount_ex_vat)||
      b.vat_rate!==Number(c.vat_rate)||b.contract_no!==c.contract_no)throw Error('راجع الدفعة والنسبة والقيمة قبل الاعتماد');
   const approved=await db.prepare(`UPDATE client_installments SET pm_approved_by=?,pm_approved_name=?,pm_approved_at=now()
@@ -419,7 +435,7 @@ export async function POST(req){
   if(!['active','completed'].includes(c.contract_status))throw Error('العقد مؤرشف أو متوقف');
   const doc=await contractSource(db,c.id,str(b.document_id,40));
   if(doc.imported)throw Error('تم استيراد هذا المستند سابقًا');
-  if(!Array.isArray(b.draft?.installments)||b.draft.installments.length>10)throw Error('نتيجة استخراج غير صالحة');
+  if(!Array.isArray(b.draft?.installments)||b.draft.installments.length>30)throw Error('نتيجة استخراج غير صالحة');
   await db.prepare('UPDATE client_documents SET ai_draft=?::jsonb WHERE id=? AND contract_id=?').bind(JSON.stringify(b.draft),doc.id,c.id).run();
   return json({ok:true});
  }
@@ -451,6 +467,7 @@ export async function POST(req){
  if((Number(existing?.count)||Number(payment?.count)||Number(c.opening_received))&&(newBase!==Number(c.base_ex_vat)||Math.abs(newVat-Number(c.vat_rate))>0.00001))throw Error('لا يمكن تغيير القيمة الأساسية أو الضريبة بعد تسجيل دفعات أو تحصيل؛ استخدم ملحقًا معتمدًا');
  const retention=amt(b.retention_percent??c.retention_percent);if(retention>100)throw Error('نسبة الحجز غير صالحة');
  const opening=openingValues(b,c,(await checkTotal(db,{...c,base_ex_vat:newBase}))*(1+newVat));
+ if((opening[0]!==Number(c.opening_received||0)||String(opening[1]||'')!==String(c.opening_received_date||'').slice(0,10)||retention!==Number(c.retention_percent||0))&&(await db.prepare('SELECT id FROM client_installments WHERE contract_id=? AND (opening_credit_confirmed_at IS NOT NULL OR pm_approved_at IS NOT NULL) LIMIT 1').bind(c.id).first()))throw Error('لا يمكن تعديل الرصيد الافتتاحي أو حجز الضمان بعد تسوية الدفعات أو اعتمادها');
  const receipts=unique(await db.prepare('SELECT paid_at,amount_inc_vat FROM client_receipts WHERE contract_id=?').bind(c.id).all());
  if(opening[0]>0&&receipts.some(r=>String(r.paid_at).slice(0,10)<=opening[1]))throw Error('توجد دفعات مسجلة حتى تاريخ الرصيد الافتتاحي؛ لا تجمعها مرة أخرى ضمن الرصيد الافتتاحي');
  if(opening[0]+receipts.reduce((v,r)=>v+Number(r.amount_inc_vat),0)>(await checkTotal(db,{...c,base_ex_vat:newBase}))*(1+newVat)+.02)throw Error('إجمالي التحصيل يتجاوز قيمة العقد');
@@ -469,9 +486,9 @@ export async function POST(req){
   const already=await db.prepare('SELECT id FROM client_ai_imports WHERE document_id=?').bind(documentId).first();
   if(already)throw Error('تم اعتماد بنود هذا المستند سابقًا. لن تُكرر الدفعات');
   const plans=b.installments;
-  if(!Array.isArray(plans)||plans.length<1||plans.length>10)throw Error('الحد الأقصى 10 دفعات للعقد');
+  if(!Array.isArray(plans)||plans.length<1||plans.length>30)throw Error('الحد الأقصى 30 دفعة للعقد');
   const existingCount=await db.prepare('SELECT count(*) AS n FROM client_installments WHERE contract_id=?').bind(c.id).first();
-  if(Number(existingCount?.n||0)+plans.length>10)throw Error('لا يمكن تجاوز 10 دفعات إجمالًا لهذا العقد');
+  if(Number(existingCount?.n||0)+plans.length>30)throw Error('لا يمكن تجاوز 30 دفعة إجمالًا لهذا العقد');
   const existing=unique(await db.prepare("SELECT amount_ex_vat FROM client_installments WHERE contract_id=? AND status='scheduled'").bind(c.id).all()).reduce((t,x)=>t+Number(x.amount_ex_vat),0);
   const capacity=await checkTotal(db,c);
   const statements=[],dueKeys=new Set();let requested=0,requestedPercent=0;
@@ -534,7 +551,7 @@ export async function POST(req){
  if(c.contract_status==='archived')throw Error('العقد مؤرشف ولا يمكن تسجيل دفعات أو إصدار مطالبة');
  if(action==='add_installment'){
   const existingCount=await db.prepare('SELECT count(*) AS n FROM client_installments WHERE contract_id=?').bind(c.id).first();
-  if(Number(existingCount?.n||0)>=10)throw Error('الحد الأقصى 10 دفعات لكل عقد');
+  if(Number(existingCount?.n||0)>=30)throw Error('الحد الأقصى 30 دفعة لكل عقد');
  const due=date(b.due_date),percentage=b.payment_percent===''||b.payment_percent===undefined||b.payment_percent===null?null:amt(b.payment_percent);
  const basis=await checkTotal(db,c);
  if(percentage!==null&&(percentage<=0||percentage>100))throw Error('النسبة التعاقدية يجب أن تكون بين 0 و100');

@@ -63,14 +63,14 @@ export async function POST(req:Request){
    'المبالغ المطلوبة قبل ضريبة القيمة المضافة. إذا ورد المبلغ شامل الضريبة فقط وكانت نسبة 15% منصوصًا عليها يمكن اشتقاق ما قبل الضريبة بدقة منزلتين عشريتين مع التحذير.',
    'استجب JSON فقط بالهيكل التالي:',
    '{"contract_no":"","document_summary":"","warnings":[],"installments":[{"title":"","description":"","due_date":null,"milestone":false,"payment_percent":null,"amount_ex_vat":null,"source":"","items":[{"item_code":"","description":"","quantity":1,"unit":"بند","unit_price_ex_vat":0}]}]}',
-   'إن لم يذكر العقد بنودًا تفصيلية اترك items فارغة. source مقتطف قصير أو موضع البند للمراجعة. إذا وُجد أكثر من عشر دفعات أو أكثر من خمسين بندًا في دفعة، أضف تحذيرًا صريحًا ولا تدمج الدفعات أو تخترع نسبًا.'
+   'إن لم يذكر العقد بنودًا تفصيلية اترك items فارغة. source مقتطف قصير أو موضع البند للمراجعة. إذا وُجد أكثر من ثلاثين دفعة أو أكثر من خمسين بندًا في دفعة، أضف تحذيرًا صريحًا ولا تدمج الدفعات أو تخترع نسبًا.'
   ].join('\n');
   const controller=new AbortController();
   const timeout=setTimeout(()=>controller.abort(),49000);
   let response;
   try{
    response=await fetch('https://ai-gateway.vercel.sh/v1/responses',{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
-    body:JSON.stringify({model,store:false,max_output_tokens:5500,
+    body:JSON.stringify({model,store:false,max_output_tokens:10000,
      input:[{role:'system',content:[{type:'input_text',text:system}]},
       {role:'user',content:[{type:'input_text',text:'رقم العقد في النظام: '+verification.contract.contract_no+'. تاريخ بداية ونهاية المشروع: '+verification.contract.start_date+' / '+verification.contract.end_date+'. استخرج فقط ما هو مثبت بالمرفق.'},
        {type:doc.mime==='application/pdf'?'input_file':'input_image',...(doc.mime==='application/pdf'?{filename:doc.name,file_data:'data:application/pdf;base64,'+bytes.toString('base64')}:{image_url:'data:'+doc.mime+';base64,'+bytes.toString('base64')})}]}]})
@@ -89,7 +89,7 @@ export async function POST(req:Request){
   try{
    const cleaned=raw.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
    draft=JSON.parse(cleaned);
-   if(draft?.installments?.length>10)return fail('العقد يتضمن أكثر من عشر دفعات. لم تُحذف أي دفعة من جدولك المحفوظ.',422);
+   if(draft?.installments?.length>30)return fail('العقد يتضمن أكثر من ثلاثين دفعة. لم تُحذف أي دفعة من جدولك المحفوظ.',422);
    normalizeContractAIResult(draft);
   }catch{return fail('تعذر قراءة جدول الدفعات المستخرج؛ أعد المحاولة أو أدخل الدفعات يدويًا',502)}
   const saved=await fetch(finance,{method:'POST',headers:{...headers,'Content-Type':'application/json'},cache:'no-store',

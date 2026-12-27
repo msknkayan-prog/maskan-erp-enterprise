@@ -127,3 +127,19 @@ test('visible per-contract selection includes incomplete pending rows but sends 
  assert.ok(ui.includes('حذف العقد'));
  assert.ok(ui.includes('استعادة العقد'));
 });
+
+test('payment certificate uses confirmed opening credit and prevents duplicated collected amounts',()=>{
+ const ledger=readFileSync(new URL('../app/client-finance.tsx',import.meta.url),'utf8');
+ const migration=readFileSync(new URL('../sql/client-installment-opening-credit.sql',import.meta.url),'utf8');
+ assert.ok(ledger.includes('تأكيد وحفظ توزيع الرصيد السابق'));
+ assert.ok(ledger.includes('مغطاة بالرصيد السابق'));
+ assert.ok(ledger.includes('net_due_inc_vat:actualDue(i)'));
+ assert.ok(src.includes("action==='save_opening_allocation'"));
+ assert.ok(src.includes('client_installment_net_due(?::uuid)'));
+ assert.ok(src.includes('بمبلغ')||src.includes('مجموع التوزيع لا يساوي الرصيد الافتتاحي'));
+ assert.ok(migration.includes('opening_credit_confirmed_at IS NULL'));
+ assert.ok(migration.includes('on conflict(installment_id) do nothing'));
+ assert.ok(migration.includes('opening+previous_claims+net>gross_limit'));
+ assert.ok(migration.includes('client_installment_contractual_gross'));
+ assert.ok(migration.includes('round(due.net/(1+c.vat_rate),2)'));
+});

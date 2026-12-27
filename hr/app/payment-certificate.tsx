@@ -47,7 +47,8 @@ export default function PaymentCertificate({claim,profiles,onClose}){
       <th>{label}</th><td dir="ltr">{format(previous)}</td><td dir="ltr"><b>{format(current)}</b></td><td dir="ltr">{format(previous+current)}</td>
      </tr>)}</tbody>
     </table>
-    <div className="cf-basis"><strong>قيمة الدفعة الحالية شاملة الضريبة</strong><strong>{amount(gross)} ر.س</strong></div>
+    {d.opening_credit_inc_vat>0&&<div className="cf-basis"><span>قيمة الدفعة التعاقدية: {amount(Number(d.contractual_gross))} ر.س · محصل سابقًا: {amount(Number(d.opening_credit_inc_vat))} ر.س</span></div>}
+    <div className="cf-basis"><strong>صافي قيمة الدفعة الحالية شاملة الضريبة</strong><strong>{amount(gross)} ر.س</strong></div>
     <div className="paper-approval-heading">الاعتماد والتوقيع / APPROVAL &amp; SIGNATURE</div>
     <div className="paper-signatures">{['مدير المشروع','الإدارة المالية','اعتماد العميل'].map((label,i)=>
      <div className="paper-signature-column" key={label}><b>{label}</b>

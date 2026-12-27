@@ -1466,10 +1466,10 @@ test('contract payment limit, automatic claim number, and customer issuer signat
  const ui=readFileSync(new URL('../app/client-finance.tsx',import.meta.url),'utf8');
  const api=readFileSync(new URL('../backend/client-finance.ts',import.meta.url),'utf8');
  const ai=readFileSync(new URL('../lib/contract-ai.mjs',import.meta.url),'utf8');
- assert.match(api,/plans\.length>10/);
- assert.match(api,/existingCount\?\.n\|\|0\)\+plans\.length>10/);
- assert.match(api,/existingCount\?\.n\|\|0\)>=10/);
- assert.match(ai,/schedule\.length>10/);
+ assert.match(api,/plans\.length>30/);
+ assert.match(api,/existingCount\?\.n\|\|0\)\+plans\.length>30/);
+ assert.match(api,/existingCount\?\.n\|\|0\)>=30/);
+ assert.match(ai,/schedule\.length>30/);
  assert.match(ui,/عدد الدفعات المسجلة/);
  assert.match(ui,/الشركة المصدرة للمطالبة المالية/);
  assert.match(ui,/مدير المشروع/);
@@ -1491,7 +1491,7 @@ test('AI extraction is visible next to the payment table and save section',()=>{
  const css=readFileSync(new URL('../app/globals.css',import.meta.url),'utf8');
  const table=ui.indexOf('جدول الاستحقاقات —');
  const ai=ui.indexOf('id="finance-ai-contract-upload"');
- const manual=ui.indexOf('إضافة دفعة تعاقدية (الحد الأعلى 10)');
+ const manual=ui.indexOf('إضافة دفعة تعاقدية (الحد الأعلى 30)');
  assert.ok(table>=0&&ai>table&&manual>ai,'AI panel must follow table and precede manual form');
  for(const marker of ['رقم البند','cf-ai-save-panel','aiStatus.message',"fetch('/api/client-contract-ai'"])assert.ok(ui.includes(marker),marker);
  assert.ok(css.includes('.cf-ai-save-panel'));
@@ -1501,10 +1501,10 @@ test('AI Gateway diagnostics are authenticated and proxy compatible',()=>{
  for(const marker of ['export async function GET(req:Request)','VERCEL_OIDC_TOKEN','permittedOrigins','forwardedHost','requires_review:true'])assert.ok(route.includes(marker),marker);
 });
 
-test('Compact AI review displays ten numbered placeholders filled by extracted installments',()=>{
+test('Compact AI review displays numbered placeholders filled by extracted installments',()=>{
  const ui=readFileSync(new URL('../app/client-finance.tsx',import.meta.url),'utf8');
  const css=readFileSync(new URL('../app/globals.css',import.meta.url),'utf8');
- for(const token of ['cf-ai-compact-controls','cf-ai-payment-table','Array.from({length:10}','{i+1}','cf-ai-empty-slot','تأكيد وحفظ بنود الدفعات المعتمدة'])assert.ok(ui.includes(token),token);
+ for(const token of ['cf-ai-compact-controls','cf-ai-payment-table','Array.from({length:Math.max(10,aiPreview.installments.length)}','{i+1}','cf-ai-empty-slot','تأكيد وحفظ بنود الدفعات المعتمدة'])assert.ok(ui.includes(token),token);
  assert.ok(css.includes('.cf-ai-compact-controls'));
  assert.ok(css.includes('.cf-ai-payment-table'));
 });
