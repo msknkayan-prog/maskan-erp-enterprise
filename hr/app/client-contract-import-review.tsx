@@ -55,7 +55,7 @@ const money=v=>v===null||v===undefined||v===''||!Number.isFinite(Number(v))?'غ�
 const stateKey=r=>r.review_status==='archived'?'archived':r.review_status==='approved'?'approved':r.review_status==='linked'?'linked':Number(r.review_revision)>0?'draft':'pending';
 const stateLabels={ready:'جاهز للاعتماد',pending:'قيد المراجعة',draft:'مسودة محفوظة',approved:'معتمد ماليًا',linked:'مرتبط بعقد قائم',archived:'العقود المحذوفة'};
 const stateColors={ready:['#dceee2','#22593b'],pending:['#fff3da','#875d21'],draft:['#eaf0f6','#37536b'],approved:['#dceee2','#22593b'],linked:['#e6eee7','#31593f'],archived:['#f5e9e8','#8a3732']};
-const statusBadge=(row,ready=false)=>{const k=ready?'ready':stateKey(row),c=stateColors[k];return <span style={{display:'inline-block',padding:'5px 9px',borderRadius:6,background:c[0],color:c[1],fontWeight:600,whiteSpace:'nowrap'}}>{stateLabels[k]}</span>};
+const statusBadge=(row,ready=false)=>{const k=ready?'ready':stateKey(row),c=stateColors[k];return <span style={{display:'inline-block',padding:'5px 9px',borderRadius:6,background:c[0],color:c[1],fontWeight:600,whiteSpace:'nowrap'}}>{row._financial&&k==='approved'&&!row._sources?.length?'مسجل ماليًا':stateLabels[k]}</span>};
 const fieldSets=[
  ['بيانات العقد والمشروع',importedDraftFields.slice(0,8)],
  ['المبالغ والرصيد الافتتاحي',importedDraftFields.slice(8,14)],
@@ -164,12 +164,12 @@ function ReviewEditor({row,projects,contracts,permission,user,companyOptions,onC
 }
 export default function ContractImportReview({rows,loading=false,error='',onReload,onRefresh=onReload,ledgerLoading=false,ledgerError='',onLedgerReload=onReload,company,profiles=[],user,contracts=[],documents=[],summary=()=>({}),ledgerActions=()=>null,ledgerEditable=false,ledgerBusy=false,canExport=false,executingCompanies=[],onApproved=()=>{},onOpenContract=()=>{}}){
  const permission=importedReviewPermissions(user),canArchive=importedReviewCanArchive(user);
- const [open,setOpen]=useState(true),[query,setQuery]=useState(''),[filter,setFilter]=useState(''),[companyFilter,setCompanyFilter]=useState(''),[stateFilter,setStateFilter]=useState('all'),[managerFilter,setManagerFilter]=useState(''),[limit,setLimit]=useState(50),[pageSize,setPageSize]=useState(50),[selected,setSelected]=useState(''),[editing,setEditing]=useState(null);
+ const [open,setOpen]=useState(true),[query,setQuery]=useState(''),[filter,setFilter]=useState(''),[companyFilter,setCompanyFilter]=useState(''),[stateFilter,setStateFilter]=useState('all'),[managerFilter,setManagerFilter]=useState(''),[projectStatusFilter,setProjectStatusFilter]=useState(''),[limit,setLimit]=useState(50),[pageSize,setPageSize]=useState(50),[selected,setSelected]=useState(''),[editing,setEditing]=useState(null);
  const [scrollMax,setScrollMax]=useState(0),[scrollPosition,setScrollPosition]=useState(0),[notice,setNotice]=useState('');
  const [checked,setChecked]=useState([]),[batchNote,setBatchNote]=useState(''),[batchBusy,setBatchBusy]=useState(false),[batchResults,setBatchResults]=useState([]);
  const [archiveBusy,setArchiveBusy]=useState(''),[archiveError,setArchiveError]=useState('');
  const tableRef=useRef(null),selectAllRef=useRef(null),batchLock=useRef(false);
- useEffect(()=>{setLimit(pageSize);setSelected('');setChecked([]);setArchiveError('')},[company,query,filter,companyFilter,stateFilter,managerFilter,pageSize]);
+ useEffect(()=>{setLimit(pageSize);setSelected('');setChecked([]);setArchiveError('')},[company,query,filter,companyFilter,stateFilter,managerFilter,projectStatusFilter,pageSize]);
  useEffect(()=>{setCompanyFilter('')},[company]);
  const unified=useMemo(()=>unifiedContractRows(rows,contracts,documents,summary),[rows,contracts,documents,summary]);
  const scopeRows=useMemo(()=>unified.filter(row=>!company||displayCompany(row)===company),[unified,company]);
@@ -183,7 +183,7 @@ export default function ContractImportReview({rows,loading=false,error='',onRelo
  const matchState=r=>stateFilter==='review'?r.review_status==='pending':stateFilter==='all'?r.review_status!=='archived':stateFilter==='reviewed'?['approved','linked'].includes(r.review_status):!stateFilter||stateOf(r)===stateFilter;
  const managerOf=r=>r.review_data?.project_manager||field(r,8)||'';
  const managerOptions=[...new Set(scoped.filter(r=>r.alias_of_row==null).map(managerOf).filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b),'ar'));
- const filtered=filterImportedContractGroups(groups,{query,matchState:r=>matchState(r)&&(filter!=='__notes'||contractReviewNotes(r,readiness.get(r.id)).length>0),managerFilter,managerOf,reasonFilter:filter==='__notes'?'':filter});
+ const filtered=filterImportedContractGroups(groups,{query,matchState:r=>matchState(r)&&(!projectStatusFilter||unifiedContractValues(r).contract_status===projectStatusFilter)&&(filter!=='__notes'||contractReviewNotes(r,readiness.get(r.id)).length>0),managerFilter,managerOf,reasonFilter:filter==='__notes'?'':filter});
  const exportUnified=()=>{
   const entries=filtered.flatMap(g=>g.entries.map(r=>{
    const values=unifiedContractValues(r);values.project_name=g.name;
@@ -251,7 +251,7 @@ export default function ContractImportReview({rows,loading=false,error='',onRelo
   resize.observe(el);if(table)resize.observe(table);if(first)resize.observe(first);if(second)resize.observe(second);
   return ()=>resize.disconnect();
  },[open,filtered.length,limit,selected]);
- const clear=()=>{setQuery('');setFilter('');setCompanyFilter('');setStateFilter('all');setManagerFilter('');setChecked([])};
+ const clear=()=>{setQuery('');setFilter('');setCompanyFilter('');setStateFilter('all');setManagerFilter('');setProjectStatusFilter('');setChecked([])};
  const approved=id=>{setNotice('تم اعتماد أو ربط السجل بالعقد المالي. افتح العقد المالي لمراجعة الدفعات والمطالبات.');onApproved(id)};
  return <section aria-label="سجل العقود الموحد" style={{border:'1px solid #d5cfbb',borderRadius:10,margin:'16px 0',background:'#fff',overflow:'hidden'}}>
   <div className="cf-head" style={{padding:'9px 12px'}}><div><h3>سجل العقود الموحد {loading&&!scopeRows.length?'': '('+mainCount+')'}</h3><small role="status">{(loading||ledgerLoading)?'جارٍ تحميل السجل…':groups.length+' مشروعًا · '+mainCount+' عقدًا دون تكرار'}</small></div><div className="cf-actions"><button type="button" disabled={loading||ledgerLoading} onClick={onRefresh}>تحديث سجل العقود</button>{canExport&&<button type="button" disabled={loading||ledgerLoading||!!error||!!ledgerError||!matchedRows} onClick={exportUnified}>تصدير السجل الموحد Excel</button>}<button type="button" onClick={()=>setOpen(v=>!v)}>{open?'طي السجل':'عرض السجل'}</button></div></div>
@@ -268,7 +268,7 @@ export default function ContractImportReview({rows,loading=false,error='',onRelo
    {!company&&<select aria-label="الشركة المنفذة" title="الشركة المنفذة" className="cf-contract-filter" value={companyFilter} onChange={e=>setCompanyFilter(e.target.value)}><option value="">جميع الشركات</option>{companyOptions.map(c=><option key={c}>{c}</option>)}</select>}
    <select aria-label="مدير المشروع" title="مدير المشروع" className="cf-contract-filter" value={managerFilter} onChange={e=>setManagerFilter(e.target.value)}><option value="">جميع المدراء</option>{managerOptions.map(m=><option key={m}>{m}</option>)}</select>
    <select aria-label="حالة المراجعة" title="حالة المراجعة" className="cf-contract-filter cf-contract-state-filter" value={stateFilter} onChange={e=>setStateFilter(e.target.value)}><option value="all">جميع العقود (المعتمدة وغير المعتمدة)</option><option value="reviewed">المعتمدة / المرتبطة</option><option value="review">سلة المراجعة (غير المعتمدة)</option><option value="">جميع الحالات بما فيها المحذوفة</option>{Object.entries(stateLabels).map(([k,t])=><option key={k} value={k}>{t}</option>)}</select>
-   <select aria-label="سبب المراجعة" title="سبب المراجعة" className="cf-contract-filter" value={filter} onChange={e=>setFilter(e.target.value)}><option value="">جميع السجلات</option><option value="__notes">عقود عليها ملاحظات</option><option value="رقم العقد غير مسجل">رقم العقد مفقود</option><option value="رقم العقد مكرر">رقم مكرر في الملف</option><option value="رقم العقد في الملف يختلف">اختلاف الرقم عن المشروع</option><option value="الرصيد الافتتاحي">الرصيد الافتتاحي</option><option value="يتجاوز">تسوية المبلغ</option><option value="عقد مؤرشف">عقد قائم مؤرشف</option><option value="عدة رموز">تعدد رموز التخصيص</option></select>
+   <select aria-label="حالة المشروع" title="حالة المشروع" className="cf-contract-filter" value={projectStatusFilter} onChange={e=>setProjectStatusFilter(e.target.value)}><option value="">كل حالات المشاريع</option>{[...new Set(scoped.map(r=>unifiedContractValues(r).contract_status).filter(Boolean))].map(v=><option key={v}>{v}</option>)}</select><select aria-label="سبب المراجعة" title="سبب المراجعة" className="cf-contract-filter" value={filter} onChange={e=>setFilter(e.target.value)}><option value="">جميع السجلات</option><option value="__notes">عقود عليها ملاحظات</option><option value="رقم العقد غير مسجل">رقم العقد مفقود</option><option value="رقم العقد مكرر">رقم مكرر في الملف</option><option value="رقم العقد في الملف يختلف">اختلاف الرقم عن المشروع</option><option value="الرصيد الافتتاحي">الرصيد الافتتاحي</option><option value="يتجاوز">تسوية المبلغ</option><option value="عقد مؤرشف">عقد قائم مؤرشف</option><option value="عدة رموز">تعدد رموز التخصيص</option></select>
    <button type="button" onClick={()=>setQuery('')} disabled={!query}>مسح البحث</button>
    <button type="button" onClick={clear}>مسح الفلاتر</button>
    <select aria-label="عدد الصفوف" title="عدد الصفوف" className="cf-contract-page-size" value={pageSize} onChange={e=>setPageSize(Number(e.target.value))}><option value={50}>50 صفًا</option><option value={100}>100 صف</option><option value={5000}>عرض الكل</option></select>
