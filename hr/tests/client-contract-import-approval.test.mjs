@@ -66,7 +66,7 @@ test('appendix upload is explicit in each register and review editor, and uses s
  const ledger=readFileSync(new URL('../app/client-finance.tsx',import.meta.url),'utf8');
  const cell=readFileSync(new URL('../app/contract-appendix-cell.tsx',import.meta.url),'utf8');
  const headers=Function('return '+ui.match(/const baseHeaders=(\[[\s\S]*?\]);/)[1])();
- assert.deepEqual(headers.slice(3,7).map(([label,full])=>[label,full]),[['رقم العقد','رقم العقد'],['العقد الأساسي','ملفات العقد الأساسي'],['الملاحق','ملفات ملحقات العقد'],['نوع العقد','نوع العقد']]);
+ assert.deepEqual(headers.slice(3,7).map(([label,full])=>[label,full]),[['رقم العقد','رقم العقد'],['العقود','ملفات العقد الأساسي'],['ملحق العقد','ملفات ملحقات العقد'],['تصنيف العقد','تصنيف العقد']]);
  assert.ok(ledger.includes('ledgerActions={ledgerContractActions}'));
  assert.match(ui,/upload\(files,'contract_appendix'\)/);
  assert.ok(ui.includes('permission.edit&&pending'));assert.ok(ui.includes('editable={docEdit}'));

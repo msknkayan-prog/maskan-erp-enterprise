@@ -164,7 +164,10 @@ test('both unified register attachment columns expose local and scoped deletion 
  const rows=readFileSync(new URL('../app/client-contract-import-review.tsx',import.meta.url),'utf8');
  assert.match(cell,/onDelete=\{editable\?remove:null\}/);
  assert.match(cell,/deleteContractAttachment\(\{targetId,documentId:doc.id,review\}\)/);
- assert.match(cell,/files.length===1\|\|filesOpen/);
+ assert.match(cell,/filesOpen&&createPortal/);
+ assert.match(cell,/aria-haspopup="dialog" aria-expanded=\{filesOpen\}/);
+ assert.doesNotMatch(cell,/files.length===1\|\|filesOpen/);
+ assert.match(cell,/files.length\?<div className="cf-contract-inline cf-contract-file-links"/);
  assert.match(cell,/window.confirm/);
  assert.match(cell,/setRemoved\(prev=>\[\.\.\.prev,doc.id\]\)/);
  assert.equal((rows.match(/onDeleteReload=\{financial\?onAttachmentRefresh:onReload\}/g)||[]).length,2);

@@ -5,7 +5,7 @@ import {contractUnitTypes,normalizeContractUnitType,inferContractUnitType} from 
 // Import template expects "عقود العملاء" as its first worksheet.
 const previousColumns=[
  ['company','الشركة'],['contract_no','رقم العقد'],['customer','اسم العميل'],['project_name','اسم المشروع'],
- ['project_manager','مدير المشروع'],['contract_type','نوع العقد'],['signed_date','تاريخ توقيع العقد'],
+ ['project_manager','مدير المشروع'],['contract_type','تصنيف العقد'],['signed_date','تاريخ توقيع العقد'],
  ['start_date','بداية المشروع'],['end_date','نهاية المشروع'],['base_ex_vat','قيمة العقد قبل الضريبة'],
  ['vat_rate','نسبة ضريبة القيمة المضافة %'],['customer_phone','هاتف العميل'],['customer_email','بريد العميل'],
  ['customer_vat_no','الرقم الضريبي للعميل'],['site_location','موقع المشروع'],
@@ -20,7 +20,7 @@ export const contractColumns=[...sourceColumns,...previousColumns.filter(([key])
 const derivedKeys=new Set(['vat_amount','total_inc_vat','amount_paid','amount_remaining','earned','due','unitCost','maintenance','profit','profitPercent','contract_attachment_count','new_received']);
 export const contractImportKeys=contractColumns.map(([key])=>key).filter(key=>!derivedKeys.has(key));
 const normalizeHeader=s=>String(s??'').normalize('NFKC').replace(/[\u064B-\u065F\u0670ـ]/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/\s+/g,' ').trim();
-const headerAliases=new Map([...previousColumns,...sourceColumns,['project_name','المشروع حسب النصة'],['project_name','المشروع حسب المنصه'],['contract_addendum','ملحق العقد ة'],['company','الشركة المنفذه']].map(([key,label])=>[normalizeHeader(label),key]));
+const headerAliases=new Map([...previousColumns,...sourceColumns,['contract_type','نوع العقد'],['project_name','المشروع حسب النصة'],['project_name','المشروع حسب المنصه'],['contract_addendum','ملحق العقد ة'],['company','الشركة المنفذه']].map(([key,label])=>[normalizeHeader(label),key]));
 const required=['company','contract_no','customer','project_name','project_manager','contract_type','signed_date','start_date','end_date','base_ex_vat'];
 const types=new Set(['سباكة وكهرباء','تشطيبات عامة','أعمال عظم','أعمال تكييف','أعمال دفاع مدني']);
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&apos;');
@@ -115,7 +115,7 @@ export function parseContractsXlsx(bytes,{maxRows=500,maxBytes=5*1024*1024}={}){
  const errors=[...parseErrors],seen=new Set();
  for(const row of imported){
   for(const key of required)if(!row[key])errors.push('السطر '+row.line+': '+contractColumns.find(c=>c[0]===key)[1]+' مطلوب');
-  if(row.contract_type&&!types.has(row.contract_type))errors.push('السطر '+row.line+': نوع العقد غير معتمد');
+  if(row.contract_type&&!types.has(row.contract_type))errors.push('السطر '+row.line+': تصنيف العقد غير معتمد');
   for(const key of ['signed_date','start_date','end_date','closure_date','opening_received_date'])if(row[key]&&(!/^\d{4}-\d{2}-\d{2}$/.test(row[key])||!Number.isFinite(Date.parse(row[key]))||new Date(row[key]).toISOString().slice(0,10)!==row[key]))errors.push('السطر '+row.line+': التاريخ يجب أن يكون YYYY-MM-DD');
   if(row.start_date&&row.end_date&&row.end_date<row.start_date)errors.push('السطر '+row.line+': تاريخ النهاية يسبق البداية');
   for(const key of ['base_ex_vat','vat_rate','retention_percent'])if(row[key]!==''&&(!Number.isFinite(Number(row[key]))||Number(row[key])<0))errors.push('السطر '+row.line+': قيمة '+key+' غير صالحة');

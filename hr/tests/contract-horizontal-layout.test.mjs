@@ -20,13 +20,17 @@ test('one unified contract register uses a horizontal table, pinned columns and 
  assert.match(css,/\.cf-contract-horizontal > table > :is\(thead,tbody\) > tr > :is\(th,td\) \{[\s\S]{0,180}white-space:nowrap!important/);
  assert.match(css,/\.cf-contract-inline \{[\s\S]{0,180}flex-flow:row nowrap!important/);
 });
-test('status, all 46 original source columns and attachment actions remain visible horizontally',()=>{
+test('status and all 46 original source columns stay horizontal; attachments open in compact dialogs',()=>{
  assert.match(review,/cf-contract-inline cf-contract-row-status/);
  assert.match(review,/contractImportColumns\.map\(name=><th key=\{name\}>\{name\}<\/th>\)/);
  assert.match(review,/contractImportColumns\.map\(\(name,i\)=><td key=\{name\}>\{fmt\(row\.source_values\?\.\[name\],i\)\}<\/td>\)/);
  assert.match(files,/cf-contract-inline cf-contract-attachments/);
  assert.match(files,/cf-contract-inline cf-contract-file-links/);
  assert.match(files,/aria-expanded=\{filesOpen\}/);
+ assert.match(files,/filesOpen&&createPortal/);
+ assert.match(files,/aria-modal="true"/);
+ assert.match(files,/buttonLabel=primary\?'العقود':'ملحق العقد'/);
+ assert.match(fileActions,/معاينة/);
  assert.match(files,/uploadContractAttachment\(file,params\)/);
  assert.match(files,/<ContractAttachmentActions/);
  assert.match(fileActions,/new URLSearchParams\(\{\[review\?'import_download':'download'\]:document.id\}\)/);

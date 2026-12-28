@@ -34,7 +34,7 @@ export const importedStatuses={active:'ساري / قيد التنفيذ',complet
 export const importedDraftFields=[
  ['customer','اسم العميل','text',0,250],
  ['contract_no','رقم العقد','text',3,90],
- ['contract_type','نوع العقد','type',30],
+ ['contract_type','تصنيف العقد','type',30],
  ['contract_status','حالة العقد','status',6],
  ['signed_date','تاريخ توقيع العقد','date',31],
  ['start_date','بداية المشروع','date',18],
