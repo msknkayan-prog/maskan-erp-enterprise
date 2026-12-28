@@ -72,7 +72,7 @@ const contractSource=async(db,contractId,id)=>{
  return doc;
 };
 // The imported source register is independently readable and never reconciles or issues claims.
-const importDocumentProjection="COALESCE((SELECT jsonb_agg(jsonb_build_object('id',d.id,'name',d.name,'mime',d.mime,'size',d.size,'document_type',d.document_type,'created_at',d.created_at,'financial_document_id',d.financial_document_id) ORDER BY d.created_at) FROM client_contract_import_documents d WHERE d.review_id=r.id AND d.deleted_at IS NULL),'[]'::jsonb) AS import_documents";
+const importDocumentProjection="COALESCE((SELECT jsonb_agg(jsonb_build_object('id',d.id,'name',d.name,'mime',d.mime,'size',d.size,'document_type',d.document_type,'created_at',d.created_at,'financial_document_id',d.financial_document_id) ORDER BY d.created_at) FROM client_contract_import_documents d WHERE d.review_id=r.id AND d.deleted_at IS NULL AND (d.financial_document_id IS NULL OR EXISTS(SELECT 1 FROM client_documents fd WHERE fd.id=d.financial_document_id AND fd.deleted_at IS NULL))),'[]'::jsonb) AS import_documents";
 const importedReview=async(db,u,permitted=undefined)=>{
  if(permitted===undefined)permitted=await managerProjectScope(db,u);
  const rows=unique(await db.prepare('SELECT r.*, '+importDocumentProjection+' FROM client_contract_import_review r ORDER BY source_file_id,source_version,source_row LIMIT 5000').read());
@@ -134,6 +134,14 @@ export async function GET(req){
   if(!doc)throw Error('المرفق غير موجود');
   const entry=await db.prepare('SELECT * FROM client_contract_import_review WHERE id=?').bind(doc.review_id).readFirst();
   if(!entry||!scopeImportedContract(u,entry,await managerProjectScope(db,u)))throw Error('ليس لديك صلاحية على هذا العقد');
+  // A promoted file has one authoritative active financial attachment. Never expose
+  // its old import alias after it has been deleted or replaced.
+  if(doc.financial_document_id){
+   const financial=await db.prepare('SELECT * FROM client_documents WHERE id=? AND deleted_at IS NULL').bind(doc.financial_document_id).first();
+   if(!financial)throw Error('المرفق غير موجود أو تم حذفه');
+   await row(db,financial.contract_id,u);
+   return await downloadAttachment(db,financial,p);
+  }
   return await downloadAttachment(db,doc,p);
  }
  if(p.get('ai_document')){
