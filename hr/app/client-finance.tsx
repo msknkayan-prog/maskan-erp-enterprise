@@ -118,7 +118,7 @@ export default function ClientFinance({user,company,profiles,companyList,project
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[ledgerLoadError,setLedgerLoadError]=useState('');
  const [selected,setSelected]=useState(''),[newOpen,setNewOpen]=useState(false),[contract,setContract]=useState(blank);
  const [tab,setTab]=useState('installments'),[installment,setInstallment]=useState(p0),[item,setItem]=useState(item0),[adjustment,setAdjustment]=useState(a0),[receipt,setReceipt]=useState(r0);
- const [workspaceOpen,setWorkspaceOpen]=useState(false);
+ const [workspaceOpen,setWorkspaceOpen]=useState(true);
  const [contractEditOpen,setContractEditOpen]=useState(false),[editContract,setEditContract]=useState(blank),[approvalEdit,setApprovalEdit]=useState(null);
  const [search,setSearch]=useState(''),[showArchived,setShowArchived]=useState(false),[statusFilter,setStatusFilter]=useState(''),[registerOpen,setRegisterOpen]=useState(true);
  const [documentLink,setDocumentLink]=useState({document_type:'contract',adjustment_id:'',claim_id:'',receipt_id:''}),[initialContractFile,setInitialContractFile]=useState(null);
@@ -366,10 +366,10 @@ const register=async e=>{e.preventDefault();if(busy)return;const result=await ex
   await execute({action:'restore_contract',contract_id:target.id},'تمت استعادة العقد بنجاح');
  };
  // Reuse the same permission-checked actions at both ends of the wide financial ledger.
- const ledgerContractActions=c=><div className="cf-contract-inline cf-contract-row-actions" style={{display:'flex',flexWrap:'wrap',alignItems:'center',gap:4,minWidth:canEdit||canArchive?180:70}}>
+ const ledgerContractActions=(c,beforeOpen=()=>{})=><div className="cf-contract-inline cf-contract-row-actions" style={{display:'flex',flexWrap:'wrap',alignItems:'center',gap:4,minWidth:canEdit||canArchive?180:70}}>
   {c.contract_status==='archived'?(canArchive?<button type="button" disabled={busy||loading} onClick={()=>restoreContract(c)}>استعادة العقد</button>:<small>مؤرشف</small>):<>
-   <button type="button" disabled={busy||loading} onClick={()=>{setSelected(c.id);setTab('installments');setAiContractFile(null);requestAnimationFrame(()=>document.querySelector('.cf-layout .cf-detail')?.scrollIntoView({block:'start',behavior:'smooth'}))}}>فتح العقد</button>
-   {canEdit&&<button type="button" className="cf-primary" disabled={busy||loading} onClick={()=>openEditContract(c)}>مراجعة وتعديل</button>}
+   <button type="button" disabled={busy||loading} onClick={()=>{beforeOpen();setSelected(c.id);setTab('installments');setAiContractFile(null);requestAnimationFrame(()=>document.querySelector('.cf-layout .cf-detail')?.scrollIntoView({block:'start',behavior:'smooth'}))}}>فتح العقد</button>
+   {canEdit&&<button type="button" className="cf-primary" disabled={busy||loading} onClick={()=>{beforeOpen();openEditContract(c)}}>مراجعة وتعديل</button>}
    {canArchive&&<button type="button" className="cf-delete-action" title="نقل إلى العقود المحذوفة مع حفظ السجل والمرفقات" disabled={busy||loading} onClick={()=>archiveContract(c)}>حذف العقد</button>}
   </>}
  </div>;
@@ -553,24 +553,26 @@ const deleteAttachedContract=async(doc)=>{
   <style>{contractToolbarCss}</style>
   {canPrint&&certificate&&<PaymentCertificate claim={certificate} profiles={profiles} onClose={()=>setCertificate(null)}/>} 
   {canPrint&&claimPreview&&current&&<PaymentClaim key={claimPreview.id+'-'+claimPreview.status} claim={claimPreview} contract={current} installment={data.installments.find(i=>i.id===claimPreview.installment_id)} profiles={profiles} claims={data.claims} onClose={()=>setClaimPreview(null)}/>} 
-  <div className="cf-title"><div><span className="cf-kicker">إدارة العقود والذمم المدينة</span><h2>العقود والمطالبات المالية</h2></div></div>
-  <nav className="cf-workspace-nav" aria-label="نوافذ إدارة العقود والمطالبات">
-   <button type="button" aria-expanded={workspaceOpen&&tab!=='claims'} aria-controls="cf-contract-workspace" onClick={openContractDesk}><strong>إدارة العقود والاستحقاقات</strong><small>العقود، المرفقات، الدفعات والمتبقي من العقود</small></button>
-   <button type="button" aria-expanded={workspaceOpen&&tab==='claims'} aria-controls="cf-claim-workspace" onClick={openClaimDesk}><strong>المطالبات المالية والاستحقاقات</strong><small>مطالبات المشاريع، الاستحقاق والإصدار والتحصيل</small></button>
-  </nav>
+  <div className="cf-compact-topbar">
+   <div className="cf-compact-title"><h2>العقود والمطالبات المالية</h2></div>
+   <nav className="cf-workspace-nav cf-compact-nav" aria-label="نوافذ إدارة العقود والمطالبات">
+    <button type="button" aria-expanded={workspaceOpen&&tab!=='claims'} aria-controls="cf-contract-workspace" onClick={openContractDesk}><strong>إدارة العقود والاستحقاقات</strong></button>
+    <button type="button" aria-expanded={workspaceOpen&&tab==='claims'} aria-controls="cf-claim-workspace" onClick={openClaimDesk}><strong>المطالبات المالية والاستحقاقات</strong></button>
+   </nav>
+   {workspaceOpen&&<button type="button" className="cf-compact-close" onClick={()=>setWorkspaceOpen(false)}>إغلاق النافذة</button>}
+  </div>
   {error&&<div className="cf-alert">{error}<button onClick={()=>setError('')}>إغلاق</button></div>}{notice&&<div className="cf-ok">{notice}</div>}
   {workspaceOpen&&<section className="cf-workspace-panel" id={tab==='claims'?'cf-claim-workspace':'cf-contract-workspace'} aria-label={tab==='claims'?'المطالبات المالية والاستحقاقات':'إدارة العقود والاستحقاقات'}>
-  <div className="cf-head"><h3>{tab==='claims'?'المطالبات المالية واستحقاقات العملاء':'إدارة العقود والاستحقاقات'}</h3><button type="button" onClick={()=>setWorkspaceOpen(false)}>إغلاق النافذة</button></div>
   {tab!=='claims'?<>
-   <div className="cf-actions" style={{display:'flex',flexWrap:'wrap',gap:8,marginBottom:12}}>
-    <button type="button" onClick={downloadTemplate}>تنزيل قالب Excel</button>
-    
-    {canEdit&&!showArchived&&<button type="button" onClick={()=>setImportOpen(true)}>Load Excel — استيراد العقود</button>}
-    {canEdit&&!showArchived&&<button className="cf-primary" onClick={()=>{setInitialContractFile(null);setContract({...blank,company:company||userCompanies?.[0]||''});setNewOpen(true)}}>+ عقد عميل جديد</button>}
+   <div className="cf-contract-quickbar">
+    <div className="cf-brief cf-summary-compact"><div><small>متبقي العقود</small><strong>{loading?'جارٍ التحميل':money(totalReceivable)+' ر.س'}</strong></div><div><small>المستحق حسب الإنجاز</small><strong>{loading?'—':money(totalEarnedDue)+' ر.س'}</strong>{missingProgress>0&&<small title="عقود بلا نسبة إنجاز (غير محتسبة)">({missingProgress} دون نسبة)</small>}</div></div>
+    <div className="cf-actions cf-quick-actions">
+     {canEdit&&!showArchived&&<button className="cf-primary" onClick={()=>{setInitialContractFile(null);setContract({...blank,company:company||userCompanies?.[0]||''});setNewOpen(true)}}>+ عقد عميل</button>}
+     <details className="cf-gold-menu"><summary>أدوات العقود</summary><div className="cf-gold-menu-content"><button type="button" onClick={downloadTemplate}>تنزيل قالب Excel</button>{canEdit&&!showArchived&&<button type="button" onClick={()=>setImportOpen(true)}>Load Excel — استيراد العقود</button>}</div></details>
+    </div>
    </div>
-   <div className="cf-brief"><div><small>إجمالي المتبقي من قيمة العقود</small><strong>{loading?'جارٍ التحميل':money(totalReceivable)+' ر.س'}</strong></div><div><small>المستحق حسب نسبة الإنجاز</small><strong>{loading?'—':money(totalEarnedDue)+' ر.س'}</strong>{missingProgress>0&&<small>{missingProgress} عقد بلا نسبة إنجاز (غير محتسب)</small>}</div></div>
   <ContractImportReview executingCompanies={userCompanies} rows={importedRows} loading={importedLoading} error={importedError} ledgerLoading={loading} ledgerError={ledgerLoadError} onReload={reloadImported} onRefresh={()=>Promise.all([reloadImported(),reload()])} onLedgerReload={reload} company={company} profiles={profiles} user={user} contracts={canonicalContracts} documents={data.documents} summary={summary} ledgerActions={ledgerContractActions} ledgerEditable={canEdit} ledgerBusy={busy||loading} canExport={canExport} onApproved={reload} onOpenContract={id=>{setShowArchived(false);setSearch('');setStatusFilter('');setSelected(id);setTab('installments');requestAnimationFrame(()=>document.querySelector('.cf-layout .cf-detail')?.scrollIntoView({block:'start',behavior:'smooth'}))}}/>
-  <small>المبالغ المعتمدة من السجل المالي فقط. مبالغ العقود قيد المراجعة استرشادية ولا تدخل في المطالبات أو الإجماليات.</small>
+  <small className="cf-compact-footnote">الإجماليات للمعتمد ماليًا فقط؛ مبالغ المراجعة استرشادية.</small>
   </>:<>
    <div className="cf-brief"><div><small>مطالبات جاهزة للإصدار</small><strong>{loading?'—':pendingClaims.length}</strong></div><div><small>دفعات متأخرة دون إصدار</small><strong>{loading?'—':overdue.length}</strong></div><div><small>المستحق حسب نسبة الإنجاز</small><strong>{loading?'—':money(totalEarnedDue)+' ر.س'}</strong></div><div><small>مستخدم إصدار المطالبات</small><strong>{user?.email||'—'}</strong></div></div>
    <div className="cf-controls cf-contract-toolbar" role="search" aria-label="البحث في مطالبات المشاريع"><input className="cf-contract-query" type="search" aria-label="البحث عن مشروع أو عقد" placeholder="اسم العميل أو المشروع أو رقم العقد" value={search} onChange={e=>setSearch(e.target.value)} autoComplete="off"/><button type="button" onClick={()=>setSearch('')} disabled={!search}>مسح البحث</button><button type="button" onClick={reload} disabled={loading}>تحديث المستحقات</button><strong className="cf-contract-match" role="status">{projectClaimRows.length} مشروع / عقد مطابق</strong></div>
