@@ -30,8 +30,10 @@ test('no archive or restore without role/permission or within another company',a
 test('archived legacy contract without prior audit status restores to active',async()=>{const f=fixture(admin,{status:'archived'});assert.equal((await f.action('restore_contract')).status,200);assert.equal(f.contract.contract_status,'active')});
 test('register separates archived rows, puts archive/restore actions in the table, and avoids archived receivables',()=>{
  assert.match(ui,/showArchived\?c.contract_status==='archived':c.contract_status!=='archived'/);
- assert.match(ui,/العقود المحذوفة \/ المؤرشفة/);
- assert.match(ui,/\['الإجراءات','اسم العميل'/);
+ const review=readFileSync(new URL('../app/client-contract-import-review.tsx',import.meta.url),'utf8');
+ assert.match(review,/archived:'العقود المحذوفة'/);
+ assert.match(review,/stateFilter==='all'\?r.review_status!=='archived'/);
+ assert.match(review,/ledgerActions\(financial\)/);
  assert.match(ui,/onClick=\{\(\)=>archiveContract\(c\)\}/);
  assert.match(ui,/onClick=\{\(\)=>restoreContract\(c\)\}/);
  assert.match(ui,/companyContracts.some\(c=>c.id===cl.contract_id&&c.contract_status!=='archived'\)/);
