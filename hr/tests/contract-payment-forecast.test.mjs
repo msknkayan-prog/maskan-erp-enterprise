@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {paymentForecast} from '../lib/contract-payment-forecast.mjs';
+import {paymentForecast,collectionDisplay} from '../lib/contract-payment-forecast.mjs';
 const c={contract_status:'active',base_ex_vat:1000,vat_rate:.15,opening_received:345,project_progress_percent:60,signed_date:'2026-01-01'};
 const rows=[10,20,30,40].map((p,index)=>({id:'i'+index,status:'scheduled',sequence_no:index+1,payment_percent:p,amount_ex_vat:p*10,progress_percent:0,description:index===0?'عند توقيع العقد':'بعد إنجاز المرحلة'}));
 const run=(contract=c,installments=rows,claims=[],receipts=[])=>paymentForecast(contract,{installments,claims,receipts},'2026-12-28');
@@ -28,4 +28,23 @@ test('green eligibility is based on confirmed distribution or recorded linked re
  const full=run({...c,opening_received:0},rows,[claim],[{claim_id:'cl',amount_inc_vat:50},{claim_id:'cl',amount_inc_vat:65}]);
  assert.equal(full.rows.get('i0').fullyCoveredConfirmed,true);
  assert.equal(full.rows.get('i0').confirmedCovered,115);
+});
+
+
+test('collection cells distinguish confirmed full, partial, proposed, due and waiting without using approval as cash',()=>{
+ assert.deepEqual(collectionDisplay({gross:115,covered:115,confirmedCovered:115},0),{state:'paid',amount:115,pending:0,remaining:0,percent:100});
+ assert.deepEqual(collectionDisplay({gross:115,covered:50,confirmedCovered:50},65),{state:'partial',amount:50,pending:0,remaining:65,percent:43.48});
+ assert.deepEqual(collectionDisplay({gross:115,covered:115,confirmedCovered:0},0),{state:'proposed',amount:0,pending:115,remaining:115,percent:0});
+ assert.equal(collectionDisplay({gross:115,covered:0,confirmedCovered:0},115).state,'unpaid');
+ assert.equal(collectionDisplay({gross:115,covered:0,confirmedCovered:0},0).state,'waiting');
+});
+test('confirmed opening cash and later linked receipts are separately reported and count exactly once',()=>{
+ const installments=rows.map((i,j)=>({...i,opening_credit_confirmed_at:'2026-12-28',opening_credit_inc_vat:[100,0,0,0][j]}));
+ const claim={id:'cl',installment_id:'i0',status:'issued',amount_inc_vat:15};
+ const p=run({...c,opening_received:100},installments,[claim],[{claim_id:'cl',amount_inc_vat:15}]).rows.get('i0');
+ assert.equal(p.confirmedOpening,100);assert.equal(p.confirmedReceipt,15);assert.equal(p.confirmedCovered,115);
+ assert.equal(collectionDisplay(p,0).state,'paid');
+ const estimate=run({...c,opening_received:100},rows).rows.get('i0');
+ assert.equal(estimate.confirmedOpening,0);assert.equal(estimate.confirmedReceipt,0);
+ assert.equal(collectionDisplay(estimate,15).state,'proposed');
 });

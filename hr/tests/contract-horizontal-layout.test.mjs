@@ -218,7 +218,7 @@ test('claim schedule puts approval checkboxes first and keeps paid, approval and
  assert.match(ledger,/row\?\.fullyCoveredConfirmed[^\n]*state:'paid'/);
  assert.match(ledger,/row\?\.fullyCovered[^\n]*state:'allocation_pending'/);
  assert.match(block,/onClick=\{saveAllocation\}/);
- assert.match(block,/historicalPaid.map\(i=>/);
+ assert.match(block,/historicalCollections.map\(i=>/);
  assert.match(block,/تحصيل سابق مثبت/);
  assert.match(block,/دون مطالبة جديدة/);
  assert.match(block,/إجمالي المطالبات الصادرة/);
@@ -227,7 +227,8 @@ test('claim schedule puts approval checkboxes first and keeps paid, approval and
  assert.match(ledger,/request_key:crypto.randomUUID\(\)/);
  assert.match(ledger,/window.confirm\('تأكيد استلام '/);
  assert.match(ledger,/claimBalance\(cl,items\('receipts'\)\)/);
- assert.match(ledger,/data-payment-state=paid\]>td\{background:#e5f3e9!important/);
+ assert.match(ledger,/td\.cf-collection-cell\[data-collection-state=paid\]\{background:#dff1e4!important/);
+ assert.doesNotMatch(ledger,/data-payment-state=paid\]>td\{background/);
  assert.match(ledger,/tr\[data-selected=true\] td\{background:#f8f1df/);
  assert.doesNotMatch(block,/مستخدم إصدار المطالبات/);
  assert.match(ledger,/body\.claim-register-print h1\{background:#a78336/);
@@ -236,4 +237,25 @@ test('claim schedule puts approval checkboxes first and keeps paid, approval and
  assert.match(backend,/تاريخ استلام الدفعة لا يمكن أن يكون في المستقبل/);
  assert.match(backend,/request_key=\?/);
  assert.match(backend,/مبلغ التحصيل يتجاوز المتبقي من قيمة المطالبة المرتبطة/);
+});
+
+
+test('claim desk columns separate contract data, received cash, remaining balance and conditional due; print preserves the same facts',()=>{
+ assert.match(ledger,/className="cf-claim-overview" aria-label="بيانات العقد والتحصيل والاستحقاق"/);
+ assert.match(ledger,/\.cf-claim-overview\{display:grid;grid-template-columns:minmax\(0,1\.1fr\) minmax\(0,1fr\) minmax\(0,1fr\)/);
+ assert.match(ledger,/className="cf-claim-info-column"/);
+ assert.match(ledger,/className="cf-claim-review-note" open=\{mandatoryHold\|\|undefined\}/);
+ assert.match(ledger,/<th>المحصل حتى الآن<\/th><th>متبقي الدفعة<\/th><th>المستحق الآن<\/th>/);
+ assert.match(ledger,/cash=collectionDisplay\(row,e.due\)/);
+ assert.match(ledger,/data-collection-state=\{cash.state\}/);
+ assert.match(ledger,/confirmedOpening\?\?0\)>0/);
+ assert.match(ledger,/paid=row.confirmedOpening/);
+ assert.match(ledger,/تحصيل جزئي مثبت/);
+ assert.match(ledger,/المحصل السابق المثبت/);
+ assert.match(ledger,/claimPrintContent/);
+ assert.match(ledger,/claimPrintSchedule/);
+ assert.match(ledger,/claimPrintIssued/);
+ assert.match(ledger,/المطالبات المسجلة \(الصافي بعد المحصل السابق\)/);
+ for(const state of ['paid','partial','proposed','unpaid','waiting'])assert.ok(ledger.includes('data-collection-state='+state),state);
+ assert.match(ledger,/متبقي الدفعة/);
 });

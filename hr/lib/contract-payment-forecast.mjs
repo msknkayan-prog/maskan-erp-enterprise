@@ -34,7 +34,9 @@ export function paymentForecast(contract,scope,date){
   const claimPaid=claim?receipts.filter(r=>r.claim_id===claim.id).reduce((a,r)=>a+cents(r.amount_inc_vat),0):0;
   const covered=Math.min(gross,credit+claimPaid);
   // A proposed opening allocation is not evidence that this particular installment was collected.
-  const confirmedCovered=Math.min(gross,(manualValid?credit:0)+claimPaid);
+  const confirmedOpening=manualValid?credit:0;
+  const confirmedReceipt=Math.min(Math.max(0,gross-confirmedOpening),claimPaid);
+  const confirmedCovered=confirmedOpening+confirmedReceipt;
   const fullyCoveredConfirmed=gross>0&&confirmedCovered>=gross;
   const balance=Math.max(0,gross-covered);
   const passedDate=!i.due_date||iso(i.due_date)<=date;
@@ -44,7 +46,17 @@ export function paymentForecast(contract,scope,date){
   const estimate=!claim&&reached&&!blockedScope?balance:0;
   if(gross>0&&covered>=gross)paidCount++;
   estimated+=estimate;
-  rows.set(i.id,{gross:money(gross),opening:money(credit),covered:money(covered),remaining:money(balance),estimate:money(estimate),threshold,verified,reached,confirmed:manualValid||opening===0,confirmedCovered:money(confirmedCovered),fullyCoveredConfirmed,blockedScope,fullyCovered:gross>0&&covered>=gross});
+  rows.set(i.id,{gross:money(gross),opening:money(credit),covered:money(covered),remaining:money(balance),estimate:money(estimate),threshold,verified,reached,confirmed:manualValid||opening===0,confirmedOpening:money(confirmedOpening),confirmedReceipt:money(confirmedReceipt),confirmedCovered:money(confirmedCovered),fullyCoveredConfirmed,blockedScope,fullyCovered:gross>0&&covered>=gross});
  }
  return {rows,unallocated:money(Math.max(0,opening-totalAllocated)),allocated:money(totalAllocated),estimated:money(estimated),paidCount,manualValid,partialManual};
+}
+
+// Presentation only: the colour is based on confirmed cash, never on a
+// projected opening allocation or a manager's certification.
+export function collectionDisplay(row,due=null){
+ const gross=cents(row?.gross),confirmed=Math.min(gross,cents(row?.confirmedCovered));
+ const proposed=Math.min(gross,Math.max(confirmed,cents(row?.covered)));
+ const pending=Math.max(0,proposed-confirmed);
+ const state=gross>0&&confirmed===gross?'paid':confirmed>0?'partial':pending>0?'proposed':Number(due)>0?'unpaid':'waiting';
+ return {state,amount:money(confirmed),pending:money(pending),remaining:money(gross-confirmed),percent:gross>0?Math.round(10000*confirmed/gross)/100:0};
 }
