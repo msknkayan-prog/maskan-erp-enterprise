@@ -5,7 +5,7 @@ import {Buffer} from 'node:buffer';
 import * as review from '../lib/client-contract-import-review.mjs';
 import * as units from '../lib/contract-unit-types.mjs';
 import {unifiedContractRows} from '../lib/unified-contract-register.mjs';
-import {readContractAttachment,downloadContractAttachment,CONTRACT_ATTACHMENT_PART} from '../lib/contract-attachment-upload.mjs';
+import {readContractAttachment,downloadContractAttachment,deleteContractAttachment,CONTRACT_ATTACHMENT_PART} from '../lib/contract-attachment-upload.mjs';
 
 const src=readFileSync(new URL('../backend/client-finance.ts',import.meta.url),'utf8');
 const bindings={...review,...units,Buffer};
@@ -29,15 +29,16 @@ function fixture(actor){
  all:async()=>({results:all(sql,args)}),
  run:async()=>{writes.push({sql,args});if(sql.startsWith('UPDATE client_contracts SET')){const c=contracts.find(c=>c.id===args.at(-1));assert.ok(c);c.notes=args[18];c.contract_no=args[1];}
  else if(sql.startsWith('UPDATE client_documents SET deleted_at=')){assert.equal(args[1],doc.id);assert.equal(args[2],doc.contract_id);doc.deleted_at='2026-12-28';doc.deleted_by=args[0];}
+ else if(sql.startsWith('UPDATE client_contract_import_documents SET deleted_at=')){assert.equal(args[1],imp.id);imp.deleted_at='2026-12-28';imp.deleted_by=args[0];}
  else if(sql.startsWith('INSERT INTO audit'))audit.push(args);
  else throw Error('unexpected write '+sql);return {changes:1};}
- }},read:async()=>{if(sql.includes('client_contract_import_review'))return {results:imports.map(r=>({...r,import_documents:r.id===imp.review_id?[imp]:[]}))};throw Error(sql)},
+ }},read:async()=>{if(sql.includes('client_contract_import_review'))return {results:imports.map(r=>({...r,import_documents:r.id===imp.review_id&&!imp.deleted_at?[imp]:[]}))};throw Error(sql)},
  first:async()=>first(sql,[]) }},
  readBatch:async stmts=>stmts.map(s=>({results:s.sql.includes('FROM client_contracts')?contracts:s.sql.includes('FROM client_documents d')?[doc]:[]}))};
  function first(sql,a){events.push({sql,a});
   if(sql.startsWith('SELECT auto_generate_client_claims'))return {ok:true};
   if(sql.startsWith('SELECT * FROM client_contracts WHERE id='))return contracts.find(c=>c.id===a[0]);
-  if(sql.startsWith('SELECT * FROM client_contract_import_documents'))return a[0]===imp.id?imp:null;
+  if(sql.startsWith('SELECT * FROM client_contract_import_documents'))return a[0]===imp.id&&!imp.deleted_at&&(!a[1]||a[1]===imp.review_id)?imp:null;
   if(sql.startsWith('SELECT * FROM client_documents WHERE id='))return a[0]===doc.id&&!doc.deleted_at&&(!a[1]||a[1]===doc.contract_id)?doc:null;
   if(sql.startsWith('SELECT id FROM client_ai_imports WHERE document_id='))return doc.protected?{id:'approved-ai'}:null;
   if(sql.startsWith('SELECT * FROM client_contract_import_review WHERE id='))return imports.find(r=>r.id===a[0]);
@@ -94,6 +95,21 @@ for(const actor of actors){
   assert.equal((await f.fetcher('/api/client-finance?download='+f.doc.id+'&download_info=1')).status,400);
   assert.equal((await f.fetcher(alias)).status,400);
  });
+ test(actor.role+' can delete an individual file from either unified register column using the correct scoped API',async()=>{
+  const f=fixture(actor),post=(url,init)=>{assert.equal(url,'/api/client-finance');assert.equal(init.method,'POST');return f.post(JSON.parse(init.body))};
+  const before=JSON.stringify([f.contracts,f.imports]);
+  // A file may only be deleted by its own contract or review row.
+  await assert.rejects(()=>deleteContractAttachment({targetId:'r101',documentId:f.imp.id,review:true},post),/المرفق غير متاح للحذف/);
+  assert.equal(f.writes.length,0);
+  f.imp.financial_document_id=f.doc.id;
+  await assert.rejects(()=>deleteContractAttachment({targetId:'r100',documentId:f.imp.id,review:true},post),/المرفق غير متاح للحذف/);
+  delete f.imp.financial_document_id;
+  assert.equal((await deleteContractAttachment({targetId:'r100',documentId:f.imp.id,review:true},post)).ok,true);
+  assert.equal(f.imp.deleted_by,actor.email);assert.equal((await f.fetcher('/api/client-finance?import_download='+f.imp.id+'&download_info=1')).status,400);
+  assert.equal((await deleteContractAttachment({targetId:'c0',documentId:f.doc.id},post)).ok,true);
+  assert.equal(f.doc.deleted_by,actor.email);assert.equal(JSON.stringify([f.contracts,f.imports]),before);
+  assert.equal(f.writes.length,4);
+ });
  test(actor.role+' edits the same financial contract and rejects duplicate normalized contract numbers',async()=>{
   const f=fixture(actor);const ok=await f.post({action:'update_contract',contract_id:'c0',notes:'ملاحظة اختبار'});
   assert.equal(ok.status,200,(await ok.clone().json()).error);assert.equal(f.contracts[0].notes,'ملاحظة اختبار');assert.equal(f.contracts.length,96);
@@ -113,4 +129,16 @@ test('compact workspace retains both role actions, status filters, attachment pr
  for(const term of ["run('view')","run('download')",'readContractAttachment(params())','downloadContractAttachment(params())','<iframe'])assert.ok(attachment.includes(term),term);
  assert.ok(attachment.includes("typeof onDelete==='function'"));assert.ok(attachment.includes("onClick={()=>onDelete(document)}"));assert.ok(ui.includes("onDelete={canEdit&&current.contract_status!=='archived'?deleteAttachedContract:null}"));assert.ok(register.includes("onDelete={permission.edit?file=>removeDoc(file.id):null}"));
  assert.match(css,/\.cf-register-expanded \.cf-import-pinned\{flex:1 1 auto;max-height:none!important/);
+});
+
+test('both unified register attachment columns expose local and scoped deletion without opening the edit modal',()=>{
+ const cell=readFileSync(new URL('../app/contract-appendix-cell.tsx',import.meta.url),'utf8');
+ const rows=readFileSync(new URL('../app/client-contract-import-review.tsx',import.meta.url),'utf8');
+ assert.match(cell,/onDelete=\{editable\?remove:null\}/);
+ assert.match(cell,/deleteContractAttachment\(\{targetId,documentId:doc.id,review\}\)/);
+ assert.match(cell,/files.length===1\|\|filesOpen/);
+ assert.match(cell,/window.confirm/);
+ assert.match(cell,/setRemoved\(prev=>\[\.\.\.prev,doc.id\]\)/);
+ assert.equal((rows.match(/onDeleteReload=\{financial\?onAttachmentRefresh:onReload\}/g)||[]).length,2);
+ assert.match(rows,/financial\?ledgerEditable&&!archived:permission.edit&&pending/);
 });
