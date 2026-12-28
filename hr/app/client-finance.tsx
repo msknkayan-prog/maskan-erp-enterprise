@@ -557,7 +557,7 @@ const deleteAttachedContract=async(doc)=>{
    <div className="cf-compact-title"><h2>العقود والمطالبات المالية</h2></div>
    <nav className="cf-workspace-nav cf-compact-nav" aria-label="نوافذ إدارة العقود والمطالبات">
     <button type="button" aria-expanded={workspaceOpen&&tab!=='claims'} aria-controls="cf-contract-workspace" onClick={openContractDesk}><strong>إدارة العقود والاستحقاقات</strong></button>
-    <button type="button" aria-expanded={workspaceOpen&&tab==='claims'} aria-controls="cf-claim-workspace" onClick={openClaimDesk}><strong>المطالبات المالية والاستحقاقات</strong></button>
+    <button type="button" aria-expanded={workspaceOpen&&tab==='claims'} aria-controls="cf-claim-workspace" onClick={openClaimDesk}><strong>المطالبات المالية واستحقاقات العملاء</strong></button>
    </nav>
    {workspaceOpen&&<button type="button" className="cf-compact-close" onClick={()=>setWorkspaceOpen(false)}>إغلاق النافذة</button>}
   </div>
