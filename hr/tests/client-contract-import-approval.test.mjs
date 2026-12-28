@@ -65,7 +65,8 @@ test('unified register supports bulk, real staged files and all active contracts
 test('appendix upload is explicit in each register and review editor, and uses scoped upload/download APIs',()=>{
  const ledger=readFileSync(new URL('../app/client-finance.tsx',import.meta.url),'utf8');
  const cell=readFileSync(new URL('../app/contract-appendix-cell.tsx',import.meta.url),'utf8');
- assert.match(ui,/'رقم العقد','العقد الأساسي \(ملفات\)','ملحقات العقد \(ملفات\)','نوع العقد'/);
+ const headers=Function('return '+ui.match(/const baseHeaders=(\[[\s\S]*?\]);/)[1])();
+ assert.deepEqual(headers.slice(3,7).map(([label,full])=>[label,full]),[['رقم العقد','رقم العقد'],['العقد الأساسي','ملفات العقد الأساسي'],['الملاحق','ملفات ملحقات العقد'],['نوع العقد','نوع العقد']]);
  assert.ok(ledger.includes('ledgerActions={ledgerContractActions}'));
  assert.match(ui,/upload\(files,'contract_appendix'\)/);
  assert.ok(ui.includes('permission.edit&&pending'));assert.ok(ui.includes('editable={docEdit}'));
