@@ -28,6 +28,7 @@ function fixture(actor){
  readFirst:async()=>first(sql,args),first:async()=>first(sql,args),
  all:async()=>({results:all(sql,args)}),
  run:async()=>{writes.push({sql,args});if(sql.startsWith('UPDATE client_contracts SET')){const c=contracts.find(c=>c.id===args.at(-1));assert.ok(c);c.notes=args[18];c.contract_no=args[1];}
+ else if(sql.startsWith('UPDATE client_documents SET deleted_at=')){assert.equal(args[1],doc.id);assert.equal(args[2],doc.contract_id);doc.deleted_at='2026-12-28';doc.deleted_by=args[0];}
  else if(sql.startsWith('INSERT INTO audit'))audit.push(args);
  else throw Error('unexpected write '+sql);return {changes:1};}
  }},read:async()=>{if(sql.includes('client_contract_import_review'))return {results:imports.map(r=>({...r,import_documents:r.id===imp.review_id?[imp]:[]}))};throw Error(sql)},
@@ -37,7 +38,8 @@ function fixture(actor){
   if(sql.startsWith('SELECT auto_generate_client_claims'))return {ok:true};
   if(sql.startsWith('SELECT * FROM client_contracts WHERE id='))return contracts.find(c=>c.id===a[0]);
   if(sql.startsWith('SELECT * FROM client_contract_import_documents'))return a[0]===imp.id?imp:null;
-  if(sql.startsWith('SELECT * FROM client_documents WHERE id='))return a[0]===doc.id?doc:null;
+  if(sql.startsWith('SELECT * FROM client_documents WHERE id='))return a[0]===doc.id&&!doc.deleted_at&&(!a[1]||a[1]===doc.contract_id)?doc:null;
+  if(sql.startsWith('SELECT id FROM client_ai_imports WHERE document_id='))return doc.protected?{id:'approved-ai'}:null;
   if(sql.startsWith('SELECT * FROM client_contract_import_review WHERE id='))return imports.find(r=>r.id===a[0]);
   if(sql.startsWith('SELECT substring(bytes'))return {bytes:bytes.slice(a[0]-1,a[0]-1+a[1])};
   if(sql.startsWith('SELECT count(*) AS count FROM client_installments')||sql.startsWith('SELECT count(*) AS count FROM client_receipts'))return {count:0};
@@ -75,6 +77,23 @@ for(const actor of actors){
   }
   assert.equal(f.writes.length,0);
  });
+ test(actor.role+' can delete only an unprotected attachment while preserving the contract and preventing stale import downloads',async()=>{
+  const f=fixture(actor);f.imp.financial_document_id=f.doc.id;
+  const alias='/api/client-finance?import_download='+f.imp.id+'&download_info=1';
+  assert.equal((await f.fetcher(alias)).status,200);
+  const unchanged=JSON.stringify(f.contracts);
+  f.doc.protected=true;
+  const blocked=await f.post({action:'delete_document',contract_id:'c0',document_id:f.doc.id});
+  assert.equal(blocked.status,400);assert.match((await blocked.json()).error,/اعتمدت منه دفعات/);assert.equal(f.writes.length,0);
+  f.doc.protected=false;
+  const wrong=await f.post({action:'delete_document',contract_id:'c1',document_id:f.doc.id});
+  assert.equal(wrong.status,400);assert.equal(f.writes.length,0);
+  const ok=await f.post({action:'delete_document',contract_id:'c0',document_id:f.doc.id});
+  assert.equal(ok.status,200,(await ok.clone().json()).error);assert.equal(f.doc.deleted_by,actor.email);assert.equal(JSON.stringify(f.contracts),unchanged);
+  assert.equal(f.writes.length,2);assert.ok(f.audit.some(args=>args.includes('client_contract_document_removed')));
+  assert.equal((await f.fetcher('/api/client-finance?download='+f.doc.id+'&download_info=1')).status,400);
+  assert.equal((await f.fetcher(alias)).status,400);
+ });
  test(actor.role+' edits the same financial contract and rejects duplicate normalized contract numbers',async()=>{
   const f=fixture(actor);const ok=await f.post({action:'update_contract',contract_id:'c0',notes:'ملاحظة اختبار'});
   assert.equal(ok.status,200,(await ok.clone().json()).error);assert.equal(f.contracts[0].notes,'ملاحظة اختبار');assert.equal(f.contracts.length,96);
@@ -92,5 +111,6 @@ test('compact workspace retains both role actions, status filters, attachment pr
  assert.ok(ui.includes('cf-compact-topbar'));assert.ok(ui.includes('ledgerEditable={canEdit}'));
  for(const term of ['cf-register-expanded','توسيع الجدول','إنهاء التوسيع','فلاتر إضافية','اعتماد جماعي','عرض الكل','ledgerActions(financial)'])assert.ok(register.includes(term),term);
  for(const term of ["run('view')","run('download')",'readContractAttachment(params())','downloadContractAttachment(params())','<iframe'])assert.ok(attachment.includes(term),term);
+ assert.ok(attachment.includes("typeof onDelete==='function'"));assert.ok(attachment.includes("onClick={()=>onDelete(document)}"));assert.ok(ui.includes("onDelete={canEdit&&current.contract_status!=='archived'?deleteAttachedContract:null}"));assert.ok(register.includes("onDelete={permission.edit?file=>removeDoc(file.id):null}"));
  assert.match(css,/\.cf-register-expanded \.cf-import-pinned\{flex:1 1 auto;max-height:none!important/);
 });
