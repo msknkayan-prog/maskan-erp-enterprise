@@ -2,6 +2,7 @@
 // Amounts are in cents to preserve the total and avoid phantom balances.
 const cents=value=>Math.max(0,Math.round(Number(value||0)*100));
 const money=value=>value/100;
+const coveragePercent=(covered,gross)=>gross<=0||covered<=0?0:covered>=gross?100:Math.max(.01,Math.min(99.99,Math.round(covered*10000/gross)/100));
 const validPercent=value=>value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value))&&Number(value)>=0&&Number(value)<=100;
 const iso=value=>String(value||'').slice(0,10);
 const sequence=(a,b)=>Number(a.sequence_no||0)-Number(b.sequence_no||0)||String(a.id).localeCompare(String(b.id));
@@ -42,11 +43,16 @@ export function paymentForecast(contract,scope,date){
   const passedDate=!i.due_date||iso(i.due_date)<=date;
   const verified=validPercent(i.progress_percent)&&Number(i.progress_percent)===100;
   const isAdvance=signingOnly(i)&&!!iso(c.signed_date)&&iso(c.signed_date)<=date;
-  const reached=validStatus&&passedDate&&(verified||(!requiresExtraEvidence(i)&&(isAdvance||(threshold!==null&&progress!==null&&progress+1e-6>=threshold))));
-  const estimate=!claim&&reached&&!blockedScope?balance:0;
+  const extraEvidence=requiresExtraEvidence(i);
+  const reached=validStatus&&passedDate&&(verified||(!extraEvidence&&(isAdvance||(threshold!==null&&progress!==null&&progress+1e-6>=threshold))));
+  // A partial receipt identifies a remaining payment balance for review, not proof that the milestone was achieved.
+  // Keep date, warranty and settlement restrictions; only an independently verified stage can authorize a claim.
+  const partialBalance=validStatus&&passedDate&&!extraEvidence&&covered>0&&balance>0;
+  const estimateFromPartial=!claim&&!reached&&partialBalance&&!blockedScope;
+  const estimate=!claim&&(reached||estimateFromPartial)&&!blockedScope?balance:0;
   if(gross>0&&covered>=gross)paidCount++;
   estimated+=estimate;
-  rows.set(i.id,{gross:money(gross),opening:money(credit),covered:money(covered),remaining:money(balance),estimate:money(estimate),threshold,verified,reached,confirmed:manualValid||opening===0,confirmedOpening:money(confirmedOpening),confirmedReceipt:money(confirmedReceipt),confirmedCovered:money(confirmedCovered),fullyCoveredConfirmed,blockedScope,fullyCovered:gross>0&&covered>=gross});
+  rows.set(i.id,{gross:money(gross),opening:money(credit),covered:money(covered),remaining:money(balance),coveragePercent:coveragePercent(covered,gross),confirmedPercent:coveragePercent(confirmedCovered,gross),estimate:money(estimate),estimateFromPartial,threshold,verified,reached,confirmed:manualValid||opening===0,confirmedOpening:money(confirmedOpening),confirmedReceipt:money(confirmedReceipt),confirmedCovered:money(confirmedCovered),fullyCoveredConfirmed,blockedScope,fullyCovered:gross>0&&covered>=gross});
  }
  return {rows,unallocated:money(Math.max(0,opening-totalAllocated)),allocated:money(totalAllocated),estimated:money(estimated),paidCount,manualValid,partialManual};
 }
@@ -58,5 +64,5 @@ export function collectionDisplay(row,due=null){
  const proposed=Math.min(gross,Math.max(confirmed,cents(row?.covered)));
  const pending=Math.max(0,proposed-confirmed);
  const state=gross>0&&confirmed===gross?'paid':confirmed>0?'partial':pending>0?'proposed':Number(due)>0?'unpaid':'waiting';
- return {state,amount:money(confirmed),pending:money(pending),remaining:money(gross-confirmed),percent:gross>0?Math.round(10000*confirmed/gross)/100:0};
+ return {state,amount:money(confirmed),pending:money(pending),remaining:money(gross-confirmed),percent:coveragePercent(confirmed,gross)};
 }

@@ -48,3 +48,45 @@ test('confirmed opening cash and later linked receipts are separately reported a
  assert.equal(estimate.confirmedOpening,0);assert.equal(estimate.confirmedReceipt,0);
  assert.equal(collectionDisplay(estimate,15).state,'proposed');
 });
+
+test('all schedule fields show financial coverage from recorded allocation, without certifying physical progress',()=>{
+ const payments=rows.map((i,j)=>({...i,opening_credit_confirmed_at:'2026-12-28',opening_credit_inc_vat:[115,100,0,0][j]}));
+ const original=JSON.stringify(payments),a=run({...c,opening_received:215,project_progress_percent:0},payments);
+ assert.equal(a.rows.size,4);
+ assert.equal(a.rows.get('i0').coveragePercent,100);
+ assert.equal(a.rows.get('i0').confirmedPercent,100);
+ assert.equal(a.rows.get('i0').estimate,0);
+ assert.equal(a.rows.get('i1').coveragePercent,43.48);
+ assert.equal(a.rows.get('i1').confirmedPercent,43.48);
+ assert.equal(a.rows.get('i1').remaining,130);
+ assert.equal(a.rows.get('i1').estimate,130);
+ assert.equal(a.rows.get('i1').estimateFromPartial,true);
+ assert.equal(a.rows.get('i1').verified,false);
+ assert.equal(a.rows.get('i2').coveragePercent,0);
+ assert.equal(a.rows.get('i2').estimate,0);
+ assert.equal(JSON.stringify(payments),original);
+});
+test('partial allocation or receipts never round to full payment and cannot certify the stage',()=>{
+ const a=run({...c,opening_received:114.99,project_progress_percent:0});
+ assert.equal(a.rows.get('i0').coveragePercent,99.99);
+ assert.equal(a.rows.get('i0').confirmedPercent,0);
+ assert.equal(a.rows.get('i0').remaining,.01);
+ assert.equal(a.rows.get('i0').fullyCovered,false);
+ assert.equal(a.rows.get('i0').verified,false);
+ assert.equal(collectionDisplay({gross:115,covered:114.99,confirmedCovered:114.99},.01).percent,99.99);
+ const r=run({...c,opening_received:0},rows,[{id:'cl',installment_id:'i1',status:'issued',amount_inc_vat:230}],[{claim_id:'cl',amount_inc_vat:100}]);
+ assert.equal(r.rows.get('i1').coveragePercent,43.48);
+ assert.equal(r.rows.get('i1').confirmedPercent,43.48);
+ assert.equal(r.rows.get('i1').remaining,130);
+ assert.equal(r.rows.get('i1').estimate,0);
+});
+test('a partial payment is an amount for review but cannot override explicit due dates or warranty conditions',()=>{
+ const future=rows.map((i,j)=>j===1?{...i,due_date:'2027-01-01'}:i);
+ const warrant=rows.map((i,j)=>j===1?{...i,description:'بعد انتهاء فترة الضمان'}:i);
+ for(const payments of [future,warrant]){
+  const a=run({...c,opening_received:215,project_progress_percent:0},payments);
+  assert.equal(a.rows.get('i1').remaining,130);
+  assert.equal(a.rows.get('i1').coveragePercent,43.48);
+  assert.equal(a.rows.get('i1').estimate,0);
+ }
+});

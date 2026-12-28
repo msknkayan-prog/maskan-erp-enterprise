@@ -228,3 +228,15 @@ test('general manager updates project progress directly, reloads every installme
  assert.equal(JSON.stringify(f.installments),fixed);assert.equal(f.claims.length,0);assert.equal(f.receipts.length,0);assert.equal(f.audit.filter(a=>a.includes('client_project_progress_updated')).length,3);
  const ui=readFileSync(new URL('../app/client-finance.tsx',import.meta.url),'utf8');assert.ok(ui.includes("const canProgress=user?.role==='admin'||"));assert.ok(ui.includes('aria-label="تعديل نسبة الإنجاز الفعلية"'));assert.ok(ui.includes('<th>بيان الدفعة</th>'));assert.ok(ui.includes('setData(result)'));assert.ok(ui.includes('await reload()'));assert.ok(ui.includes('data-payment-state={e.state}'));assert.ok(ui.includes("className={e.due>0?'cf-payment-due':''}"));assert.ok(ui.includes('data-collection-state={cash.state}'));assert.ok(ui.includes('cash=collectionDisplay(row,e.due)'));
 });
+
+
+test('all claims show computed cash coverage in place of an unfilled technical input, while approval remains independently guarded',()=>{
+ const ui=readFileSync(new URL('../app/client-finance.tsx',import.meta.url),'utf8');
+ assert.ok(ui.includes('تحقق الشرط % (حسب التحصيل)'));
+ assert.ok(ui.includes('value={percentage.toFixed(2)} readOnly'));
+ assert.ok(ui.includes('row?.coveragePercent??0'));
+ assert.ok(ui.includes('technicalProgressEditor(i)'));
+ assert.ok(ui.includes('Number(i.progress_percent)===100&&actualDue(i)>0'));
+ assert.ok(ui.includes('dueAmount(x)'));assert.ok(ui.includes('money(cash.remaining)'));
+ assert.ok(ui.includes('row.remaining'));
+});
