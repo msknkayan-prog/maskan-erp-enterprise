@@ -611,7 +611,6 @@ const deleteAttachedContract=async(doc)=>{
   {canPrint&&certificate&&<PaymentCertificate claim={certificate} profiles={profiles} onClose={()=>setCertificate(null)}/>} 
   {canPrint&&claimPreview&&current&&<PaymentClaim key={claimPreview.id+'-'+claimPreview.status} claim={claimPreview} contract={current} installment={data.installments.find(i=>i.id===claimPreview.installment_id)} profiles={profiles} claims={data.claims} busy={busy} onIssue={canEdit&&!mandatoryHold?()=>confirmIssueClaim(claimPreview):undefined} onSend={claimPreview.status==='issued'?()=>prepareClientEmail(claimPreview):undefined} onClose={()=>setClaimPreview(null)}/>} 
   <div className="cf-compact-topbar">
-   <div className="cf-compact-title"><h2>العقود والمطالبات المالية</h2></div>
    <nav className="cf-workspace-nav cf-compact-nav" aria-label="نوافذ إدارة العقود والمطالبات">
     <button type="button" aria-expanded={workspaceOpen&&tab!=='claims'} aria-controls="cf-contract-workspace" onClick={openContractDesk}><strong>إدارة العقود والاستحقاقات</strong></button>
     <button type="button" aria-expanded={workspaceOpen&&tab==='claims'} aria-controls="cf-claim-workspace" onClick={openClaimDesk}><strong>المطالبات المالية واستحقاقات العملاء</strong></button>
