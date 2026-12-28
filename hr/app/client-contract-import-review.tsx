@@ -82,6 +82,8 @@ const extraColumns=[
 ];
 const hiddenDateColumns=new Set(['signed_date','start_date','end_date','closure_date']);
 const textValue=v=>v===null||v===undefined||v===''?'—':String(v);
+// Format displayed ratios only; retain the exact maintenance rate and original values for editing and Excel.
+const percentText=(value,exact=false)=>value===null||value===undefined||value===''||!Number.isFinite(Number(value))?'—':Number(value).toLocaleString('en-US',{minimumFractionDigits:exact?2:0,maximumFractionDigits:2,useGrouping:false})+'%';
 function RowText({value,className=''}){const text=textValue(value);return <span className={'cf-register-row-text '+className} title={text}>{text}</span>}
 
 function Reference({value}){let url='';try{const u=new URL(String(value));if(u.protocol==='https:'&&!u.username&&!u.password)url=u.href}catch{}return url?<a href={url} title="عرض المرجع الخارجي" target="_blank" rel="noopener noreferrer">عرض الرابط</a>:<RowText value={value}/>}
@@ -355,8 +357,9 @@ function ReactFragment({group,index,selected,setSelected,permission,onEdit,onOpe
  {(!financial||r._sources?.length>0)&&<button type="button" onClick={()=>setSelected(detail?.id===r.id?'':r.id)}>{detail?.id===r.id?'إغلاق التفاصيل':'عرض جميع الحقول'}</button>}
  </div></td>
  {['base_ex_vat','total_inc_vat','amount_paid','amount_remaining'].map(key=><td key={key} dir="ltr" style={{...amountStyle,...(key==='amount_remaining'&&Number(v[key])<-.005?noteStyle:{})}}>{money(v[key])}</td>)}
- <td dir="ltr" style={amountStyle}>{v.project_progress_percent!==''&&v.project_progress_percent!=null?v.project_progress_percent+'%':'غير مسجل'}</td>
- {visibleExtraColumns.map(([key,,format])=><td key={key} style={format==='money'||format==='percent'?amountStyle:undefined}>{format==='money'?money(v[key]):format==='percent'?(v[key]===null||v[key]===undefined||v[key]===''?'—':v[key]+'%'):format==='ref'?<Reference value={v[key]}/>:<RowText value={v[key]}/>}</td>)}
+ <td dir="ltr" style={amountStyle}>{v.project_progress_percent!==''&&v.project_progress_percent!=null?percentText(v.project_progress_percent):'غير مسجل'}</td>
+ {visibleExtraColumns.map(([key,,format])=><td key={key} dir={format==='money'||format==='percent'?'ltr':undefined} style={format==='money'||format==='percent'?amountStyle:undefined}>{format==='money'?money(v[key]):format==='percent'?(key==='profitPercent'?percentText(v[key],true):v[key]===null||v[key]===undefined||v[key]===''?'—':v[key]+'%'):format==='ref'?<Reference value={v[key]}/>:<RowText value={v[key]}/>}</td>)}
  </tr>;
  })}{detail&&<tr className="cf-contract-detail-row"><td colSpan={totalColumns}>{(detail._financial?detail._sources:[detail]).map(source=><div key={sourceRowKey(source)}><ImportedDetails row={source}/>{(source.aliases||[]).map(alias=><ImportedDetails key={sourceRowKey(alias)} row={alias} alias/>)}</div>)}</td></tr>}</>;
 }
+
