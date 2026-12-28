@@ -146,13 +146,13 @@ export function validateImportedDraft(raw,row,today,allowedProjectIds=row.projec
 export function normalizeImportNumber(value){return clean(value).normalize('NFKC').replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776)).toUpperCase().replace(/[^\p{L}\p{N}]/gu,'');}
 export function findImportConflict(row,draft,contracts) {
  const code=normalizeImportNumber(draft.contract_no), name=clean(row.project_name).normalize('NFKC').replace(/\s+/g,' ');
- const targetCompany=draft.executing_company||row.company,ids=draft.project_record_id?[String(draft.project_record_id)]:row.project_record_ids.map(String);
+ const targetCompany=draft.executing_company||row.company,ids=[...row.project_record_ids.map(String),...(draft.project_record_id?[String(draft.project_record_id)]:[])];
  return contracts.find(c=>c.company===targetCompany&&(code&&normalizeImportNumber(c.contract_no)===code||ids.includes(String(c.project_record_id||''))||(!c.project_record_id&&clean(c.project_name).normalize('NFKC').replace(/\s+/g,' ')===name)))||null;
 }
 
 export function pendingImportConflict(row,draft,rows) {
- const code=normalizeImportNumber(draft.contract_no), ids=new Set(draft.project_record_id?[String(draft.project_record_id)]:row.project_record_ids.map(String)),company=draft.executing_company||row.company;
- return rows.find(r=>{const d=importedDraft(r),rIds=d.project_record_id?[String(d.project_record_id)]:r.project_record_ids.map(String);return r.id!==row.id&&r.alias_of_row==null&&r.review_status==='pending'&&(d.executing_company||r.company)===company&&((code&&normalizeImportNumber(d.contract_no)===code)||rIds.some(id=>ids.has(id)));})||null;
+ const code=normalizeImportNumber(draft.contract_no), ids=new Set([...row.project_record_ids.map(String),...(draft.project_record_id?[String(draft.project_record_id)]:[])]),company=draft.executing_company||row.company;
+ return rows.find(r=>{const d=importedDraft(r),rIds=[...r.project_record_ids.map(String),...(d.project_record_id?[String(d.project_record_id)]:[])];return r.id!==row.id&&r.alias_of_row==null&&r.review_status==='pending'&&(d.executing_company||r.company)===company&&((code&&normalizeImportNumber(d.contract_no)===code)||rIds.some(id=>ids.has(id)));})||null;
 }
 export function importReviewReadiness(row,contracts,rows,today) {
  if(row.alias_of_row!=null||row.review_status!=='pending')return {ready:false,reason:'ليس عقدًا رئيسيًا قيد المراجعة'};
