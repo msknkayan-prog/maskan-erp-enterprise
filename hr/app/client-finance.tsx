@@ -1,5 +1,6 @@
 // @ts-nocheck
 'use client';
+import {canonicalFinancialCustomerSave} from '../lib/customer-names.mjs';
 import {contractSearchTerms,ledgerContractMatches} from '../lib/contract-search.mjs';
 import {uploadContractAttachment,handleAttachmentDownload} from '../lib/contract-attachment-upload.mjs';
 import {DraftField} from './draft-field';
@@ -239,7 +240,7 @@ export default function ClientFinance({user,company,profiles,companyList,project
  const missingProgress=activeCompanyBalances.filter(b=>b.due==null).length;
  const execute=async(obj,success)=>{
   if(!canEdit&&!(canCertify&&obj.action==='approve_due_installment')&&!(canInstallmentProgress&&obj.action==='update_installment_progress')&&!(canProgress&&obj.action==='update_project_progress')&&!(canArchive&&['delete_contract','archive_contract','restore_contract'].includes(obj.action))&&!(canApprove&&obj.action==='approve_adjustment')){setError('ليس لديك صلاحية تنفيذ هذه العملية');return null;}setBusy(true);setNotice('');setError('');
-  try{const r=await fetch('/api/client-finance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(obj)});const x=await r.json();if(!r.ok)throw Error(x.error||'تعذر حفظ البيانات');setNotice(success);await reload();return x;}
+  try{const r=await fetch('/api/client-finance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(canonicalFinancialCustomerSave(obj))});const x=await r.json();if(!r.ok)throw Error(x.error||'تعذر حفظ البيانات');setNotice(success);await reload();return x;}
   catch(e){setError(e.message);return null}finally{setBusy(false)}
  };
  const uploadDocument=async(file,contractId,link={document_type:'contract'})=>{
