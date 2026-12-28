@@ -6,7 +6,7 @@ test('recent universal gold title overlay is removed while the original workspac
  const layout=read('../app/layout.tsx'),theme=read('../app/workspace-theme.css');
  assert.doesNotMatch(layout,/title-bars\.css/);
  assert.equal(existsSync(new URL('../app/title-bars.css',import.meta.url)),false);
- for(const file of ['globals.css','workspace-theme.css','professional-workspace.css'])assert.ok(layout.includes("import './"+file+"'"));
+ for(const file of ['globals.css','workspace-theme.css','professional-workspace.css','olive-heading-theme.css'])assert.ok(layout.includes("import './"+file+"'"));
  assert.match(theme,/\.app \.workspace \.page-heading \{[^}]*background:#fff!important/);
 });
 test('finance tabs use green while distinct disclosure colors and company-local filters are preserved',()=>{
@@ -59,4 +59,16 @@ test('recruitment and leave workspace reduces screen header bands without changi
  assert.ok(ui.includes('دورة الاعتماد والصلاحيات'));
  assert.ok(ui.includes('عرض الموظفين واختيار رفع الطلب'));
  assert.ok(ui.includes('طباعة النموذج الرسمي'));
+});
+
+test('olive title strips cover the page, section, modal, payroll, contract, finance and sidebar headers across roles, while print and status stay separate',()=>{
+ const layout=read('../app/layout.tsx'),style=read('../app/olive-heading-theme.css');
+ assert.ok(layout.indexOf("import './olive-heading-theme.css'")>layout.indexOf("import './professional-workspace.css'"));
+ assert.match(style,/@media screen\s*\{/);
+ for(const name of ['page-heading','panel-head','modal-head','members-head','payroll-workspace-head','payroll-pane-heading','payroll-preview-head','cf-head','cf-register-head','cf-claim-intro','finance-company-heading','platform-group-toggle','pc-controls'])assert.ok(style.includes('.'+name),name);
+ assert.match(style,/--maskan-title-bg:#586744; --maskan-title-text:#fffef5; --maskan-title-border:#34432a/);
+ assert.match(style,/border-radius:9px!important/);
+ assert.ok(style.includes('.pc-paper *'));assert.ok(style.includes('.maskan-standard-paper *'));
+ assert.doesNotMatch(style,/@media print|> tbody|data-role|user\.role/);
+ assert.ok(style.includes('button:not(.primary)'));
 });

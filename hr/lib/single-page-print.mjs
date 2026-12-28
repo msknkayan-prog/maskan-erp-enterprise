@@ -25,7 +25,7 @@ function copyRecordForPrint(node) {
 }
 
 // Measure at the final paper width before the browser paginates the document.
-export function installSinglePagePrint(target, {record, landscape = false, marginMm = 10} = {}) {
+export function installSinglePagePrint(target, {record, landscape = false, marginMm = 10, centerHorizontally = false} = {}) {
   const doc = target.document;
   let sheet, styles;
   function reset() {
@@ -86,7 +86,13 @@ export function installSinglePagePrint(target, {record, landscape = false, margi
     doc.documentElement.classList.add('printing-one-form');
     const scale = Math.min(1, sheet.clientHeight / Math.max(content.scrollHeight,1), sheet.clientWidth / Math.max(content.scrollWidth,1));
     content.style.width = width + 'mm';
-    content.style.zoom = String(scale);
+    if (centerHorizontally) {
+      // Absolute positioning with a centered transform keeps equal side margins even when scaled.
+      content.style.left = '50%';
+      content.style.right = 'auto';
+      content.style.transformOrigin = 'top center';
+      content.style.transform = 'translateX(-50%) scale(' + scale + ')';
+    } else content.style.zoom = String(scale);
   }
   target.addEventListener('beforeprint', prepare);
   target.addEventListener('afterprint', reset);

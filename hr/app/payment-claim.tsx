@@ -11,53 +11,57 @@ const pct=v=>num(v).toLocaleString('en-US',{maximumFractionDigits:4})+'%';
 const dateOnly=v=>{const iso=String(v||'').slice(0,10);return /^\d{4}-\d{2}-\d{2}$/.test(iso)?iso.split('-').reverse().join('/'):'—'};
 const css=`
 .pc-shell{position:fixed;inset:0;z-index:12000;background:#18211fa8;display:flex;align-items:center;justify-content:center;padding:12px;overflow:auto}
-.pc-window{max-height:96vh;width:min(900px,97vw);overflow:auto;background:#f2f3f0;border-radius:9px;padding:12px}
-.pc-controls{position:sticky;top:0;z-index:2;background:#f2f3f0;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid #ddd}
-.pc-controls button{padding:9px 12px;border:1px solid #b39c65;border-radius:5px;color:#342a15;background:#fff;cursor:pointer;font-weight:700}
-.pc-controls button.primary{background:#90743c;color:white}.pc-controls button:disabled{opacity:.5;cursor:not-allowed}
-/* Keep the claim's stationery independent of the surrounding application chrome. */
-.pc-paper{--pc-gold:#a78336;--pc-gold-line:#c5ab72;--pc-gold-soft:#f5ead0;--pc-ink:#302a21;width:100%;max-width:210mm;min-height:297mm;margin:14px auto 0;background:#fff;color:var(--pc-ink);padding:13mm;font-family:Arial,Tahoma,sans-serif;font-size:10.5pt;line-height:1.55;box-sizing:border-box;direction:rtl;box-shadow:0 1px 8px #302a2124}
+.pc-window{max-height:96vh;width:min(900px,97vw);overflow:auto;background:#f0f3ef;border-radius:12px;padding:12px}
+.pc-controls{position:sticky;top:0;z-index:2;background:#586744;color:#fffef5;border:1px solid #34432a;border-radius:9px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px}
+.pc-controls button{padding:8px 12px;border:1px solid #a6b3a5;border-radius:7px;color:#203e32;background:#fff;cursor:pointer;font-weight:700}
+.pc-controls button.primary{background:#203e32;color:white;border-color:#789183}.pc-controls button:disabled{opacity:.5;cursor:not-allowed}
+/* A4 claim stationery: centered paper, dark green title bands and softly rounded edges. */
+.pc-paper{--pc-green:#244738;--pc-edge:#1b3529;--pc-line:#9baa9d;--pc-soft:#eaf1e9;--pc-ink:#24332c;--pc-gold:#bc9b61;width:100%;max-width:210mm;min-height:297mm;margin:14px auto 0;background:#fff;color:var(--pc-ink);padding:12mm;font-family:Arial,Tahoma,sans-serif;font-size:10.5pt;line-height:1.48;box-sizing:border-box;direction:rtl;box-shadow:0 2px 9px #263b2e26}
 .pc-paper :is(p,span,small,b,strong,td,th){font-size:inherit!important;line-height:inherit}
-.pc-paper p{margin:0 0 3mm}
-.pc-paper .pc-letterhead{display:grid!important;grid-template-columns:minmax(0,1.4fr) 32mm minmax(0,1fr);align-items:center;gap:4mm;height:auto;min-height:25mm;padding:0 0 3mm;margin:0 0 3mm;background:#fff;border:0;border-bottom:2px solid var(--pc-gold);break-inside:avoid}
+.pc-paper p{margin:0 0 2.5mm}
+.pc-paper .pc-letterhead{display:grid!important;grid-template-columns:minmax(0,1.28fr) 38mm minmax(0,1.28fr);align-items:center;gap:3mm;height:auto;min-height:28mm;padding:0 0 2.5mm;margin:0 0 3mm;background:#fff;border:0;border-bottom:1.5px solid var(--pc-gold);break-inside:avoid}
 .pc-letterhead>*{min-width:0;overflow-wrap:anywhere}
-.pc-brand{text-align:right}.pc-reg{text-align:left;color:#5d5036;font-size:10pt}
-.pc-paper .pc-brand b{font-size:13.5pt!important;color:#654c1c;display:block;line-height:1.4}
-.pc-paper .pc-brand small{font-size:8pt!important;color:#625944;font-weight:700;display:block;line-height:1.45;margin-top:1mm}
-.pc-logo{display:flex;align-items:center;justify-content:center;min-height:25mm}
-.pc-logo :is(img,canvas){width:32mm;height:25mm;object-fit:contain;display:block}
-.pc-paper .pc-logo strong{font-size:12pt!important;color:#8b6a28;text-align:center}
-.pc-paper .pc-title{padding:2mm 3mm;text-align:center;background:#a78336;color:#fff;font-size:17pt!important;font-weight:800;line-height:1.3;letter-spacing:.1px;border:1px solid #8a6b2a;margin:0 0 3mm;break-inside:avoid}
-.pc-paper .pc-title small.en{font-size:9pt!important;color:#fff8e8;margin-top:.7mm}
-.pc-paper .pc-party{font-weight:700;margin:0 0 3mm;padding:1.5mm 0;display:flex;justify-content:space-between;gap:4mm;align-items:baseline}
-.pc-paper table{border-collapse:collapse;width:100%;table-layout:fixed;margin:0 0 3mm;white-space:normal;break-inside:avoid}
-.pc-paper th,.pc-paper td{border:1px solid var(--pc-gold-line)!important;text-align:center;vertical-align:middle;padding:2.1mm 1.7mm;overflow-wrap:anywhere;line-height:1.5;font-size:10pt!important}
-.pc-paper th{background:var(--pc-gold-soft);color:#624a1c;font-weight:700}.pc-paper td{background:#fff;color:var(--pc-ink)}
-.pc-paper small.en{display:block;font:700 8pt Arial,sans-serif!important;color:#796231;line-height:1.35!important;margin-top:.7mm}
+.pc-brand{text-align:right}.pc-reg{text-align:left;color:#405749;font-size:9.5pt}
+.pc-paper .pc-brand b{font-size:13pt!important;color:var(--pc-green);display:block;line-height:1.4}
+.pc-paper .pc-brand small{font-size:8pt!important;color:#4a6052;font-weight:700;display:block;line-height:1.4;margin-top:1mm}
+.pc-logo{display:flex;align-items:center;justify-content:center;min-height:28mm}
+.pc-logo :is(img,canvas){width:38mm;height:28mm;object-fit:contain;display:block}
+.pc-paper .pc-logo strong{font-size:12pt!important;color:var(--pc-green);text-align:center}
+.pc-paper .pc-title{padding:2mm 4mm;text-align:center;background:var(--pc-green);color:#fff;font-size:17pt!important;font-weight:800;line-height:1.25;border:1px solid var(--pc-edge);border-radius:6mm;margin:0 auto 2.5mm;break-inside:avoid}
+.pc-paper .pc-title small.en{font-size:9pt!important;color:#eef4ed;margin-top:.5mm}
+.pc-paper .pc-section-title{padding:1.7mm 3mm;text-align:center;background:var(--pc-green);color:white;border:1px solid var(--pc-edge);border-radius:4mm;font-size:10.5pt!important;font-weight:750;margin:0 0 1.6mm;break-after:avoid;break-inside:avoid}
+.pc-paper .pc-party{font-weight:700;margin:0 0 2mm;padding:1.3mm 0;display:flex;justify-content:space-between;gap:4mm;align-items:baseline}
+.pc-paper table{border-collapse:separate!important;border-spacing:0;width:100%;table-layout:fixed;margin:0 0 2.5mm;white-space:normal;break-inside:avoid;border:1px solid var(--pc-line);border-radius:2.5mm;overflow:hidden}
+.pc-paper th,.pc-paper td{border:0!important;border-inline-end:1px solid var(--pc-line)!important;border-block-end:1px solid var(--pc-line)!important;text-align:center;vertical-align:middle;padding:1.8mm 1.6mm;overflow-wrap:anywhere;line-height:1.45;font-size:10pt!important}
+.pc-paper tr>:last-child{border-inline-end:0!important}
+.pc-paper tbody:last-child tr:last-child>:is(th,td):not([rowspan]){border-block-end:0!important}
+.pc-paper th{background:var(--pc-soft);color:var(--pc-green);font-weight:750}.pc-paper td{background:#fff;color:var(--pc-ink)}
+.pc-paper small.en{display:block;font:700 8pt Arial,sans-serif!important;color:#506b58;line-height:1.3!important;margin-top:.5mm}
 .pc-paper .pc-amount{direction:ltr;font-weight:700;font-size:10.5pt!important;white-space:normal;font-variant-numeric:tabular-nums}
-.pc-paper .pc-description{text-align:right;padding:2.4mm 2.1mm}
-.pc-paper .pc-description small{display:block;font-size:9pt!important;line-height:1.5;margin-top:1mm}
-.pc-paper .pc-total th,.pc-paper .pc-total td{background:#e9d5a0;color:#543c14;font-weight:800;font-size:11.5pt!important;border-top:2px solid var(--pc-gold)!important}
-.pc-vat{text-align:center;margin:-.5mm auto 3mm;width:max-content;max-width:100%;border:1px solid var(--pc-gold-line);border-radius:15px;padding:.8mm 3mm;color:#765b28;font-weight:700;font-size:9pt}
+.pc-paper .pc-description{text-align:right;padding:2mm 2.1mm}
+.pc-paper .pc-description small{display:block;font-size:9pt!important;line-height:1.45;margin-top:.7mm}
+.pc-paper .pc-total th,.pc-paper .pc-total td{background:#dce9db;color:var(--pc-green);font-weight:800;font-size:11.5pt!important;border-top:1.5px solid var(--pc-green)!important}
+.pc-vat{text-align:center;margin:0 auto 2.5mm;width:max-content;max-width:100%;border:1px solid var(--pc-line);background:#f5f8f3;border-radius:15px;padding:.8mm 3mm;color:var(--pc-green);font-weight:700;font-size:9pt}
 .pc-paper .pc-approval{margin-top:0}
-.pc-paper .pc-approval th{background:var(--pc-gold-soft);color:#624a1c}.pc-paper .pc-approval tr:first-child th{background:#a78336;color:#fff;font-size:10pt!important}
-.pc-approval .pc-sign{height:11mm}.pc-approval .pc-seal{height:20mm}.pc-seal :is(img,canvas){max-width:100%;height:18mm;object-fit:contain;display:block;margin:auto}
-.pc-paper .pc-approval .pc-msg{padding:2.5mm;font-weight:700;line-height:1.6}.pc-paper .pc-approval small{font-size:9pt!important}
-.pc-paper .pc-note{display:block!important;height:auto;margin:0;padding:2.5mm 3mm;border:1px solid var(--pc-gold-line);border-top:2px solid var(--pc-gold);background:#fffcf5;text-align:center;color:#4e402b;font-size:10pt;line-height:1.6;break-inside:avoid}
-.pc-paper .pc-note small{display:block;font-size:8.5pt!important;color:#74613b;margin-top:1mm}
-.pc-paper .pc-iban{font-weight:800;color:#896723;font-size:10pt!important;overflow-wrap:anywhere}
-.pc-warning{color:#a61b1b;font-weight:700;border:1px solid #dcb1a8;background:#fff5f3;padding:1.5mm 2mm;margin:0 0 3mm;font-size:9pt;line-height:1.5}
-.pc-paper .pc-draft{color:#9b2525;font-weight:800;border:1px solid #cc8e87;background:#fff6f5;text-align:center;padding:1.3mm 2mm;margin:0 0 3mm;font-size:10pt;line-height:1.4}
-.pc-paper .pc-credit{font-size:9pt!important;margin:0 0 3mm;line-height:1.5}
-@media screen and (max-width:570px){.pc-paper{padding:12px;min-height:0;font-size:9pt}.pc-paper td,.pc-paper th{padding:5px 3px;font-size:8pt!important}.pc-paper .pc-letterhead{grid-template-columns:minmax(0,1.4fr) 65px minmax(0,1fr);gap:6px;min-height:0}.pc-paper .pc-brand b{font-size:10pt!important}.pc-paper .pc-amount{font-size:8pt!important}.pc-paper .pc-title{font-size:14pt!important}.pc-logo :is(img,canvas){width:65px;height:65px}.pc-paper .pc-note{font-size:9pt}.pc-paper small.en{font-size:7pt!important}}
+.pc-paper .pc-approval th{background:var(--pc-soft);color:var(--pc-green)}
+.pc-approval .pc-sign{height:10mm}.pc-approval .pc-seal{height:18mm}.pc-seal :is(img,canvas){max-width:100%;height:16mm;object-fit:contain;display:block;margin:auto}
+.pc-paper .pc-approval .pc-msg{padding:2mm;font-weight:700;line-height:1.55;border-block-end:0!important}.pc-paper .pc-approval small{font-size:9pt!important}
+.pc-paper .pc-note{display:block!important;height:auto;margin:0;padding:2mm 3mm;border:1px solid var(--pc-line);border-radius:3mm;background:#f6f9f5;text-align:center;color:#344d3d;font-size:10pt;line-height:1.55;break-inside:avoid}
+.pc-paper .pc-note small{display:block;font-size:8.5pt!important;color:#52685a;margin-top:.7mm}
+.pc-paper .pc-iban{font-weight:800;color:var(--pc-green);font-size:10pt!important;overflow-wrap:anywhere}
+.pc-warning{color:#a61b1b;font-weight:700;border:1px solid #dcb1a8;border-radius:2mm;background:#fff5f3;padding:1.3mm 2mm;margin:0 0 2.5mm;font-size:9pt;line-height:1.45}
+.pc-paper .pc-draft{color:#9b2525;font-weight:800;border:1px solid #cc8e87;border-radius:2mm;background:#fff6f5;text-align:center;padding:1.3mm 2mm;margin:0 0 2.5mm;font-size:10pt;line-height:1.4}
+.pc-paper .pc-credit{font-size:9pt!important;margin:0 0 2.5mm;line-height:1.45}
+@media screen and (max-width:570px){.pc-window{padding:7px}.pc-controls{flex-wrap:wrap}.pc-paper{padding:10px;min-height:0;font-size:9pt}.pc-paper td,.pc-paper th{padding:5px 3px;font-size:8pt!important}.pc-paper .pc-letterhead{grid-template-columns:minmax(0,1fr) 69px minmax(0,1fr);gap:6px;min-height:0}.pc-paper .pc-brand b{font-size:10pt!important}.pc-paper .pc-amount{font-size:8pt!important}.pc-paper .pc-title{font-size:14pt!important}.pc-logo :is(img,canvas){width:69px;height:65px}.pc-paper .pc-note{font-size:9pt}.pc-paper small.en{font-size:7pt!important}}
 @media print{
- .pc-paper{width:100%;max-width:none;min-height:0;margin:0;padding:0;box-shadow:none;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+ .pc-paper{width:100%;max-width:none;min-height:0;margin:0 auto;padding:0;box-shadow:none;print-color-adjust:exact;-webkit-print-color-adjust:exact}
  /* Global print CSS hides all header/footer elements. Explicitly keep both in the cloned form. */
  .single-print-content .pc-paper .pc-letterhead{display:grid!important}
  .single-print-content .pc-paper .pc-note{display:block!important}
  .pc-controls,.pc-warning.no-print{display:none!important}
  .pc-paper table,.pc-paper tr{break-inside:avoid}
 }
+
 `;
 export default function PaymentClaim({claim,contract,installment,profiles,claims,onClose,onIssue,onSend,busy=false}){
  const paper=useRef(null);
@@ -71,7 +75,7 @@ export default function PaymentClaim({claim,contract,installment,profiles,claims
  const hasSeal=issued&&Boolean(d.stamp_file_id);
  const [logoState,setLogoState]=useState(logo?'loading':'missing');
  const [sealState,setSealState]=useState(hasSeal?'loading':'missing');
- useLayoutEffect(()=>installSinglePagePrint(window,{record:paper.current,marginMm:12}),[]);
+ useLayoutEffect(()=>installSinglePagePrint(window,{record:paper.current,marginMm:12,centerHorizontally:true}),[]);
  const previous=claims.filter(x=>x.contract_id===claim.contract_id&&x.id!==claim.id&&x.status==='issued'&&(!issued||String(x.issued_at||x.created_at)<String(claim.issued_at||claim.created_at))).length;
  const base=num(d.contract_value??contract.base_ex_vat),vatRate=num(d.vat_rate??contract.vat_rate);
  const contractGross=(Math.round(base*100)+Math.round(Math.round(base*100)*vatRate))/100;
@@ -101,8 +105,8 @@ export default function PaymentClaim({claim,contract,installment,profiles,claims
  {preview&&<p className="pc-warning">{d.preview_note||'القيمة التعاقدية لهذه الدفعة قبل خصم المحصل سابقًا؛ لا تمثل استحقاقًا معتمدًا.'}</p>}{previousCredit>0&&<p className="pc-credit">قيمة الدفعة شاملة الضريبة: {money(d.contractual_gross)} ر.س · محصل سابقًا: {money(previousCredit)} ر.س · المطالبة بالقيمة المتبقية فقط.</p>}
  <table><tbody><tr><th>قيمة المطالبة قبل الضريبة <small className="en">Sub Total</small></th><td className="pc-amount">{money(ex)} ر.س</td></tr><tr><th>قيمة الضريبة المضافة {pct(vatRate*100)}</th><td className="pc-amount">{money(vat)} ر.س</td></tr><tr className="pc-total"><th>قيمة المطالبة شامل الضريبة <small className="en">Total</small></th><td className="pc-amount">{money(gross)} ر.س</td></tr></tbody></table>
  <div className="pc-vat">VAT {pct(vatRate*100)} — قيمة الضريبة المضافة</div>
+ <div className="pc-section-title">الاعتماد والتوقيع / APPROVAL &amp; SIGNATURE</div>
  <table className="pc-approval"><colgroup><col style={{width:'9%'}}/><col style={{width:'25%'}}/><col style={{width:'32%'}}/><col style={{width:'9%'}}/><col style={{width:'25%'}}/></colgroup><tbody>
- <tr><th colSpan={5}>الاعتماد والتوقيع / APPROVAL &amp; SIGNATURE</th></tr>
  <tr><th>المالك</th><td>{d.customer||contract.customer}</td><td rowSpan={3} className="pc-msg">{preview?'يُراجع جدول الدفعات وشرط الاستحقاق قبل اعتماد المطالبة.':'عميلنا العزيز الرجاء التكرم باعتماد المطالبة والسداد في أقرب وقت.'}<br/><small>اعتماد مدير المشروع: {d.manager_name||'—'}<br/>{d.approved_on||''}</small></td><th>المقاول</th><td>{brand}</td></tr>
  <tr><th>التوقيع</th><td className="pc-sign"></td><th>التوقيع</th><td className="pc-sign">{issued?<small>صادرة إلكترونيًا<br/>{dateOnly(claim.issued_at||claim.submitted_at)}</small>:''}</td></tr>
  <tr><th>الختم</th><td className="pc-seal"></td><th>الختم</th><td className="pc-seal">{hasSeal&&sealState!=='missing'?<img src={'/api/client-finance?claim_stamp='+encodeURIComponent(claim.id)} alt="ختم الشركة المعتمد" data-print-brand="stamp" onLoad={()=>setSealState('ready')} onError={()=>setSealState('missing')}/>:<small>{issued?'الختم غير متاح':'مسودة — دون ختم'}</small>}</td></tr>
