@@ -25,15 +25,16 @@ const required=['company','contract_no','customer','project_name','project_manag
 const types=new Set(['سباكة وكهرباء','تشطيبات عامة','أعمال عظم','أعمال تكييف','أعمال دفاع مدني']);
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&apos;');
 const pos=n=>{let x=n+1,s='';while(x){x--;s=String.fromCharCode(65+x%26)+s;x=Math.floor(x/26)}return s};
-const sheetXml=(headers,entries)=>`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView rightToLeft="1" workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>${headers.map((_,i)=>`<col min="${i+1}" max="${i+1}" width="${i===3||i===14?28:21}" customWidth="1"/>`).join('')}</cols><sheetData>${[headers,...entries].map((row,i)=>`<row r="${i+1}">${row.map((v,j)=>{
+const sheetXml=(headers,entries,redColumn=-1)=>`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView rightToLeft="1" workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>${headers.map((_,i)=>`<col min="${i+1}" max="${i+1}" width="${i===3||i===14?28:21}" customWidth="1"/>`).join('')}</cols><sheetData>${[headers,...entries].map((row,i)=>`<row r="${i+1}">${row.map((v,j)=>{
  const r=pos(j)+(i+1);
  const value=v===null||v===undefined?'':v;
  // Always emit as strings so contract identifiers preserve leading zeros.
- return `<c r="${r}" t="inlineStr" s="${i===0?1:0}"><is><t xml:space="preserve">${esc(value)}</t></is></c>`;
+ return `<c r="${r}" t="inlineStr" s="${i===0?1:j===redColumn&&value!==''?2:0}"><is><t xml:space="preserve">${esc(value)}</t></is></c>`;
 }).join('')}</row>`).join('')}</sheetData><autoFilter ref="A1:${pos(headers.length-1)}${entries.length+1}"/></worksheet>`;
-const styles=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF21231F"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFill="1" applyFont="1"/></cellXfs></styleSheet>`;
-export function buildContractsXlsx(rows=[],sample=false){
+const styles=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="3"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/></font><font><sz val="11"/><color rgb="FFA61B1B"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF21231F"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFill="1" applyFont="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs></styleSheet>`;
+export function buildContractsXlsx(rows=[],sample=false,unified=false){
  const headers=contractColumns.map(x=>x[1]);
+ if(unified)headers.push('حالة المراجعة','ملاحظات المراجعة','أسماء المرفقات');
  const sampleValues={company:'مسكن الكيان',contract_no:'CTR-0001',customer:'عميل تجريبي',project_name:'مشروع تجريبي',project_manager:'مدير المشروع',contract_type:'أعمال تكييف',signed_date:'2026-11-11',start_date:'2026-11-15',end_date:'2027-05-30',base_ex_vat:'100000',vat_rate:'15'};
  const entries=sample?[contractColumns.map(([key])=>sampleValues[key]??'')]:rows;
  const docs={
@@ -42,7 +43,7 @@ export function buildContractsXlsx(rows=[],sample=false){
  'xl/workbook.xml':`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets><sheet name="عقود العملاء" sheetId="1" r:id="rId1"/></sheets></workbook>`,
  'xl/_rels/workbook.xml.rels':`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
  'xl/styles.xml':styles,
- 'xl/worksheets/sheet1.xml':sheetXml(headers,entries)
+ 'xl/worksheets/sheet1.xml':sheetXml(headers,entries,unified?headers.length-2:-1)
  };
  return zipSync(Object.fromEntries(Object.entries(docs).map(([k,v])=>[k,strToU8(v)])),{level:6});
 }
