@@ -25,7 +25,7 @@ export function paymentForecast(contract,scope,date){
  const excess=Math.max(0,opening-scheduledGross);
  const manualValid=manual&&payments.every(i=>i.opening_credit_inc_vat!=null&&Number.isFinite(Number(i.opening_credit_inc_vat))&&Number(i.opening_credit_inc_vat)>=0&&cents(i.opening_credit_inc_vat)<=grossById.get(i.id))&&payments.reduce((v,i)=>v+cents(i.opening_credit_inc_vat),0)===allocatable;
  const partialManual=manualCount>0&&!manualValid;
- const blockedScope=Number(c.retention_percent||0)>0||receipts.some(r=>!r.claim_id)||partialManual||excess>0;
+ const blockedScope=Number(c.retention_percent||0)>0||receipts.some(r=>!r.claim_id&&!r.installment_id)||partialManual||excess>0;
  const progress=validPercent(c.project_progress_percent)?Number(c.project_progress_percent):null;
  const validStatus=['active','completed'].includes(c.contract_status);
  let left=opening, cumulative=0, totalAllocated=0, paidCount=0, estimated=0;
@@ -40,10 +40,11 @@ export function paymentForecast(contract,scope,date){
   left=Math.max(0,left-credit); totalAllocated+=credit;
   const claim=claims.find(cl=>cl.installment_id===i.id&&cl.status!=='cancelled');
   const claimPaid=claim?receipts.filter(r=>r.claim_id===claim.id).reduce((a,r)=>a+cents(r.amount_inc_vat),0):0;
-  const covered=Math.min(gross,credit+claimPaid);
+  const directPaid=receipts.filter(r=>!r.claim_id&&r.installment_id===i.id).reduce((a,r)=>a+cents(r.amount_inc_vat),0);
+  const covered=Math.min(gross,credit+directPaid+claimPaid);
   // A proposed opening allocation is not evidence that this particular installment was collected.
   const confirmedOpening=manualValid?credit:0;
-  const confirmedReceipt=Math.min(Math.max(0,gross-confirmedOpening),claimPaid);
+  const confirmedReceipt=Math.min(Math.max(0,gross-confirmedOpening),directPaid+claimPaid);
   const confirmedCovered=confirmedOpening+confirmedReceipt;
   const fullyCoveredConfirmed=gross>0&&confirmedCovered>=gross;
   const balance=Math.max(0,gross-covered);
@@ -59,7 +60,7 @@ export function paymentForecast(contract,scope,date){
   const estimate=!claim&&(reached||estimateFromPartial)&&!blockedScope?balance:0;
   if(gross>0&&covered>=gross)paidCount++;
   estimated+=estimate;
-  rows.set(i.id,{gross:money(gross),opening:money(credit),covered:money(covered),remaining:money(balance),coveragePercent:coveragePercent(covered,gross),confirmedPercent:coveragePercent(confirmedCovered,gross),estimate:money(estimate),estimateFromPartial,threshold,verified,reached,confirmed:manualValid||opening===0,confirmedOpening:money(confirmedOpening),confirmedReceipt:money(confirmedReceipt),confirmedCovered:money(confirmedCovered),fullyCoveredConfirmed,blockedScope,fullyCovered:gross>0&&covered>=gross});
+  rows.set(i.id,{gross:money(gross),opening:money(credit),covered:money(covered),remaining:money(balance),coveragePercent:coveragePercent(covered,gross),confirmedPercent:coveragePercent(confirmedCovered,gross),estimate:money(estimate),estimateFromPartial,threshold,verified,reached,confirmed:manualValid||opening===0,confirmedOpening:money(confirmedOpening),confirmedReceipt:money(confirmedReceipt),directReceipt:money(directPaid),claimReceipt:money(claimPaid),confirmedCovered:money(confirmedCovered),fullyCoveredConfirmed,blockedScope,fullyCovered:gross>0&&covered>=gross});
  }
  return {rows,unallocated:money(Math.max(0,opening-totalAllocated)),allocated:money(totalAllocated),estimated:money(estimated),paidCount,manualValid,partialManual,excess:money(excess)};
 }
@@ -72,4 +73,38 @@ export function collectionDisplay(row,due=null){
  const pending=Math.max(0,proposed-confirmed);
  const state=gross>0&&confirmed===gross?'paid':confirmed>0?'partial':pending>0?'proposed':Number(due)>0?'unpaid':'waiting';
  return {state,amount:money(confirmed),pending:money(pending),remaining:money(gross-confirmed),percent:coveragePercent(confirmed,gross)};
+}
+
+// A single actual bank/cash receipt may be split into mutually exclusive legs.
+// First clear outstanding issued claims; then allocate to eligible unclaimed
+// installments in contractual order. Never reprice an approved document.
+export function planContractCollection(c,scope,amount,date){
+ if(!['active','completed'].includes(c?.contract_status))throw Error('العقد متوقف أو مؤرشف');
+ if(String(c.notes||'').split('\n').some(line=>line.trim().startsWith('مراجعة إلزامية قبل المطالبة:')))throw Error('العقد موقوف للمراجعة الإلزامية');
+ const value=Number(amount);if(!Number.isFinite(value)||value<=0||cents(value)<=0)throw Error('أدخل مبلغ التحصيل الفعلي');
+ const payments=(scope.installments||[]).filter(i=>i.status==='scheduled').slice().sort(sequence);
+ const claims=scope.claims||[],receipts=scope.receipts||[],forecast=paymentForecast(c,scope,date);
+ let left=cents(value);const legs=[];
+ const allocate=(cap,target)=>{const take=Math.min(left,Math.max(0,cap));if(take>0){legs.push({...target,amount_inc_vat:money(take)});left-=take;}};
+ // Use issued claims only, within the claim's frozen amount.
+ const issued=claims.filter(cl=>cl.status==='issued').slice().sort((a,b)=>{
+  const i=payments.find(p=>p.id===a.installment_id),j=payments.find(p=>p.id===b.installment_id);
+  return sequence(i||{id:a.id},j||{id:b.id})||String(a.id).localeCompare(String(b.id));
+ });
+ for(const cl of issued){
+  const already=receipts.filter(r=>r.claim_id===cl.id).reduce((a,r)=>a+cents(r.amount_inc_vat),0);
+  allocate(cents(cl.amount_inc_vat)-already,{claim_id:cl.id,installment_id:null,label:cl.claim_no||'مطالبة صادرة'});
+ }
+ if(left>0){
+  if(cents(c.opening_received)>0&&!forecast.manualValid)throw Error('ثبّت توزيع الرصيد الافتتاحي أولًا');
+  if(forecast.excess>0||Number(c.retention_percent||0)>0||receipts.some(r=>!r.claim_id&&!r.installment_id))throw Error('يلزم تسوية الرصيد أو حجز الضمان قبل توزيع تحصيل عام');
+  for(const i of payments){
+   if(left<=0)break;
+   if(i.pm_approved_at||claims.some(cl=>cl.installment_id===i.id))continue;
+   const row=forecast.rows.get(i.id);
+   allocate(cents(row?.remaining),{claim_id:null,installment_id:i.id,label:i.installment_no||i.title||'دفعة تعاقدية'});
+  }
+ }
+ if(left>0)throw Error('المبلغ أكبر من الدفعات القابلة للتوزيع؛ راجع المطالبات المعتمدة غير الصادرة أو جدول العقد');
+ return legs;
 }

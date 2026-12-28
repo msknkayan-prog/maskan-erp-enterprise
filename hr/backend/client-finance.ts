@@ -3,6 +3,7 @@ import {env} from './runtime.ts';
 import {contractUnitTypes,normalizeContractUnitType,inferContractUnitType} from '../lib/contract-unit-types.mjs';
 import {Buffer} from 'node:buffer';
 import {identity} from './erp.ts';
+import {planContractCollection} from '../lib/contract-payment-forecast.mjs';
 import {scopeContains,scopeImportedContract,importedReviewPermissions,importedReviewCanArchive,sanitizeImportedDraft,validateImportedDraft,findImportConflict,normalizeImportNumber,pendingImportConflict,importedDraft} from '../lib/client-contract-import-review.mjs';
 const json=(x,status=200)=>Response.json(x,{status,headers:{'Cache-Control':'private, no-store'}});
 const allowed=(u,action='view')=>{
@@ -520,6 +521,7 @@ export async function POST(req){
   const rows=unique(await db.prepare("SELECT *,client_installment_contractual_gross(id) AS contractual_gross FROM client_installments WHERE contract_id=? AND status='scheduled' ORDER BY sequence_no FOR UPDATE").bind(c.id).all());
   if(!rows.length||rows.some(i=>i.pm_approved_at))throw Error('لا يمكن تعديل التوزيع بعد اعتماد أي دفعة');
   if((await db.prepare("SELECT id FROM client_claims WHERE contract_id=? AND status<>'cancelled' LIMIT 1").bind(c.id).first()))throw Error('توجد مطالبات سابقة؛ راجع التسوية المالية');
+  if((await db.prepare('SELECT id FROM client_receipts WHERE contract_id=? LIMIT 1').bind(c.id).first()))throw Error('توجد تحصيلات جديدة؛ لا تعدل التوزيع الافتتاحي إلا بتسوية مالية موثقة');
   if(!Array.isArray(b.allocations)||b.allocations.length!==rows.length||new Set(b.allocations.map(x=>x.id)).size!==rows.length)throw Error('حدد المبلغ السابق لجميع الدفعات');
   const entries=rows.map(i=>{const a=b.allocations.find(x=>x.id===i.id);if(!a||a.amount_inc_vat===''||a.amount_inc_vat==null)throw Error('حدد مبلغ كل دفعة صراحة');const value=amt(a.amount_inc_vat),gross=amt(i.contractual_gross);if(value>gross)throw Error('المبلغ السابق أكبر من الدفعة '+i.installment_no);return {id:i.id,value}});
   if(Math.round(entries.reduce((v,e)=>v+e.value,0)*100)!==Math.round(Number(c.opening_received||0)*100))throw Error('مجموع التوزيع لا يساوي الرصيد الافتتاحي');
@@ -797,22 +799,50 @@ export async function POST(req){
  await addAudit(db,u,c.id,'client_claim_accepted',{claim_id:cl.id,accepted});return json({ok:true});
  }
  if(action==='add_receipt'){
+ if(!['active','completed'].includes(c.contract_status))throw Error('العقد مؤرشف أو متوقف');
  const requestKey=str(b.request_key,40);if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestKey))throw Error('معرف الدفعة غير صالح؛ أعد فتح النافذة');
- const duplicate=await db.prepare('SELECT id FROM client_receipts WHERE contract_id=? AND request_key=?').bind(c.id,requestKey).first();if(duplicate)return json({ok:true,id:duplicate.id});
  const paidAt=date(b.paid_at);if(paidAt>new Date(Date.now()+3*3600000).toISOString().slice(0,10))throw Error('تاريخ استلام الدفعة لا يمكن أن يكون في المستقبل');if(Number(c.opening_received)>0&&c.opening_received_date&&paidAt<=String(c.opening_received_date).slice(0,10))throw Error('تاريخ الدفعة يجب أن يلي تاريخ الرصيد الافتتاحي');
  const amount=amt(b.amount_inc_vat);if(amount<=0)throw Error('مبلغ الدفعة غير صالح');
- const claimId=b.claim_id?str(b.claim_id):null;
- if(claimId){
-  const cl=await db.prepare('SELECT * FROM client_claims WHERE id=? AND contract_id=?').bind(claimId,c.id).first();
-  if(!cl||cl.status!=='issued')throw Error('يجب إصدار المطالبة أولًا');
-  const claimPaid=unique(await db.prepare('SELECT amount_inc_vat FROM client_receipts WHERE contract_id=? AND claim_id=?').bind(c.id,cl.id).all()).reduce((sum,x)=>sum+Number(x.amount_inc_vat),0);
-  if(Math.round((claimPaid+amount)*100)>Math.round(Number(cl.amount_inc_vat)*100))throw Error('مبلغ التحصيل يتجاوز المتبقي من قيمة المطالبة المرتبطة');
+ const reference=str(b.reference,200),method=str(b.method,60)||'تحويل بنكي',claimId=b.claim_id?str(b.claim_id):null;
+ if(!reference||reference==='بدون مرجع')throw Error('أدخل مرجع التحويل أو سند القبض الفعلي لمنع التكرار');
+ if(!['تحويل بنكي','نقدًا','شيك'].includes(method))throw Error('طريقة التحصيل غير صالحة');
+ // Contract row is already locked in this transaction, including retries.
+ const receipts=unique(await db.prepare('SELECT * FROM client_receipts WHERE contract_id=?').bind(c.id).all());
+ const duplicates=receipts.filter(r=>r.collection_batch_id===requestKey||r.request_key===requestKey);
+ if(duplicates.length){
+  if(Math.round(duplicates.reduce((n,r)=>n+Number(r.amount_inc_vat),0)*100)!==Math.round(amount*100)||duplicates.some(r=>String(r.paid_at).slice(0,10)!==paidAt||r.reference!==reference||r.method!==method||(claimId&&r.claim_id!==claimId)))throw Error('معرف التحصيل مستخدم لعملية مختلفة؛ أعد فتح النافذة');
+  return json({ok:true,id:duplicates[0].id,collection_batch_id:requestKey,duplicate:true,allocations:duplicates.map(r=>({claim_id:r.claim_id,installment_id:r.installment_id,amount_inc_vat:r.amount_inc_vat}))});
  }
- const total=(await checkTotal(db,c))*(1+Number(c.vat_rate));
- const paid=unique(await db.prepare('SELECT amount_inc_vat FROM client_receipts WHERE contract_id=?').bind(c.id).all()).reduce((n,x)=>n+Number(x.amount_inc_vat),Number(c.opening_received||0));
- if(paid+amount>total+0.02)throw Error('إجمالي المدفوع يتجاوز المستحق شامل الضريبة');
- const id=crypto.randomUUID();await db.prepare('INSERT INTO client_receipts(id,contract_id,claim_id,paid_at,amount_inc_vat,method,reference,created_by,request_key) VALUES(?,?,?,?,?,?,?,?,?)').bind(id,c.id,claimId,paidAt,amount,str(b.method,60)||'تحويل بنكي',str(b.reference,200)||'بدون مرجع',u.email,requestKey).run();
- await addAudit(db,u,c.id,'client_payment_received',{amount,id});return json({ok:true,id});
+ if(receipts.some(r=>String(r.reference||'').trim().toLowerCase()===reference.toLowerCase()))throw Error('مرجع التحصيل مسجل مسبقًا لهذا العقد؛ لا تكرر المبلغ');
+ const total=Math.round((await checkTotal(db,c))*(1+Number(c.vat_rate))*100);
+ const paid=Math.round((Number(c.opening_received||0)+receipts.reduce((n,r)=>n+Number(r.amount_inc_vat),0))*100);
+ if(paid+Math.round(amount*100)>total)throw Error('إجمالي المدفوع يتجاوز المستحق شامل الضريبة');
+ const claims=unique(await db.prepare('SELECT * FROM client_claims WHERE contract_id=?').bind(c.id).all());
+ let legs;
+ if(claimId){
+  const cl=claims.find(x=>x.id===claimId);
+  if(!cl||cl.status!=='issued')throw Error('يجب إصدار المطالبة أولًا');
+  const claimPaid=receipts.filter(r=>r.claim_id===cl.id).reduce((sum,x)=>sum+Number(x.amount_inc_vat),0);
+  if(Math.round((claimPaid+amount)*100)>Math.round(Number(cl.amount_inc_vat)*100))throw Error('مبلغ التحصيل يتجاوز المتبقي من قيمة المطالبة المرتبطة');
+  legs=[{claim_id:cl.id,installment_id:null,amount_inc_vat:amount,label:cl.claim_no}];
+ }else{
+  const installments=unique(await db.prepare("SELECT *,client_installment_contractual_gross(id) AS contractual_gross FROM client_installments WHERE contract_id=? AND status='scheduled' ORDER BY sequence_no,id FOR UPDATE").bind(c.id).all());
+  legs=planContractCollection(c,{installments,claims,receipts},amount,paidAt);
+ }
+ if(Math.round(legs.reduce((n,l)=>n+l.amount_inc_vat,0)*100)!==Math.round(amount*100))throw Error('تعذر توزيع كامل مبلغ التحصيل');
+ if(b.expected_allocations!==undefined){
+  const signature=arr=>JSON.stringify(arr.map(l=>[l.claim_id||null,l.installment_id||null,Math.round(Number(l.amount_inc_vat)*100)]));
+  if(!Array.isArray(b.expected_allocations)||signature(b.expected_allocations)!==signature(legs))throw Error('تغير توزيع التحصيل؛ حدّث المطالبات وراجع التوزيع مجددًا قبل الحفظ');
+ }
+
+ const saved=[];
+ for(const [index,l] of legs.entries()){
+  const id=crypto.randomUUID();const key=index===0?requestKey:crypto.randomUUID();
+  await db.prepare('INSERT INTO client_receipts(id,contract_id,claim_id,paid_at,amount_inc_vat,method,reference,created_by,request_key,installment_id,collection_batch_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)').bind(id,c.id,l.claim_id,paidAt,l.amount_inc_vat,method,reference,u.email,key,l.installment_id,requestKey).run();
+  saved.push({...l,id});
+ }
+ await addAudit(db,u,c.id,'client_payment_received',{amount,id:saved[0].id,collection_batch_id:requestKey,reference,paid_at:paidAt,allocations:saved});
+ return json({ok:true,id:saved[0].id,collection_batch_id:requestKey,allocations:saved});
  }
  throw Error('إجراء غير معروف');
  });

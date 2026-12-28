@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {paymentForecast,collectionDisplay} from '../lib/contract-payment-forecast.mjs';
+import {paymentForecast,collectionDisplay,planContractCollection} from '../lib/contract-payment-forecast.mjs';
 const c={contract_status:'active',base_ex_vat:1000,vat_rate:.15,opening_received:345,project_progress_percent:60,signed_date:'2026-01-01'};
 const rows=[10,20,30,40].map((p,index)=>({id:'i'+index,status:'scheduled',sequence_no:index+1,payment_percent:p,amount_ex_vat:p*10,progress_percent:0,description:index===0?'عند توقيع العقد':'بعد إنجاز المرحلة'}));
 const run=(contract=c,installments=rows,claims=[],receipts=[])=>paymentForecast(contract,{installments,claims,receipts},'2026-12-28');
@@ -99,4 +99,28 @@ test('confirmed capped schedule with excess opening cash shows full coverage but
  for(const r of a.rows.values()){assert.equal(collectionDisplay(r,0).state,'paid');assert.equal(r.remaining,0);}
  const bad=payments.map((i,j)=>({...i,opening_credit_inc_vat:i.opening_credit_inc_vat+(j===0?1:j===1?-1:0)}));
  assert.equal(run({...c,opening_received:1400},bad).manualValid,false);
+});
+
+test('new receipts cover issued claim first then unclaimed installment and never reduce claim twice',()=>{
+ const contract={...c,opening_received:0,project_progress_percent:30};
+ const claims=[{id:'cl',installment_id:'i0',amount_inc_vat:115,status:'issued'}];
+ const receipts=[{claim_id:'cl',amount_inc_vat:50}];
+ const legs=planContractCollection(contract,{installments:rows,claims,receipts},100,'2026-12-28');
+ assert.deepEqual(legs.map(l=>[l.claim_id,l.installment_id,l.amount_inc_vat]),[['cl',null,65],[null,'i1',35]]);
+ const f=paymentForecast(contract,{installments:rows,claims,receipts:[...receipts,...legs]},'2026-12-28');
+ assert.equal(f.rows.get('i0').fullyCoveredConfirmed,true);
+ assert.equal(f.rows.get('i1').directReceipt,35);assert.equal(f.rows.get('i1').remaining,195);assert.equal(f.rows.get('i1').estimate,195);
+ assert.equal(f.rows.get('i1').verified,false);
+ // A later issued claim is for the net only, and the direct amount is not counted again.
+ const later={id:'cl2',installment_id:'i1',status:'issued',amount_inc_vat:195};
+ const settled=paymentForecast(contract,{installments:rows,claims:[...claims,later],receipts:[...receipts,...legs,{claim_id:'cl2',amount_inc_vat:195}]},'2026-12-28');
+ assert.equal(settled.rows.get('i1').confirmedCovered,230);assert.equal(settled.rows.get('i1').remaining,0);
+});
+test('rejects unconfirmed opening, unlinked receipts, retention, hold, and amounts beyond unclaimed/issued capacity',()=>{
+ const input={installments:rows,claims:[],receipts:[]};
+ assert.throws(()=>planContractCollection(c,input,10,'2026-12-28'));
+ assert.throws(()=>planContractCollection({...c,opening_received:0,retention_percent:10},input,10,'2026-12-28'));
+ assert.throws(()=>planContractCollection({...c,opening_received:0,notes:'مراجعة إلزامية قبل المطالبة: تحقق'},input,10,'2026-12-28'));
+ assert.throws(()=>planContractCollection({...c,opening_received:0},{...input,receipts:[{amount_inc_vat:1}]},10,'2026-12-28'));
+ assert.throws(()=>planContractCollection({...c,opening_received:0},{...input,claims:[{id:'ready',installment_id:'i0',status:'ready',amount_inc_vat:115}]},1100,'2026-12-28'));
 });

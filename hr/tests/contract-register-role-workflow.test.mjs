@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {Buffer} from 'node:buffer';
-import {paymentForecast} from '../lib/contract-payment-forecast.mjs';
+import {paymentForecast,planContractCollection} from '../lib/contract-payment-forecast.mjs';
 import * as review from '../lib/client-contract-import-review.mjs';
 import * as units from '../lib/contract-unit-types.mjs';
 import {unifiedContractRows,groupUnifiedContracts,prioritizeAttachedContractGroups,visibleContractGroups} from '../lib/unified-contract-register.mjs';
@@ -10,7 +10,7 @@ import {filterImportedContractGroups} from '../lib/contract-search.mjs';
 import {readContractAttachment,downloadContractAttachment,deleteContractAttachment,CONTRACT_ATTACHMENT_PART} from '../lib/contract-attachment-upload.mjs';
 
 const src=readFileSync(new URL('../backend/client-finance.ts',import.meta.url),'utf8');
-const bindings={...review,...units,Buffer};
+const bindings={...review,...units,Buffer,planContractCollection};
 const build=new Function('env','identity',...Object.keys(bindings),src.replace(/^import\b[^;\n]*;\r?\n/gm,'').replace(/^export /gm,'')+'\nreturn {GET,POST};');
 // Fixtures mirror the all-company, all-project and finance edit/view scope of the two roles;
 // no production credentials, financial records, or mutations are used.
@@ -34,6 +34,7 @@ function fixture(actor){
  else if(sql.startsWith('UPDATE client_installments SET amount_ex_vat=')){const i=installments.find(i=>i.id===args[2]&&i.contract_id===args[3]);assert.ok(i);i.amount_ex_vat=args[0];i.percentage_basis=args[1];}
  else if(sql.startsWith('UPDATE client_documents SET deleted_at=')){assert.equal(args[1],doc.id);assert.equal(args[2],doc.contract_id);doc.deleted_at='2026-12-28';doc.deleted_by=args[0];}
  else if(sql.startsWith('UPDATE client_contract_import_documents SET deleted_at=')){assert.equal(args[1],imp.id);imp.deleted_at='2026-12-28';imp.deleted_by=args[0];}
+ else if(sql.startsWith('INSERT INTO client_receipts')){const [id,contract_id,claim_id,paid_at,amount_inc_vat,method,reference,created_by,request_key,installment_id,collection_batch_id]=args;receipts.push({id,contract_id,claim_id,paid_at,amount_inc_vat,method,reference,created_by,request_key,installment_id,collection_batch_id});}
  else if(sql.startsWith('INSERT INTO audit'))audit.push(args);
  else throw Error('unexpected write '+sql);return {changes:1};}
  }},read:async()=>{if(sql.includes('client_contract_import_review'))return {results:imports.map(r=>({...r,import_documents:r.id===imp.review_id&&!imp.deleted_at?[imp]:[]}))};throw Error(sql)},
@@ -55,6 +56,9 @@ function fixture(actor){
   throw Error('unexpected first '+sql);
  }
  function all(sql,a){if(sql.startsWith('SELECT kind,amount_ex_vat,approved_at'))return [];
+  if(sql.startsWith('SELECT * FROM client_receipts WHERE contract_id='))return receipts.filter(i=>i.contract_id===a[0]);
+  if(sql.startsWith('SELECT * FROM client_claims WHERE contract_id='))return claims.filter(i=>i.contract_id===a[0]);
+  if(sql.startsWith('SELECT *,client_installment_contractual_gross(id) AS contractual_gross FROM client_installments'))return installments.filter(i=>i.contract_id===a[0]&&i.status==='scheduled');
   if(sql.startsWith('SELECT paid_at,amount_inc_vat'))return receipts.filter(i=>i.contract_id===a[0]);
   if(sql.startsWith('SELECT i.id,i.amount_ex_vat,i.payment_percent'))return installments.filter(i=>i.contract_id===a[0]&&i.status!=='cancelled').map(i=>({...i}));
   if(sql.startsWith('SELECT id,contract_no,project_record_id FROM client_contracts'))return contracts.filter(c=>c.company===a[0]&&c.id!==a[1]);
@@ -254,4 +258,28 @@ test('advance register has compact horizontal rows and local scrolling without d
  assert.ok(ui.includes('aria-label="التحريك الأفقي لجدول السلف"'));
  assert.ok(ui.includes('className="advance-filterbar"'));
  assert.ok(ui.includes('className="table-wrap advance-directory-table"'));
+});
+
+test('actual contract receipt is split once over existing issued claim and next installment, with idempotent retry and no changes to contract',async()=>{
+ const f=fixture(actors[0]),c=f.contracts[0],original=JSON.stringify(c);
+ f.installments.push({id:'i1',contract_id:c.id,status:'scheduled',sequence_no:1,installment_no:'1',payment_percent:10,amount_ex_vat:10000,contractual_gross:11500,progress_percent:100},{id:'i2',contract_id:c.id,status:'scheduled',sequence_no:2,installment_no:'2',payment_percent:10,amount_ex_vat:10000,contractual_gross:11500,progress_percent:0});
+ f.claims.push({id:'cl1',contract_id:c.id,installment_id:'i1',claim_no:'CLM-1',status:'issued',amount_inc_vat:11500});
+ const req={action:'add_receipt',contract_id:c.id,request_key:crypto.randomUUID(),paid_at:'2026-12-28',amount_inc_vat:15000,reference:'BANK-0001',method:'تحويل بنكي',expected_allocations:[{claim_id:'cl1',installment_id:null,amount_inc_vat:11500},{claim_id:null,installment_id:'i2',amount_inc_vat:3500}]};
+ const r=await f.post(req);assert.equal(r.status,200,JSON.stringify(await r.clone().json()));assert.equal(f.receipts.length,2);assert.equal(f.receipts.reduce((a,b)=>a+b.amount_inc_vat,0),15000);
+ assert.equal(new Set(f.receipts.map(x=>x.collection_batch_id)).size,1);
+ assert.equal(f.receipts[0].claim_id,'cl1');assert.equal(f.receipts[1].installment_id,'i2');assert.equal(f.claims.length,1);assert.equal(JSON.stringify(c),original);
+ const again=await f.post(req);assert.equal(again.status,200);assert.equal((await again.json()).duplicate,true);assert.equal(f.receipts.length,2);
+ const repeat=await f.post({...req,request_key:crypto.randomUUID()});assert.equal(repeat.status,400);assert.equal(f.receipts.length,2);
+ const mismatch=await f.post({...req,amount_inc_vat:15001});assert.equal(mismatch.status,400);assert.equal(f.receipts.length,2);
+ const forecast=paymentForecast(c,{installments:f.installments,claims:f.claims,receipts:f.receipts},'2026-12-28');
+ assert.equal(forecast.rows.get('i1').fullyCoveredConfirmed,true);assert.equal(forecast.rows.get('i2').remaining,8000);assert.equal(forecast.rows.get('i2').estimate,8000);
+ assert.equal(forecast.rows.get('i2').verified,false);assert.equal(f.audit.filter(a=>a.includes('client_payment_received')).length,1);
+});
+test('collection API refuses unauthorized role, mandatory hold, excess and stale allocation preview without writes',async()=>{
+ const req={action:'add_receipt',contract_id:'c0',request_key:crypto.randomUUID(),paid_at:'2026-12-28',amount_inc_vat:1,reference:'R1',method:'تحويل بنكي'};
+ let f=fixture({...actors[0],role:'project_manager',permissions:'{}'});assert.equal((await f.post(req)).status,403);assert.equal(f.receipts.length,0);
+ f=fixture(actors[1]);f.contracts[0].notes='مراجعة إلزامية قبل المطالبة: تحقق';assert.equal((await f.post(req)).status,400);assert.equal(f.receipts.length,0);
+ f=fixture(actors[1]);f.installments.push({id:'i1',contract_id:'c0',status:'scheduled',sequence_no:1,amount_ex_vat:100,contractual_gross:115});
+ assert.equal((await f.post({...req,amount_inc_vat:116})).status,400);assert.equal(f.receipts.length,0);
+ assert.equal((await f.post({...req,expected_allocations:[{installment_id:'wrong',amount_inc_vat:1}]})).status,400);assert.equal(f.receipts.length,0);
 });
