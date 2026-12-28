@@ -1,6 +1,6 @@
 /* Shared screen presentation. Keep the existing A4 paper styles untouched. */
 @media screen {
-  .app { --pro-ink:#23362e; --pro-muted:#586b61; --pro-line:#dce5df; --pro-head:#e4c985; --pro-alt:#f6f9f7; --pro-hover:#edf4ee; --pro-gold:#85672c; }
+  .app { --pro-ink:#23362e; --pro-muted:#586b61; --pro-line:#dce5df; --pro-head:#586744; --pro-head-text:#fffef5; --pro-head-edge:#34432a; --pro-head-divider:#899777; --pro-alt:#f6f9f7; --pro-hover:#edf4ee; --pro-gold:#85672c; }
   .app .workspace, .app .workspace > main { min-width:0; }
   .app .workspace > main { width:100%; max-width:none; padding-inline:clamp(12px,1.5vw,24px); }
   .app .workspace > header { gap:12px; padding-inline:clamp(12px,1.5vw,24px); }
@@ -41,8 +41,7 @@
     border-block-end:1px solid var(--pro-line)!important;
   }
   .app :is(.workspace,.modal) :is(.table-wrap,.members-table-scroll,.cf-table) table:not(.record-paper table,.maskan-standard-paper table,.cf-certificate table) > thead > tr > th {
-    background:var(--pro-head)!important; color:#3e2e12!important; font-weight:750;
-    border-block-end:2px solid #b99a52!important; border-inline-end:1px solid #d5bc80;
+    background:var(--pro-head)!important; color:var(--pro-head-text)!important; font-weight:750;
   }
   .app :is(.workspace,.modal) :is(.table-wrap,.members-table-scroll,.cf-table) table:not(.record-paper table,.maskan-standard-paper table,.cf-certificate table) > tbody > tr:not([style*="background"]) > td:not([style*="background"]) { background:#fff!important; color:var(--pro-ink); border-inline-end:1px solid #edf1ee; }
   .app :is(.workspace,.modal) :is(.table-wrap,.members-table-scroll,.cf-table) table:not(.record-paper table,.maskan-standard-paper table,.cf-certificate table) > tbody > tr:nth-child(even):not([style*="background"]) > td:not([style*="background"]) { background:var(--pro-alt)!important; }
@@ -402,4 +401,46 @@
   }
   .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .toolbar > .search { width:100%; max-width:100%; }
   .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .toolbar > .tools > :is(button,.upload) { min-height:36px; }
+}
+
+/* Olive screen register headers: continuous outline, including RTL corners,
+   without changing row values, sticky positions, reports or print templates. */
+@media screen {
+  .app :is(.workspace,.modal) :is(.table-wrap,.members-table-scroll,.cf-table,.loan-register-scroll,.payroll-management-list,.dashboard-company-summary):has(> table):not(.record-paper *,.maskan-standard-paper *,.cf-certificate *,.pc-paper *,.record-print-preview *,.cf-certificate-window *) {
+    border:1px solid #a6af98!important;
+    border-radius:9px!important;
+    box-shadow:0 2px 7px #35432a0c;
+  }
+  .app :is(.workspace,.modal) :is(.table-wrap,.members-table-scroll,.cf-table,.loan-register-scroll,.payroll-management-list,.dashboard-company-summary,.executive-dashboard) table:not(.record-paper table,.maskan-standard-paper table,.cf-certificate table,.pc-paper table,.record-print-preview table,.cf-certificate-window table) > thead > tr > th {
+    background:var(--pro-head)!important;
+    color:var(--pro-head-text)!important;
+    border-block-start:1px solid var(--pro-head-edge)!important;
+    border-block-end:2px solid var(--pro-head-edge)!important;
+    border-inline-end:1px solid var(--pro-head-divider)!important;
+    font-weight:750;
+    padding-block:7px!important;
+  }
+  .app :is(.workspace,.modal) :is(.table-wrap,.members-table-scroll,.cf-table,.loan-register-scroll,.payroll-management-list,.dashboard-company-summary,.executive-dashboard) table:not(.record-paper table,.maskan-standard-paper table,.cf-certificate table,.pc-paper table,.record-print-preview table,.cf-certificate-window table) > thead > tr > th:first-child {
+    border-inline-start:1px solid var(--pro-head-edge)!important;
+    border-start-start-radius:7px;
+  }
+  .app :is(.workspace,.modal) :is(.table-wrap,.members-table-scroll,.cf-table,.loan-register-scroll,.payroll-management-list,.dashboard-company-summary,.executive-dashboard) table:not(.record-paper table,.maskan-standard-paper table,.cf-certificate table,.pc-paper table,.record-print-preview table,.cf-certificate-window table) > thead > tr > th:last-child {
+    border-inline-end:1px solid var(--pro-head-edge)!important;
+    border-start-end-radius:7px;
+  }
+  .app .client-finance .cf-unified-register .cf-import-pinned > table.cf-register-table > thead > tr > th {
+    color:var(--pro-head-text)!important;
+    border-block-start:1px solid var(--pro-head-edge)!important;
+    border-block-end:2px solid var(--pro-head-edge)!important;
+    border-inline-end:1px solid var(--pro-head-divider)!important;
+    padding-block:5px!important;
+  }
+  .app .client-finance .cf-unified-register .cf-import-pinned > table.cf-register-table > thead > tr > th:first-child {
+    border-inline-start:1px solid var(--pro-head-edge)!important;
+    border-start-start-radius:7px;
+  }
+  .app .client-finance .cf-unified-register .cf-import-pinned > table.cf-register-table > thead > tr > th:last-child {
+    border-inline-end:1px solid var(--pro-head-edge)!important;
+    border-start-end-radius:7px;
+  }
 }

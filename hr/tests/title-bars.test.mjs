@@ -18,16 +18,27 @@ test('finance tabs use green while distinct disclosure colors and company-local 
  assert.match(ui,/filterFinanceCompanyReview\(reviewGroup,companyQuery,companyKind\)/);
 });
 
-test('gold is restricted to the table column-header row in the shared screen styles, with readable dark text',()=>{
- const pro=read('../app/professional-workspace.css'),theme=read('../app/workspace-theme.css');
+test('olive screen table headers are compact, high-contrast and framed, leaving print and body status styling independent',()=>{
+ const pro=read('../app/professional-workspace.css'),theme=read('../app/workspace-theme.css'),css=read('../app/globals.css');
  assert.match(pro,/^\/\*[\s\S]*?\*\/\s*@media screen\s*\{/);
- assert.match(pro,/--pro-head:#e4c985/);
- assert.equal((pro.match(/var\(--pro-head\)/g)||[]).length,1);
- assert.match(pro,/table:not\(\.record-paper table,\.maskan-standard-paper table,\.cf-certificate table\) > thead > tr > th \{\s*background:var\(--pro-head\)!important; color:#3e2e12!important/);
- assert.match(theme,/\.app \.records \.table-wrap thead th,\.app \.dashboard-company-summary table thead th \{background:#e4c985!important;color:#3e2e12!important/);
- assert.doesNotMatch(pro,/data-role|user\.role|--window-title-fill/);
+ assert.match(pro,/--pro-head:#586744; --pro-head-text:#fffef5; --pro-head-edge:#34432a/);
+ assert.match(theme,/\.app \.records \.table-wrap thead th,\.app \.dashboard-company-summary table thead th \{background:#586744!important;color:#fffef5!important/);
+ const olive=pro.slice(pro.indexOf('/* Olive screen register headers:'));
+ assert.match(olive,/@media screen\s*\{/);
+ assert.ok(olive.includes('.members-table-scroll'));
+ assert.match(olive,/border:1px solid #a6af98!important/);
+ assert.match(olive,/border-block-start:1px solid var\(--pro-head-edge\)!important/);
+ assert.match(olive,/border-block-end:2px solid var\(--pro-head-edge\)!important/);
+ assert.match(olive,/border-start-start-radius:7px/);
+ assert.match(olive,/border-start-end-radius:7px/);
+ assert.ok(olive.includes('.cf-certificate table'));
+ assert.ok(olive.includes('.maskan-standard-paper table'));
+ assert.doesNotMatch(olive,/> tbody|@media print|data-role|user\.role/);
  const lum=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4).reduce((s,c,i)=>s+c*[.2126,.7152,.0722][i],0);
- assert.ok((lum('#e4c985')+.05)/(lum('#3e2e12')+.05)>=4.5);
+ for(const tone of ['#586744','#435536','#62734e','#536542','#455437','#5d6d46']){
+   assert.ok((lum('#fffef5')+.05)/(lum(tone)+.05)>=4.5);
+   assert.ok(pro.includes(tone)||css.includes(tone));
+ }
 });
 
 test('recruitment and leave workspace reduces screen header bands without changing the other workspaces or print',()=>{
