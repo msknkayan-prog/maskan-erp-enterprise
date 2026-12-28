@@ -4,7 +4,7 @@ import {filterImportedContractGroups} from '../lib/contract-search.mjs';
 import {uploadContractAttachment,handleAttachmentDownload} from '../lib/contract-attachment-upload.mjs';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import ContractAppendixCell from './contract-appendix-cell';
-import {groupImportedContracts,contractImportColumns,sourceRowKey,importedDraft,importedDraftFields,importedReviewPermissions,importedReviewCanArchive,importedContractTypes,importedUnitTypes,importedStatuses,validateImportedDraft,roundFinancial,importReviewReadiness} from '../lib/client-contract-import-review.mjs';
+import {scopeContains,groupImportedContracts,contractImportColumns,sourceRowKey,importedDraft,importedDraftFields,importedReviewPermissions,importedReviewCanArchive,importedContractTypes,importedUnitTypes,importedStatuses,validateImportedDraft,roundFinancial,importReviewReadiness} from '../lib/client-contract-import-review.mjs';
 
 /* Pin the first three visual RTL columns. Explicit classes are necessary because
    grouped project/company cells span multiple rows; nth-child would pin the wrong cells. */
@@ -69,7 +69,7 @@ function ImportedDetails({row,alias=false}){
   <div className="cf-table cf-contract-horizontal cf-contract-source-scroll" aria-label="جميع حقول المصدر الأصلي"><table><thead><tr>{contractImportColumns.map(name=><th key={name}>{name}</th>)}</tr></thead><tbody><tr>{contractImportColumns.map((name,i)=><td key={name}>{fmt(row.source_values?.[name],i)}</td>)}</tr></tbody></table></div>
  </div>;
 }
-function ReviewEditor({row,projects,contracts,permission,onClose,onReload,onApproved}){
+function ReviewEditor({row,projects,contracts,permission,user,companyOptions,onClose,onReload,onApproved}){
  const [draft,setDraft]=useState(()=>importedDraft(row)),[note,setNote]=useState(row.review_note||''),[revision,setRevision]=useState(Number(row.review_revision)||0),[dirty,setDirty]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[existing,setExisting]=useState('');
  const [docs,setDocs]=useState(row.import_documents||[]);
  const reference=String(draft.contract_attachment_reference||'').trim();
@@ -89,15 +89,18 @@ function ReviewEditor({row,projects,contracts,permission,onClose,onReload,onAppr
   setBusy(true);setError('');
   try{const r=await fetch('/api/client-finance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'delete_import_review_document',review_id:row.id,document_id:id})});const j=await r.json();if(!r.ok)throw Error(j.error);setDocs(prev=>prev.filter(d=>d.id!==id));await onReload()}catch(e){setError(e.message)}finally{setBusy(false)}
  };
- const projectChoices=row.project_record_ids.map(id=>({id,p:projects.get(String(id))}));
+ const executingCompany=draft.executing_company||row.company;
+ const projectChoices=[...projects.values()].filter(p=>scopeContains(user.projects,String(p.id))&&(p.company===executingCompany||p.data?._shared_companies?.includes(executingCompany))).map(p=>({id:String(p.id),p})).sort((a,b)=>String(a.p.data?.name||'').localeCompare(String(b.p.data?.name||''),'ar'));
  const selectedProject=projects.get(String(draft.project_record_id));
- const candidates=contracts.filter(c=>c.company===row.company&&row.project_record_ids.map(String).includes(String(c.project_record_id||'')));
+ const incompatible=!!draft.project_record_id&&!projectChoices.some(x=>x.id===String(draft.project_record_id));
+ const candidates=contracts.filter(c=>c.company===executingCompany&&(draft.project_record_id?[String(draft.project_record_id)]:row.project_record_ids.map(String)).includes(String(c.project_record_id||'')));
  const activeCandidates=candidates.filter(c=>c.contract_status!=='archived');
  const hasAmount=draft.base_ex_vat!==''&&draft.vat_rate!==''&&Number.isFinite(Number(draft.base_ex_vat))&&Number.isFinite(Number(draft.vat_rate));
  const gross=hasAmount?roundFinancial(Number(draft.base_ex_vat)*(1+Number(draft.vat_rate)/100)):null;
  const received=draft.opening_received!==''&&Number.isFinite(Number(draft.opening_received))?Number(draft.opening_received):null;
  const remaining=gross!=null&&received!=null?roundFinancial(gross-received):null;
  const change=(key,value)=>{setDraft(d=>({...d,[key]:value}));setDirty(true);setNotice('');setError('')};
+ const changeCompany=value=>{setDraft(d=>{const p=projects.get(String(d.project_record_id));return {...d,executing_company:value,project_record_id:p&&(p.company===value||p.data?._shared_companies?.includes(value))?d.project_record_id:''};});setExisting('');setDirty(true);setNotice('');setError('');};
  const request=async(action,extra={})=>{
   setBusy(true);setError('');setNotice('');
   try{
@@ -112,8 +115,8 @@ function ReviewEditor({row,projects,contracts,permission,onClose,onReload,onAppr
   if(busy||!permission.approve)return;
   if(!docs.some(d=>d.document_type==='contract')){setError('أرفق نسخة العقد الأساسية أولًا.');return;}
   if(dirty||revision<1){setError('احفظ مسودة العقد أولًا ثم اعتمدها.');return}
-  try{validateImportedDraft(draft,row,new Date(Date.now()+3*3600000).toISOString().slice(0,10));if(!note.trim())throw Error('اكتب ملاحظة مراجعة العقد');}catch(e){setError(e.message);return}
-  if(!window.confirm('اعتماد عقد '+draft.contract_no+' لشركة '+row.company+' بقيمة '+money(gross)+' ر.س شامل الضريبة ورصيد افتتاحي '+money(received)+' ر.س؟ سيضاف إلى السجل المالي، ولا تُصدر مطالبة أو سند صرف تلقائيًا.'))return;
+  try{validateImportedDraft(draft,row,new Date(Date.now()+3*3600000).toISOString().slice(0,10),projectChoices.map(p=>p.id));if(!note.trim())throw Error('اكتب ملاحظة مراجعة العقد');}catch(e){setError(e.message);return}
+  if(!window.confirm('اعتماد عقد '+draft.contract_no+' لشركة '+executingCompany+' بقيمة '+money(gross)+' ر.س شامل الضريبة ورصيد افتتاحي '+money(received)+' ر.س؟ سيضاف إلى السجل المالي، ولا تُصدر مطالبة أو سند صرف تلقائيًا.'))return;
   await request('approve_import_review',{confirmed:true});
  };
  const link=async()=>{
@@ -137,20 +140,20 @@ function ReviewEditor({row,projects,contracts,permission,onClose,onReload,onAppr
   {error&&<div role="alert" className="cf-alert" style={{margin:'10px 0'}}>{error}</div>}{notice&&<div role="status" className="cf-ok">{notice}</div>}
   <form onSubmit={submit} noValidate>
    <div className="cf-form" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:10,margin:'14px 0'}}>
-    <label>الشركة المنفذة<input disabled value={row.company}/></label><label>المشروع المركزي المرتبط *<select value={draft.project_record_id||''} disabled={!permission.edit||busy} onChange={e=>change('project_record_id',e.target.value)}><option value="">اختر رمز المشروع المرتبط</option>{projectChoices.map(({id,p})=><option key={id} value={id}>{p?.code||p?.data?.code||id.slice(0,8)} — {p?.data?.name||row.project_name}</option>)}</select></label>
-    <label>المدير الحالي حسب سجل المشروع<input disabled value={selectedProject?.data?.manager_name||selectedProject?.data?.project_manager_name||'غير مسجل'}/></label>
-   </div>
+    <label>الشركة المنفذة *<select value={executingCompany} disabled={!permission.edit||busy} onChange={e=>changeCompany(e.target.value)}>{[...new Set([executingCompany,...companyOptions])].map(c=><option key={c} value={c}>{c}</option>)}</select><small>شركة المصدر الأصلية: {row.company}</small></label><label>المشروع المركزي المرتبط *<select value={draft.project_record_id||''} disabled={!permission.edit||busy} onChange={e=>{change('project_record_id',e.target.value);setExisting('')}}><option value="">اختر رمز المشروع المرتبط</option>{incompatible&&<option value={draft.project_record_id}>غير متاح للشركة · {selectedProject?.data?.name||row.project_name}</option>}{projectChoices.map(({id,p})=><option key={id} value={id}>{p?.code||p?.data?.code||id.slice(0,8)} — {p?.data?.name||row.project_name}</option>)}</select></label>
+    <label>المدير الحالي حسب سجل المشروع<input readOnly value={selectedProject?.data?.manager_name||selectedProject?.data?.project_manager_name||'غير مسجل'}/></label>
+   </div>{incompatible&&<div role="alert" className="cf-alert">المشروع الحالي غير متاح للشركة المختارة. اختر الشركة الصحيحة أو مشروعًا متاحًا؛ لن تتغير تخصيصات الموظفين.</div>}
    {fieldSets.map(([label,fields])=><div key={label} style={{border:'1px solid #deddd3',borderRadius:8,marginBottom:12,padding:12}}><h4 style={{margin:'0 0 10px',color:'#285143'}}>{label}</h4><div className="cf-form" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(200px,1fr))',gap:10}}>{fields.map(input)}</div></div>)}
    <div style={{border:'1px solid #d9d2bb',borderRadius:8,padding:12,marginBottom:12}}><h4 style={{margin:'0 0 8px'}}>مرفقات العقد الفعلية ({docs.length})</h4><p>ترفع نسخة العقد وملحقاته هنا قبل الاعتماد. لا يعتبر رابط المصدر ملفًا محفوظًا.</p>{refUrl&&<p><a href={refUrl} target="_blank" rel="noopener noreferrer">فتح مرجع المرفق الأصلي</a></p>}{permission.edit&&<div className="cf-controls" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:12}}><label>إرفاق العقد الأساسي (مطلوب)<input type="file" accept=".pdf,.png,.jpg,.jpeg" multiple disabled={busy} onChange={e=>{const files=Array.from(e.target.files||[]);e.target.value='';upload(files,'contract')}}/></label><label>إرفاق ملحق العقد (اختياري)<input type="file" accept=".pdf,.png,.jpg,.jpeg" multiple disabled={busy} onChange={e=>{const files=Array.from(e.target.files||[]);e.target.value='';upload(files,'contract_appendix')}}/></label></div>}{docs.length>0?<ul style={{paddingInlineStart:22}}>{docs.map(d=><li key={d.id}><a href={'/api/client-finance?import_download='+encodeURIComponent(d.id)} onClick={e=>handleAttachmentDownload(e,new URLSearchParams({import_download:d.id}),setError)}>{d.name}</a> · {d.document_type==='contract'?'عقد أساسي':'ملحق'} {permission.edit&&<button type="button" disabled={busy} onClick={()=>removeDoc(d.id)}>إزالة</button>}</li>)}</ul>:<small>لم يرفع أي مستند بعد.</small>}</div>
    <div className="cf-brief" style={{marginTop:10}}><div><small>إجمالي العقد المحسوب شامل الضريبة</small><strong dir="ltr">{money(gross)}</strong></div><div><small>المحصل سابقًا</small><strong dir="ltr">{money(received)}</strong></div><div><small>المتبقي المحسوب قبل أي مطالبات جديدة</small><strong dir="ltr">{money(remaining)}</strong></div></div>
    <label style={{display:'grid',gap:5,margin:'12px 0'}}>ملاحظة المراجعة / سبب الاعتماد أو الربط<textarea value={note} onChange={e=>setNote(e.target.value)} disabled={busy} rows={3} maxLength={3000} style={laterReviewNote(note)?{color:'#a61b1b'}:undefined}/></label>
-   <div className="cf-actions" style={{display:'flex',gap:8,flexWrap:'wrap',margin:'12px 0'}}>{permission.edit&&<button type="submit" className="cf-primary" disabled={busy}>{busy?'جارٍ التنفيذ…':'حفظ مسودة العقد'}</button>}{permission.approve&&<button type="button" disabled={busy||dirty||revision<1||!docs.some(d=>d.document_type==='contract')} onClick={approve} style={{background:'#285143',color:'#fff',borderColor:'#285143'}}>اعتماد وإضافة للسجل المالي</button>}<button type="button" disabled={busy} onClick={onClose}>إغلاق</button><small>{dirty?'توجد تعديلات غير محفوظة':revision>0?'المسودة محفوظة':'لم تحفظ المسودة بعد'}</small></div>
+   <div className="cf-actions" style={{display:'flex',gap:8,flexWrap:'wrap',margin:'12px 0'}}>{permission.edit&&<button type="submit" className="cf-primary" disabled={busy}>{busy?'جارٍ التنفيذ…':'حفظ مسودة العقد'}</button>}{permission.approve&&<button type="button" disabled={busy||dirty||incompatible||revision<1||!docs.some(d=>d.document_type==='contract')} onClick={approve} style={{background:'#285143',color:'#fff',borderColor:'#285143'}}>اعتماد وإضافة للسجل المالي</button>}<button type="button" disabled={busy} onClick={onClose}>إغلاق</button><small>{dirty?'توجد تعديلات غير محفوظة':revision>0?'المسودة محفوظة':'لم تحفظ المسودة بعد'}</small></div>
   </form>
   {permission.approve&&candidates.length>0&&<div style={{border:'1px solid #d9d2bb',padding:12,borderRadius:8,margin:'12px 0'}}><h4>ربط سجل المصدر بعقد مالي قائم دون تكرار</h4><p>الربط لا يعدّل قيمة أو أرصدة العقد القائم. عند وجود عقد مؤرشف، يجب مراجعته واستعادته وفق الصلاحيات قبل الربط.</p>{activeCandidates.length>0?<div className="cf-controls"><label>العقد المالي القائم<select value={existing} onChange={e=>setExisting(e.target.value)} disabled={busy}><option value="">اختر العقد</option>{activeCandidates.map(c=><option key={c.id} value={c.id}>{c.contract_no} — {c.customer} — {money(c.base_ex_vat)} ر.س قبل الضريبة</option>)}</select></label><button type="button" disabled={busy||!existing} onClick={link}>ربط بالعقد القائم</button></div>:<p>يوجد عقد سابق مؤرشف لهذا المشروع؛ لا يُنشأ عقد مكرر.</p>}</div>}
   <details><summary>عرض بيانات المصدر الأصلية الـ46 (للمقارنة)</summary><ImportedDetails row={row}/></details>
  </div></div>;
 }
-export default function ContractImportReview({rows,loading=false,error='',onReload,company,profiles=[],user,contracts=[],onApproved=()=>{},onOpenContract=()=>{}}){
+export default function ContractImportReview({rows,loading=false,error='',onReload,company,profiles=[],user,contracts=[],executingCompanies=[],onApproved=()=>{},onOpenContract=()=>{}}){
  const permission=importedReviewPermissions(user),canArchive=importedReviewCanArchive(user);
  const [open,setOpen]=useState(true),[query,setQuery]=useState(''),[filter,setFilter]=useState(''),[companyFilter,setCompanyFilter]=useState(''),[stateFilter,setStateFilter]=useState('review'),[managerFilter,setManagerFilter]=useState(''),[limit,setLimit]=useState(50),[pageSize,setPageSize]=useState(50),[selected,setSelected]=useState(''),[editing,setEditing]=useState(null);
  const [scrollMax,setScrollMax]=useState(0),[scrollPosition,setScrollPosition]=useState(0),[notice,setNotice]=useState('');
@@ -165,7 +168,7 @@ export default function ContractImportReview({rows,loading=false,error='',onRelo
  const projects=useMemo(()=>new Map(profiles.filter(p=>p.module==='projects'&&!p.data?._deleted&&!p.data?._archived).map(p=>[String(p.id),p])),[profiles]);
  const groups=useMemo(()=>groupImportedContracts(scoped).map(g=>({...g,name:g.project_record_ids.map(id=>projects.get(String(id))?.data?.name).find(Boolean)||g.project_name,codes:g.project_record_ids.map(id=>projects.get(String(id))?.code||projects.get(String(id))?.data?.code).filter(Boolean)})),[scoped,projects]);
  const today=new Date(Date.now()+3*3600000).toISOString().slice(0,10);
- const readiness=useMemo(()=>new Map(scopeRows.filter(r=>r.alias_of_row==null).map(r=>[r.id,importReviewReadiness(r,contracts,scopeRows,today)])),[scopeRows,contracts,today]);
+ const readiness=useMemo(()=>new Map(scopeRows.filter(r=>r.alias_of_row==null).map(r=>{const d=importedDraft(r),p=projects.get(String(d.project_record_id)),c=d.executing_company||r.company;const ready=importReviewReadiness(r,contracts,scopeRows,today);return [r.id,ready.ready&&(!p||!(p.company===c||p.data?._shared_companies?.includes(c)))?{ready:false,reason:'المشروع غير متاح للشركة المنفذة المختارة'}:ready]})),[scopeRows,contracts,today,projects]);
  const stateOf=r=>readiness.get(r.id)?.ready?'ready':stateKey(r);
  const matchState=r=>stateFilter==='review'?r.review_status==='pending':!stateFilter||stateOf(r)===stateFilter;
  const managerOf=r=>r.review_data?.project_manager||field(r,8)||'';
@@ -270,7 +273,7 @@ export default function ContractImportReview({rows,loading=false,error='',onRelo
   <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',paddingTop:10}}><small>عرض {Math.min(limit,filtered.length)} من {filtered.length} مشروعًا</small>{filtered.length>limit&&<button type="button" onClick={()=>setLimit(v=>v+pageSize)}>عرض المزيد</button>}</div>
   </>}
   </div>}
-  {editing&&<ReviewEditor key={editing.id} row={editing} projects={projects} contracts={contracts} permission={permission} onClose={()=>setEditing(null)} onReload={onReload} onApproved={approved}/>}
+  {editing&&<ReviewEditor key={editing.id} row={editing} projects={projects} contracts={contracts} permission={permission} user={user} companyOptions={executingCompanies.filter(c=>scopeContains(user.companies,c))} onClose={()=>setEditing(null)} onReload={onReload} onApproved={approved}/>}
  </section>;
 }
 function ReactFragment({group,index,selected,setSelected,permission,onEdit,onOpenContract,readiness,checked,setChecked,batchBusy,onReload,canArchive,onArchive,archiveBusy}){
@@ -307,3 +310,4 @@ function ReactFragment({group,index,selected,setSelected,permission,onEdit,onOpe
  </tr>;
  })}{detail&&<tr className="cf-contract-detail-row"><td colSpan={16}><ImportedDetails row={detail}/>{detail.aliases.map(alias=><ImportedDetails key={sourceRowKey(alias)} row={alias} alias/>)}</td></tr>}</>;
 }
+
