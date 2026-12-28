@@ -27,3 +27,38 @@ test('status, all 46 original source columns and attachment actions remain visib
  assert.match(fileActions,/new URLSearchParams\(\{\[review\?'import_download':'download'\]:document.id\}\)/);
  assert.match(fileActions,/downloadContractAttachment\(params\(\)\)/);
 });
+
+test('four contract date columns are hidden by default, but the synchronized header, body and original export retain the data',()=>{
+ const dates=['signed_date','start_date','end_date','closure_date'];
+ const base=Function('return '+review.match(/const baseHeaders=(\[[\s\S]*?\]);/)[1])();
+ const extras=Function('return '+review.match(/const extraColumns=(\[[\s\S]*?\]);/)[1])();
+ assert.equal(base.length,16);
+ for(const k of dates)assert.ok(extras.some(x=>x[0]===k));
+ assert.match(review,/hiddenDateColumns=new Set\(\['signed_date','start_date','end_date','closure_date'\]\)/);
+ assert.match(review,/\[datesVisible,setDatesVisible\]=useState\(false\)/);
+ assert.match(review,/visibleExtraColumns=extraColumns.filter\(\(\[key\]\)=>datesVisible\|\|!hiddenDateColumns.has\(key\)\)/);
+ assert.match(review,/\.\.\.baseHeaders,\.\.\.visibleExtraColumns.map/);
+ assert.match(review,/visibleExtraColumns.map\(\(\[key,,format\]\)/);
+ assert.match(review,/totalColumns=17\+visibleExtraColumns.length/);
+ assert.match(review,/visibleExtraColumns=\{visibleExtraColumns\} totalColumns=\{totalColumns\}/);
+ assert.match(review,/colSpan=\{totalColumns\}/);
+ assert.match(review,/contractColumns.map\(\(\[key\]\)=>values\[key\]/);
+ assert.match(ledger,/\['signed_date','تاريخ توقيع العقد','date'\]/);
+ assert.match(ledger,/\['start_date','بداية المشروع','date'\]/);
+ assert.match(ledger,/\['end_date','نهاية المشروع','date'\]/);
+});
+test('dense register uses compact one-line headings, checkbox-only selection, gold column groups and nowrap actions',()=>{
+ assert.match(review,/<table className="cf-register-table"/);
+ assert.match(review,/<th scope="col" className="cf-pin-select"[^>]*[\s\S]{0,500}aria-label="تحديد جميع العقود المطابقة"/);
+ assert.match(review,/title=\{full\} aria-label=\{full\}/);
+ assert.match(review,/className="cf-contract-inline cf-register-project"/);
+ assert.match(review,/className="cf-register-note-summary"/);
+ assert.match(fileActions,/className="cf-attachment-file-name" title=\{document.name\}/);
+ const dense=css.slice(css.indexOf('/* Dense contract register:'));
+ assert.match(dense,/height:32px!important;min-height:0!important/);
+ assert.match(dense,/white-space:nowrap!important/);
+ assert.match(dense,/data-heading-group=money/);
+ assert.match(dense,/flex-flow:row nowrap!important/);
+ assert.match(dense,/text-overflow:ellipsis/);
+ assert.match(dense,/details\[open\]/);
+});
