@@ -1411,3 +1411,10 @@ body{line-height:1.55}
 }
 
 .cf-contract-row-actions { align-items:center; gap:4px; }
+
+/* Unified register: keep row-level commands and individual attachment actions compact. */
+.client-finance .cf-import-pinned .cf-contract-row-actions {flex-flow:row wrap!important;max-width:260px;min-width:145px;gap:4px!important;}
+.client-finance .cf-import-pinned .cf-contract-row-status {flex-flow:column nowrap!important;align-items:flex-start!important;white-space:normal!important;}
+.client-finance .cf-import-pinned .cf-contract-file-links {flex-flow:column nowrap!important;align-items:flex-start!important;max-width:270px;white-space:normal!important;}
+.client-finance .cf-import-pinned .cf-contract-attachments {flex-flow:row wrap!important;max-width:280px;align-items:center!important;}
+.client-finance .cf-attachment-actions button {font-size:12px;white-space:nowrap;}
