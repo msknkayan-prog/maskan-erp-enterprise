@@ -74,7 +74,8 @@ test('appendix upload is explicit in each register and review editor, and uses s
  assert.ok(cell.includes('document_type:documentType'));
  assert.ok(ui.includes('documentType="contract"'));assert.ok(ledger.includes('documentType="contract"'));
  assert.ok(cell.includes("review?'upload_import_review':'upload'"));
- assert.ok(cell.includes("review?'import_download':'download'"));
+ const attachmentActions=readFileSync(new URL('../app/contract-attachment-actions.tsx',import.meta.url),'utf8');
+ assert.ok(cell.includes('ContractAttachmentActions'));assert.ok(attachmentActions.includes("review?'import_download':'download'"));
  assert.ok(cell.includes("review?'review_id':'contract_id'"));
  assert.ok(cell.includes('multiple hidden disabled='));
  assert.ok(!cell.includes('replaces_document_id'));
