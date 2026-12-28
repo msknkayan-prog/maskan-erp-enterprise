@@ -44,6 +44,6 @@ export default function ContractAppendixCell({targetId,review=false,documents=[]
   <small style={{color:files.length?'#285143':'#777'}}>{files.length?files.length+' '+plural:'غير مرفق'}</small>
   {files.length>0&&<>{files.length>1&&<button type="button" aria-expanded={filesOpen} onClick={()=>setFilesOpen(v=>!v)} style={{whiteSpace:'nowrap',color:'#285143'}}>{filesOpen?'إخفاء الملفات':'عرض الملفات ('+files.length+')'}</button>}{(files.length===1||filesOpen)&&<span className="cf-contract-inline cf-contract-file-links">{files.map(d=><ContractAttachmentActions key={d.id} document={d} review={review} onError={setError} onDelete={editable?remove:null} deleteDisabled={disabled||!!busy}/>)}</span>}</>}
   {editable&&<><input ref={inputRef} type="file" accept=".pdf,.png,.jpg,.jpeg" multiple hidden disabled={disabled||busy} aria-label={'اختيار '+label+' '+subject} onChange={e=>{const selected=Array.from(e.target.files||[]);e.target.value='';upload(selected)}}/><button type="button" disabled={disabled||busy} aria-label={'إرفاق '+label+' '+subject} onClick={()=>inputRef.current?.click()} style={{whiteSpace:'nowrap',fontSize:12}}>{busy==='upload'?'جارٍ الرفع…':busy==='delete'?'جارٍ الحذف…':'+ إرفاق '+label}</button></>}
-  {notice&&<small role="status" style={{color:'#285143'}}>{notice}</small>}{error&&<small role="alert" style={{color:'#a52a2a'}}>{error}</small>}
+  {notice&&<small role="status" title={notice} style={{color:'#285143'}}>{notice}</small>}{error&&<small role="alert" title={error} style={{color:'#a52a2a'}}>{error}</small>}
  </div>;
 }
