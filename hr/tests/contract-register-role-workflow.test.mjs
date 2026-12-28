@@ -51,11 +51,13 @@ function fixture(actor){
   if(sql.startsWith('SELECT count(*) AS count FROM client_installments'))return {count:installments.filter(i=>i.contract_id===a[0]).length};
   if(sql.startsWith('SELECT count(*) AS count FROM client_receipts'))return {count:receipts.filter(i=>i.contract_id===a[0]).length};
   if(sql.startsWith('SELECT id,company,data FROM records'))return {id:a[0],company:'A',data:JSON.stringify({name:'مشروع 0'})};
+  if(sql.startsWith('SELECT id FROM client_receipts WHERE contract_id=? AND request_key=?'))return receipts.find(i=>i.contract_id===a[0]&&i.request_key===a[1])||null;
   if(sql.startsWith('SELECT id FROM client_claims'))return claims.find(i=>i.contract_id===a[0])||null;
   if(sql.startsWith('SELECT id FROM client_installments'))return installments.find(i=>i.contract_id===a[0]&&(i.pm_approved_at||i.opening_credit_confirmed_at))||null;
   throw Error('unexpected first '+sql);
  }
  function all(sql,a){if(sql.startsWith('SELECT kind,amount_ex_vat,approved_at'))return [];
+  if(sql.startsWith('SELECT amount_inc_vat FROM client_receipts WHERE contract_id=? AND claim_id=?'))return receipts.filter(i=>i.contract_id===a[0]&&i.claim_id===a[1]);
   if(sql.startsWith('SELECT * FROM client_receipts WHERE contract_id='))return receipts.filter(i=>i.contract_id===a[0]);
   if(sql.startsWith('SELECT * FROM client_claims WHERE contract_id='))return claims.filter(i=>i.contract_id===a[0]);
   if(sql.startsWith('SELECT *,client_installment_contractual_gross(id) AS contractual_gross FROM client_installments'))return installments.filter(i=>i.contract_id===a[0]&&i.status==='scheduled');

@@ -615,7 +615,7 @@ const register=async e=>{e.preventDefault();if(busy)return;const result=await ex
   const saved=await execute({action:'add_receipt',...draft},'تم تسجيل التحصيل المرتبط بالمطالبة وتحديث الرصيد');
   if(saved)setClaimReceipt(null);
  };
- const addReceipt=async e=>{e.preventDefault();const key=receipt.request_key||crypto.randomUUID();setReceipt(p=>({...p,request_key:key}));const saved=await execute({action:'add_receipt',contract_id:selected,...receipt,request_key:key},'تم تسجيل الدفعة وتوليد سند استلام مستقل وتحديث الرصيد');if(saved){setReceipt({...r0,paid_at:today(),request_key:crypto.randomUUID()});setNotice('تم حفظ سند الاستلام REC-'+(saved.collection_batch_id||saved.id)+'؛ يمكنك طباعته من سجل الدفعات');}};
+ const addReceipt=async e=>{e.preventDefault();const key=receipt.request_key||crypto.randomUUID();setReceipt(p=>({...p,request_key:key}));const saved=await execute({action:'add_receipt',contract_id:selected,...receipt,request_key:key},'تم تسجيل الدفعة وتوليد سند استلام مستقل وتحديث الرصيد');if(saved){setReceipt({...r0,paid_at:today(),request_key:crypto.randomUUID()});const receiptNo=saved.collection_batch_id?'REC-'+saved.collection_batch_id:'REC-'+saved.id;setNotice('تم حفظ سند الاستلام '+receiptNo+'؛ يمكنك طباعته من سجل الدفعات');}};
  const saveAttachedContract=async()=>{
  if(!pendingDocumentFile||!current||!canEdit){setError('اختر ملفًا للحفظ أولًا');return;}
  setBusy(true);setError('');

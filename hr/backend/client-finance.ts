@@ -807,8 +807,9 @@ export async function POST(req){
  if(!reference||reference==='بدون مرجع')throw Error('أدخل مرجع التحويل أو سند القبض الفعلي لمنع التكرار');
  if(!['تحويل بنكي','نقدًا','شيك'].includes(method))throw Error('طريقة التحصيل غير صالحة');
  // Contract row is already locked in this transaction, including retries.
+ const matchingRequest=await db.prepare('SELECT id FROM client_receipts WHERE contract_id=? AND request_key=?').bind(c.id,requestKey).first();
  const receipts=unique(await db.prepare('SELECT * FROM client_receipts WHERE contract_id=?').bind(c.id).all());
- const duplicates=receipts.filter(r=>r.collection_batch_id===requestKey||r.request_key===requestKey);
+ const duplicates=matchingRequest?receipts.filter(r=>r.collection_batch_id===requestKey||r.request_key===requestKey):[];
  if(duplicates.length){
   if(Math.round(duplicates.reduce((n,r)=>n+Number(r.amount_inc_vat),0)*100)!==Math.round(amount*100)||duplicates.some(r=>String(r.paid_at).slice(0,10)!==paidAt||r.reference!==reference||r.method!==method||(claimId&&r.claim_id!==claimId)))throw Error('معرف التحصيل مستخدم لعملية مختلفة؛ أعد فتح النافذة');
   return json({ok:true,id:duplicates[0].id,collection_batch_id:requestKey,duplicate:true,allocations:duplicates.map(r=>({claim_id:r.claim_id,installment_id:r.installment_id,amount_inc_vat:r.amount_inc_vat}))});
@@ -822,7 +823,7 @@ export async function POST(req){
  if(claimId){
   const cl=claims.find(x=>x.id===claimId);
   if(!cl||cl.status!=='issued')throw Error('يجب إصدار المطالبة أولًا');
-  const claimPaid=receipts.filter(r=>r.claim_id===cl.id).reduce((sum,x)=>sum+Number(x.amount_inc_vat),0);
+  const claimPaid=unique(await db.prepare('SELECT amount_inc_vat FROM client_receipts WHERE contract_id=? AND claim_id=?').bind(c.id,cl.id).all()).reduce((sum,x)=>sum+Number(x.amount_inc_vat),0);
   if(Math.round((claimPaid+amount)*100)>Math.round(Number(cl.amount_inc_vat)*100))throw Error('مبلغ التحصيل يتجاوز المتبقي من قيمة المطالبة المرتبطة');
   legs=[{claim_id:cl.id,installment_id:null,amount_inc_vat:amount,label:cl.claim_no}];
  }else{
