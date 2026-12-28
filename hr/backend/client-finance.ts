@@ -3,7 +3,7 @@ import {env} from './runtime.ts';
 import {contractUnitTypes,normalizeContractUnitType,inferContractUnitType} from '../lib/contract-unit-types.mjs';
 import {Buffer} from 'node:buffer';
 import {identity} from './erp.ts';
-import {scopeImportedContract,importedReviewPermissions,importedReviewCanArchive,sanitizeImportedDraft,validateImportedDraft,findImportConflict,normalizeImportNumber,pendingImportConflict,importedDraft} from '../lib/client-contract-import-review.mjs';
+import {scopeContains,scopeImportedContract,importedReviewPermissions,importedReviewCanArchive,sanitizeImportedDraft,validateImportedDraft,findImportConflict,normalizeImportNumber,pendingImportConflict,importedDraft} from '../lib/client-contract-import-review.mjs';
 const json=(x,status=200)=>Response.json(x,{status,headers:{'Cache-Control':'private, no-store'}});
 const allowed=(u,action='view')=>{
  const p=typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):(u.permissions||{});
@@ -239,25 +239,30 @@ const importedReviewAction=async(db,u,b,action)=>{
  if(entry.review_status==='archived')throw Error('هذا السجل محذوف من المراجعة؛ استعده أولًا من الأرشيف');
  if(entry.review_status!=='pending'){
   if(!saving&&entry.approved_contract_id){
-   if(entry.review_data?.project_record_id&&!scoped.project_record_ids.map(String).includes(String(entry.review_data.project_record_id)))throw Error('ليس لديك صلاحية على العقد المالي المرتبط');
+   if(entry.review_data?.project_record_id&&!scopeContains(u.projects,String(entry.review_data.project_record_id)))throw Error('ليس لديك صلاحية على العقد المالي المرتبط');
    return json({ok:true,id:entry.approved_contract_id,duplicate:true,status:entry.review_status});
   }
   throw Error('تم اعتماد هذا السجل مسبقًا؛ افتح العقد المالي لتعديله وفق صلاحياتك');
  }
  if(!Number.isInteger(b.expected_revision)||b.expected_revision!==Number(entry.review_revision))
   throw Error('تم تحديث السجل من مستخدم آخر؛ أعد تحميل العقود المستوردة قبل الحفظ');
- const getProject=async id=>{
-  if(!id||!scoped.project_record_ids.map(String).includes(String(id)))throw Error('المشروع خارج نطاق تخصيص العقد أو الصلاحية');
+ const getProject=async (id,company)=>{
+  if(!id||!scopeContains(u.projects,String(id)))throw Error('المشروع خارج نطاق الصلاحية');
+  if(!company||!scopeContains(u.companies,company))throw Error('ليس لديك صلاحية على الشركة المنفذة المختارة');
   const project=await db.prepare("SELECT id,company,data FROM records WHERE module='projects' AND id=? FOR SHARE").bind(id).first();
   const d=project?JSON.parse(project.data||'{}'):{};
   if(!project||d._deleted||d._archived||!String(d.name||'').trim()||
-     (project.company!==entry.company&&!(Array.isArray(d._shared_companies)&&d._shared_companies.includes(entry.company))))throw Error('المشروع لم يعد متاحًا للشركة؛ راجع سجل المشاريع دون تغيير تخصيص الموظفين');
+     (project.company!==company&&!(Array.isArray(d._shared_companies)&&d._shared_companies.includes(company))))throw Error('المشروع لم يعد متاحًا للشركة؛ راجع سجل المشاريع دون تغيير تخصيص الموظفين');
   return {...project,d};
  };
  if(saving){
-  const draft=sanitizeImportedDraft(b.draft,scoped);
-  if(draft.project_record_id)await getProject(draft.project_record_id);
+  const company=str(b.draft?.executing_company||entry.company);
+  if(!scopeContains(u.companies,company))throw Error('ليس لديك صلاحية على الشركة المنفذة المختارة');
+  const target=str(b.draft?.project_record_id,90);
+  if(target)await getProject(target,company);
+  const draft=sanitizeImportedDraft(b.draft,scoped,[...scoped.project_record_ids,...(target?[target]:[])]);
   const note=str(b.review_note,3000);
+  if((company!==entry.company||target&&!entry.project_record_ids.map(String).includes(target))&&!note)throw Error('سجل سبب تغيير الشركة أو المشروع في ملاحظة المراجعة');
   await db.prepare("UPDATE client_contract_import_review SET review_data=?::text::jsonb,review_note=?,review_revision=review_revision+1,reviewed_at=now(),reviewed_by=? WHERE id=? AND review_status='pending'").bind(JSON.stringify(draft),note,u.email,entry.id).run();
   await addAudit(db,u,entry.id,'client_contract_import_draft_saved',{source_row:entry.source_row,revision:Number(entry.review_revision)+1,changed_fields:Object.keys(draft).filter(k=>String(draft[k]??'')!==String(entry.review_data?.[k]??'')),contract_no:draft.contract_no});
   return json({ok:true,revision:Number(entry.review_revision)+1,status:'pending'});
@@ -269,25 +274,27 @@ const importedReviewAction=async(db,u,b,action)=>{
  const note=b.bulk===true?[...new Set([previousReviewNote,approvalNote].filter(Boolean))].join('\n').slice(0,Math.max(3000,previousReviewNote.length)):str(b.review_note||entry.review_note,3000);
  if(!note)throw Error('سجل ملاحظة المراجعة أو سبب الربط قبل الاعتماد');
  let id,status,reviewData=entry.review_data||{};
+ const assignedCompany=str(reviewData.executing_company||entry.company);
+ if(!scopeContains(u.companies,assignedCompany))throw Error('ليس لديك صلاحية على الشركة المنفذة المختارة');
  let documents=[];
  if(linking){
   const c=await db.prepare('SELECT * FROM client_contracts WHERE id=? FOR UPDATE').bind(str(b.existing_contract_id,40)).first();
-  if(!c||c.company!==entry.company||!scoped.project_record_ids.map(String).includes(String(c.project_record_id||'')))throw Error('العقد المحدد لا ينتمي إلى الشركة والمشروع المرتبطين بالسجل');
+  if(!c||c.company!==assignedCompany||!(reviewData.project_record_id?[String(reviewData.project_record_id)]:scoped.project_record_ids.map(String)).includes(String(c.project_record_id||'')))throw Error('العقد المحدد لا ينتمي إلى الشركة والمشروع المرتبطين بالسجل');
   if(c.contract_status==='archived')throw Error('العقد مؤرشف؛ راجعه واستعده وفق الصلاحيات قبل الربط');
-  await getProject(c.project_record_id);
+  await getProject(c.project_record_id,assignedCompany);
   reviewData={...reviewData,project_record_id:c.project_record_id};
   documents=await stagedDocuments(db,entry.id);
   id=c.id;status='linked';
  }else{
   if(!entry.reviewed_at||Number(entry.review_revision)<1)throw Error('احفظ مسودة العقد المستورد أولاً، ثم اعتمدها');
   const today=new Date(Date.now()+3*3600000).toISOString().slice(0,10);
-  const draft=validateImportedDraft(reviewData,scoped,today);
-  const project=await getProject(draft.project_record_id);
-  const existing=unique(await db.prepare('SELECT id,company,contract_no,project_name,project_record_id,contract_status FROM client_contracts WHERE company=? FOR SHARE').bind(entry.company).all());
+  const project=await getProject(reviewData.project_record_id,assignedCompany);
+  const draft=validateImportedDraft(reviewData,scoped,today,[...scoped.project_record_ids,String(project.id)]);
+  const existing=unique(await db.prepare('SELECT id,company,contract_no,project_name,project_record_id,contract_status FROM client_contracts WHERE company=? FOR SHARE').bind(assignedCompany).all());
   const conflict=findImportConflict(entry,draft,existing);
   if(conflict)throw Error('يوجد عقد مالي مرتبط بنفس المشروع أو رقم العقد ('+conflict.contract_no+'). لا يمكن إنشاء نسخة مكررة؛ استخدم ربط بعقد قائم بعد المراجعة.');
   if(b.bulk===true){
-   const rows=unique(await db.prepare("SELECT * FROM client_contract_import_review WHERE company=? AND review_status='pending' AND alias_of_row IS NULL").bind(entry.company).all());
+   const rows=unique(await db.prepare("SELECT * FROM client_contract_import_review WHERE COALESCE(NULLIF(review_data->>'executing_company',''),company)=? AND review_status='pending' AND alias_of_row IS NULL").bind(assignedCompany).all());
    if(pendingImportConflict(entry,draft,rows))throw Error('تعارض مع سجل آخر في سلة المراجعة؛ راجع رقم العقد والمشروع');
   }
   documents=await stagedDocuments(db,entry.id);
@@ -295,8 +302,8 @@ const importedReviewAction=async(db,u,b,action)=>{
   const number=str(draft.contract_no,90),vat=Number(draft.vat_rate)/100,base=draft.base_ex_vat;
   id=crypto.randomUUID();status='approved';
   await db.prepare('INSERT INTO client_contracts(id,company,customer,project_name,project_manager,start_date,end_date,contract_no,contract_type,signed_date,base_ex_vat,vat_rate,notes,created_by,customer_phone,customer_email,customer_vat_no,site_location,contract_subject,client_reference,retention_percent,project_progress_percent,closure_date,unit_count,unit_type,actual_project_cost,maintenance_percent,contract_status,opening_received,opening_received_date,project_record_id,proposed_project_name,department,site_engineer,proposed_department,contract_addendum,contract_attachment_reference) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-   .bind(id,entry.company,draft.customer,str(project.d.name,250),draft.project_manager,draft.start_date,draft.end_date,number,draft.contract_type,draft.signed_date,base,vat,str(draft.notes,3000),u.email,str(draft.customer_phone,50),str(draft.customer_email,200),str(draft.customer_vat_no,40),str(draft.site_location,400),str(draft.contract_subject,1000),str(draft.client_reference,120),draft.retention_percent,...projectMetrics(draft,{},draft.start_date),draft.contract_status,...openingValues(draft,{},base*(1+vat)),project.id,...contractExtra(draft)).run();
-  await addAudit(db,u,id,'client_contract_created_from_import_review',{source_review_id:entry.id,source_row:entry.source_row,contract_no:number,company:entry.company,project_record_id:project.id});
+   .bind(id,assignedCompany,draft.customer,str(project.d.name,250),draft.project_manager,draft.start_date,draft.end_date,number,draft.contract_type,draft.signed_date,base,vat,str(draft.notes,3000),u.email,str(draft.customer_phone,50),str(draft.customer_email,200),str(draft.customer_vat_no,40),str(draft.site_location,400),str(draft.contract_subject,1000),str(draft.client_reference,120),draft.retention_percent,...projectMetrics(draft,{},draft.start_date),draft.contract_status,...openingValues(draft,{},base*(1+vat)),project.id,...contractExtra(draft)).run();
+  await addAudit(db,u,id,'client_contract_created_from_import_review',{source_review_id:entry.id,source_row:entry.source_row,contract_no:number,company:assignedCompany,source_company:entry.company,project_record_id:project.id});
  }
  await promoteImportDocuments(db,documents,id);
  await db.prepare("UPDATE client_contract_import_review SET review_status=?,review_data=?::text::jsonb,review_note=?,approved_contract_id=?,approved_at=now(),approved_by=?,review_revision=review_revision+1,reviewed_at=now(),reviewed_by=? WHERE id=? AND review_status='pending'").bind(status,JSON.stringify(reviewData),note,id,u.email,u.email,entry.id).run();
@@ -466,7 +473,7 @@ export async function POST(req){
  str(b.customer_phone,50),str(b.customer_email,200),str(b.customer_vat_no,40),str(b.site_location,400),str(b.contract_subject,1000),str(b.client_reference,120),retention,...projectMetrics(b,{},start),['active','completed','suspended'].includes(b.contract_status)?b.contract_status:'active',...openingValues(b,{},base*(1+vat)),str(b.project_record_id)||null,...contractExtra(b)).run();
  await addAudit(db,u,id,'client_contract_created',{contract_no:number,company});return json({ok:true,id});
  }
- const c=await row(db,str(b.contract_id),u,isDeleting||certifying||installmentProgress||action==='save_opening_allocation'||action==='issue_claim');
+ const c=await row(db,str(b.contract_id),u,isDeleting||certifying||installmentProgress||action==='save_opening_allocation'||action==='issue_claim'||action==='update_contract');
  if(String(c.notes||'').split('\n').some(line=>line.trim().startsWith('مراجعة إلزامية قبل المطالبة:'))&&['approve_due_installment','approve_ai_schedule','add_installment','add_installment_item','save_opening_allocation','issue_claim','record_claim_client_approval','add_receipt','add_adjustment','approve_adjustment'].includes(action))throw Error('العقد معتمد إدارياً؛ استكمل المراجعة الموثقة وأزل تنبيه المراجعة الإلزامية من بيانات العقد قبل تنفيذ حركة مالية.');
  if(action==='save_opening_allocation'){
   if(!(u.role==='admin'||u.role==='finance'||perms['client_finance:approve']===true))throw Error('ليس لديك صلاحية تسوية الرصيد الافتتاحي');
@@ -548,6 +555,21 @@ export async function POST(req){
  if(end<start)throw Error('نهاية المشروع تسبق البداية');
  const existing=await db.prepare('SELECT count(*) AS count FROM client_installments WHERE contract_id=?').bind(c.id).first();
  const payment=await db.prepare('SELECT count(*) AS count FROM client_receipts WHERE contract_id=?').bind(c.id).first();
+ const newCompany=str(b.company??c.company),newNumber=str(b.contract_no??c.contract_no,90),newProjectId=str(b.project_record_id??c.project_record_id,90);
+ if(!newCompany||!normalizeImportNumber(newNumber))throw Error('الشركة المنفذة ورقم العقد مطلوبان');
+ const identityChanged=newCompany!==c.company||newNumber!==c.contract_no,linkChanged=newProjectId!==String(c.project_record_id||'');
+ if(identityChanged||linkChanged){
+  if(!scopeContains(u.companies,newCompany)||!scopeContains(u.projects,newProjectId))throw Error('ليس لديك صلاحية على الشركة أو المشروع المختار');
+  const project=await db.prepare("SELECT id,company,data FROM records WHERE module='projects' AND id=? FOR SHARE").bind(newProjectId).first();const pd=project?JSON.parse(project.data||'{}'):{};
+  if(!project||pd._deleted||pd._archived||!pd.name||(project.company!==newCompany&&!(Array.isArray(pd._shared_companies)&&pd._shared_companies.includes(newCompany))))throw Error('المشروع غير متاح للشركة المنفذة؛ اختر مشروعًا مطابقًا');
+  if(identityChanged){
+   if(b.identity_confirmed!==true||!str(b.identity_change_reason,500))throw Error('أكد سبب تغيير الشركة المنفذة أو رقم العقد');
+   if(Number(payment?.count)||await db.prepare('SELECT id FROM client_claims WHERE contract_id=? LIMIT 1').bind(c.id).first()||await db.prepare('SELECT id FROM client_installments WHERE contract_id=? AND (opening_credit_confirmed_at IS NOT NULL OR pm_approved_at IS NOT NULL) LIMIT 1').bind(c.id).first())throw Error('لا يمكن تغيير هوية عقد عليه مطالبات أو تحصيلات أو دفعات معتمدة؛ راجع التسوية المالية');
+  }
+  const duplicates=unique(await db.prepare('SELECT id,contract_no,project_record_id FROM client_contracts WHERE company=? AND id<>? FOR SHARE').bind(newCompany,c.id).all());
+  if(duplicates.some(x=>normalizeImportNumber(x.contract_no)===normalizeImportNumber(newNumber)))throw Error('رقم العقد مستخدم في الشركة المختارة');
+  b.project_name=pd.name;
+ }
  const newBase=amt(b.base_ex_vat??c.base_ex_vat),newVat=Number(b.vat_rate===undefined?Number(c.vat_rate)*100:b.vat_rate)/100;
  if(!Number.isFinite(newVat)||newVat<0||newVat>1)throw Error('نسبة ضريبة غير صالحة');
  if((Number(existing?.count)||Number(payment?.count)||Number(c.opening_received))&&(newBase!==Number(c.base_ex_vat)||Math.abs(newVat-Number(c.vat_rate))>0.00001))throw Error('لا يمكن تغيير القيمة الأساسية أو الضريبة بعد تسجيل دفعات أو تحصيل؛ استخدم ملحقًا معتمدًا');
@@ -562,12 +584,12 @@ export async function POST(req){
  const receiptsTotal=receipts.reduce((v,r)=>v+Number(r.amount_inc_vat),0);
  const unchangedHistoricalOpening=unchangedContractAmount&&opening[0]===Number(c.opening_received||0)&&String(opening[1]||'')===String(c.opening_received_date||'').slice(0,10);
  if(opening[0]+receiptsTotal>updatedTotal+.02&&!unchangedHistoricalOpening)throw Error('إجمالي التحصيل يتجاوز قيمة العقد');
- await db.prepare('UPDATE client_contracts SET customer=?,project_name=?,project_manager=?,start_date=?,end_date=?,signed_date=?,contract_type=?,base_ex_vat=?,vat_rate=?,customer_phone=?,customer_email=?,customer_vat_no=?,site_location=?,contract_subject=?,client_reference=?,retention_percent=?,notes=?,contract_status=?,project_progress_percent=?,closure_date=?,unit_count=?,unit_type=?,actual_project_cost=?,maintenance_percent=?,opening_received=?,opening_received_date=?,project_record_id=?,proposed_project_name=?,department=?,site_engineer=?,proposed_department=?,contract_addendum=?,contract_attachment_reference=?,updated_at=now() WHERE id=?')
- .bind(str(b.customer||c.customer),str(b.project_name||c.project_name),str(b.project_manager||c.project_manager),start,end,signed,str(b.contract_type||c.contract_type),newBase,newVat,
+ await db.prepare('UPDATE client_contracts SET company=?,contract_no=?,customer=?,project_name=?,project_manager=?,start_date=?,end_date=?,signed_date=?,contract_type=?,base_ex_vat=?,vat_rate=?,customer_phone=?,customer_email=?,customer_vat_no=?,site_location=?,contract_subject=?,client_reference=?,retention_percent=?,notes=?,contract_status=?,project_progress_percent=?,closure_date=?,unit_count=?,unit_type=?,actual_project_cost=?,maintenance_percent=?,opening_received=?,opening_received_date=?,project_record_id=?,proposed_project_name=?,department=?,site_engineer=?,proposed_department=?,contract_addendum=?,contract_attachment_reference=?,updated_at=now() WHERE id=?')
+ .bind(newCompany,newNumber,str(b.customer||c.customer),str(b.project_name||c.project_name),str(b.project_manager||c.project_manager),start,end,signed,str(b.contract_type||c.contract_type),newBase,newVat,
  str(b.customer_phone??c.customer_phone,50),str(b.customer_email??c.customer_email,200),str(b.customer_vat_no??c.customer_vat_no,40),
  str(b.site_location??c.site_location,400),str(b.contract_subject??c.contract_subject,1000),str(b.client_reference??c.client_reference,120),retention,str(b.notes??c.notes,3000),
- ['active','completed','suspended'].includes(b.contract_status)?b.contract_status:c.contract_status,...projectMetrics(b,c,start),...opening,str(b.project_record_id||c.project_record_id)||null,...contractExtra(b,c),c.id).run();
- await addAudit(db,u,c.id,'client_contract_updated',{customer:b.customer,manager:b.project_manager,previous_opening:c.opening_received,opening_received:opening[0],opening_received_date:opening[1]});return json({ok:true});
+ ['active','completed','suspended'].includes(b.contract_status)?b.contract_status:c.contract_status,...projectMetrics(b,c,start),...opening,newProjectId||null,...contractExtra(b,c),c.id).run();
+ await addAudit(db,u,c.id,'client_contract_updated',{customer:b.customer,manager:b.project_manager,previous_company:c.company,company:newCompany,previous_contract_no:c.contract_no,contract_no:newNumber,identity_change_reason:identityChanged?str(b.identity_change_reason,500):null,previous_opening:c.opening_received,opening_received:opening[0],opening_received_date:opening[1]});return json({ok:true});
  }
  if(action==='approve_ai_schedule'){
   if(!['active','completed'].includes(c.contract_status))throw Error('العقد مؤرشف أو متوقف');
@@ -745,4 +767,5 @@ export async function POST(req){
  });
  }catch(e){return fail(e)}
 }
+
 
