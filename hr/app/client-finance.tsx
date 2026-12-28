@@ -618,7 +618,6 @@ const deleteAttachedContract=async(doc)=>{
    {workspaceOpen&&<button type="button" className="cf-compact-close" onClick={()=>setWorkspaceOpen(false)}>إغلاق النافذة</button>}
   </div>
   {error&&<div className="cf-alert">{error}<button onClick={()=>setError('')}>إغلاق</button></div>}{notice&&<div className="cf-ok">{notice}</div>}
-  {workspaceOpen&&canEdit&&<div className="cf-preview" style={{margin:'8px 0',display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}><button type="button" className="cf-primary" disabled={busy||aiBusy||loading} onClick={batchAnalyze}>استخراج جداول دفعات جميع العقود المرفقة</button><small>مسودات للمراجعة فقط؛ لا تعديل للعقود، ولا إصدار تلقائي.</small>{bulkStatus&&<><b>{bulkStatus.done}/{bulkStatus.total} · حفظ {bulkStatus.saved} مسودة</b>{bulkStatus.running&&<button type="button" onClick={()=>{bulkStop.current=true}}>إيقاف بعد العقد الحالي</button>}{bulkStatus.errors.length>0&&<details><summary style={{color:'#ad2525'}}>تحتاج مراجعة ({bulkStatus.errors.length})</summary>{bulkStatus.errors.map((x,i)=><p key={i} style={{color:'#ad2525'}}>{x}</p>)}</details>}</>}</div>}
   {workspaceOpen&&<section className="cf-workspace-panel" id={tab==='claims'?'cf-claim-workspace':'cf-contract-workspace'} aria-label={tab==='claims'?'المطالبات المالية والاستحقاقات':'إدارة العقود والاستحقاقات'}>
   {tab!=='claims'?<>
    <div className="cf-contract-quickbar">
