@@ -82,8 +82,9 @@ export function importedDraft(row) {
   initial[key]=value;
  }
  const merged={...initial,...(row.review_data||{})};
+ if(clean(merged.unit_type))merged.unit_type=normalizeContractUnitType(merged.unit_type)||'';
  // Infer only for fresh imports; an explicitly reviewed blank remains blank.
- if(!clean(merged.unit_type)&&!Object.prototype.hasOwnProperty.call(row.review_data||{},'unit_type')&&Number(row.review_revision||0)===0)merged.unit_type=inferContractUnitType(merged.contract_subject,row.project_name,merged.proposed_project_name)||'';
+ if(!clean(merged.unit_type)&&!Object.prototype.hasOwnProperty.call(row.review_data||{},'unit_type')&&Number(row.review_revision||0)===0)merged.unit_type=inferContractUnitType(row.project_name,merged.proposed_project_name,merged.contract_subject)||'';
  if(!clean(merged.maintenance_percent))merged.maintenance_percent='0.005';
  // The current operational default is zero; any explicit review entry remains editable.
  if(!clean(row.review_data?.retention_percent))merged.retention_percent='0';
@@ -115,7 +116,8 @@ export function sanitizeImportedDraft(raw,row,allowedProjectIds=row.project_reco
  if(executing)draft.executing_company=executing;
  if(draft.project_record_id&&!allowedProjectIds.map(String).includes(draft.project_record_id))throw Error('المشروع المختار خارج نطاق تخصيص العقد أو الصلاحية');
  for(const [key,label,type,,max] of importedDraftFields){
-  const value=clean(raw[key])||(key==='maintenance_percent'?'0.005':key==='retention_percent'?'0':'');
+  let value=clean(raw[key])||(key==='maintenance_percent'?'0.005':key==='retention_percent'?'0':'');
+  if(type==='unit'&&value)value=normalizeContractUnitType(value)||value;
   if(raw[key]!=null&&typeof raw[key]!=='string'&&typeof raw[key]!=='number')throw Error('قيمة غير صالحة: '+label);
   if(type==='date'&&value&&!asDate(value))throw Error('أدخل تاريخًا كاملاً وصحيحًا: '+label);
   if(type==='number'&&value){const n=Number(value);if(!Number.isFinite(n)||n<0||n>max||(key==='unit_count'&&(!Number.isInteger(n)||n<1)))throw Error('قيمة غير صالحة: '+label);}
