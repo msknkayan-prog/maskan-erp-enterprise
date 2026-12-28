@@ -109,3 +109,26 @@ test('export drops reference headers and cells in the proper order without touch
  assert.ok(template.includes('ملحق العقد'));assert.ok(template.includes('ارفاق العقد'));
  assert.match(ledger,/exportContractRows\(contracts,summary\),true\)/);
 });
+
+
+test('finance entry keeps both independent desks without a duplicate title box',()=>{
+ assert.doesNotMatch(ledger,/className="cf-compact-title"/);
+ assert.match(ledger,/onClick=\{openContractDesk\}><strong>إدارة العقود والاستحقاقات<\/strong>/);
+ assert.match(ledger,/onClick=\{openClaimDesk\}><strong>المطالبات المالية واستحقاقات العملاء<\/strong>/);
+ assert.match(ledger,/className="cf-compact-close"/);
+});
+test('full project labels are horizontal, intrinsically sized and never ellipsized',()=>{
+ const label=css.match(/\.cf-pin-project > \.cf-register-project > strong\{([^}]+)\}/)[1];
+ const line=css.match(/\.cf-pin-project > \.cf-register-project\{([^}]+)\}/)[1];
+ assert.match(label,/white-space:nowrap!important/);
+ assert.match(label,/width:max-content/);
+ assert.match(label,/text-overflow:clip/);
+ assert.match(label,/overflow:visible/);
+ assert.doesNotMatch(label,/text-overflow:ellipsis/);
+ assert.match(line,/flex-flow:row nowrap!important/);
+ assert.match(line,/width:max-content!important/);
+ assert.match(review,/<strong title=\{group.name\}>\{group.name\}<\/strong>/);
+ assert.match(review,/el.toggleAttribute\('data-project-columns-unpinned',a\+b\+c\+reserve>width\)/);
+ assert.match(css,/\[data-project-columns-unpinned\][\s\S]{0,200}position:static!important/);
+ assert.match(css,/\.cf-register-note-summary\{[^}]*white-space:nowrap/);
+});
