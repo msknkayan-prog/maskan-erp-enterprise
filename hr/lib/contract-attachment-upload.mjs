@@ -62,3 +62,13 @@ export function handleAttachmentDownload(event,params,error){
  event.preventDefault();
  void downloadContractAttachment(params).catch(e=>error(e.message||'تعذر تنزيل المرفق'));
 }
+
+// Remove only the selected attachment using the authorized contract-specific API.
+export async function deleteContractAttachment({targetId,documentId,review=false},fetcher=fetch){
+ if(!targetId||!documentId)throw Error('لم يحدد العقد والمرفق المطلوب حذفه');
+ const payload={action:review?'delete_import_review_document':'delete_document',[review?'review_id':'contract_id']:targetId,document_id:documentId};
+ const r=await fetcher('/api/client-finance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(45000)});
+ const result=await r.json().catch(()=>({}));
+ if(!r.ok||!result.ok)throw Error(result.error||'تعذر حذف المرفق (HTTP '+r.status+')');
+ return result;
+}
