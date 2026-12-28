@@ -59,20 +59,20 @@ test('bulk does not approve a draft without attached contract; repeated selectio
  assert.notEqual((await f.call('bulk_approve_import_reviews',{confirmed:true,entries:[one,one]})).status,200);
  const no=fixture({actor:{...finance,role:'project_manager'}});assert.equal((await no.call('bulk_approve_import_reviews',{confirmed:true,entries:[one]})).status,403);
 });
-test('review interface supports bulk, real staged files and review-only default',()=>{for(const p of ['bulk_approve_import_reviews','upload_import_review','import_download','delete_import_review_document','اعتماد جميع المكتملة',"useState('review')"])assert.ok(ui.includes(p),p)});
+test('unified register supports bulk, real staged files and all active contracts by default',()=>{for(const p of ['bulk_approve_import_reviews','upload_import_review','ContractAttachmentActions','delete_import_review_document','اعتماد جميع المكتملة',"useState('all')"])assert.ok(ui.includes(p),p)});
 
 
 test('appendix upload is explicit in each register and review editor, and uses scoped upload/download APIs',()=>{
  const ledger=readFileSync(new URL('../app/client-finance.tsx',import.meta.url),'utf8');
  const cell=readFileSync(new URL('../app/contract-appendix-cell.tsx',import.meta.url),'utf8');
  assert.match(ui,/'رقم العقد','العقد الأساسي \(ملفات\)','ملحقات العقد \(ملفات\)','نوع العقد'/);
- assert.match(ledger,/'رقم العقد','العقد الأساسي \(ملفات\)','ملحقات العقد \(ملفات\)','الشركة المنفذة'/);
+ assert.ok(ledger.includes('ledgerActions={ledgerContractActions}'));
  assert.match(ui,/upload\(files,'contract_appendix'\)/);
- assert.match(ui,/editable=\{permission.edit&&r.review_status==='pending'\}/);
- assert.match(ledger,/editable=\{canEdit&&c.contract_status!=='archived'\}/);
+ assert.ok(ui.includes('permission.edit&&pending'));assert.ok(ui.includes('editable={docEdit}'));
+ assert.ok(ui.includes('financial?ledgerEditable&&!archived'));assert.ok(ledger.includes('ledgerEditable={canEdit}'));
  assert.ok(cell.includes("documentType='contract_appendix'"));
  assert.ok(cell.includes('document_type:documentType'));
- assert.ok(ui.includes('documentType="contract"'));assert.ok(ledger.includes('documentType="contract"'));
+ assert.ok(ui.includes('documentType="contract"'));assert.ok(ui.includes('review={!financial}'));
  assert.ok(cell.includes("review?'upload_import_review':'upload'"));
  const attachmentActions=readFileSync(new URL('../app/contract-attachment-actions.tsx',import.meta.url),'utf8');
  assert.ok(cell.includes('ContractAttachmentActions'));assert.ok(attachmentActions.includes("review?'import_download':'download'"));
