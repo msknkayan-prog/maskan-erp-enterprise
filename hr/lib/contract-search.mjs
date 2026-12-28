@@ -29,7 +29,7 @@ export function filterImportedContractGroups(groups,{query='',matchState=()=>tru
   const shared=[group.name,group.project_name,group.company,...(group.codes||[])];
   const entries=group.entries.filter(row=>{
    if(!matchState(row)||managerFilter&&managerOf(row)!==managerFilter)return false;
-   const related=[row,...(row.aliases||[])];
+   const related=[row,...(row.aliases||[]),...(row._sources||[]).flatMap(source=>[source,...(source.aliases||[])])];
    if(reasonFilter&&!related.some(r=>(r.review_reasons||[]).some(reason=>String(reason).includes(reasonFilter))))return false;
    return contractSearchMatch(search,[...shared,...related.flatMap(importedValues)]);
   });
