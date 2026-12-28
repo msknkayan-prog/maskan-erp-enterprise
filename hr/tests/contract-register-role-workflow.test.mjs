@@ -41,7 +41,7 @@ function fixture(actor){
  else throw Error('unexpected write '+sql);return {changes:1};}
  }},read:async()=>{if(sql.includes('client_contract_import_review'))return {results:imports.map(r=>({...r,import_documents:r.id===imp.review_id&&!imp.deleted_at?[imp]:[]}))};throw Error(sql)},
  first:async()=>first(sql,[]) }},
- readBatch:async stmts=>stmts.map(s=>({results:s.sql.includes('FROM client_contracts')?contracts:s.sql.includes('FROM client_installments ORDER BY')?installments:s.sql.includes('FROM client_claims ORDER BY')?claims:s.sql.includes('FROM client_receipts ORDER BY')?receipts:s.sql.includes('FROM client_documents d')?[doc]:[]}))};
+ readBatch:async stmts=>stmts.map(s=>({results:s.sql.includes('FROM client_contracts')?contracts:s.sql.includes('FROM client_installments ORDER BY')?installments:(s.sql.includes('FROM client_claims ORDER BY')||s.sql.includes('FROM client_claims cl'))?claims:s.sql.includes('FROM client_receipts ORDER BY')?receipts:s.sql.includes('FROM client_documents d')?[doc]:[]}))};
  function first(sql,a){events.push({sql,a});
   if(sql.startsWith('SELECT auto_generate_client_claims'))return {ok:true};
   if(sql.startsWith('SELECT * FROM client_installments WHERE id='))return installments.find(i=>i.id===a[0]&&i.contract_id===a[1])||null;
@@ -295,3 +295,32 @@ test('site due confirmation is permanent against cash changes, and only projects
  actor.role='project_manager';actor.permissions=JSON.stringify({'client_finance:view':true,'client_installments:approve':true});assert.equal((await f.post({...action,site_due:false,reason:'review'})).status,403);
  actor.role='projects_director';actor.permissions='{}';assert.equal((await f.post({...action,site_due:false,reason:''})).status,400);assert.equal((await f.post({...action,site_due:false,reason:'تصحيح تحقق الموقع'})).status,200);assert.equal(i.site_due_confirmed_at,null);assert.ok(i.site_due_revoked_at);assert.equal(f.audit.length,2);assert.equal(f.claims.length,0);assert.equal(f.receipts.length,0);
  actor.role='admin';assert.equal((await f.post({...action,site_due:true})).status,403);actor.role='projects_director';assert.equal((await f.post({...action,site_due:true})).status,200);assert.ok(i.site_due_confirmed_at);assert.equal(f.audit.length,3);});
+
+test('admin site approval reload reconciles actual and overdue totals across contracts independently from cash and estimated claims',async()=>{
+ const actor={...actors[0]},f=fixture(actor);
+ const a=f.contracts[0],b=f.contracts[1];a.project_progress_percent=100;a.notes='مراجعة إلزامية قبل المطالبة: مستندات';b.project_progress_percent=100;
+ const past='2025-01-01',future='2099-01-01';
+ const payment=(id,c,gross,due_date)=>({id,contract_id:c.id,installment_no:id,status:'scheduled',sequence_no:1,amount_ex_vat:gross/1.15,contractual_gross:gross,progress_percent:0,payment_percent:100,due_date});
+ const first=payment('i-site-paid',a,11500,past),part=payment('i-site-part',a,23000,past),unpaid=payment('i-site-unpaid',b,34500,past),later=payment('i-site-future',b,11500,future);
+ a.opening_received=11500;Object.assign(first,{opening_credit_inc_vat:11500,opening_credit_confirmed_at:past});Object.assign(part,{opening_credit_inc_vat:0,opening_credit_confirmed_at:past,sequence_no:2});later.sequence_no=2;
+ f.installments.push(first,part,unpaid,later);
+ f.receipts.push({id:'rec-fixture',contract_id:a.id,claim_id:null,installment_id:part.id,amount_inc_vat:3000});
+ const ui=readFileSync(new URL('../app/client-finance.tsx',import.meta.url),'utf8');
+ const start=ui.indexOf('const n=x=>'),end=ui.indexOf('const money=x=>',start);assert.ok(start>=0&&end>start);
+ const overview=new Function('paymentForecast','siteEntitlement',ui.slice(start,end)+';return projectClaimOverview;')(paymentForecast,siteEntitlement);
+ const readLedger=async date=>{const r=await f.fetcher('/api/client-finance?exclude_import_review=1');assert.equal(r.status,200);const d=await r.json();
+  const rows=d.contracts.filter(c=>c.id===a.id||c.id===b.id).map(c=>overview(c,{installments:d.installments.filter(i=>i.contract_id===c.id),claims:d.claims.filter(cl=>cl.contract_id===c.id),receipts:d.receipts.filter(r=>r.contract_id===c.id)},date));
+  return {d,rows,due:rows.reduce((s,o)=>s+o.siteDue,0),overdue:rows.reduce((s,o)=>s+o.siteOverdue,0)};
+ };
+ let summary=await readLedger('2026-12-28');assert.equal(summary.due,0);assert.equal(summary.overdue,0);
+ const confirm=async i=>f.post({action:'set_installment_site_due',contract_id:i.contract_id,installment_id:i.id,site_due:true,confirmed:true});
+ assert.equal((await confirm(later)).status,400);
+ for(const i of [first,part,unpaid]){const res=await confirm(i);assert.equal(res.status,200,JSON.stringify(await res.clone().json()));assert.ok((await res.json()).installment.site_due_confirmed_at);}
+ summary=await readLedger('2026-12-28');assert.equal(summary.due,54500);assert.equal(summary.overdue,54500);assert.equal(summary.rows[0].siteDue,20000);assert.equal(summary.rows[0].estimated,0);assert.equal(summary.rows[1].siteDue,34500);
+ assert.equal(summary.rows[0].siteApprovedCount,2);assert.equal(summary.rows[1].siteApprovedCount,1);assert.ok(summary.rows[0].label.includes('متأخرة السداد'));
+ assert.equal(summary.d.claims.length,0);assert.equal(summary.d.receipts.length,1);assert.equal(f.audit.length,3);assert.equal(a.opening_received,11500);
+ assert.equal((await confirm(part)).status,200);assert.equal(f.audit.length,3);
+ f.receipts.push({id:'rec-fixture2',contract_id:a.id,claim_id:null,installment_id:part.id,amount_inc_vat:20000});
+ summary=await readLedger('2026-12-28');assert.equal(summary.due,34500);assert.equal(summary.overdue,34500);assert.equal(summary.rows[0].siteDue,0);assert.equal(summary.rows[0].siteApprovedCount,2);
+ assert.ok(summary.d.installments.find(i=>i.id===part.id).site_due_confirmed_at);assert.equal(summary.d.claims.length,0);
+});
