@@ -5,6 +5,7 @@ import {contractSearchTerms,ledgerContractMatches} from '../lib/contract-search.
 import {uploadContractAttachment,handleAttachmentDownload} from '../lib/contract-attachment-upload.mjs';
 import {DraftField} from './draft-field';
 import {installSinglePagePrint} from '../lib/single-page-print.mjs';
+import {buildProjectPrintHtml} from '../lib/project-contract-print.mjs';
 import PaymentCertificate from './payment-certificate';
 import PaymentClaim from './payment-claim';
 import ContractImportReview from './client-contract-import-review';
@@ -503,6 +504,14 @@ const deleteAttachedContract=async(doc)=>{
    +'وتفضلوا بقبول فائق الاحترام،\n'+companyOfficialName(current.company,profiles);
   window.location.href='mailto:'+encodeURIComponent(address)+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body);
  };
+ const printProjectRegister=group=>{
+  if(!canPrint||!group?.entries?.length)return;
+  const corporate=profiles.find(x=>x.module==='company_profiles'&&x.company===group.company)?.data||{};
+  const logo=companyLogoPath(group.company,profiles);
+  const html=buildProjectPrintHtml(group,{brand:companyOfficialName(group.company,profiles),logo:logo?new URL(logo,location.origin).href:'',corporate,printedAt:today()});
+  const win=window.open('','_blank');if(!win){setError('يرجى السماح بفتح نافذة الطباعة');return;}
+  win.document.write(html);win.document.close();
+ };
  const printFinanceRegister=(kind,entry=null)=>{
   if(!current||!canPrint)return;
   const corporate=profiles.find(x=>x.module==='company_profiles'&&x.company===current.company)?.data||{};
@@ -627,7 +636,7 @@ const deleteAttachedContract=async(doc)=>{
      <details className="cf-gold-menu"><summary>أدوات العقود</summary><div className="cf-gold-menu-content"><button type="button" onClick={downloadTemplate}>تنزيل قالب Excel</button>{canEdit&&!showArchived&&<button type="button" onClick={()=>setImportOpen(true)}>Load Excel — استيراد العقود</button>}</div></details>
     </div>
    </div>
-  <ContractImportReview executingCompanies={userCompanies} rows={importedRows} loading={importedLoading} error={importedError} ledgerLoading={loading} ledgerError={ledgerLoadError} onReload={reloadImported} onRefresh={()=>Promise.all([reloadImported(),reload()])} onLedgerReload={reload} company={company} profiles={profiles} user={user} contracts={canonicalContracts} documents={data.documents} summary={summary} ledgerActions={ledgerContractActions} ledgerEditable={canEdit} ledgerBusy={busy||loading} canExport={canExport} onApproved={reload} onOpenContract={id=>{setShowArchived(false);setSearch('');setStatusFilter('');setSelected(id);setTab('installments');requestAnimationFrame(()=>document.querySelector('.cf-layout .cf-detail')?.scrollIntoView({block:'start',behavior:'smooth'}))}}/>
+  <ContractImportReview executingCompanies={userCompanies} rows={importedRows} loading={importedLoading} error={importedError} ledgerLoading={loading} ledgerError={ledgerLoadError} onReload={reloadImported} onRefresh={()=>Promise.all([reloadImported(),reload()])} onLedgerReload={reload} company={company} profiles={profiles} user={user} contracts={canonicalContracts} documents={data.documents} summary={summary} ledgerActions={ledgerContractActions} ledgerEditable={canEdit} ledgerBusy={busy||loading} canExport={canExport} canPrint={canPrint} onPrintProject={printProjectRegister} onApproved={reload} onOpenContract={id=>{setShowArchived(false);setSearch('');setStatusFilter('');setSelected(id);setTab('installments');requestAnimationFrame(()=>document.querySelector('.cf-layout .cf-detail')?.scrollIntoView({block:'start',behavior:'smooth'}))}}/>
   <small className="cf-compact-footnote">الإجماليات للمعتمد ماليًا فقط؛ مبالغ المراجعة استرشادية.</small>
   </>:<>
    <div className="cf-brief"><div><small>مطالبات جاهزة للإصدار</small><strong>{loading?'—':pendingClaims.length}</strong></div><div><small>دفعات متأخرة دون إصدار</small><strong>{loading?'—':overdue.length}</strong></div><div><small>المستحق حسب نسبة الإنجاز</small><strong>{loading?'—':money(totalEarnedDue)+' ر.س'}</strong></div><div><small>مستخدم إصدار المطالبات</small><strong>{user?.email||'—'}</strong></div></div>

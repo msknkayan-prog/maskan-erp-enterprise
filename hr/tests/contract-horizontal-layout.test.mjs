@@ -147,3 +147,23 @@ test('contract button is red for a missing primary attachment, green when attach
  assert.match(files,/attachmentTheme\(primary,files.length\)/);
  assert.match(files,/data-attachment-state=\{theme.state\}/);
 });
+
+
+test('project printing is scoped to the complete authorized project and follows print permission',()=>{
+ assert.match(review,/const full=groups.find\(g=>g.entries.some\(r=>r.id===shown.entries\[0\]\?\.id\)\)/);
+ assert.match(review,/if\(!canPrint\|\|loading\|\|ledgerLoading\|\|error\|\|ledgerError\)return/);
+ assert.match(review,/onPrintProject=\{printProject\}/);
+ assert.match(review,/aria-label=\{'طباعة المشروع '\+group.name\}/);
+ assert.match(ledger,/canPrint=\{canPrint\} onPrintProject=\{printProjectRegister\}/);
+ assert.match(ledger,/if\(!canPrint\|\|!group\?\.entries\?\.length\)return/);
+ assert.match(ledger,/buildProjectPrintHtml\(group,/);
+});
+test('A4 project report uses company identity, preserves each contract and excludes drafts and archive from financial totals',async()=>{
+ const {projectPrintData,buildProjectPrintHtml}=await import('../lib/project-contract-print.mjs');
+ const financial=(id,amount,status='approved')=>({id,company:'A',project_name:'Project <Test>',review_status:status,review_data:{contract_no:id,customer:'عميل',project_manager:'مدير',contract_type:'أعمال عظم',contract_status:'active',vat_rate:15,base_ex_vat:amount},_financial:{id,company:'A'},_summary:{ex:amount,all:amount*1.15,paid:100,remaining:amount*1.15-100,earned:0,due:0},import_documents:[{id:'doc'+id,document_type:'contract'}]});
+ const draft={id:'draft',company:'A',project_name:'Project <Test>',review_status:'pending',review_revision:1,project_record_ids:['p1'],review_data:{contract_no:'D-01',base_ex_vat:1000000,vat_rate:15,opening_received:0,customer:'عميل'},import_documents:[]};
+ const g={name:'Project <Test>',company:'A',codes:['1001'],entries:[financial('C-01',1000),financial('C-02',2000),financial('archived',999999,'archived'),draft]};
+ const data=projectPrintData(g);assert.equal(data.entries.length,4);assert.equal(data.approvedCount,2);assert.equal(data.totals.base_ex_vat,3000);assert.equal(data.totals.amount_paid,200);assert.equal(data.entries[3].approved,false);
+ const html=buildProjectPrintHtml(g,{brand:'شركة A',logo:'/logo.png',corporate:{commercial_registration:'123'},printedAt:'2026-12-28'});
+ assert.match(html,/@page\{size:A4 portrait/);assert.match(html,/شركة A/);assert.match(html,/Project &lt;Test&gt;/);assert.doesNotMatch(html,/Project <Test>/);assert.match(html,/C-01/);assert.match(html,/C-02/);assert.match(html,/D-01/);assert.match(html,/غير معتمد — للمراجعة/);assert.match(html,/مؤرشف — خارج الإجماليات/);assert.match(html,/الاعتماد والتوقيع/);assert.match(html,/طباعة \/ حفظ PDF/);
+});
