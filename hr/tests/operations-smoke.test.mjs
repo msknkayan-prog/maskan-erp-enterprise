@@ -3689,7 +3689,11 @@ test('contract milestones keep their condition and dates, with separate derived 
   {title:'التأسيس',description:'بعد تسليم التأسيس',milestone:true,payment_percent:'٢٥٪',source:'صفحة 3',amount_ex_vat:24000},
   {title:'التسليم',description:'التسليم النهائي',due_date:'2027-01-03',milestone:true,payment_percent:75}
  ]},100000);
- assert.deepEqual(installments.map(p=>p.amount_ex_vat),[25000,75000]);
+ assert.deepEqual(installments.map(p=>p.amount_ex_vat),[24000,75000]);
+ assert.equal(installments[0].source_amount_ex_vat,24000);
+ assert.equal(installments[0].calculated_amount_ex_vat,25000);
+ assert.ok(validateAISchedule(installments,{remaining:100000,basis:100000}).some(w=>w.includes('لا يطابق النسبة')));
+ assert.deepEqual(validateAISchedule([{...installments[0],amount_ex_vat:25000},{...installments[1],source:'صفحة 4'}],{remaining:100000,basis:100000}),[]);
  assert.ok(warnings.some(w=>w.includes('24000')));
  assert.equal(installments[0].due_date,'');
  assert.equal(installments[0].source,'صفحة 3');
