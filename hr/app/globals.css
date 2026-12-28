@@ -1420,6 +1420,7 @@ body{line-height:1.55}
 .client-finance .cf-attachment-actions button {font-size:12px;white-space:nowrap;}
 
 /* Compact gold contract workspace — scoped to the finance module only. */
+@media screen {
 .client-finance .cf-compact-topbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 9px;margin:6px 0;border:1px solid #cbb47a;border-radius:7px;background:linear-gradient(100deg,#f9f2df,#fffdf7);border-top:3px solid #ad8738}
 .client-finance .cf-compact-title{flex:0 1 auto;min-width:0}
 .client-finance .cf-compact-title h2{font-size:16px;color:#59431e;margin:0;line-height:1.35}
@@ -1487,3 +1488,4 @@ body{line-height:1.55}
 .client-finance .cf-register-expanded .cf-register-body>:not(.cf-import-pinned){flex:0 0 auto}
 .client-finance .cf-register-expanded .cf-import-pinned{flex:1 1 auto;max-height:none!important;min-height:80px}
 @media(max-width:760px){.client-finance .cf-compact-topbar{gap:5px}.client-finance .cf-compact-title{flex:1 1 100%}.client-finance .cf-compact-topbar .cf-compact-nav{overflow-x:auto;flex-basis:auto}.client-finance .cf-compact-topbar .cf-compact-nav button{min-width:max-content}.client-finance .cf-compact-title h2{font-size:14px}.client-finance .cf-contract-quickbar .cf-summary-compact>div{flex-basis:180px}.client-finance .cf-register-title small{display:none}.client-finance .cf-register-expanded{inset:2px}}
+}
