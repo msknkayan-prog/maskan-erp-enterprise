@@ -298,3 +298,108 @@
     font-size:12px!important; white-space:nowrap!important; overflow-wrap:normal!important;
   }
 }
+
+
+/* Compact recruiting, return-to-work and leave workspace.
+   Screen only; keep every permitted action, workflow note and print layout. */
+@media screen {
+  .app .workspace:has(> #workspace-content > nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > header {
+    height:auto; min-height:50px; padding-block:5px; gap:6px 12px; flex-wrap:wrap;
+  }
+  .app .workspace:has(> #workspace-content > nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > header > .account { gap:7px; line-height:1.35; flex-wrap:wrap; }
+  .app .workspace:has(> #workspace-content > nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > header > .account > button { min-height:32px; padding:4px 9px; }
+  .app .workspace:has(> #workspace-content > nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > header > .account > .avatar { width:29px; height:29px; }
+  .app .workspace:has(> #workspace-content > nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > header > .account small { margin-top:2px; line-height:1.2; }
+
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) { padding-block:8px 12px; }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .page-heading {
+    flex-direction:row; flex-wrap:wrap; align-items:center;
+    gap:6px 12px!important; padding:6px 12px; margin-block-end:6px; border-radius:9px;
+  }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .page-heading h1 {
+    margin:0; font-size:clamp(17px,1.7vw,20px)!important; line-height:1.35!important;
+  }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .page-heading .company-picker {
+    display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end;
+    gap:4px 8px; width:auto; min-width:0;
+  }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .page-heading .company-picker label {
+    margin:0; line-height:1.35;
+  }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .page-heading .company-picker select {
+    width:clamp(160px,16vw,245px); min-width:0; min-height:34px; padding:4px 9px;
+  }
+
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > nav[aria-label="تبويبات التعيين والمباشرة والإجازات"] {
+    padding:4px 6px!important; margin-block:0 6px!important; gap:4px!important; border-radius:8px;
+  }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > nav[aria-label="تبويبات التعيين والمباشرة والإجازات"] > button {
+    min-height:32px; padding:4px 10px; white-space:normal; line-height:1.35; text-align:center;
+  }
+
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .request-approval-guide { padding:6px 10px; margin:0 0 6px; border-radius:8px; }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .request-approval-guide > .request-approval-top {
+    gap:3px 10px; align-items:center; line-height:1.35;
+  }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .request-approval-guide .request-approval-top small,
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .request-approval-guide > small {
+    font-size:12px!important; line-height:1.45; white-space:normal;
+  }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .request-approval-guide > .request-approval-flow {
+    display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px;
+    padding:0; margin:4px 0; overflow:visible;
+  }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .request-approval-guide .request-approval-step {
+    min-width:0; min-height:30px; padding:4px 6px; gap:5px; white-space:normal;
+  }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .request-approval-guide .request-approval-step > b {
+    white-space:normal; line-height:1.35; overflow-wrap:anywhere;
+  }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .request-approval-guide .request-approval-step > span {
+    flex:none; width:19px; height:19px; font-size:11px!important;
+  }
+
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .toolbar {
+    flex-direction:row; align-items:center; gap:5px!important; padding:4px 6px; margin-block-end:6px;
+    border-radius:8px;
+  }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .toolbar > .tools { gap:4px!important; }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .toolbar > .search { min-width:min(100%,210px); padding-inline-start:7px; }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .toolbar > .search > input {
+    min-height:32px; padding:4px 8px;
+  }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .toolbar > .search > button,
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .toolbar > .tools > :is(button,.upload) {
+    min-height:32px; padding:4px 9px; line-height:1.35;
+  }
+
+  /* Remove the empty band above the roster and register headings, not their content. */
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .panel.records {
+    padding-block-start:0; margin-block:0 6px!important; border-radius:8px;
+  }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .panel.records > .panel-head {
+    padding:5px 10px!important; margin:0!important; gap:4px 10px!important; min-height:32px;
+  }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .panel.records > .panel-head > div {
+    display:flex; flex-wrap:wrap; align-items:baseline; gap:3px 8px; min-width:0;
+  }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .panel.records > .panel-head h2 {
+    font-size:14px!important; line-height:1.4!important;
+  }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .panel.records > details { padding:5px 10px!important; }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .panel.records > details:not([open]) > summary { margin:0!important; }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .panel.records > details > summary { min-height:24px; line-height:1.5; }
+}
+@media screen and (max-width:760px) {
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .page-heading { padding:7px 9px; }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .page-heading .company-picker { width:100%; justify-content:flex-start; }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .page-heading .company-picker select { flex:1 1 150px; width:auto; min-height:36px; }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > nav[aria-label="تبويبات التعيين والمباشرة والإجازات"] > button {
+    flex:1 1 125px; min-height:36px;
+  }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .request-approval-guide > .request-approval-flow {
+    grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));
+  }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .toolbar > .search { width:100%; max-width:100%; }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .toolbar > .tools > :is(button,.upload) { min-height:36px; }
+}
