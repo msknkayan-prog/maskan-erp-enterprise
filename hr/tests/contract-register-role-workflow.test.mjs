@@ -236,11 +236,11 @@ test('general manager updates project progress directly, reloads every installme
 });
 
 
-test('all claims show computed cash coverage in place of an unfilled technical input, while approval remains independently guarded',()=>{
+test('all claims show computed remaining collection percentage while technical approval remains independently guarded',()=>{
  const ui=readFileSync(new URL('../app/client-finance.tsx',import.meta.url),'utf8');
- assert.ok(ui.includes('تحقق الشرط % (حسب التحصيل)'));
+ assert.ok(ui.includes('نسبة المتبقي بعد التوزيع %'));
  assert.ok(ui.includes('value={percentage.toFixed(2)} readOnly'));
- assert.ok(ui.includes('row?.coveragePercent??0'));
+ assert.ok(ui.includes('collectionRemainingPercent(row)'));
  assert.ok(ui.includes('technicalProgressEditor(i)'));
  assert.ok(ui.includes('Number(i.progress_percent)===100&&actualDue(i)>0'));
  assert.ok(ui.includes('dueAmount(x)'));assert.ok(ui.includes('money(cash.remaining)'));
