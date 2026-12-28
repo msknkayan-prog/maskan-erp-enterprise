@@ -6,7 +6,7 @@ import {uploadContractAttachment,handleAttachmentDownload} from '../lib/contract
 import {useEffect,useMemo,useRef,useState} from 'react';
 import ContractAppendixCell from './contract-appendix-cell';
 import ContractAttachmentActions from './contract-attachment-actions';
-import {unifiedContractRows,groupUnifiedContracts,displayCompany,contractReviewNotes,unifiedContractValues} from '../lib/unified-contract-register.mjs';
+import {unifiedContractRows,groupUnifiedContracts,prioritizeAttachedContractGroups,visibleContractGroups,displayCompany,contractReviewNotes,unifiedContractValues} from '../lib/unified-contract-register.mjs';
 import {buildContractsXlsx,contractColumns} from '../lib/client-contracts-xlsx.mjs';
 import {scopeContains,groupImportedContracts,contractImportColumns,sourceRowKey,importedDraft,importedDraftFields,importedReviewPermissions,importedReviewCanArchive,importedContractTypes,importedUnitTypes,importedStatuses,validateImportedDraft,roundFinancial,importReviewReadiness} from '../lib/client-contract-import-review.mjs';
 
@@ -206,7 +206,9 @@ export default function ContractImportReview({rows,loading=false,error='',onRelo
  const matchState=r=>stateFilter==='review'?r.review_status==='pending':stateFilter==='all'?r.review_status!=='archived':stateFilter==='reviewed'?['approved','linked'].includes(r.review_status):!stateFilter||stateOf(r)===stateFilter;
  const managerOf=r=>r.review_data?.project_manager||field(r,8)||'';
  const managerOptions=[...new Set(scoped.filter(r=>r.alias_of_row==null).map(managerOf).filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b),'ar'));
- const filtered=filterImportedContractGroups(groups,{query,matchState:r=>matchState(r)&&(!projectStatusFilter||unifiedContractValues(r).contract_status===projectStatusFilter)&&(filter!=='__notes'||contractReviewNotes(r,readiness.get(r.id)).length>0),managerFilter,managerOf,reasonFilter:filter==='__notes'?'':filter});
+ const filteredProjects=filterImportedContractGroups(groups,{query,matchState:r=>matchState(r)&&(!projectStatusFilter||unifiedContractValues(r).contract_status===projectStatusFilter)&&(filter!=='__notes'||contractReviewNotes(r,readiness.get(r.id)).length>0),managerFilter,managerOf,reasonFilter:filter==='__notes'?'':filter});
+ const filtered=prioritizeAttachedContractGroups(filteredProjects);
+ const visibleGroups=visibleContractGroups(filtered,limit);
  const exportUnified=()=>{
   const entries=filtered.flatMap(g=>g.entries.map(r=>{
    const values=unifiedContractValues(r);values.project_name=g.name;
@@ -304,7 +306,7 @@ export default function ContractImportReview({rows,loading=false,error='',onRelo
    <button type="button" onClick={()=>setQuery('')} disabled={!query}>مسح البحث</button>
    <button type="button" onClick={clear}>مسح الفلاتر</button>
    <select aria-label="عدد الصفوف" title="عدد الصفوف" className="cf-contract-page-size" value={pageSize} onChange={e=>setPageSize(Number(e.target.value))}><option value={50}>50 صفًا</option><option value={100}>100 صف</option><option value={5000}>عرض الكل</option></select>
-   <strong className="cf-contract-match" role="status" aria-live="polite">{filtered.length} مشروع · {matchedRows} عقد مطابق</strong>
+   <strong className="cf-contract-match" role="status" aria-live="polite">{filteredProjects.length} مشروع · {matchedRows} عقد مطابق</strong>
   </div>
   <div className="cf-controls cf-contract-toolbar cf-advanced-filters" hidden={!filtersOpen}>
    <select aria-label="مدير المشروع" title="مدير المشروع" className="cf-contract-filter" value={managerFilter} onChange={e=>setManagerFilter(e.target.value)}><option value="">جميع المدراء</option>{managerOptions.map(m=><option key={m}>{m}</option>)}</select>
@@ -321,10 +323,10 @@ export default function ContractImportReview({rows,loading=false,error='',onRelo
   {batchResults.some(r=>!r.ok)&&<details open style={{margin:'8px 0'}}><summary>العقود التي بقيت للمراجعة ({batchResults.filter(r=>!r.ok).length})</summary><ul>{batchResults.filter(r=>!r.ok).map(r=><li key={r.review_id}>{scopeRows.find(x=>x.id===r.review_id)?.project_name||'العقد'}: {r.error}</li>)}</ul></details>}
   <style>{pinnedColumnsCss}</style>
   <div ref={tableRef} dir="rtl" tabIndex={0} role="region" aria-label="جدول العقود — التمرير الأفقي الطبيعي" className="cf-table cf-contract-dense cf-contract-horizontal cf-import-pinned" style={{width:'100%',overflow:'auto',border:'1px solid #d6d9d1',borderRadius:5}}><table className="cf-register-table" style={{minWidth:'100%',borderCollapse:'separate',borderSpacing:0}}><thead style={{position:'sticky',top:0,zIndex:2}}><tr><th scope="col" className="cf-pin-select" data-heading-group="identity" title="تحديد جميع العقود المطابقة" aria-label="تحديد العقود" style={{textAlign:'center'}}>{permission.approve?<input ref={selectAllRef} aria-label="تحديد جميع العقود المطابقة" title="تحديد الكل" type="checkbox" checked={allSelected} disabled={batchBusy||!!archiveBusy||!selectableRows.length} onChange={e=>setChecked(e.target.checked?selectableRows.map(r=>r.id):[])}/>:<span title="تحديد العقود">—</span>}</th>{[...baseHeaders,...visibleExtraColumns.map(([key,label,format,full])=>[label,full||label,format==='money'||format==='percent'?'money':'project'])].map(([label,full,group],i)=><th scope="col" key={i} data-heading-group={group} title={full} aria-label={full} className={i===0?'cf-pin-project':i===1?'cf-pin-company':undefined}>{label}</th>)}</tr></thead><tbody>
-  {filtered.slice(0,limit).map((group,i)=><ReactFragment key={group.key} index={i} group={group} selected={selected} setSelected={setSelected} permission={permission} onEdit={setEditing} onOpenContract={id=>{setExpanded(false);onOpenContract(id)}} ledgerActions={c=>ledgerActions(c,()=>setExpanded(false))} ledgerEditable={ledgerEditable} ledgerBusy={ledgerBusy} onLedgerReload={onLedgerReload} onAttachmentRefresh={onRefresh} visibleExtraColumns={visibleExtraColumns} totalColumns={totalColumns} readiness={readiness} checked={checked} setChecked={setChecked} batchBusy={batchBusy||!!archiveBusy} onReload={onReload} canArchive={canArchive} onArchive={archive} archiveBusy={archiveBusy}/>)}
+  {visibleGroups.map((group,i)=><ReactFragment key={group.key} index={i} group={group} selected={selected} setSelected={setSelected} permission={permission} onEdit={setEditing} onOpenContract={id=>{setExpanded(false);onOpenContract(id)}} ledgerActions={c=>ledgerActions(c,()=>setExpanded(false))} ledgerEditable={ledgerEditable} ledgerBusy={ledgerBusy} onLedgerReload={onLedgerReload} onAttachmentRefresh={onRefresh} visibleExtraColumns={visibleExtraColumns} totalColumns={totalColumns} readiness={readiness} checked={checked} setChecked={setChecked} batchBusy={batchBusy||!!archiveBusy} onReload={onReload} canArchive={canArchive} onArchive={archive} archiveBusy={archiveBusy}/>)}
   {!filtered.length&&<tr><td colSpan={totalColumns}>لا توجد سجلات مطابقة للبحث والفلاتر الحالية. جرّب مسح البحث أو تغيير حالة المراجعة.</td></tr>}
   </tbody></table></div>
-  <div className="cf-register-footer"><small>عرض {Math.min(limit,filtered.length)} من {filtered.length} مشروعًا</small>{filtered.length>limit&&<button type="button" onClick={()=>setLimit(v=>v+pageSize)}>عرض المزيد</button>}</div>
+  <div className="cf-register-footer"><small>عرض {Math.min(limit,matchedRows)} من {matchedRows} عقدًا</small>{matchedRows>limit&&<button type="button" onClick={()=>setLimit(v=>v+pageSize)}>عرض المزيد</button>}</div>
   </>}
   </div>}
   {editing&&<ReviewEditor key={editing.id} row={editing} projects={projects} contracts={contracts} permission={permission} user={user} companyOptions={executingCompanies.filter(c=>scopeContains(user.companies,c))} onClose={()=>setEditing(null)} onReload={onReload} onApproved={approved}/>}
