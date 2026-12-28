@@ -35,7 +35,7 @@ export async function uploadContractAttachment(file,params,fetcher=fetch){
  }
 }
 
-export async function downloadContractAttachment(params,fetcher=fetch){
+export async function readContractAttachment(params,fetcher=fetch){
  const infoParams=new URLSearchParams(params);infoParams.set('download_info','1');
  const info=await fetcher('/api/client-finance?'+infoParams,{cache:'no-store'});
  const meta=await info.json();if(!info.ok||!Number.isSafeInteger(meta.size)||meta.size<=0)throw Error(meta.error||'تعذر قراءة المرفق');
@@ -49,7 +49,11 @@ export async function downloadContractAttachment(params,fetcher=fetch){
   if(part.byteLength!==Math.min(CONTRACT_ATTACHMENT_PART,meta.size-i*CONTRACT_ATTACHMENT_PART))throw Error('المرفق غير مكتمل');
   chunks.push(part);
  }
- const url=URL.createObjectURL(new Blob(chunks,{type:meta.mime}));
+ return {blob:new Blob(chunks,{type:meta.mime}),meta};
+}
+export async function downloadContractAttachment(params,fetcher=fetch){
+ const {blob,meta}=await readContractAttachment(params,fetcher);
+ const url=URL.createObjectURL(blob);
  const link=document.createElement('a');link.href=url;link.download=meta.name;document.body.append(link);link.click();link.remove();
  setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
