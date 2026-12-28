@@ -31,3 +31,13 @@ test('financial amounts and current notes take priority, source stays review-onl
  const pending=rows.find(r=>r.id==='r3');assert.equal(unifiedContractValues(pending).total_inc_vat,115);assert.ok(contractReviewNotes(pending,{ready:false,reason:'missing'}).includes('missing'));
  assert.equal(displayCompany({...pending,review_data:{executing_company:'B'}}),'B');
 });
+
+
+test('unified Excel report uses a single RTL sheet and red text for review notes, not an approval import',async()=>{
+ const {buildContractsXlsx,contractColumns,parseContractsXlsx}=await import('../lib/client-contracts-xlsx.mjs');
+ const {unzipSync,strFromU8}=await import('fflate');
+ const a=contractColumns.map(()=>''),bytes=buildContractsXlsx([[...a,'مسودة محفوظة','ملاحظة للمراجعة','ملف.pdf']],false,true);
+ const archive=unzipSync(bytes),sheet=strFromU8(archive['xl/worksheets/sheet1.xml']),styles=strFromU8(archive['xl/styles.xml']);
+ assert.ok(sheet.includes('rightToLeft="1"'));assert.ok(sheet.includes('حالة المراجعة'));assert.match(sheet,/s="2"><is><t xml:space="preserve">ملاحظة للمراجعة/);
+ assert.ok(styles.includes('FFA61B1B'));assert.throws(()=>parseContractsXlsx(bytes),/تقرير السجل الموحد/);
+});
