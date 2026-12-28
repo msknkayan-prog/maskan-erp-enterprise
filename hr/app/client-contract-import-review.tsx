@@ -170,6 +170,7 @@ export default function ContractImportReview({rows,loading=false,error='',onRelo
  const [checked,setChecked]=useState([]),[batchNote,setBatchNote]=useState(''),[batchBusy,setBatchBusy]=useState(false),[batchResults,setBatchResults]=useState([]);
  const [archiveBusy,setArchiveBusy]=useState(''),[archiveError,setArchiveError]=useState('');
  const tableRef=useRef(null),selectAllRef=useRef(null),batchLock=useRef(false);
+ useEffect(()=>{if(checked.length)setBulkOpen(true)},[checked.length]);
  useEffect(()=>{setLimit(pageSize);setSelected('');setChecked([]);setArchiveError('')},[company,query,filter,companyFilter,stateFilter,managerFilter,projectStatusFilter,pageSize]);
  useEffect(()=>{setCompanyFilter('')},[company]);
  const unified=useMemo(()=>unifiedContractRows(rows,contracts,documents,summary),[rows,contracts,documents,summary]);
@@ -276,7 +277,7 @@ export default function ContractImportReview({rows,loading=false,error='',onRelo
    <select aria-label="حالة المراجعة" title="حالة المراجعة" className="cf-contract-filter cf-contract-state-filter" value={stateFilter} onChange={e=>setStateFilter(e.target.value)}><option value="all">جميع العقود (المعتمدة وغير المعتمدة)</option><option value="reviewed">المعتمدة / المرتبطة</option><option value="review">سلة المراجعة (غير المعتمدة)</option><option value="">جميع الحالات بما فيها المحذوفة</option>{Object.entries(stateLabels).map(([k,t])=><option key={k} value={k}>{t}</option>)}</select>
    <button type="button" className="cf-gold-toggle" aria-expanded={filtersOpen} onClick={()=>setFiltersOpen(v=>!v)}>فلاتر إضافية{extraFilterCount?' ('+extraFilterCount+')':''}</button>
    <button type="button" className="cf-notes-toggle" aria-pressed={filter==='__notes'} onClick={()=>setFilter(v=>v==='__notes'?'':'__notes')}>عليها ملاحظات</button>
-   {permission.approve&&<button type="button" className="cf-gold-toggle" aria-expanded={bulkOpen||checked.length>0} onClick={()=>{if(checked.length)setChecked([]);setBulkOpen(v=>!v)}}>اعتماد جماعي ({readyFiltered.length})</button>}
+   {permission.approve&&<button type="button" className="cf-gold-toggle" aria-expanded={bulkOpen} onClick={()=>setBulkOpen(v=>!v)}>اعتماد جماعي ({checked.length?checked.length+' محدد':readyFiltered.length+' جاهز'})</button>}
    <button type="button" onClick={()=>setQuery('')} disabled={!query}>مسح البحث</button>
    <button type="button" onClick={clear}>مسح الفلاتر</button>
    <select aria-label="عدد الصفوف" title="عدد الصفوف" className="cf-contract-page-size" value={pageSize} onChange={e=>setPageSize(Number(e.target.value))}><option value={50}>50 صفًا</option><option value={100}>100 صف</option><option value={5000}>عرض الكل</option></select>
@@ -286,7 +287,7 @@ export default function ContractImportReview({rows,loading=false,error='',onRelo
    <select aria-label="مدير المشروع" title="مدير المشروع" className="cf-contract-filter" value={managerFilter} onChange={e=>setManagerFilter(e.target.value)}><option value="">جميع المدراء</option>{managerOptions.map(m=><option key={m}>{m}</option>)}</select>
    <select aria-label="حالة المشروع" title="حالة المشروع" className="cf-contract-filter" value={projectStatusFilter} onChange={e=>setProjectStatusFilter(e.target.value)}><option value="">كل حالات المشاريع</option>{[...new Set(scoped.map(r=>unifiedContractValues(r).contract_status).filter(Boolean))].map(v=><option key={v}>{v}</option>)}</select><select aria-label="سبب المراجعة" title="سبب المراجعة" className="cf-contract-filter" value={filter} onChange={e=>setFilter(e.target.value)}><option value="">جميع السجلات</option><option value="__notes">عقود عليها ملاحظات</option><option value="رقم العقد غير مسجل">رقم العقد مفقود</option><option value="رقم العقد مكرر">رقم مكرر في الملف</option><option value="رقم العقد في الملف يختلف">اختلاف الرقم عن المشروع</option><option value="الرصيد الافتتاحي">الرصيد الافتتاحي</option><option value="يتجاوز">تسوية المبلغ</option><option value="عقد مؤرشف">عقد قائم مؤرشف</option><option value="عدة رموز">تعدد رموز التخصيص</option></select>
   </div>
-  {permission.approve&&(bulkOpen||checked.length>0)&&<>
+  {permission.approve&&bulkOpen&&<>
    <div className="cf-controls cf-contract-toolbar cf-contract-bulk-toolbar" role="group" aria-label="الاعتماد الجماعي">
     <strong className="cf-contract-match">{selectedRows.length} محدد · {selectedReady.length} جاهز</strong>
     <input className="cf-contract-note" type="text" aria-label="ملاحظة الاعتماد الجماعي (اختيارية)" value={batchNote} onChange={e=>setBatchNote(e.target.value)} disabled={batchBusy||!!archiveBusy} maxLength={3000} placeholder="ملاحظة الاعتماد (اختيارية)"/>
