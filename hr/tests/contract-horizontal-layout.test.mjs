@@ -215,9 +215,9 @@ test('payment claim print keeps company header and bank footer visible despite g
 
 test('claim schedule puts approval checkboxes first and keeps paid, approval and collection distinct',()=>{
  const block=ledger.slice(ledger.indexOf('aria-label="دفعات العقد والاستحقاق"'),ledger.indexOf("  {tab==='receipts'&&"));
- assert.match(block,/<thead><tr><th scope="col" className="cf-approval-check">اعتماد<\/th>/);
- assert.match(block,/<td className="cf-approval-check"><input type="checkbox"/);
- assert.match(block,/disabled=\{approved\|\|!canCheckInstallment\(i\)\}/);
+ assert.match(block,/<thead><tr><th scope="col" className="cf-approval-check">اعتماد الموقع<\/th>/);
+ assert.match(block,/<td className="cf-approval-check">\{siteApprovalControl\(i\)\}/);
+ assert.match(ledger,/checked=\{!!i.site_due_confirmed_at\} disabled=\{!canToggleSite\(i\)\}/);
  assert.match(ledger,/canCheckInstallment=i=>eligible&&canCertify/);
  assert.match(ledger,/row\?\.fullyCoveredConfirmed[^\n]*state:'paid'/);
  assert.match(ledger,/row\?\.fullyCovered[^\n]*state:'allocation_pending'/);
@@ -250,7 +250,7 @@ test('claim desk columns separate contract data, received cash, remaining balanc
  assert.match(ledger,/className="cf-claim-info-column"/);
  assert.match(ledger,/className="cf-claim-review-note" open=\{mandatoryHold\|\|undefined\}/);
  assert.match(ledger,/<th>المحصل حتى الآن<\/th><th>متبقي الدفعة<\/th><th>المستحق الآن<\/th>/);
- assert.match(ledger,/cash=collectionDisplay\(row,e.due\)/);
+ assert.match(ledger,/cash=collectionDisplay\(row,site.confirmed\?site.due:e.due\)/);
  assert.match(ledger,/data-collection-state=\{cash.state\}/);
  assert.match(ledger,/\(r\?\.confirmedOpening\?\?0\)>0\|\|\(r\?\.directReceipt\?\?0\)>0/);
  assert.match(ledger,/paid=row.confirmedOpening/);
@@ -286,3 +286,5 @@ test('claim workspace displays gross contract value, remaining distribution, pro
 test('claim form has enlarged corporate identity, spaced signatures and a clearly nonofficial automatic preview reference',()=>{const modal=app('payment-claim.tsx');assert.match(modal,/font-size:15pt!important;color:var\(--pc-green\)/);assert.match(modal,/\.pc-section-title\{[^}]*margin:5mm/);assert.match(modal,/مرجع مسودة غير رسمي/);assert.match(ledger,/preview_reference:'PV-'/);assert.match(modal,/projectClaims\.filter/);});
 
 test('payment claim suppresses native browser title, date and URL headers without losing internal paper margins',()=>{const print=readFileSync(new URL('../lib/single-page-print.mjs',import.meta.url),'utf8');assert.match(app('payment-claim.tsx'),/suppressBrowserHeaders:true/);assert.match(print,/const pageMargin = suppressBrowserHeaders \? 0 : margin/);assert.match(print,/const internalTop = suppressBrowserHeaders \? margin \+ 1 : 0/);assert.match(print,/padding-top:\$\{internalTop\}mm!important/);});
+
+test('site approval is an independently persisted checkbox and exposes actual and overdue balances',()=>{assert.match(ledger,/canRevokeSite=user\?\.role==='projects_director'/);assert.match(ledger,/siteDue,siteOverdue/);assert.match(ledger,/value="overdue">متأخرة السداد/);assert.match(ledger,/site_due_confirmed_at\?canRevokeSite:canConfirmSite/);assert.match(ledger,/action:'set_installment_site_due'/);assert.match(ledger,/window\.prompt\('إلغاء اعتماد الاستحقاق الموقعي/);});

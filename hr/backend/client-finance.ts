@@ -478,6 +478,36 @@ export async function POST(req){
    }
    return json({ok:true});
  }
+
+ // Site entitlement is independent of the claim and of collections. Only the
+ // projects director may revoke or re-confirm a previously revoked approval.
+ if(action==='set_installment_site_due'){
+   if(!allowed(u,'view')||u.is_active===false||!u.email)throw Error('ليس لديك صلاحية اعتماد الاستحقاق الموقعي');
+   const director=u.role==='projects_director',accept=b.site_due===true,revoke=b.site_due===false;
+   if(!accept&&!revoke)throw Error('حدد حالة الاستحقاق الموقعي');
+   if(revoke&&!director)throw Error('صلاحية إلغاء الاستحقاق لمدير عام المشاريع فقط');
+   if(accept&&!(director||u.role==='admin'||canCertify(u,perms)))throw Error('ليس لديك صلاحية اعتماد الاستحقاق الموقعي');
+   if(b.confirmed!==true)throw Error('يلزم التأكيد الصريح من الموقع');
+   const c=await row(db,str(b.contract_id,40),u,true);
+   if(!['active','completed'].includes(c.contract_status))throw Error('العقد مؤرشف أو متوقف');
+   const i=await db.prepare('SELECT * FROM client_installments WHERE id=? AND contract_id=? FOR UPDATE').bind(str(b.installment_id,40),c.id).first();
+   if(!i||i.status!=='scheduled'||Number(i.amount_ex_vat)<=0)throw Error('الدفعة غير متاحة للاعتماد الموقعي');
+   if(accept){
+     if(i.site_due_confirmed_at)return json({ok:true,duplicate:true});
+     if(i.site_due_revoked_at&&!director)throw Error('صلاحية إعادة اعتماد الاستحقاق لمدير عام المشاريع فقط');
+     const now=new Date().toISOString(),today=new Date(Date.now()+3*3600000).toISOString().slice(0,10);
+     const dueDate=i.due_date?String(i.due_date).slice(0,10):today;
+     if(dueDate>today)throw Error('لم يحل تاريخ الاستحقاق التعاقدي');
+     await db.prepare('UPDATE client_installments SET site_due_confirmed_at=?,site_due_confirmed_by=?,site_due_confirmed_name=?,site_due_date=?,progress_percent=100 WHERE id=? AND contract_id=? AND site_due_confirmed_at IS NULL').bind(now,u.email,str(u.username||u.email,150),dueDate,i.id,c.id).run();
+     await addAudit(db,u,i.id,'client_installment_site_due_confirmed',{contract_id:c.id,installment_no:i.installment_no,due_date:dueDate,confirmed_at:now});
+   }else{
+     if(!i.site_due_confirmed_at)return json({ok:true,duplicate:true});
+     const reason=str(b.reason,1000);if(!reason)throw Error('اذكر سبب إلغاء الاستحقاق الموقعي');
+     await db.prepare('UPDATE client_installments SET site_due_confirmed_at=NULL,site_due_confirmed_by=NULL,site_due_confirmed_name=NULL,site_due_date=NULL,site_due_revoked_at=?,site_due_revoked_by=?,site_due_revoked_reason=? WHERE id=? AND contract_id=? AND site_due_confirmed_at IS NOT NULL').bind(new Date().toISOString(),u.email,reason,i.id,c.id).run();
+     await addAudit(db,u,i.id,'client_installment_site_due_revoked',{contract_id:c.id,installment_no:i.installment_no,reason,previous_confirmed_at:i.site_due_confirmed_at,previous_confirmed_by:i.site_due_confirmed_by,previous_due_date:i.site_due_date});
+   }
+   return json({ok:true});
+ }
  const isApproving=action==='approve_adjustment';
  const isDeleting=['archive_contract','delete_contract','restore_contract'].includes(action);
  const certifying=action==='approve_due_installment',installmentProgress=action==='update_installment_progress';
@@ -562,11 +592,11 @@ export async function POST(req){
  if(installmentProgress){
   if(!['active','completed'].includes(c.contract_status))throw Error('العقد مؤرشف أو متوقف');
   const i=await db.prepare('SELECT * FROM client_installments WHERE id=? AND contract_id=? FOR UPDATE').bind(str(b.installment_id,40),c.id).first();
-  if(!i||i.status!=='scheduled'||i.pm_approved_at||await db.prepare('SELECT id FROM client_claims WHERE installment_id=?').bind(i.id).first())throw Error('لا يمكن تعديل تحقق الشرط بعد اعتماد الدفعة أو إنشاء مطالبة');
+  if(!i||i.status!=='scheduled'||i.pm_approved_at||i.site_due_confirmed_at||await db.prepare('SELECT id FROM client_claims WHERE installment_id=?').bind(i.id).first())throw Error('لا يمكن تعديل تحقق الشرط بعد اعتماد الدفعة أو إنشاء مطالبة');
   if(b.progress_percent===''||b.progress_percent==null)throw Error('أدخل نسبة تحقق شرط الدفعة');
   const progress=amt(b.progress_percent);if(progress>100)throw Error('النسبة يجب أن تكون بين 0 و100');
   if(Number(b.expected_progress_percent)!==Number(i.progress_percent))throw Error('تغيرت نسبة الدفعة، حدّث العقد أولًا');
-  await db.prepare('UPDATE client_installments SET progress_percent=? WHERE id=? AND contract_id=? AND pm_approved_at IS NULL').bind(progress,i.id,c.id).run();
+  await db.prepare('UPDATE client_installments SET progress_percent=? WHERE id=? AND contract_id=? AND pm_approved_at IS NULL AND site_due_confirmed_at IS NULL').bind(progress,i.id,c.id).run();
   await addAudit(db,u,c.id,'client_installment_progress_updated',{installment_id:i.id,previous:i.progress_percent,progress});
   return json({ok:true,progress_percent:progress});
  }
@@ -577,6 +607,7 @@ export async function POST(req){
   const existing=await db.prepare('SELECT * FROM client_claims WHERE installment_id=? AND contract_id=?').bind(i.id,c.id).first();
   if(existing?.certificate_data&&existing.status!=='cancelled')return json({ok:true,claim:existing,duplicate:true});
   if(existing||i.pm_approved_at)throw Error('الدفعة مرتبطة بمطالبة سابقة. راجع سجل المطالبات');
+  if(!i.site_due_confirmed_at)throw Error('أكد الاستحقاق الموقعي قبل توليد المطالبة');
   if(Number(i.progress_percent)!==100)throw Error('احفظ تحقق شرط الدفعة بنسبة 100% قبل الاعتماد؛ لا تعني نسبة الدفعة من العقد تحقق إنجازها');
   const expected=i.payment_percent==null?null:Number(i.payment_percent);
   const due=await db.prepare('SELECT client_installment_net_due(?::uuid) AS net').bind(i.id).first();
@@ -586,7 +617,7 @@ export async function POST(req){
   if(b.confirmed!==true||b.payment_percent!==expected||b.amount_ex_vat!==Number(i.amount_ex_vat)||
      b.vat_rate!==Number(c.vat_rate)||b.contract_no!==c.contract_no)throw Error('راجع الدفعة والنسبة والقيمة قبل الاعتماد');
   const approved=await db.prepare(`UPDATE client_installments SET pm_approved_by=?,pm_approved_name=?,pm_approved_at=now()
-    WHERE id=? AND contract_id=? AND status='scheduled' AND pm_approved_at IS NULL AND progress_percent=100
+    WHERE id=? AND contract_id=? AND status='scheduled' AND pm_approved_at IS NULL AND site_due_confirmed_at IS NOT NULL AND progress_percent=100
     AND (due_date IS NULL OR due_date<=(now() AT TIME ZONE 'Asia/Riyadh')::date) RETURNING id`)
     .bind(u.email,str(u.username||u.email,150),i.id,c.id).first();
   if(!approved)throw Error('لم يحل تاريخ استحقاق الدفعة أو سبق اعتمادها');
@@ -813,6 +844,8 @@ export async function POST(req){
  if(action==='issue_claim'){
  const cl=await db.prepare('SELECT * FROM client_claims WHERE id=? AND contract_id=?').bind(str(b.claim_id),c.id).first();
  if(!cl?.certificate_data||cl.status!=='ready')throw Error('المطالبة غير موجودة أو سبق إصدارها');
+ const installment=await db.prepare('SELECT * FROM client_installments WHERE id=? AND contract_id=?').bind(cl.installment_id,c.id).first();
+ if(!installment?.site_due_confirmed_at)throw Error('الاستحقاق الموقعي غير معتمد؛ لا يمكن إصدار المطالبة قبل إعادة تأكيده');
  if(!['active','completed'].includes(c.contract_status))throw Error('العقد مؤرشف أو متوقف');
  const payable=await db.prepare('SELECT client_installment_net_due(?::uuid) AS net').bind(cl.installment_id).first();
  if(payable?.net==null||Math.round(Number(payable.net)*100)!==Math.round(Number(cl.amount_inc_vat)*100))throw Error('تغير صافي الدفعة بعد الاعتماد؛ أعد مراجعتها مع المالية قبل الإصدار');

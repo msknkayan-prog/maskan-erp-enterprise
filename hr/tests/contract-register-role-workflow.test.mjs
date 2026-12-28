@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {Buffer} from 'node:buffer';
-import {paymentForecast,planContractCollection} from '../lib/contract-payment-forecast.mjs';
+import {paymentForecast,planContractCollection,siteEntitlement} from '../lib/contract-payment-forecast.mjs';
 import * as review from '../lib/client-contract-import-review.mjs';
 import * as units from '../lib/contract-unit-types.mjs';
 import {unifiedContractRows,groupUnifiedContracts,prioritizeAttachedContractGroups,visibleContractGroups} from '../lib/unified-contract-register.mjs';
@@ -31,6 +31,8 @@ function fixture(actor){
  all:async()=>({results:all(sql,args)}),
  run:async()=>{writes.push({sql,args});if(sql.startsWith('UPDATE client_contracts SET project_progress_percent=')){const c=contracts.find(c=>c.id===args[1]);assert.ok(c);c.project_progress_percent=args[0];}
  else if(sql.startsWith('UPDATE client_contracts SET')){const c=contracts.find(c=>c.id===args.at(-1));assert.ok(c);c.notes=args[18];c.contract_no=args[1];c.base_ex_vat=args[9];c.vat_rate=args[10];c.retention_percent=args[17];c.opening_received=args[26];c.opening_received_date=args[27];}
+ else if(sql.startsWith('UPDATE client_installments SET site_due_confirmed_at=?')){const i=installments.find(i=>i.id===args[4]&&i.contract_id===args[5]);assert.ok(i);Object.assign(i,{site_due_confirmed_at:args[0],site_due_confirmed_by:args[1],site_due_confirmed_name:args[2],site_due_date:args[3],progress_percent:100});}
+ else if(sql.startsWith('UPDATE client_installments SET site_due_confirmed_at=NULL')){const i=installments.find(i=>i.id===args[3]&&i.contract_id===args[4]);assert.ok(i);Object.assign(i,{site_due_confirmed_at:null,site_due_confirmed_by:null,site_due_confirmed_name:null,site_due_date:null,site_due_revoked_at:args[0],site_due_revoked_by:args[1],site_due_revoked_reason:args[2]});}
  else if(sql.startsWith('UPDATE client_installments SET amount_ex_vat=')){const i=installments.find(i=>i.id===args[2]&&i.contract_id===args[3]);assert.ok(i);i.amount_ex_vat=args[0];i.percentage_basis=args[1];}
  else if(sql.startsWith('UPDATE client_documents SET deleted_at=')){assert.equal(args[1],doc.id);assert.equal(args[2],doc.contract_id);doc.deleted_at='2026-12-28';doc.deleted_by=args[0];}
  else if(sql.startsWith('UPDATE client_contract_import_documents SET deleted_at=')){assert.equal(args[1],imp.id);imp.deleted_at='2026-12-28';imp.deleted_by=args[0];}
@@ -42,6 +44,7 @@ function fixture(actor){
  readBatch:async stmts=>stmts.map(s=>({results:s.sql.includes('FROM client_contracts')?contracts:s.sql.includes('FROM client_installments ORDER BY')?installments:s.sql.includes('FROM client_claims ORDER BY')?claims:s.sql.includes('FROM client_receipts ORDER BY')?receipts:s.sql.includes('FROM client_documents d')?[doc]:[]}))};
  function first(sql,a){events.push({sql,a});
   if(sql.startsWith('SELECT auto_generate_client_claims'))return {ok:true};
+  if(sql.startsWith('SELECT * FROM client_installments WHERE id='))return installments.find(i=>i.id===a[0]&&i.contract_id===a[1])||null;
   if(sql.startsWith('SELECT * FROM client_contracts WHERE id='))return contracts.find(c=>c.id===a[0])?{...contracts.find(c=>c.id===a[0])}:null;
   if(sql.startsWith('SELECT * FROM client_contract_import_documents'))return a[0]===imp.id&&!imp.deleted_at&&(!a[1]||a[1]===imp.review_id)?imp:null;
   if(sql.startsWith('SELECT * FROM client_documents WHERE id='))return a[0]===doc.id&&!doc.deleted_at&&(!a[1]||a[1]===doc.contract_id)?doc:null;
@@ -232,7 +235,7 @@ test('general manager updates project progress directly, reloads every installme
  const lower=await f.post({action:'update_project_progress',contract_id:c.id,project_progress_percent:30});assert.equal(lower.status,200);assert.equal((await ledger()).estimated,0);
  const invalid=await f.post({action:'update_project_progress',contract_id:c.id,project_progress_percent:101});assert.equal(invalid.status,400);assert.equal(c.project_progress_percent,30);
  assert.equal(JSON.stringify(f.installments),fixed);assert.equal(f.claims.length,0);assert.equal(f.receipts.length,0);assert.equal(f.audit.filter(a=>a.includes('client_project_progress_updated')).length,3);
- const ui=readFileSync(new URL('../app/client-finance.tsx',import.meta.url),'utf8');assert.ok(ui.includes("const canProgress=user?.role==='admin'||"));assert.ok(ui.includes('aria-label="تعديل نسبة الإنجاز الفعلية"'));assert.ok(ui.includes('<th>بيان الدفعة</th>'));assert.ok(ui.includes('setData(result)'));assert.ok(ui.includes('await reload()'));assert.ok(ui.includes('data-payment-state={e.state}'));assert.ok(ui.includes("className={e.due>0?'cf-payment-due':''}"));assert.ok(ui.includes('data-collection-state={cash.state}'));assert.ok(ui.includes('cash=collectionDisplay(row,e.due)'));
+ const ui=readFileSync(new URL('../app/client-finance.tsx',import.meta.url),'utf8');assert.ok(ui.includes("const canProgress=user?.role==='admin'||"));assert.ok(ui.includes('aria-label="تعديل نسبة الإنجاز الفعلية"'));assert.ok(ui.includes('<th>بيان الدفعة</th>'));assert.ok(ui.includes('setData(result)'));assert.ok(ui.includes('await reload()'));assert.ok(ui.includes('data-payment-state={e.state}'));assert.ok(ui.includes("className={forecastColor(i)}"));assert.ok(ui.includes('data-collection-state={cash.state}'));assert.ok(ui.includes('cash=collectionDisplay(row,e.due)'));
 });
 
 
@@ -285,3 +288,10 @@ test('collection API refuses unauthorized role, mandatory hold, excess and stale
  assert.equal((await f.post({...req,amount_inc_vat:116})).status,400);assert.equal(f.receipts.length,0);
  assert.equal((await f.post({...req,expected_allocations:[{installment_id:'wrong',amount_inc_vat:1}]})).status,400);assert.equal(f.receipts.length,0);
 });
+
+test('site due confirmation is permanent against cash changes, and only projects_director can revoke or re-confirm after revocation',async()=>{const actor={...actors[0]},f=fixture(actor),i={id:'i-site',contract_id:'c0',status:'scheduled',sequence_no:1,installment_no:'P1',amount_ex_vat:10000,contractual_gross:11500,progress_percent:0,due_date:'2025-01-01'};f.installments.push(i);const action={action:'set_installment_site_due',contract_id:'c0',installment_id:i.id,confirmed:true};assert.equal((await f.post({...action,site_due:true})).status,200);const at=i.site_due_confirmed_at;assert.ok(at);assert.equal(i.progress_percent,100);assert.equal(f.claims.length,0);assert.equal(f.receipts.length,0);
+ assert.equal((await f.post({...action,site_due:true})).status,200);assert.equal(i.site_due_confirmed_at,at);assert.equal(f.audit.length,1);
+ assert.equal((await f.post({...action,site_due:false,reason:'review'})).status,403);actor.role='finance';actor.permissions=actors[1].permissions;assert.equal((await f.post({...action,site_due:false,reason:'review'})).status,403);assert.equal(i.site_due_confirmed_at,at);
+ actor.role='project_manager';actor.permissions=JSON.stringify({'client_finance:view':true,'client_installments:approve':true});assert.equal((await f.post({...action,site_due:false,reason:'review'})).status,403);
+ actor.role='projects_director';actor.permissions='{}';assert.equal((await f.post({...action,site_due:false,reason:''})).status,400);assert.equal((await f.post({...action,site_due:false,reason:'تصحيح تحقق الموقع'})).status,200);assert.equal(i.site_due_confirmed_at,null);assert.ok(i.site_due_revoked_at);assert.equal(f.audit.length,2);assert.equal(f.claims.length,0);assert.equal(f.receipts.length,0);
+ actor.role='admin';assert.equal((await f.post({...action,site_due:true})).status,403);actor.role='projects_director';assert.equal((await f.post({...action,site_due:true})).status,200);assert.ok(i.site_due_confirmed_at);assert.equal(f.audit.length,3);});

@@ -117,3 +117,12 @@ export function planContractCollection(c,scope,amount,date){
  if(left>0)throw Error('المبلغ أكبر من الدفعات القابلة للتوزيع؛ راجع المطالبات المعتمدة غير الصادرة أو جدول العقد');
  return legs;
 }
+
+// Explicit site confirmation is a technical fact, unaffected by forecast or cash allocation.
+export function siteEntitlement(installment,row,date){
+ const i=installment||{},confirmed=Boolean(i.site_due_confirmed_at);
+ if(!confirmed)return {confirmed:false,revoked:Boolean(i.site_due_revoked_at),due:0,overdue:false,dueDate:null,status:i.site_due_revoked_at?'revoked':'unconfirmed'};
+ const gross=cents(row?.gross),covered=Math.min(gross,cents(row?.confirmedCovered));
+ const due=money(gross-covered),dueDate=iso(i.site_due_date||i.due_date||i.site_due_confirmed_at),overdue=due>0&&!!dueDate&&dueDate<date;
+ return {confirmed:true,revoked:false,due,overdue,dueDate,status:due===0?'site_paid':overdue?'site_overdue':'site_due'};
+}
