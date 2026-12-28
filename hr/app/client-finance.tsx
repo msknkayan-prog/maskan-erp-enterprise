@@ -456,13 +456,13 @@ const deleteAttachedContract=async(doc)=>{
   await reloadImported();
  }
 };
- const downloadExcel=(filename,values)=>{
-  const xlsx=buildContractsXlsx(values);
+ const downloadExcel=(filename,values,omitReferences=false)=>{
+  const xlsx=buildContractsXlsx(values,false,false,omitReferences);
   const url=URL.createObjectURL(new Blob([xlsx],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
   const a=document.createElement('a');a.href=url;a.download=filename;a.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
  };
- const exportAllContracts=()=>downloadExcel('عقود_العملاء_'+today()+'.xlsx',exportContractRows(contracts,summary));
+ const exportAllContracts=()=>downloadExcel('عقود_العملاء_'+today()+'.xlsx',exportContractRows(contracts,summary),true);
  const downloadTemplate=()=>downloadExcel('قالب_استيراد_عقود_العملاء.xlsx',[]);
  const handleImportFile=async(e)=>{
   const file=e.target.files?.[0];if(!file)return;
