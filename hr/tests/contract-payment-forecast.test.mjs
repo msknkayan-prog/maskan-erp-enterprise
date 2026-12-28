@@ -90,3 +90,13 @@ test('a partial payment is an amount for review but cannot override explicit due
   assert.equal(a.rows.get('i1').estimate,0);
  }
 });
+
+test('confirmed capped schedule with excess opening cash shows full coverage but never authorizes excess',()=>{
+ const payments=rows.map((i,j)=>({...i,opening_credit_confirmed_at:'2026-12-28',opening_credit_inc_vat:[115,230,345,460][j]}));
+ const a=run({...c,opening_received:1400},payments);
+ assert.equal(a.manualValid,true);assert.equal(a.allocated,1150);assert.equal(a.excess,250);assert.equal(a.unallocated,250);
+ assert.equal(a.estimated,0);assert.equal(a.rows.get('i0').blockedScope,true);
+ for(const r of a.rows.values()){assert.equal(collectionDisplay(r,0).state,'paid');assert.equal(r.remaining,0);}
+ const bad=payments.map((i,j)=>({...i,opening_credit_inc_vat:i.opening_credit_inc_vat+(j===0?1:j===1?-1:0)}));
+ assert.equal(run({...c,opening_received:1400},bad).manualValid,false);
+});

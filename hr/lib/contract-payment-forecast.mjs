@@ -13,18 +13,25 @@ export function paymentForecast(contract,scope,date){
  const receipts=scope?.receipts||[], claims=scope?.claims||[];
  const opening=cents(c.opening_received), manualCount=payments.filter(i=>i.opening_credit_confirmed_at).length;
  const manual=payments.length>0&&manualCount===payments.length;
- const manualValid=manual&&payments.reduce((v,i)=>v+cents(i.opening_credit_inc_vat),0)===opening;
+ // Keep any excess opening balance separate from the contractual schedule.
+ let grossBase=0;
+ const grossById=new Map(payments.map(i=>{
+  const next=grossBase+cents(i.amount_ex_vat),vat=Number(c.vat_rate||0);
+  const gross=i.contractual_gross!=null?cents(i.contractual_gross):Math.max(0,Math.round(next*(1+vat))-Math.round(grossBase*(1+vat)));
+  grossBase=next;return [i.id,gross];
+ }));
+ const scheduledGross=[...grossById.values()].reduce((a,b)=>a+b,0);
+ const allocatable=Math.min(opening,scheduledGross);
+ const excess=Math.max(0,opening-scheduledGross);
+ const manualValid=manual&&payments.every(i=>i.opening_credit_inc_vat!=null&&Number.isFinite(Number(i.opening_credit_inc_vat))&&Number(i.opening_credit_inc_vat)>=0&&cents(i.opening_credit_inc_vat)<=grossById.get(i.id))&&payments.reduce((v,i)=>v+cents(i.opening_credit_inc_vat),0)===allocatable;
  const partialManual=manualCount>0&&!manualValid;
- const blockedScope=Number(c.retention_percent||0)>0||receipts.some(r=>!r.claim_id)||partialManual;
+ const blockedScope=Number(c.retention_percent||0)>0||receipts.some(r=>!r.claim_id)||partialManual||excess>0;
  const progress=validPercent(c.project_progress_percent)?Number(c.project_progress_percent):null;
  const validStatus=['active','completed'].includes(c.contract_status);
- let left=opening, priorEx=0, cumulative=0, totalAllocated=0, paidCount=0, estimated=0;
+ let left=opening, cumulative=0, totalAllocated=0, paidCount=0, estimated=0;
  const rows=new Map();
  for(const i of payments){
-  const amount=cents(i.amount_ex_vat),nextEx=priorEx+amount;
-  const vat=Number(c.vat_rate||0);
-  const gross=i.contractual_gross!=null?cents(i.contractual_gross):Math.max(0,Math.round(nextEx*(1+vat))-Math.round(priorEx*(1+vat)));
-  priorEx=nextEx;
+  const gross=grossById.get(i.id);
   const percent=i.payment_percent!=null&&i.payment_percent!==''?Number(i.payment_percent):NaN;
   // Fixed-amount items have no contractual % threshold; require explicit stage verification.
   const threshold=Number.isFinite(percent)&&percent>0?Math.min(100,cumulative+percent):null;
@@ -54,7 +61,7 @@ export function paymentForecast(contract,scope,date){
   estimated+=estimate;
   rows.set(i.id,{gross:money(gross),opening:money(credit),covered:money(covered),remaining:money(balance),coveragePercent:coveragePercent(covered,gross),confirmedPercent:coveragePercent(confirmedCovered,gross),estimate:money(estimate),estimateFromPartial,threshold,verified,reached,confirmed:manualValid||opening===0,confirmedOpening:money(confirmedOpening),confirmedReceipt:money(confirmedReceipt),confirmedCovered:money(confirmedCovered),fullyCoveredConfirmed,blockedScope,fullyCovered:gross>0&&covered>=gross});
  }
- return {rows,unallocated:money(Math.max(0,opening-totalAllocated)),allocated:money(totalAllocated),estimated:money(estimated),paidCount,manualValid,partialManual};
+ return {rows,unallocated:money(Math.max(0,opening-totalAllocated)),allocated:money(totalAllocated),estimated:money(estimated),paidCount,manualValid,partialManual,excess:money(excess)};
 }
 
 // Presentation only: the colour is based on confirmed cash, never on a

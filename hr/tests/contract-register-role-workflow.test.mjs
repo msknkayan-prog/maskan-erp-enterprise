@@ -240,3 +240,18 @@ test('all claims show computed cash coverage in place of an unfilled technical i
  assert.ok(ui.includes('dueAmount(x)'));assert.ok(ui.includes('money(cash.remaining)'));
  assert.ok(ui.includes('row.remaining'));
 });
+
+test('advance register has compact horizontal rows and local scrolling without dropping actions or filters',()=>{
+ const css=readFileSync(new URL('../app/professional-workspace.css',import.meta.url),'utf8');
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const compact=css.split('/* Advances: shorter controls')[1];
+ assert.ok(compact);
+ assert.match(compact,/\.advance-kpis\s*\{[^}]*display:flex;[^}]*flex-wrap:nowrap;[^}]*overflow-x:auto/);
+ assert.match(compact,/\.advance-filterbar\s*\{[^}]*flex-wrap:nowrap;[^}]*overflow-x:auto/);
+ assert.match(compact,/\.advance-directory-table\s*\{[^}]*overflow:auto;[^}]*max-width:100%/);
+ assert.match(compact,/table\.employee-register > :is\(thead,tbody\) > tr > :is\(th,td\)\s*\{[^}]*white-space:nowrap!important/);
+ assert.match(compact,/\.advance-directory-table :is\(\.row-actions,\.employee-actions-horizontal\)\s*\{[^}]*flex-wrap:nowrap!important/);
+ assert.ok(ui.includes('aria-label="التحريك الأفقي لجدول السلف"'));
+ assert.ok(ui.includes('className="advance-filterbar"'));
+ assert.ok(ui.includes('className="table-wrap advance-directory-table"'));
+});
