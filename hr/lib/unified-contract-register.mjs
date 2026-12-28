@@ -36,6 +36,36 @@ export function groupUnifiedContracts(rows){
  }
  return [...groups.values()];
 }
+// Order actual active contract files before missing files. A reference or unrelated
+// financial document is not a contract attachment.
+export function contractAttachmentPriority(row){
+ const docs=(row.import_documents||[]).filter(d=>!d.deleted_at);
+ return docs.some(d=>d.document_type==='contract')?0:docs.some(d=>d.document_type==='contract_appendix')?1:2;
+}
+// Partition each project presentation group, not the underlying records. A mixed
+// project may appear in multiple sections, but every contract appears exactly once.
+export function prioritizeAttachedContractGroups(groups){
+ const tiers=[[],[],[]];
+ for(const group of groups){
+  const entriesByTier=[[],[],[]];
+  for(const row of group.entries)entriesByTier[contractAttachmentPriority(row)].push(row);
+  entriesByTier.forEach((entries,priority)=>{
+   if(entries.length)tiers[priority].push({...group,key:JSON.stringify([group.key,priority]),entries});
+  });
+ }
+ return tiers.flat();
+}
+export function visibleContractGroups(groups,limit){
+ const visible=[];
+ let remaining=Math.max(0,limit);
+ for(const group of groups){
+  if(!remaining)break;
+  const entries=group.entries.slice(0,remaining);
+  if(entries.length)visible.push({...group,entries});
+  remaining-=entries.length;
+ }
+ return visible;
+}
 export const uniqueNotes=values=>[...new Set(values.flatMap(x=>String(x??'').split(/\r?\n/)).map(x=>x.trim()).filter(Boolean))];
 export function contractReviewNotes(row,readiness){
  const b=row._summary||{};
