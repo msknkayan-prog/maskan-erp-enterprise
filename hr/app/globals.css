@@ -1467,11 +1467,6 @@ body{line-height:1.55}
 .client-finance .cf-unified-register .cf-notes-toggle[aria-pressed=true]{color:#a61b1b;background:#fff0f0;border-color:#bb7070;font-weight:700}
 .client-finance .cf-unified-register .cf-advanced-filters[hidden]{display:none!important}
 .client-finance .cf-unified-register .cf-advanced-filters{justify-content:flex-start!important}
-.client-finance .cf-unified-register .cf-register-scrubber{display:flex;align-items:center;gap:6px;background:#faf6e9;border:1px solid #d9cba6;padding:2px 6px;color:#695b3f;min-height:20px}
-.client-finance .cf-unified-register .cf-register-scrubber small{font-size:10px;white-space:nowrap}
-.client-finance .cf-unified-register .cf-register-scrubber input{height:12px;margin:0}
-.client-finance .cf-unified-register .cf-scrubber-top{border-radius:4px 4px 0 0}
-.client-finance .cf-unified-register .cf-scrubber-bottom{border-radius:0 0 4px 4px;border-top:0}
 .client-finance .cf-unified-register .cf-import-pinned{max-height:72dvh;min-width:0}
 .client-finance .cf-unified-register .cf-import-pinned > table > :is(thead,tbody)>tr>:is(th,td){padding:4px 5px!important;font-size:11px!important;line-height:1.25!important;vertical-align:middle}
 .client-finance .cf-unified-register .cf-import-pinned > table > thead > tr > th{background:#e6c985!important;color:#41351d!important;font-size:10.5px!important;border-color:#c7ad6c!important}
