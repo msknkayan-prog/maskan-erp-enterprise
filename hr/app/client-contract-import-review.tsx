@@ -1,5 +1,6 @@
 // @ts-nocheck
 'use client';
+import {canonicalFinancialCustomerSave} from '../lib/customer-names.mjs';
 import {filterImportedContractGroups} from '../lib/contract-search.mjs';
 import {uploadContractAttachment,handleAttachmentDownload} from '../lib/contract-attachment-upload.mjs';
 import {useEffect,useMemo,useRef,useState} from 'react';
@@ -131,7 +132,7 @@ function ReviewEditor({row,projects,contracts,permission,user,companyOptions,onC
  const request=async(action,extra={})=>{
   setBusy(true);setError('');setNotice('');
   try{
-   const response=await fetch('/api/client-finance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,review_id:row.id,expected_revision:revision,review_note:note,...extra}),signal:AbortSignal.timeout(45000)});
+   const response=await fetch('/api/client-finance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(canonicalFinancialCustomerSave({action,review_id:row.id,expected_revision:revision,review_note:note,...extra})),signal:AbortSignal.timeout(45000)});
    const result=await response.json();if(!response.ok)throw Error(result.error||'تعذر حفظ المعاملة');
    if(action==='save_import_review'){setRevision(result.revision);setDirty(false);setNotice('تم حفظ مسودة العقد؛ يمكنك استكمال البيانات واعتمادها.');await onReload();}
    else {await onReload();onApproved(result.id);onClose();}
