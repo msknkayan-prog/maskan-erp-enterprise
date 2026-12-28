@@ -57,3 +57,46 @@ test('employee and finance component paths render grouped labels without changin
  assert.match(finance,/projectOptions\(editContract.company\|\|current.company,editContract.project_record_id\)/);
  assert.match(finance,/contractProjectMatches\(profiles,row\)/);
 });
+
+
+import {canonicalCustomerName,customerOptions,customerMatchesQuery,sameCustomer,canonicalCustomerRecordSave,canonicalFinancialCustomerSave} from '../lib/customer-names.mjs';
+test('customer selections deduplicate the legacy reference list and approved aliases without merging unrelated clients',()=>{
+ const input=['شركة مسكن الين العقارية','شركة مسكن ألين العقارية','مسكن سيل العقارية','شركة مسكن سيل العقارية','شركة سنام الربيع العقارية','شركة سنام  للتطوير العقاري','شركة سنام العقارية','شركة ارجان بلوم العقارية','شركة أرجان العقارية المعمارية','شركة بيت الكيان','شركة بيت الكيان للمقاولات','شركة رصافة العقارية','شركة رصافة للتطوير العقاري','شركة ازدان العقارية','شركة إزدان للتطوير العقاري والاستثمار','السيد عبدالله العقيل','عبدالله العقيل','شركة منزل المسكن العقارية','شركة مكين للعقارات'];
+ const options=customerOptions(input);
+ for(const name of ['شركة مسكن ألين العقارية','شركة سنام للتطوير العقاري','شركة أرجان العقارية المعمارية','شركة بيت الكيان للمقاولات','شركة رصافة للتطوير العقاري','شركة إزدان للتطوير العقاري والاستثمار','السيد عبدالله العقيل']){
+   assert.equal(options.filter(x=>sameCustomer(x,name)).length,1);
+   assert.ok(options.includes(name));
+ }
+ for(const name of ['شركة مسكن الين العقارية','مسكن سيل العقارية','شركة سنام الربيع العقارية','شركة ارجان بلوم العقارية','عبدالله العقيل'])assert.ok(!options.includes(name));
+ for(const name of ['شركة منزل المسكن العقارية','شركة مكين للعقارات','شركة عوائد العقارية'])assert.ok(options.includes(name));
+ assert.ok(!sameCustomer('شركة منزل المسكن العقارية','شركة مسكن ألين العقارية'));
+ assert.ok(!sameCustomer('هارون الرشيد','انس الرشيد'));
+ assert.ok(!sameCustomer('',''));
+ assert.ok(customerMatchesQuery('شركة مسكن ألين العقارية','مسكن سيل'));
+ assert.ok(customerMatchesQuery('شركة سنام للتطوير العقاري','سنام الربيع'));
+});
+test('canonical customer saves preserve project identity, contract amounts and unrelated payloads',()=>{
+ const project={action:'save',module:'projects',id:'pj-1',data:{main_customer:'مسكن سيل العقارية',name:'مشروع قائم',code:'MK-123'}};
+ assert.deepEqual(canonicalCustomerRecordSave(project),{...project,data:{...project.data,main_customer:'شركة مسكن ألين العقارية'}});
+ assert.equal(project.data.main_customer,'مسكن سيل العقارية');
+ const claim={action:'create_contract',customer:'شركة سنام الربيع العقارية',base_ex_vat:12345,project_record_id:'pj-1'};
+ assert.deepEqual(canonicalFinancialCustomerSave(claim),{...claim,customer:'شركة سنام للتطوير العقاري'});
+ const review={action:'save_import_review',draft:{customer:'شركة ارجان بلوم العقارية',base_ex_vat:3000},source_values:{'اسم العميل':'شركة ارجان بلوم العقارية'}};
+ assert.deepEqual(canonicalFinancialCustomerSave(review),{...review,draft:{...review.draft,customer:'شركة أرجان العقارية المعمارية'}});
+ const unchanged={action:'approve_installment',customer:'شركة سنام الربيع العقارية'};assert.equal(canonicalFinancialCustomerSave(unchanged),unchanged);
+ const manual={action:'save',module:'projects',data:{main_customer:'شركة جديدة مستقلة'}};assert.equal(canonicalCustomerRecordSave(manual),manual);
+});
+test('all project customer menus and writes use one canonical registry without the old static list',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const finance=readFileSync(new URL('../app/client-finance.tsx',import.meta.url),'utf8');
+ const review=readFileSync(new URL('../app/client-contract-import-review.tsx',import.meta.url),'utf8');
+ assert.match(ui,/const options=customerOptions\(/);
+ assert.match(ui,/const clients=customerOptions\(/);
+ assert.match(ui,/const names=customerOptions\(projects.map/);
+ assert.match(ui,/customerOptions\(scoped.filter/);
+ assert.match(ui,/sameCustomer\(r.data\?\.main_customer,customer\)/);
+ assert.match(ui,/body=canonicalCustomerRecordSave\(body\)/);
+ assert.doesNotMatch(ui,/const referenceCustomerNames=/);
+ assert.match(finance,/JSON.stringify\(canonicalFinancialCustomerSave\(obj\)\)/);
+ assert.match(review,/JSON.stringify\(canonicalFinancialCustomerSave\(\{action,review_id/);
+});
