@@ -77,7 +77,7 @@ const extraColumns=[
  ['signed_date','التوقيع',null,'تاريخ توقيع العقد'],['start_date','البداية',null,'تاريخ بداية المشروع'],['end_date','النهاية',null,'تاريخ نهاية المشروع'],['closure_date','الإغلاق',null,'تاريخ إغلاق المشروع'],
  ['unit_count','الوحدات',null,'عدد الوحدات'],['unit_type','نوع الوحدة'],['opening_received','الافتتاحي (ر.س)','money','الرصيد الافتتاحي المحصّل (ر.س)'],['opening_received_date','تاريخ الرصيد',null,'تاريخ الرصيد الافتتاحي'],['new_received','دفعات جديدة (ر.س)','money','الدفعات المحصلة الجديدة (ر.س)'],
  ['earned','المستحق (ر.س)','money','مبلغ الإنجاز المستحق (ر.س)'],['due','المتبقي المستحق (ر.س)','money','المتبقي المستحق حسب الإنجاز (ر.س)'],['unitCost','تكلفة الوحدة (ر.س)','money'],['actual_project_cost','التكلفة الفعلية (ر.س)','money','التكلفة الفعلية قبل الضريبة (ر.س)'],
- ['maintenance_percent','الصيانة %','percent','نسبة خصم الصيانة %'],['maintenance','خصم الصيانة (ر.س)','money'],['profit','الربح المتوقع (ر.س)','money','صافي الربح المتوقع (ر.س)'],['profitPercent','هامش الربح %','percent','نسبة الربح إلى التكلفة %'],
+ ['maintenance_percent','الصيانة %','percent','نسبة خصم الصيانة %'],['maintenance','خصم الصيانة (ر.س)','money'],['profit','الربح المتوقع (ر.س)','money','صافي الربح المتوقع (ر.س)'],['profitPercent','الربح/التكلفة %','percent','نسبة الربح إلى التكلفة %'],
  ['contract_addendum','مرجع الملحق','ref','مرجع ملحق العقد'],['contract_attachment_reference','مرجع العقد','ref']
 ];
 const hiddenDateColumns=new Set(['signed_date','start_date','end_date','closure_date']);
