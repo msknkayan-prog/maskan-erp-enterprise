@@ -207,3 +207,33 @@ test('payment claim print keeps company header and bank footer visible despite g
  assert.match(claim,/companyLogoPath\(company,profiles\)/);
  assert.match(claim,/money\(ex\)/);assert.match(claim,/money\(vat\)/);assert.match(claim,/money\(gross\)/);
 });
+
+
+test('claim schedule puts approval checkboxes first and keeps paid, approval and collection distinct',()=>{
+ const block=ledger.slice(ledger.indexOf('aria-label="دفعات العقد والاستحقاق"'),ledger.indexOf("  {tab==='receipts'&&"));
+ assert.match(block,/<thead><tr><th scope="col" className="cf-approval-check">اعتماد<\/th>/);
+ assert.match(block,/<td className="cf-approval-check"><input type="checkbox"/);
+ assert.match(block,/disabled=\{approved\|\|!canCheckInstallment\(i\)\}/);
+ assert.match(ledger,/canCheckInstallment=i=>eligible&&canCertify/);
+ assert.match(ledger,/row\?\.fullyCoveredConfirmed[^\n]*state:'paid'/);
+ assert.match(ledger,/row\?\.fullyCovered[^\n]*state:'allocation_pending'/);
+ assert.match(block,/onClick=\{saveAllocation\}/);
+ assert.match(block,/historicalPaid.map\(i=>/);
+ assert.match(block,/تحصيل سابق مثبت/);
+ assert.match(block,/دون مطالبة جديدة/);
+ assert.match(block,/إجمالي المطالبات الصادرة/);
+ assert.match(block,/openClaimReceipt\(cl\)/);
+ assert.match(ledger,/action:'add_receipt',\.\.\.draft/);
+ assert.match(ledger,/request_key:crypto.randomUUID\(\)/);
+ assert.match(ledger,/window.confirm\('تأكيد استلام '/);
+ assert.match(ledger,/claimBalance\(cl,items\('receipts'\)\)/);
+ assert.match(ledger,/data-payment-state=paid\]>td\{background:#e5f3e9!important/);
+ assert.match(ledger,/tr\[data-selected=true\] td\{background:#f8f1df/);
+ assert.doesNotMatch(block,/مستخدم إصدار المطالبات/);
+ assert.match(ledger,/body\.claim-register-print h1\{background:#a78336/);
+ const backend=readFileSync(new URL('../backend/client-finance.ts',import.meta.url),'utf8');
+ assert.match(backend,/action==='update_contract'\|\|action==='add_receipt'\)/);
+ assert.match(backend,/تاريخ استلام الدفعة لا يمكن أن يكون في المستقبل/);
+ assert.match(backend,/request_key=\?/);
+ assert.match(backend,/مبلغ التحصيل يتجاوز المتبقي من قيمة المطالبة المرتبطة/);
+});

@@ -11,3 +11,21 @@ test('future due date and retention release are not inferred from completion',()
 test('linked actual receipts do not create duplicate forecast claims and unlinked receipts block estimation',()=>{const a=run(c,rows,[{id:'cl',installment_id:'i2',status:'issued'}],[{claim_id:'cl',amount_inc_vat:100}]);assert.equal(a.rows.get('i2').estimate,0);assert.equal(a.rows.get('i2').covered,100);assert.equal(run(c,rows,[],[{amount_inc_vat:10}]).estimated,0);});
 test('excess receipts and missing progress do not invent a payment',()=>{const a=run({...c,opening_received:2000,project_progress_percent:100});assert.equal(a.unallocated,850);assert.equal(a.estimated,0);assert.equal(a.paidCount,4);assert.equal(run({...c,opening_received:0,project_progress_percent:null,signed_date:null}).estimated,0);});
 test('saved confirmed allocations remain authoritative',()=>{const a=run(c,rows.map((i,j)=>({...i,opening_credit_confirmed_at:'2026-12-28',opening_credit_inc_vat:[0,0,345,0][j]})));assert.equal(a.rows.get('i0').opening,0);assert.equal(a.rows.get('i2').opening,345);assert.equal(a.manualValid,true);});
+
+
+test('green eligibility is based on confirmed distribution or recorded linked receipts, not proposed opening credit',()=>{
+ const proposed=run();
+ assert.equal(proposed.rows.get('i0').fullyCovered,true);
+ assert.equal(proposed.rows.get('i0').fullyCoveredConfirmed,false);
+ assert.equal(proposed.rows.get('i0').confirmedCovered,0);
+ const confirmed=run(c,rows.map((i,j)=>({...i,opening_credit_confirmed_at:'2026-12-28',opening_credit_inc_vat:[115,230,0,0][j]})));
+ assert.equal(confirmed.rows.get('i0').fullyCoveredConfirmed,true);
+ assert.equal(confirmed.rows.get('i0').confirmedCovered,115);
+ const claim={id:'cl',installment_id:'i0',status:'issued',amount_inc_vat:115};
+ const partial=run({...c,opening_received:0},rows,[claim],[{claim_id:'cl',amount_inc_vat:50}]);
+ assert.equal(partial.rows.get('i0').fullyCoveredConfirmed,false);
+ assert.equal(partial.rows.get('i0').confirmedCovered,50);
+ const full=run({...c,opening_received:0},rows,[claim],[{claim_id:'cl',amount_inc_vat:50},{claim_id:'cl',amount_inc_vat:65}]);
+ assert.equal(full.rows.get('i0').fullyCoveredConfirmed,true);
+ assert.equal(full.rows.get('i0').confirmedCovered,115);
+});

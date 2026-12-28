@@ -33,6 +33,9 @@ export function paymentForecast(contract,scope,date){
   const claim=claims.find(cl=>cl.installment_id===i.id&&cl.status!=='cancelled');
   const claimPaid=claim?receipts.filter(r=>r.claim_id===claim.id).reduce((a,r)=>a+cents(r.amount_inc_vat),0):0;
   const covered=Math.min(gross,credit+claimPaid);
+  // A proposed opening allocation is not evidence that this particular installment was collected.
+  const confirmedCovered=Math.min(gross,(manualValid?credit:0)+claimPaid);
+  const fullyCoveredConfirmed=gross>0&&confirmedCovered>=gross;
   const balance=Math.max(0,gross-covered);
   const passedDate=!i.due_date||iso(i.due_date)<=date;
   const verified=validPercent(i.progress_percent)&&Number(i.progress_percent)===100;
@@ -41,7 +44,7 @@ export function paymentForecast(contract,scope,date){
   const estimate=!claim&&reached&&!blockedScope?balance:0;
   if(gross>0&&covered>=gross)paidCount++;
   estimated+=estimate;
-  rows.set(i.id,{gross:money(gross),opening:money(credit),covered:money(covered),remaining:money(balance),estimate:money(estimate),threshold,verified,reached,confirmed:manualValid||opening===0,blockedScope,fullyCovered:gross>0&&covered>=gross});
+  rows.set(i.id,{gross:money(gross),opening:money(credit),covered:money(covered),remaining:money(balance),estimate:money(estimate),threshold,verified,reached,confirmed:manualValid||opening===0,confirmedCovered:money(confirmedCovered),fullyCoveredConfirmed,blockedScope,fullyCovered:gross>0&&covered>=gross});
  }
  return {rows,unallocated:money(Math.max(0,opening-totalAllocated)),allocated:money(totalAllocated),estimated:money(estimated),paidCount,manualValid,partialManual};
 }
