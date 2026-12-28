@@ -186,7 +186,7 @@ export default function ContractImportReview({rows,loading=false,error='',onRelo
  const [expanded,setExpanded]=useState(false),[filtersOpen,setFiltersOpen]=useState(false),[bulkOpen,setBulkOpen]=useState(false),[datesVisible,setDatesVisible]=useState(false);
  const visibleExtraColumns=extraColumns.filter(([key])=>datesVisible||!hiddenDateColumns.has(key));
  const totalColumns=17+visibleExtraColumns.length;
- const [scrollMax,setScrollMax]=useState(0),[scrollPosition,setScrollPosition]=useState(0),[notice,setNotice]=useState('');
+ const [notice,setNotice]=useState('');
  const [checked,setChecked]=useState([]),[batchNote,setBatchNote]=useState(''),[batchBusy,setBatchBusy]=useState(false),[batchResults,setBatchResults]=useState([]);
  const [archiveBusy,setArchiveBusy]=useState(''),[archiveError,setArchiveError]=useState('');
  const tableRef=useRef(null),selectAllRef=useRef(null),batchLock=useRef(false);
@@ -252,7 +252,6 @@ export default function ContractImportReview({rows,loading=false,error='',onRelo
   }catch(e){setNotice('توقفت الدفعة: '+e.message+'؛ أعد تحميل السجل للتحقق من النتيجة قبل إعادة المحاولة.');}
   finally{setChecked([]);try{await onReload();await onApproved();}catch(e){setNotice(prev=>prev+' تعذر تحديث العرض؛ اضغط تحديث العقود المستوردة للتحقق من السجل.');}finally{batchLock.current=false;setBatchBusy(false)}}
  };
- const syncScroll=()=>{const el=tableRef.current;if(!el)return;setScrollMax(Math.max(0,el.scrollWidth-el.clientWidth));setScrollPosition(Math.abs(el.scrollLeft));};
  useEffect(()=>{
   const el=tableRef.current;if(!el)return;
   const table=el.querySelector(':scope > table'),first=table?.querySelector('thead .cf-pin-select'),second=table?.querySelector('thead .cf-pin-project');
@@ -267,7 +266,6 @@ export default function ContractImportReview({rows,loading=false,error='',onRelo
     const a=first.getBoundingClientRect().width,b=second.getBoundingClientRect().width;
     setPx('--cf-pin-project-right',a);setPx('--cf-pin-company-right',a+b);
    }
-   syncScroll();
   };
   syncLayout();const resize=new ResizeObserver(syncLayout);
   resize.observe(el);if(table)resize.observe(table);if(first)resize.observe(first);if(second)resize.observe(second);
@@ -317,13 +315,11 @@ export default function ContractImportReview({rows,loading=false,error='',onRelo
    {!readyFiltered.length&&<small style={{display:'block',color:'#a61b1b',margin:'2px 0 6px'}}>لا توجد عقود مكتملة ضمن نتائج البحث الحالية.</small>}{selectedIncomplete>0&&<small style={{display:'block',color:'#a61b1b',margin:'2px 0 6px'}}>{selectedIncomplete} عقد محدد غير مكتمل سيبقى في سلة المراجعة.</small>}
   </>}
   {batchResults.some(r=>!r.ok)&&<details open style={{margin:'8px 0'}}><summary>العقود التي بقيت للمراجعة ({batchResults.filter(r=>!r.ok).length})</summary><ul>{batchResults.filter(r=>!r.ok).map(r=><li key={r.review_id}>{scopeRows.find(x=>x.id===r.review_id)?.project_name||'العقد'}: {r.error}</li>)}</ul></details>}
-  <div className="cf-register-scrubber cf-scrubber-top"><small style={{whiteSpace:'nowrap'}}>السحب الأفقي</small><input aria-label="شريط سحب الجدول الأفقي العلوي" dir="ltr" type="range" min={0} max={Math.max(1,scrollMax)} value={Math.max(0,scrollMax-scrollPosition)} onChange={e=>{if(tableRef.current)tableRef.current.scrollLeft=-(scrollMax-Number(e.target.value));}} disabled={!scrollMax} style={{width:'100%',accentColor:'#9f8036',cursor:'ew-resize'}}/></div>
   <style>{pinnedColumnsCss}</style>
-  <div ref={tableRef} dir="rtl" onScroll={syncScroll} className="cf-table cf-contract-dense cf-contract-horizontal cf-import-pinned" style={{width:'100%',overflow:'auto',border:'1px solid #d6d9d1',borderRadius:5}}><table className="cf-register-table" style={{minWidth:'100%',borderCollapse:'separate',borderSpacing:0}}><thead style={{position:'sticky',top:0,zIndex:2}}><tr><th scope="col" className="cf-pin-select" data-heading-group="identity" title="تحديد جميع العقود المطابقة" aria-label="تحديد العقود" style={{textAlign:'center'}}>{permission.approve?<input ref={selectAllRef} aria-label="تحديد جميع العقود المطابقة" title="تحديد الكل" type="checkbox" checked={allSelected} disabled={batchBusy||!!archiveBusy||!selectableRows.length} onChange={e=>setChecked(e.target.checked?selectableRows.map(r=>r.id):[])}/>:<span title="تحديد العقود">—</span>}</th>{[...baseHeaders,...visibleExtraColumns.map(([key,label,format,full])=>[label,full||label,format==='money'||format==='percent'?'money':'project'])].map(([label,full,group],i)=><th scope="col" key={i} data-heading-group={group} title={full} aria-label={full} className={i===0?'cf-pin-project':i===1?'cf-pin-company':undefined}>{label}</th>)}</tr></thead><tbody>
+  <div ref={tableRef} dir="rtl" tabIndex={0} role="region" aria-label="جدول العقود — التمرير الأفقي الطبيعي" className="cf-table cf-contract-dense cf-contract-horizontal cf-import-pinned" style={{width:'100%',overflow:'auto',border:'1px solid #d6d9d1',borderRadius:5}}><table className="cf-register-table" style={{minWidth:'100%',borderCollapse:'separate',borderSpacing:0}}><thead style={{position:'sticky',top:0,zIndex:2}}><tr><th scope="col" className="cf-pin-select" data-heading-group="identity" title="تحديد جميع العقود المطابقة" aria-label="تحديد العقود" style={{textAlign:'center'}}>{permission.approve?<input ref={selectAllRef} aria-label="تحديد جميع العقود المطابقة" title="تحديد الكل" type="checkbox" checked={allSelected} disabled={batchBusy||!!archiveBusy||!selectableRows.length} onChange={e=>setChecked(e.target.checked?selectableRows.map(r=>r.id):[])}/>:<span title="تحديد العقود">—</span>}</th>{[...baseHeaders,...visibleExtraColumns.map(([key,label,format,full])=>[label,full||label,format==='money'||format==='percent'?'money':'project'])].map(([label,full,group],i)=><th scope="col" key={i} data-heading-group={group} title={full} aria-label={full} className={i===0?'cf-pin-project':i===1?'cf-pin-company':undefined}>{label}</th>)}</tr></thead><tbody>
   {filtered.slice(0,limit).map((group,i)=><ReactFragment key={group.key} index={i} group={group} selected={selected} setSelected={setSelected} permission={permission} onEdit={setEditing} onOpenContract={id=>{setExpanded(false);onOpenContract(id)}} ledgerActions={c=>ledgerActions(c,()=>setExpanded(false))} ledgerEditable={ledgerEditable} ledgerBusy={ledgerBusy} onLedgerReload={onLedgerReload} onAttachmentRefresh={onRefresh} visibleExtraColumns={visibleExtraColumns} totalColumns={totalColumns} readiness={readiness} checked={checked} setChecked={setChecked} batchBusy={batchBusy||!!archiveBusy} onReload={onReload} canArchive={canArchive} onArchive={archive} archiveBusy={archiveBusy}/>)}
   {!filtered.length&&<tr><td colSpan={totalColumns}>لا توجد سجلات مطابقة للبحث والفلاتر الحالية. جرّب مسح البحث أو تغيير حالة المراجعة.</td></tr>}
   </tbody></table></div>
-  <div className="cf-register-scrubber cf-scrubber-bottom"><small style={{whiteSpace:'nowrap'}}>السحب الأفقي</small><input aria-label="شريط سحب الجدول الأفقي" dir="ltr" type="range" min={0} max={Math.max(1,scrollMax)} value={Math.max(0,scrollMax-scrollPosition)} onChange={e=>{if(tableRef.current)tableRef.current.scrollLeft=-(scrollMax-Number(e.target.value));}} disabled={!scrollMax} style={{width:'100%',accentColor:'#9f8036',cursor:'ew-resize'}}/></div>
   <div className="cf-register-footer"><small>عرض {Math.min(limit,filtered.length)} من {filtered.length} مشروعًا</small>{filtered.length>limit&&<button type="button" onClick={()=>setLimit(v=>v+pageSize)}>عرض المزيد</button>}</div>
   </>}
   </div>}
