@@ -1,0 +1,96 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {Buffer} from 'node:buffer';
+import * as review from '../lib/client-contract-import-review.mjs';
+import * as units from '../lib/contract-unit-types.mjs';
+import {unifiedContractRows} from '../lib/unified-contract-register.mjs';
+import {readContractAttachment,downloadContractAttachment,CONTRACT_ATTACHMENT_PART} from '../lib/contract-attachment-upload.mjs';
+
+const src=readFileSync(new URL('../backend/client-finance.ts',import.meta.url),'utf8');
+const bindings={...review,...units,Buffer};
+const build=new Function('env','identity',...Object.keys(bindings),src.replace(/^import\b[^;\n]*;\r?\n/gm,'').replace(/^export /gm,'')+'\nreturn {GET,POST};');
+// Fixtures mirror the all-company, all-project and finance edit/view scope of the two roles;
+// no production credentials, financial records, or mutations are used.
+const actors=[
+ {role:'admin',companies:'*',projects:'*',is_active:true,permissions:'{}',email:'admin@example.invalid'},
+ {role:'finance',companies:'*',projects:'*',is_active:true,permissions:JSON.stringify({'client_finance:view':true,'client_finance:edit':true,'client_finance:approve':true}),email:'finance@example.invalid'}
+];
+function fixture(actor){
+ const contracts=Array.from({length:96},(_,i)=>({id:'c'+i,company:i%2?'B':'A',contract_no:'CTR-'+i,customer:'عميل',project_name:'مشروع '+i,project_manager:'مدير',project_record_id:'p'+i,contract_status:i===95?'archived':'active',contract_type:'أعمال عظم',signed_date:'2025-01-01',start_date:'2025-01-01',end_date:'2026-12-31',base_ex_vat:100000,vat_rate:.15,retention_percent:0,opening_received:0,unit_type:'فيلا',notes:''}));
+ // A second contract in the same company supplies a normalized duplicate-number check.
+ const imports=Array.from({length:206},(_,i)=>{const approved=i<95,alias=i>=204,company=i%2?'B':'A';return {id:'r'+i,source_row:i+2,source_file_id:'fixture',source_version:1,company,project_name:'مشروع '+i,project_record_ids:['p'+i],customer:'عميل',source_contract_no:'CTR-'+i,review_status:approved?'approved':'pending',approved_contract_id:approved?'c'+i:null,alias_of_row:alias?102+(i-204):null,source_values:{'رقم العقد':'CTR-'+i},review_data:{},review_revision:0,review_reasons:[]};});
+ const bytes=new Uint8Array(CONTRACT_ATTACHMENT_PART+13);bytes.set(Buffer.from('%PDF-1.7'));bytes[bytes.length-1]=93;
+ const doc={id:'doc-ledger',contract_id:'c0',name:'contract.pdf',mime:'application/pdf',size:bytes.length,blob_key:'same',document_type:'contract'};
+ const imp={id:'doc-review',review_id:'r100',name:'review.pdf',mime:'application/pdf',size:bytes.length,blob_key:'same',document_type:'contract'};
+ const events=[],audit=[],writes=[];
+ const db={transaction:async fn=>fn(),prepare(sql){return {sql,bind(...args){return {
+ readFirst:async()=>first(sql,args),first:async()=>first(sql,args),
+ all:async()=>({results:all(sql,args)}),
+ run:async()=>{writes.push({sql,args});if(sql.startsWith('UPDATE client_contracts SET')){const c=contracts.find(c=>c.id===args.at(-1));assert.ok(c);c.notes=args[18];c.contract_no=args[1];}
+ else if(sql.startsWith('INSERT INTO audit'))audit.push(args);
+ else throw Error('unexpected write '+sql);return {changes:1};}
+ }},read:async()=>{if(sql.includes('client_contract_import_review'))return {results:imports.map(r=>({...r,import_documents:r.id===imp.review_id?[imp]:[]}))};throw Error(sql)},
+ first:async()=>first(sql,[]) }},
+ readBatch:async stmts=>stmts.map(s=>({results:s.sql.includes('FROM client_contracts')?contracts:s.sql.includes('FROM client_documents d')?[doc]:[]}))};
+ function first(sql,a){events.push({sql,a});
+  if(sql.startsWith('SELECT auto_generate_client_claims'))return {ok:true};
+  if(sql.startsWith('SELECT * FROM client_contracts WHERE id='))return contracts.find(c=>c.id===a[0]);
+  if(sql.startsWith('SELECT * FROM client_contract_import_documents'))return a[0]===imp.id?imp:null;
+  if(sql.startsWith('SELECT * FROM client_documents WHERE id='))return a[0]===doc.id?doc:null;
+  if(sql.startsWith('SELECT * FROM client_contract_import_review WHERE id='))return imports.find(r=>r.id===a[0]);
+  if(sql.startsWith('SELECT substring(bytes'))return {bytes:bytes.slice(a[0]-1,a[0]-1+a[1])};
+  if(sql.startsWith('SELECT count(*) AS count FROM client_installments')||sql.startsWith('SELECT count(*) AS count FROM client_receipts'))return {count:0};
+  if(sql.startsWith('SELECT id,company,data FROM records'))return {id:a[0],company:'A',data:JSON.stringify({name:'مشروع 0'})};
+  if(sql.startsWith('SELECT id FROM client_claims')||sql.startsWith('SELECT id FROM client_installments'))return null;
+  throw Error('unexpected first '+sql);
+ }
+ function all(sql,a){if(sql.startsWith('SELECT kind,amount_ex_vat,approved_at')||sql.startsWith('SELECT paid_at,amount_inc_vat'))return [];
+  if(sql.startsWith('SELECT id,contract_no,project_record_id FROM client_contracts'))return contracts.filter(c=>c.company===a[0]&&c.id!==a[1]);
+  throw Error('unexpected all '+sql);}
+ const {GET,POST}=build({DB:db},async()=>actor,...Object.values(bindings));
+ const fetcher=(url,opts={})=>GET(new Request(new URL(url,'https://example.invalid'),opts));
+ const post=body=>POST(new Request('https://example.invalid/api/client-finance',{method:'POST',body:JSON.stringify(body)}));
+ return {contracts,imports,bytes,doc,imp,audit,writes,fetcher,post};
+}
+for(const actor of actors){
+ test(actor.role+' can read the entire unified ledger without counting approved source rows twice',async()=>{
+  const f=fixture(actor);
+  const imported=await f.fetcher('/api/client-finance?import_review=1'),ledger=await f.fetcher('/api/client-finance?exclude_import_review=1');
+  assert.equal(imported.status,200);assert.equal(ledger.status,200);
+  const {contract_import_review}=await imported.json(),data=await ledger.json();
+  const rows=unifiedContractRows(contract_import_review,data.contracts,data.documents);
+  const active=rows.filter(r=>r.review_status!=='archived');assert.equal(active.length,204);
+  assert.equal(new Set(active.map(r=>r.id)).size,204);
+  assert.equal(active.filter(r=>r._financial).length,95);assert.equal(active.filter(r=>r.review_status==='pending').length,109);
+  assert.equal(f.writes.length,0);
+ });
+ test(actor.role+' can open and download both types of contract attachment, including multiple chunks',async t=>{
+  const f=fixture(actor);for(const params of [new URLSearchParams({download:f.doc.id}),new URLSearchParams({import_download:f.imp.id})]){
+   const {blob,meta}=await readContractAttachment(params,f.fetcher);assert.equal(meta.mime,'application/pdf');assert.equal(blob.size,f.bytes.length);assert.deepEqual(new Uint8Array(await blob.arrayBuffer()),f.bytes);
+   let clicked=false,downloadName;const prev=Object.getOwnPropertyDescriptor(globalThis,'document');
+   Object.defineProperty(globalThis,'document',{configurable:true,value:{createElement(){return {click(){clicked=true;downloadName=this.download},remove(){}}},body:{append(){}}}});
+   try{t.mock.method(globalThis,'setTimeout',(fn)=>{fn();return 0});await downloadContractAttachment(params,f.fetcher);assert.equal(clicked,true);assert.equal(downloadName,meta.name)}
+   finally{t.mock.restoreAll();if(prev)Object.defineProperty(globalThis,'document',prev);else delete globalThis.document;}
+  }
+  assert.equal(f.writes.length,0);
+ });
+ test(actor.role+' edits the same financial contract and rejects duplicate normalized contract numbers',async()=>{
+  const f=fixture(actor);const ok=await f.post({action:'update_contract',contract_id:'c0',notes:'ملاحظة اختبار'});
+  assert.equal(ok.status,200,(await ok.clone().json()).error);assert.equal(f.contracts[0].notes,'ملاحظة اختبار');assert.equal(f.contracts.length,96);
+  assert.ok(f.writes.some(x=>x.sql.startsWith('UPDATE client_contracts SET')));assert.ok(!f.writes.some(x=>x.sql.startsWith('INSERT INTO client_contracts')));
+  const count=f.writes.length;
+  const bad=await f.post({action:'update_contract',contract_id:'c0',contract_no:'ctr ٢',identity_confirmed:true,identity_change_reason:'test'});
+  assert.equal(bad.status,400);assert.match((await bad.json()).error,/رقم العقد مستخدم/);assert.equal(f.writes.length,count);assert.equal(f.contracts[0].contract_no,'CTR-0');
+ });
+}
+test('compact workspace retains both role actions, status filters, attachment preview and reversible expansion',()=>{
+ const ui=readFileSync(new URL('../app/client-finance.tsx',import.meta.url),'utf8');
+ const register=readFileSync(new URL('../app/client-contract-import-review.tsx',import.meta.url),'utf8');
+ const attachment=readFileSync(new URL('../app/contract-attachment-actions.tsx',import.meta.url),'utf8');
+ const css=readFileSync(new URL('../app/globals.css',import.meta.url),'utf8');
+ assert.ok(ui.includes('cf-compact-topbar'));assert.ok(ui.includes('ledgerEditable={canEdit}'));
+ for(const term of ['cf-register-expanded','توسيع الجدول','إنهاء التوسيع','فلاتر إضافية','اعتماد جماعي','عرض الكل','ledgerActions(financial)'])assert.ok(register.includes(term),term);
+ for(const term of ["run('view')","run('download')",'readContractAttachment(params())','downloadContractAttachment(params())','<iframe'])assert.ok(attachment.includes(term),term);
+ assert.match(css,/\.cf-register-expanded \.cf-import-pinned\{flex:1 1 auto;max-height:none!important/);
+});
