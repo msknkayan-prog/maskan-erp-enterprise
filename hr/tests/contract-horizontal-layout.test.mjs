@@ -62,3 +62,18 @@ test('dense register uses compact one-line headings, checkbox-only selection, go
  assert.match(dense,/text-overflow:ellipsis/);
  assert.match(dense,/details\[open\]/);
 });
+
+
+test('profit-to-cost percentage is rounded to two display decimals while exact maintenance and exported source numbers remain intact',()=>{
+ const formatter=Function('return '+review.match(/const percentText=(.*);/)[1])();
+ assert.equal(formatter(563.1535974520348,true),'563.15%');
+ assert.equal(formatter(-2.4145916504621168,true),'-2.41%');
+ assert.equal(formatter(3.9,true),'3.90%');
+ assert.equal(formatter(0,true),'0.00%');
+ assert.equal(formatter(null,true),'—');
+ assert.equal(formatter('',true),'—');
+ assert.equal(formatter(87.12345),'87.12%');
+ assert.match(review,/key==='profitPercent'\?percentText\(v\[key\],true\)/);
+ assert.match(review,/v\[key\]\+'%'/);
+ assert.match(review,/contractColumns.map\(\(\[key\]\)=>values\[key\]/);
+});
