@@ -77,3 +77,30 @@ test('profit-to-cost percentage is rounded to two display decimals while exact m
  assert.match(review,/v\[key\]\+'%'/);
  assert.match(review,/contractColumns.map\(\(\[key\]\)=>values\[key\]/);
 });
+
+test('register removes both reference columns while preserving attachments, original source, and edit access',()=>{
+ const extras=Function('return '+review.match(/const extraColumns=(\[[\s\S]*?\]);/)[1])();
+ const excluded=['contract_addendum','contract_attachment_reference'];
+ for(const key of excluded)assert.ok(!extras.some(c=>c[0]===key));
+ assert.equal(extras.length,23);
+ assert.doesNotMatch(review,/<Reference value=/);
+ assert.match(review,/draft\.contract_attachment_reference/);
+ assert.match(review,/documentType="contract"/);
+ assert.match(review,/ContractAppendixCell/);
+ assert.match(ledger,/\["contract_addendum","ملحق العقد \(وصف أو مرجع\)"\]/);
+});
+test('export drops reference headers and cells in the proper order without touching import template, review notes or attachment names',async()=>{
+ const {buildContractsXlsx,contractColumns}=await import('../lib/client-contracts-xlsx.mjs');
+ const {unzipSync,strFromU8}=await import('fflate');
+ const row=contractColumns.map(([key])=>key==='contract_addendum'?'SENSITIVE-APPENDIX-REF':key==='contract_attachment_reference'?'SENSITIVE-CONTRACT-REF':'value-'+key);
+ const sheet=b=>strFromU8(unzipSync(b)['xl/worksheets/sheet1.xml']);
+ const readRows=xml=>[...xml.matchAll(/<row\b[^>]*>[\s\S]*?<\/row>/g)].map(m=>[...m[0].matchAll(/<t xml:space="preserve">([\s\S]*?)<\/t>/g)].map(t=>t[1]));
+ const [head,data]=readRows(sheet(buildContractsXlsx([[...row,'REVIEW','NOTE','file.pdf']],false,true)));
+ const keep=contractColumns.map(([key],i)=>({key,i})).filter(x=>!['contract_addendum','contract_attachment_reference'].includes(x.key));
+ assert.deepEqual(head,[...keep.map(({i})=>contractColumns[i][1]),'حالة المراجعة','ملاحظات المراجعة','أسماء المرفقات']);
+ assert.deepEqual(data,[...keep.map(({i})=>row[i]),'REVIEW','NOTE','file.pdf']);
+ assert.doesNotMatch(sheet(buildContractsXlsx([row],false,false,true)),/SENSITIVE-(APPENDIX|CONTRACT)-REF/);
+ const [template]=readRows(sheet(buildContractsXlsx([])));
+ assert.ok(template.includes('ملحق العقد'));assert.ok(template.includes('ارفاق العقد'));
+ assert.match(ledger,/exportContractRows\(contracts,summary\),true\)/);
+});
