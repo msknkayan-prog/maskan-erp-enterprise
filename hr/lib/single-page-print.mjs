@@ -25,7 +25,7 @@ function copyRecordForPrint(node) {
 }
 
 // Measure at the final paper width before the browser paginates the document.
-export function installSinglePagePrint(target, {record, landscape = false} = {}) {
+export function installSinglePagePrint(target, {record, landscape = false, marginMm = 10} = {}) {
   const doc = target.document;
   let sheet, styles;
   function reset() {
@@ -37,8 +37,9 @@ export function installSinglePagePrint(target, {record, landscape = false} = {})
     reset();
     const source = record || doc.body;
     if (!source.isConnected) return;
-    const width = landscape ? 275 : 188;
-    const height = landscape ? 188 : 275;
+    const margin = Number.isFinite(marginMm) ? Math.max(8, Math.min(20, marginMm)) : 10;
+    const width = (landscape ? 297 : 210) - 2 * margin - 2;
+    const height = (landscape ? 210 : 297) - 2 * margin - 2;
     sheet = doc.createElement('div');
     sheet.className = 'single-print-sheet';
     const content = doc.createElement('div');
@@ -68,7 +69,7 @@ export function installSinglePagePrint(target, {record, landscape = false} = {})
       }
     }
     styles.textContent = printRules.join('\n') + `
-      @page { size: A4 ${landscape ? 'landscape' : 'portrait'}; margin: 10mm; }
+      @page { size: A4 ${landscape ? 'landscape' : 'portrait'}; margin: ${margin}mm; }
       html.printing-one-form, html.printing-one-form body {display:block!important; margin:0!important; padding:0!important; min-height:0!important; height:auto!important; max-width:none!important; overflow:visible!important; background:white!important}
       .printing-one-form body > :not(.single-print-sheet) {display:none!important}
       .single-print-sheet {display:block!important; position:relative; width:${width}mm; height:${height}mm; margin:0 auto; overflow:hidden; break-inside:avoid}

@@ -184,3 +184,26 @@ test('claims desk uses compact full-width screen-only layout and combines status
  assert.match(ledger,/<small>\{c.company\} · \{c.customer\} · \{c.contract_no\}<\/small>/);
  assert.match(ledger,/onPrintProject=\{printProjectRegister\}/);
 });
+
+
+test('payment claim print keeps company header and bank footer visible despite global print hiding, with gold A4 stationery',()=>{
+ const claim=app('payment-claim.tsx');
+ const print=readFileSync(new URL('../lib/single-page-print.mjs',import.meta.url),'utf8');
+ assert.match(css,/@media print\{aside,header,[^}]*footer,[^}]*display:none!important/);
+ assert.match(claim,/\.single-print-content \.pc-paper \.pc-letterhead\{display:grid!important\}/);
+ assert.match(claim,/\.single-print-content \.pc-paper \.pc-note\{display:block!important\}/);
+ assert.match(claim,/\.pc-logo :is\(img,canvas\)\{width:32mm;height:25mm;object-fit:contain/);
+ assert.match(claim,/installSinglePagePrint\(window,\{record:paper.current,marginMm:12\}\)/);
+ assert.match(print,/marginMm = 10/);
+ assert.match(print,/@page \{ size: A4 [^\n]*margin: \$\{margin\}mm;/);
+ assert.match(claim,/\.pc-paper \.pc-title\{[^}]*background:#a78336/);
+ assert.match(claim,/\.pc-paper \.pc-total th,\.pc-paper \.pc-total td\{background:#e9d5a0/);
+ assert.match(claim,/<header className="pc-letterhead">[\s\S]*?<div className="pc-title">مطالبة مالية/);
+ assert.match(claim,/data-print-brand="logo"/);
+ assert.match(claim,/data-print-brand="stamp"/);
+ assert.match(claim,/مسودة تعاقدية — لا تثبت الاستحقاق ولا تصلح للإرسال/);
+ assert.match(claim,/بيانات الشركة والحساب للمراجعة فقط/);
+ assert.match(claim,/claim.status==='issued'/);
+ assert.match(claim,/companyLogoPath\(company,profiles\)/);
+ assert.match(claim,/money\(ex\)/);assert.match(claim,/money\(vat\)/);assert.match(claim,/money\(gross\)/);
+});
