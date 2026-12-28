@@ -1,4 +1,5 @@
 import {zipSync,unzipSync,strToU8,strFromU8} from 'fflate';
+import {contractUnitTypes,normalizeContractUnitType,inferContractUnitType} from './contract-unit-types.mjs';
 
 // Deliberately constrained SpreadsheetML reader/writer: data only, no macros or formula execution.
 // Import template expects "عقود العملاء" as its first worksheet.
@@ -103,7 +104,7 @@ export function parseContractsXlsx(bytes,{maxRows=500,maxBytes=5*1024*1024}={}){
   if(row.opening_received===''&&numeric(raw.amount_paid)!==''&&(!Number.isFinite(Number(numeric(raw.amount_paid)))||Number(numeric(raw.amount_paid))<0))parseErrors.push('السطر '+line+': المبلغ الواصل غير صالح');
   if(!row.maintenance_percent)row.maintenance_percent='0.005';
   if(!row.retention_percent)row.retention_percent='0';
-  if(row.unit_type==='فلا'||row.unit_type==='فلّا')row.unit_type='فيلا';if(row.unit_type==='أدوار')row.unit_type='دور';
+  if(row.unit_type)row.unit_type=normalizeContractUnitType(row.unit_type)||row.unit_type;else row.unit_type=inferContractUnitType(row.contract_subject,row.project_name,row.proposed_project_name)||'';
   imported.push(row);
  }
  const errors=[...parseErrors],seen=new Set();
@@ -116,7 +117,7 @@ export function parseContractsXlsx(bytes,{maxRows=500,maxBytes=5*1024*1024}={}){
   if(row.vat_rate!==''&&Number(row.vat_rate)>100)errors.push('السطر '+row.line+': نسبة الضريبة أكبر من 100%');
   if(row.closure_date&&row.start_date&&row.closure_date<row.start_date)errors.push('السطر '+row.line+': تاريخ الإغلاق يسبق البداية');
   for(const key of ['project_progress_percent','maintenance_percent','actual_project_cost','unit_count'])if(row[key]!==''&&(!Number.isFinite(Number(row[key]))||Number(row[key])<0||(['project_progress_percent','maintenance_percent'].includes(key)&&Number(row[key])>100)||(key==='unit_count'&&(!Number.isInteger(Number(row[key]))||Number(row[key])<1))))errors.push('السطر '+row.line+': قيمة '+key+' غير صالحة');
-  if(row.unit_type&&!['فيلا','شقة','دور','مكتب','مسطح','أخرى'].includes(row.unit_type))errors.push('السطر '+row.line+': نوع الوحدة غير صالح');
+  if(row.unit_type&&!contractUnitTypes.includes(row.unit_type))errors.push('السطر '+row.line+': نوع الوحدة غير صالح');
   const statusMap={'ساري':'active','قيد التنفيذ':'active','جاري التنفيذ':'active','جار التنفيذ':'active','مكتمل':'completed','منتهي':'completed','منتهى':'completed','مغلق':'completed','متوقف':'suspended','معلق':'suspended'};if(statusMap[row.contract_status])row.contract_status=statusMap[row.contract_status];if(row.contract_status&&!['active','completed','suspended'].includes(row.contract_status))errors.push('السطر '+row.line+': حالة المشروع غير صالحة');
   if(row.opening_received!==''&&(!Number.isFinite(Number(row.opening_received))||Number(row.opening_received)<0))errors.push('السطر '+row.line+': الرصيد الافتتاحي غير صالح');
   if(Number(row.opening_received)>0&&!row.opening_received_date)errors.push('السطر '+row.line+': تاريخ الرصيد الافتتاحي مطلوب');
