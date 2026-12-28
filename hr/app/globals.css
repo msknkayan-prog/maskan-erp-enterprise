@@ -1489,3 +1489,57 @@ body{line-height:1.55}
 .client-finance .cf-register-expanded .cf-import-pinned{flex:1 1 auto;max-height:none!important;min-height:80px}
 @media(max-width:760px){.client-finance .cf-compact-topbar{gap:5px}.client-finance .cf-compact-title{flex:1 1 100%}.client-finance .cf-compact-topbar .cf-compact-nav{overflow-x:auto;flex-basis:auto}.client-finance .cf-compact-topbar .cf-compact-nav button{min-width:max-content}.client-finance .cf-compact-title h2{font-size:14px}.client-finance .cf-contract-quickbar .cf-summary-compact>div{flex-basis:180px}.client-finance .cf-register-title small{display:none}.client-finance .cf-register-expanded{inset:2px}}
 }
+
+/* Dense contract register: short category-coded headers and one horizontal line per contract.
+   Only a deliberately expanded note/file list may take extra space; all edit and file actions remain available. */
+@media screen {
+ .client-finance .cf-unified-register .cf-import-pinned > table.cf-register-table > thead > tr > th {
+  height:32px!important;min-height:0!important;padding:5px 8px!important;white-space:nowrap!important;
+  overflow-wrap:normal!important;word-break:normal!important;line-height:1.2!important;text-align:center!important;
+  font-size:11px!important;font-weight:750!important;vertical-align:middle!important;
+  background:#e5c782!important;color:#43351c!important;border-color:#c8af77!important;
+ }
+ .client-finance .cf-unified-register .cf-import-pinned > table.cf-register-table > thead > tr > th[data-heading-group=identity]{background:#d8b66b!important;color:#382a15!important}
+ .client-finance .cf-unified-register .cf-import-pinned > table.cf-register-table > thead > tr > th[data-heading-group=documents]{background:#f1dfa8!important}
+ .client-finance .cf-unified-register .cf-import-pinned > table.cf-register-table > thead > tr > th[data-heading-group=review]{background:#e2c692!important}
+ .client-finance .cf-unified-register .cf-import-pinned > table.cf-register-table > thead > tr > th[data-heading-group=money]{background:#cba85b!important;color:#342610!important}
+ .client-finance .cf-unified-register .cf-import-pinned > table.cf-register-table > thead > tr > th[data-heading-group=project]{background:#ead5a0!important}
+ .client-finance .cf-unified-register .cf-import-pinned > table.cf-register-table > thead > tr > .cf-pin-select{padding:3px!important;text-align:center!important}
+ .client-finance .cf-unified-register .cf-import-pinned > table.cf-register-table > thead > tr > .cf-pin-select input{display:block;margin:auto!important;cursor:pointer}
+ .client-finance .cf-unified-register .cf-import-pinned > table.cf-register-table > tbody > tr.cf-contract-summary-row > td{
+  height:34px;padding:4px 7px!important;white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal!important;
+  font-size:11.5px!important;line-height:1.3!important;max-width:none!important;vertical-align:middle!important;
+ }
+ .client-finance .cf-unified-register .cf-import-pinned > table.cf-register-table > tbody > tr.cf-contract-summary-row > :is(.cf-pin-project,.cf-pin-company,.cf-pin-select){overflow:hidden;padding:4px 5px!important;max-width:var(--cf-pin-project-width)!important}
+ .client-finance .cf-unified-register .cf-import-pinned > table.cf-register-table > tbody > tr.cf-contract-summary-row > .cf-pin-select{max-width:var(--cf-pin-select-width)!important}
+ .client-finance .cf-unified-register .cf-import-pinned > table.cf-register-table > tbody > tr.cf-contract-summary-row > .cf-pin-company{max-width:var(--cf-pin-company-width)!important}
+ .client-finance .cf-unified-register .cf-register-table .cf-register-row-text{display:inline-block;max-width:178px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap!important;vertical-align:middle}
+ .client-finance .cf-unified-register .cf-register-table .cf-pin-company .cf-register-row-text{display:block;width:100%;max-width:100%!important}
+ .client-finance .cf-unified-register .cf-import-pinned > table.cf-register-table .cf-pin-project > .cf-register-project{
+  display:flex!important;flex-flow:row nowrap!important;min-width:0;width:100%!important;max-width:100%!important;gap:5px!important;white-space:nowrap!important;
+ }
+ .client-finance .cf-unified-register .cf-import-pinned > table.cf-register-table .cf-pin-project > .cf-register-project > strong{
+  min-width:0;flex:1 1 auto;max-width:100%!important;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal!important;
+ }
+ .client-finance .cf-unified-register .cf-import-pinned > table.cf-register-table .cf-pin-project > .cf-register-project > small{
+  max-width:65px!important;min-width:0;flex:0 1 auto;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;
+  color:#6b603f;background:#f5edda;border-radius:3px;padding:1px 3px;
+ }
+ .client-finance .cf-unified-register .cf-register-table .cf-contract-row-actions,
+ .client-finance .cf-unified-register .cf-register-table .cf-contract-row-status,
+ .client-finance .cf-unified-register .cf-register-table .cf-contract-attachments,
+ .client-finance .cf-unified-register .cf-register-table .cf-contract-file-links{
+  display:inline-flex!important;flex-flow:row nowrap!important;align-items:center!important;gap:4px!important;
+  width:max-content!important;max-width:none!important;min-width:0!important;white-space:nowrap!important;vertical-align:middle;
+ }
+ .client-finance .cf-unified-register .cf-register-table .cf-contract-file-links{max-width:540px!important;overflow-x:auto;scrollbar-width:thin}
+ .client-finance .cf-unified-register .cf-register-table .cf-attachment-actions{display:inline-flex!important;flex-flow:row nowrap!important;gap:4px!important;max-width:none!important;width:max-content!important;align-items:center!important;vertical-align:middle}
+ .client-finance .cf-unified-register .cf-register-table .cf-attachment-file-name{display:inline-block;flex:0 1 98px;width:98px!important;max-width:98px!important;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+ .client-finance .cf-unified-register .cf-register-table .cf-contract-attachments :is([role=alert],[role=status]),
+ .client-finance .cf-unified-register .cf-register-table .cf-attachment-actions [role=alert]{max-width:150px!important;width:auto!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap!important}
+ .client-finance .cf-unified-register .cf-register-table .cf-contract-summary-row button{min-height:25px!important;max-width:none!important;padding:3px 7px!important;font-size:10.5px!important;line-height:1.15!important;white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal!important;flex:0 0 auto!important}
+ .client-finance .cf-unified-register .cf-register-table .cf-register-notes{width:176px;max-width:176px;min-width:130px;white-space:normal}
+ .client-finance .cf-unified-register .cf-register-table .cf-register-note-summary{display:list-item;cursor:pointer;max-width:176px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#a61b1b}
+ .client-finance .cf-unified-register .cf-register-table .cf-register-notes details[open]{white-space:normal;overflow-wrap:anywhere}
+ .client-finance .cf-unified-register .cf-contract-toolbar .cf-gold-toggle[aria-pressed=true]{background:#a88432;color:#fff;border-color:#8c6a27}
+}
