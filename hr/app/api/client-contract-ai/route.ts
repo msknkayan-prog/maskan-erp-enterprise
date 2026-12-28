@@ -36,7 +36,7 @@ export async function POST(req:Request){
    if(parsed.contract_no&&parsed.contract_no!==verification.contract.contract_no)
     parsed.warnings.unshift('رقم العقد في المستند ('+parsed.contract_no+') يختلف عن السجل ('+verification.contract.contract_no+'). تحقق من صحة المرفق.');
    if(!stored)parsed.warnings.push('تعذر حفظ المسودة التلقائية. يمكنك مراجعتها وحفظ الجدول الآن.');
-   return Response.json({...parsed,document_id,contract_id,contract_base_ex_vat:basis,cached,requires_review:true},{headers:{'Cache-Control':'private, no-store'}});
+   return Response.json({...parsed,document_id,contract_id,contract_base_ex_vat:basis,cached,stored,requires_review:true},{headers:{'Cache-Control':'private, no-store'}});
   };
   if(verification.draft&&refresh!==true)return respond(verification.draft,true,true);
   const doc=verification.document;
@@ -59,8 +59,8 @@ export async function POST(req:Request){
    'لا تنشئ تواريخ أو مبالغ من التخمين. تاريخ الاستحقاق الذي يعتمد على إنجاز مرحلة أو نسبة أو تسليم دون يوم محدد يجب أن يكون null.',
    'ميّز بين نسبة الدفعة ونسبة الإنجاز التراكمية والضريبة وحجز الضمان. لا تحوّل نسبة إنجاز أو حجز إلى نسبة دفعة. لا تكرر الدفعة إذا تكرر النص.',
    'إذا كان الاستحقاق مربوطًا بمرحلة واضحة فقط، ضع milestone=true وانقل شرطها في description بلا تاريخ. إذا غاب الشرط والتاريخ ضع milestone=false مع تحذير. اذكر رقم الصفحة ونص البند في source.',
-   'لا تجعل تاريخ توقيع العقد أو تاريخ بداية المشروع بديلًا لتاريخ استحقاق دفعة.',
-   'المبالغ المطلوبة قبل ضريبة القيمة المضافة. إذا ورد المبلغ شامل الضريبة فقط وكانت نسبة 15% منصوصًا عليها يمكن اشتقاق ما قبل الضريبة بدقة منزلتين عشريتين مع التحذير.',
+   'لا تجعل تاريخ توقيع العقد أو تاريخ بداية المشروع بديلًا لتاريخ استحقاق دفعة. الدفعة عند توقيع العقد شرط مرحلة milestone=true؛ لا تختلق لها تاريخًا.',
+   'المبالغ المطلوبة قبل ضريبة القيمة المضافة. حافظ على المبلغ المطبوع في العقد، ولا تستبدله بمبلغ محسوب من قيمة السجل. إذا وجد تعارض، سجّل التحذير. إذا وردت النسبة فقط ولم يرد مبلغ صريح، اترك amount_ex_vat فارغًا؛ لا تستخدم قيمة السجل بدلا من المستند. إذا ورد المبلغ شامل الضريبة فقط وكانت نسبة 15% منصوصًا عليها يمكن اشتقاق ما قبل الضريبة بدقة منزلتين عشريتين مع التحذير.',
    'استجب JSON فقط بالهيكل التالي:',
    '{"contract_no":"","document_summary":"","warnings":[],"installments":[{"title":"","description":"","due_date":null,"milestone":false,"payment_percent":null,"amount_ex_vat":null,"source":"","items":[{"item_code":"","description":"","quantity":1,"unit":"بند","unit_price_ex_vat":0}]}]}',
    'إن لم يذكر العقد بنودًا تفصيلية اترك items فارغة. source مقتطف قصير أو موضع البند للمراجعة. إذا وُجد أكثر من ثلاثين دفعة أو أكثر من خمسين بندًا في دفعة، أضف تحذيرًا صريحًا ولا تدمج الدفعات أو تخترع نسبًا.'
