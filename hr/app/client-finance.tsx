@@ -395,10 +395,14 @@ const register=async e=>{e.preventDefault();if(busy)return;const result=await ex
  }catch(err){setError(err.message)}finally{setBusy(false)}
 };
 const deleteAttachedContract=async(doc)=>{
- if(!canEdit||!current)return;
- if(!window.confirm('مسح المرفق '+doc.name+' من القائمة؟ سيُحتفظ بسجل العملية لأغراض المراجعة، ولن يُحذف العقد نفسه.'))return;
+ if(!canEdit||!current||busy||current.contract_status==='archived'||String(doc.contract_id)!==String(current.id))return;
+ if(!window.confirm('حذف المرفق '+doc.name+' من العقد؟ لن يُحذف العقد أو تتغير قيمته أو مطالباته. سيُحتفظ بسجل العملية لأغراض المراجعة.'))return;
  const result=await execute({action:'delete_document',contract_id:current.id,document_id:doc.id},'تم مسح المرفق من قائمة الملفات النشطة مع حفظ سجل التدقيق');
- if(result&&replaceDocumentId===doc.id){setReplaceDocumentId('');setPendingDocumentFile(null);}
+ if(result){
+  setData(prev=>({...prev,documents:prev.documents.filter(d=>d.id!==doc.id)}));
+  if(replaceDocumentId===doc.id){setReplaceDocumentId('');setPendingDocumentFile(null);}
+  await reloadImported();
+ }
 };
  const downloadExcel=(filename,values)=>{
   const xlsx=buildContractsXlsx(values);
@@ -678,7 +682,8 @@ const deleteAttachedContract=async(doc)=>{
  {contractEditOpen&&current&&<div className="cf-overlay" role="presentation"><div className="cf-modal" role="dialog" aria-modal="true" aria-label="مراجعة وتعديل العقد">
   <div className="cf-head"><div><h3>مراجعة وتعديل العقد — {current.contract_no}</h3><small>{current.company} · {current.project_name}</small></div><button type="button" disabled={busy} onClick={()=>setContractEditOpen(false)}>إغلاق</button></div>
   {laterReviewNote(current.notes)&&<div role="note" style={{padding:'8px 10px',margin:'8px 0',border:'1px solid #e2a6a6',background:'#fff1f1',color:'#a61b1b',borderRadius:6,overflowWrap:'anywhere'}}>{laterReviewNote(current.notes)}</div>}
-  <div className="cf-preview" style={{margin:'8px 0',display:'flex',flexWrap:'wrap',gap:8,alignItems:'center'}}><b>العقد والملاحق:</b>{reviewDocuments.length?reviewDocuments.map(d=><ContractAttachmentActions key={d.id} document={d} onError={setError}/>):<small>لا توجد مرفقات محفوظة</small>}</div>
+  <div className="cf-preview" style={{margin:'8px 0',display:'flex',flexWrap:'wrap',gap:8,alignItems:'center'}}><b>العقد والملاحق:</b>{reviewDocuments.length?reviewDocuments.map(d=><ContractAttachmentActions key={d.id} document={d} onError={setError} onDelete={canEdit&&current.contract_status!=='archived'?deleteAttachedContract:null} deleteDisabled={busy}/>):<small>لا توجد مرفقات محفوظة</small>}</div>
+  {notice&&<div role="status" className="cf-ok">{notice}</div>}
   <p>يمكن تعديل البيانات وحفظها دون تكرار العقد. {reviewAmountLocked?'القيمة الأساسية والضريبة مقفلتان لوجود دفعات أو تحصيل سابق؛ تُستخدم الملاحق لتعديل القيمة.':'القيمة والضريبة قابلتان للتعديل قبل تسجيل الدفعات أو التحصيل.'}</p>
   {error&&<div role="alert" style={{padding:8,background:'#fff1f1',color:'#a61b1b',border:'1px solid #e2a6a6',borderRadius:5}}>{error}</div>}
   <form className="cf-form" onSubmit={saveContract}>
