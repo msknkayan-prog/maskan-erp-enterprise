@@ -226,12 +226,12 @@ test('contract search, filters, page size and bulk actions are compact and remai
 
 
 test('Arabic unit types are inferred conservatively and explicit unit values remain editable',()=>{
- for(const [description,type] of [['مشروع فلل الياسمين','فيلا'],['مشروع أدوار الريان','دور'],['عمارة الغدير','عمارة'],['مشروع شقق المصيف','شقة'],['مكاتب برج الرمز','مكتب'],['عمائر ازدان 102 مكتب',null],['مشروع فلل وادوار الريان','متعدد الأنواع'],['تاون هاوس القصيم','تاون هاوس'],['مشروع مجهول',null]])assert.equal(inferContractUnitType(description),type);
- assert.equal(normalizeContractUnitType('أدوار'),'دور');assert.equal(normalizeContractUnitType('عمائر'),'عمارة');
- assert.equal(importedDraft({...row,project_name:'مشروع عمارة الغدير'}).unit_type,'عمارة');
- assert.equal(importedDraft({...row,project_name:'مشروع عمارة الغدير',review_data:{unit_type:'شقة'}}).unit_type,'شقة');
+ for(const [description,type] of [['مشروع فلل الياسمين','فيلا'],['مشروع أدوار الريان','دور'],['عمارة الغدير','شقق'],['مشروع شقق المصيف','شقق'],['مشروع عمائر جوهرة الرمز','شقق'],['مكاتب برج الرمز','مكتب'],['عمائر ازدان 102 مكتب',null],['مشروع فلل وادوار الريان','متعدد الأنواع'],['تاون هاوس القصيم','تاون هاوس'],['مشروع مجهول',null]])assert.equal(inferContractUnitType(description),type);
+ assert.equal(normalizeContractUnitType('أدوار'),'دور');assert.equal(normalizeContractUnitType('عمائر'),'شقق');assert.equal(normalizeContractUnitType('عمارة'),'شقق');assert.equal(normalizeContractUnitType('شقة'),'شقق');assert.ok(contractUnitTypes.includes('شقق'));assert.ok(!contractUnitTypes.includes('عمارة'));assert.ok(!contractUnitTypes.includes('شقة'));
+ assert.equal(importedDraft({...row,project_name:'مشروع عمارة الغدير'}).unit_type,'شقق');
+ assert.equal(importedDraft({...row,project_name:'مشروع عمارة الغدير',review_data:{unit_type:'شقة'}}).unit_type,'شقق');
  assert.equal(importedDraft({...row,project_name:'مشروع عمارة الغدير',review_revision:1,review_data:{unit_type:''}}).unit_type,'');
- assert.equal(sanitizeImportedDraft({...d,unit_type:'عمارة'},row).unit_type,'عمارة');
+ assert.equal(sanitizeImportedDraft({...d,unit_type:'عمارة'},row).unit_type,'شقق');
 });
 
 test('authorized company correction preserves imported source and validates project ownership',async()=>{const f=fixture({projects:[{id:'p1',company:'A',data:JSON.stringify({name:'Current project'})},{id:'p3',company:'B',data:JSON.stringify({name:'Corrected project'})}]});const raw=structuredClone(f.entry.source_values);assert.equal((await f.call('save_import_review',{draft:{...d,executing_company:'B',project_record_id:'p3'}})).status,200);assert.equal(f.entry.company,'A');assert.deepEqual(f.entry.source_values,raw);assert.equal((await f.call('approve_import_review',{confirmed:true})).status,200);assert.equal(f.contracts[0].company,'B');assert.equal(f.contracts[0].project_record_id,'p3');assert.ok(!f.events.some(q=>/UPDATE records/.test(q)));const denied=fixture({actor:{...finance,companies:'["A"]'}});assert.equal((await denied.call('save_import_review',{draft:{...d,executing_company:'B',project_record_id:'p1'}})).status,403);});
