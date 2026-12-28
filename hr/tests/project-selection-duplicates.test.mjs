@@ -54,6 +54,6 @@ test('employee and finance component paths render grouped labels without changin
  assert.match(ui,/function ProjectSelectOptions/);
  assert.match(ui,/project_id:r.id,project_name:r.data.name/);
  assert.match(finance,/function ContractProjectOptions/);
- assert.match(finance,/projectOptions\(editContract.company,editContract.project_record_id\)/);
+ assert.match(finance,/projectOptions\(editContract.company\|\|current.company,editContract.project_record_id\)/);
  assert.match(finance,/contractProjectMatches\(profiles,row\)/);
 });
