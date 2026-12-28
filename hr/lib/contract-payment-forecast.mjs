@@ -126,3 +126,15 @@ export function siteEntitlement(installment,row,date){
  const due=money(gross-covered),dueDate=iso(i.site_due_date||i.due_date||i.site_due_confirmed_at),overdue=due>0&&!!dueDate&&dueDate<date;
  return {confirmed:true,revoked:false,due,overdue,dueDate,status:due===0?'site_paid':overdue?'site_overdue':'site_due'};
 }
+
+// Display financial percentages without rounding a positive residual to zero
+// or a partially collected payment to 100%. Keep the exact cents unchanged.
+export function formatCollectionRatio(amount,gross){
+ const g=cents(gross),a=Math.min(g,cents(amount));
+ if(!g||!a)return '0.00%';
+ if(a===g)return '100.00%';
+ const p=100*a/g;
+ if(p<.01)return '<0.01%';
+ if(p>99.99)return '>99.99%';
+ return p.toFixed(2)+'%';
+}

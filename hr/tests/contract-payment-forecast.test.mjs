@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {paymentForecast,collectionDisplay,collectionRemainingPercent,planContractCollection,siteEntitlement} from '../lib/contract-payment-forecast.mjs';
+import {paymentForecast,collectionDisplay,collectionRemainingPercent,planContractCollection,siteEntitlement,formatCollectionRatio} from '../lib/contract-payment-forecast.mjs';
 const c={contract_status:'active',base_ex_vat:1000,vat_rate:.15,opening_received:345,project_progress_percent:60,signed_date:'2026-01-01'};
 const rows=[10,20,30,40].map((p,index)=>({id:'i'+index,status:'scheduled',sequence_no:index+1,payment_percent:p,amount_ex_vat:p*10,progress_percent:0,description:index===0?'عند توقيع العقد':'بعد إنجاز المرحلة'}));
 const run=(contract=c,installments=rows,claims=[],receipts=[])=>paymentForecast(contract,{installments,claims,receipts},'2026-12-28');
@@ -137,3 +137,5 @@ test('rejects unconfirmed opening, unlinked receipts, retention, hold, and amoun
 });
 
 test('site-certified entitlement persists independently of cash, forecasts, progress and partial or full payment',()=>{const i={...rows[0],site_due_confirmed_at:'2026-12-25T10:00:00Z',site_due_date:'2026-12-25'};const state=(confirmedCovered,covered=confirmedCovered,date='2026-12-28')=>siteEntitlement(i,{gross:115,confirmedCovered,covered},date);assert.deepEqual(state(0),{confirmed:true,revoked:false,due:115,overdue:true,dueDate:'2026-12-25',status:'site_overdue'});assert.equal(state(20).due,95);assert.equal(state(20).status,'site_overdue');assert.equal(state(115).status,'site_paid');assert.equal(state(115).confirmed,true);assert.equal(state(0,115).due,115);assert.equal(state(0,0,'2026-12-25').status,'site_due');assert.equal(siteEntitlement({...i,site_due_confirmed_at:null,site_due_revoked_at:'2026-12-28'}, {gross:115,confirmedCovered:0},'2026-12-28').status,'revoked');assert.equal(siteEntitlement({...rows[0],progress_percent:100},{gross:115,confirmedCovered:115},'2026-12-28').confirmed,false);});
+
+test('collection percentages show tiny nonzero residuals and cannot round a partially paid payment to 100%',()=>{assert.equal(formatCollectionRatio(0,931286.10),'0.00%');assert.equal(formatCollectionRatio(931286.10,931286.10),'100.00%');assert.equal(formatCollectionRatio(931285.95,931286.10),'>99.99%');assert.equal(formatCollectionRatio(.15,931286.10),'<0.01%');assert.equal(formatCollectionRatio(1396929,4656430.5),'30.00%');assert.equal(formatCollectionRatio(60,100),'60.00%');});

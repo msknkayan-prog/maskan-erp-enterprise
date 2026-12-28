@@ -493,7 +493,7 @@ export async function POST(req){
    const i=await db.prepare('SELECT * FROM client_installments WHERE id=? AND contract_id=? FOR UPDATE').bind(str(b.installment_id,40),c.id).first();
    if(!i||i.status!=='scheduled'||Number(i.amount_ex_vat)<=0)throw Error('الدفعة غير متاحة للاعتماد الموقعي');
    if(accept){
-     if(i.site_due_confirmed_at)return json({ok:true,duplicate:true});
+     if(i.site_due_confirmed_at)return json({ok:true,duplicate:true,installment:i});
      if(i.site_due_revoked_at&&!director)throw Error('صلاحية إعادة اعتماد الاستحقاق لمدير عام المشاريع فقط');
      const now=new Date().toISOString(),today=new Date(Date.now()+3*3600000).toISOString().slice(0,10);
      const dueDate=i.due_date?String(i.due_date).slice(0,10):today;
@@ -506,7 +506,9 @@ export async function POST(req){
      await db.prepare('UPDATE client_installments SET site_due_confirmed_at=NULL,site_due_confirmed_by=NULL,site_due_confirmed_name=NULL,site_due_date=NULL,site_due_revoked_at=?,site_due_revoked_by=?,site_due_revoked_reason=? WHERE id=? AND contract_id=? AND site_due_confirmed_at IS NOT NULL').bind(new Date().toISOString(),u.email,reason,i.id,c.id).run();
      await addAudit(db,u,i.id,'client_installment_site_due_revoked',{contract_id:c.id,installment_no:i.installment_no,reason,previous_confirmed_at:i.site_due_confirmed_at,previous_confirmed_by:i.site_due_confirmed_by,previous_due_date:i.site_due_date});
    }
-   return json({ok:true});
+   const persisted=await db.prepare('SELECT * FROM client_installments WHERE id=? AND contract_id=?').bind(i.id,c.id).first();
+   if(!persisted||Boolean(persisted.site_due_confirmed_at)!==accept)throw Error('تعذر تثبيت حالة الاستحقاق؛ أعد المحاولة');
+   return json({ok:true,installment:persisted});
  }
  const isApproving=action==='approve_adjustment';
  const isDeleting=['archive_contract','delete_contract','restore_contract'].includes(action);

@@ -242,7 +242,7 @@ test('general manager updates project progress directly, reloads every installme
 test('all claims show computed remaining collection percentage while technical approval remains independently guarded',()=>{
  const ui=readFileSync(new URL('../app/client-finance.tsx',import.meta.url),'utf8');
  assert.ok(ui.includes('نسبة المتبقي بعد التوزيع %'));
- assert.ok(ui.includes('value={percentage.toFixed(2)} readOnly'));
+ assert.ok(ui.includes('value={display} readOnly'));
  assert.ok(ui.includes('collectionRemainingPercent(row)'));
  assert.ok(ui.includes('technicalProgressEditor(i)'));
  assert.ok(ui.includes('Number(i.progress_percent)===100&&actualDue(i)>0'));
@@ -289,7 +289,7 @@ test('collection API refuses unauthorized role, mandatory hold, excess and stale
  assert.equal((await f.post({...req,expected_allocations:[{installment_id:'wrong',amount_inc_vat:1}]})).status,400);assert.equal(f.receipts.length,0);
 });
 
-test('site due confirmation is permanent against cash changes, and only projects_director can revoke or re-confirm after revocation',async()=>{const actor={...actors[0]},f=fixture(actor),i={id:'i-site',contract_id:'c0',status:'scheduled',sequence_no:1,installment_no:'P1',amount_ex_vat:10000,contractual_gross:11500,progress_percent:0,due_date:'2025-01-01'};f.installments.push(i);const action={action:'set_installment_site_due',contract_id:'c0',installment_id:i.id,confirmed:true};assert.equal((await f.post({...action,site_due:true})).status,200);const at=i.site_due_confirmed_at;assert.ok(at);assert.equal(i.progress_percent,100);assert.equal(f.claims.length,0);assert.equal(f.receipts.length,0);
+test('site due confirmation is permanent against cash changes, and only projects_director can revoke or re-confirm after revocation',async()=>{const actor={...actors[0]},f=fixture(actor),i={id:'i-site',contract_id:'c0',status:'scheduled',sequence_no:1,installment_no:'P1',amount_ex_vat:10000,contractual_gross:11500,progress_percent:0,due_date:'2025-01-01'};f.installments.push(i);const action={action:'set_installment_site_due',contract_id:'c0',installment_id:i.id,confirmed:true};const approval=await f.post({...action,site_due:true});assert.equal(approval.status,200);const response=await approval.json();assert.equal(response.installment.id,i.id);assert.ok(response.installment.site_due_confirmed_at);const at=i.site_due_confirmed_at;assert.ok(at);assert.equal(i.progress_percent,100);assert.equal(f.claims.length,0);assert.equal(f.receipts.length,0);
  assert.equal((await f.post({...action,site_due:true})).status,200);assert.equal(i.site_due_confirmed_at,at);assert.equal(f.audit.length,1);
  assert.equal((await f.post({...action,site_due:false,reason:'review'})).status,403);actor.role='finance';actor.permissions=actors[1].permissions;assert.equal((await f.post({...action,site_due:false,reason:'review'})).status,403);assert.equal(i.site_due_confirmed_at,at);
  actor.role='project_manager';actor.permissions=JSON.stringify({'client_finance:view':true,'client_installments:approve':true});assert.equal((await f.post({...action,site_due:false,reason:'review'})).status,403);
