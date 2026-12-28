@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const app=(name)=>readFileSync(new URL('../app/'+name,import.meta.url),'utf8');
-const review=app('client-contract-import-review.tsx'),ledger=app('client-finance.tsx'),files=app('contract-appendix-cell.tsx'),css=app('globals.css');
+const review=app('client-contract-import-review.tsx'),ledger=app('client-finance.tsx'),files=app('contract-appendix-cell.tsx'),fileActions=app('contract-attachment-actions.tsx'),css=app('globals.css');
 test('both contract registers use horizontal tables and two synchronized scrollbars',()=>{
  for(const ui of [review,ledger]){
   assert.match(ui,/cf-table cf-contract-dense cf-contract-horizontal/);
@@ -23,5 +23,7 @@ test('status, all 46 original source columns and attachment actions remain visib
  assert.match(files,/cf-contract-inline cf-contract-file-links/);
  assert.match(files,/aria-expanded=\{filesOpen\}/);
  assert.match(files,/uploadContractAttachment\(file,params\)/);
- assert.match(files,/handleAttachmentDownload\(e,new URLSearchParams/);
+ assert.match(files,/<ContractAttachmentActions/);
+ assert.match(fileActions,/new URLSearchParams\(\{\[review\?'import_download':'download'\]:document.id\}\)/);
+ assert.match(fileActions,/downloadContractAttachment\(params\(\)\)/);
 });
