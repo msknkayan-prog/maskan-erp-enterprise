@@ -1485,8 +1485,8 @@ body{line-height:1.55}
 @media(max-width:760px){.client-finance .cf-compact-topbar{gap:5px}.client-finance .cf-compact-title{flex:1 1 100%}.client-finance .cf-compact-topbar .cf-compact-nav{overflow-x:auto;flex-basis:auto}.client-finance .cf-compact-topbar .cf-compact-nav button{min-width:max-content}.client-finance .cf-compact-title h2{font-size:14px}.client-finance .cf-contract-quickbar .cf-summary-compact>div{flex-basis:180px}.client-finance .cf-register-title small{display:none}.client-finance .cf-register-expanded{inset:2px}}
 }
 
-/* Dense contract register: short category-coded headers and one horizontal line per contract.
-   Only a deliberately expanded note/file list may take extra space; all edit and file actions remain available. */
+/* Dense contract register: short category-coded headers and compact contract rows.
+   Full project labels may wrap; expanded notes and file lists also take extra space. */
 @media screen {
  .client-finance .cf-unified-register .cf-import-pinned > table.cf-register-table > thead > tr > th {
   height:32px!important;min-height:0!important;padding:5px 8px!important;white-space:nowrap!important;
@@ -1510,16 +1510,21 @@ body{line-height:1.55}
  .client-finance .cf-unified-register .cf-import-pinned > table.cf-register-table > tbody > tr.cf-contract-summary-row > .cf-pin-company{max-width:var(--cf-pin-company-width)!important}
  .client-finance .cf-unified-register .cf-register-table .cf-register-row-text{display:inline-block;max-width:178px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap!important;vertical-align:middle}
  .client-finance .cf-unified-register .cf-register-table .cf-pin-company .cf-register-row-text{display:block;width:100%;max-width:100%!important}
+ /* Keep the complete project label visible inside the frozen RTL column.
+    Wrap the label and move its reference beneath it; other contract columns stay compact. */
+ .client-finance .cf-unified-register .cf-import-pinned > table.cf-register-table > tbody > tr.cf-contract-summary-row > td.cf-pin-project{
+   height:auto!important;white-space:normal!important;overflow-wrap:anywhere!important;overflow:visible;
+  }
  .client-finance .cf-unified-register .cf-import-pinned > table.cf-register-table .cf-pin-project > .cf-register-project{
-  display:flex!important;flex-flow:row nowrap!important;min-width:0;width:100%!important;max-width:100%!important;gap:5px!important;white-space:nowrap!important;
- }
+   display:flex!important;flex-flow:column nowrap!important;align-items:flex-start!important;min-width:0;width:100%!important;max-width:100%!important;gap:2px!important;white-space:normal!important;
+  }
  .client-finance .cf-unified-register .cf-import-pinned > table.cf-register-table .cf-pin-project > .cf-register-project > strong{
-  min-width:0;flex:1 1 auto;max-width:100%!important;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal!important;
- }
+   display:block!important;min-width:0;flex:0 0 auto;width:100%;max-width:100%!important;white-space:normal!important;overflow:visible;text-overflow:clip;overflow-wrap:anywhere!important;word-break:normal!important;
+  }
  .client-finance .cf-unified-register .cf-import-pinned > table.cf-register-table .cf-pin-project > .cf-register-project > small{
-  max-width:65px!important;min-width:0;flex:0 1 auto;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;
-  color:#6b603f;background:#f5edda;border-radius:3px;padding:1px 3px;
- }
+   max-width:100%!important;min-width:0;flex:0 0 auto;white-space:normal!important;overflow:visible;text-overflow:clip;overflow-wrap:anywhere!important;
+   color:#6b603f;background:#f5edda;border-radius:3px;padding:1px 3px;
+  }
  .client-finance .cf-unified-register .cf-register-table .cf-contract-row-actions,
  .client-finance .cf-unified-register .cf-register-table .cf-contract-row-status,
  .client-finance .cf-unified-register .cf-register-table .cf-contract-attachments,
