@@ -25,7 +25,8 @@ export const contractImportColumns=["اسم العميل","اسم المشروع
 // Contract review fields correspond to the editable fields of the financial register.
 // Calculated totals and all 46 source columns remain immutable evidence.
 export const importedContractTypes=['سباكة وكهرباء','تشطيبات عامة','أعمال عظم','أعمال تكييف','أعمال دفاع مدني'];
-export const importedUnitTypes=['فيلا','شقة','دور','مكتب','مسطح','أخرى'];
+import {contractUnitTypes,normalizeContractUnitType,inferContractUnitType} from './contract-unit-types.mjs';
+export const importedUnitTypes=contractUnitTypes;
 export const importedStatuses={active:'ساري / قيد التنفيذ',completed:'مكتمل / منتهي',suspended:'متوقف'};
 export const importedDraftFields=[
  ['customer','اسم العميل','text',0,250],
@@ -72,12 +73,14 @@ export function importedDraft(row) {
   const raw=sourceField(row,index);let value=clean(raw);
   if(type==='date')value=asDate(raw);
   if(type==='status')value=statusMap[value]||'';
-  if(type==='unit'&&value==='فلا')value='فيلا';
+  if(type==='unit'&&value)value=normalizeContractUnitType(value)||'';
   if(type==='number'&&key==='project_progress_percent'&&typeof raw==='number')value=String(raw*100);
   const choices=options(type);if(choices&&!choices.includes(value))value='';
   initial[key]=value;
  }
  const merged={...initial,...(row.review_data||{})};
+ // Infer only for fresh imports; an explicitly reviewed blank remains blank.
+ if(!clean(merged.unit_type)&&!Object.prototype.hasOwnProperty.call(row.review_data||{},'unit_type')&&Number(row.review_revision||0)===0)merged.unit_type=inferContractUnitType(merged.contract_subject,row.project_name,merged.proposed_project_name)||'';
  if(!clean(merged.maintenance_percent))merged.maintenance_percent='0.005';
  // The current operational default is zero; any explicit review entry remains editable.
  if(!clean(row.review_data?.retention_percent))merged.retention_percent='0';
