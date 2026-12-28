@@ -3018,12 +3018,16 @@ test('enterprise background refresh respects visibility and editing guards',()=>
 });
 test('enterprise gold refinement is limited to screen presentation',()=>{
  const css=readFileSync(new URL('../app/globals.css',import.meta.url),'utf8');
- const section=css.slice(css.indexOf('/* Enterprise gold:'));
+ const start=css.indexOf('/* Enterprise gold:');
+ const section=css.slice(start,css.indexOf('\n}',start)+2);
  assert.ok(section.startsWith('/* Enterprise gold:'));
  assert.ok(section.includes('@media screen'));
  assert.ok(section.includes('--enterprise-gold:#b39353'));
  assert.ok(section.includes('.platform-nav-items .nav.active'));
  assert.ok(!section.includes('display:none'));
+ const compact=css.slice(css.indexOf('/* Compact gold contract workspace'));
+ assert.match(compact,/^\/\* Compact gold contract workspace[^\n]*\n@media screen \{/);
+ assert.match(compact,/\.cf-advanced-filters\[hidden\]\{display:none!important\}/);
 });
 
 test('employee cost split accepts shared work-company projects and rejects duplicate, archived or unbalanced assignments',async()=>{
