@@ -22,7 +22,7 @@ export function normalizeContractAIResult(raw){
   const value=amount(p.amount_ex_vat);
   const originalDate=text(p.due_date,10);
   const due_date=validDate(originalDate)?originalDate:'';
-  const milestone=!originalDate&&p.milestone===true&&!!text(p.description);
+  const milestone=!originalDate&&!!text(p.description)&&(p.milestone===true||/(?:عند|بعد|حال)\s+(?:توقيع|صب|إنجاز|انجاز|إتمام|اتمام|اكتمال|انتهاء|الانتهاء|استلام|تسليم|اعتماد|الاعتماد|التركيب|تركيب|التسليم|الاستلام|التوقيع)/.test(text(p.description)));
   if(!due_date&&!milestone)warnings.push('الدفعة '+(i+1)+' تحتاج تاريخ استحقاق محددًا من العقد قبل حفظها');
   if(!percent&&(value===null||value===0))warnings.push('الدفعة '+(i+1)+' تحتاج مبلغًا قبل الضريبة');
   const items=Array.isArray(p.items)?p.items.slice(0,50).map((item,j)=>({
@@ -39,7 +39,7 @@ export function normalizeContractAIResult(raw){
  });
  return {installments:cleaned,warnings,contract_no:text(result.contract_no,90),document_summary:text(result.document_summary,450)};
 }
-export function validateAISchedule(schedule,{remaining=Infinity}={}){
+export function validateAISchedule(schedule,{remaining=Infinity,basis=null}={}){
  const problems=[],seen=new Set();let total=0,totalPercent=0;
  if(!Array.isArray(schedule)||!schedule.length||schedule.length>30)return ['عدد الدفعات يجب أن يكون بين 1 و30'];
  schedule.forEach((p,i)=>{
@@ -50,6 +50,8 @@ export function validateAISchedule(schedule,{remaining=Infinity}={}){
   if(percent!==null){if(percent<=0||percent>100)problems.push(label+': نسبة تعاقدية غير صالحة');totalPercent+=percent;}
   const m=amount(p.amount_ex_vat);
   if(m===null||m<=0)problems.push(label+': قيمة موجبة قبل الضريبة مطلوبة');else total+=m;
+  if(percent!==null&&m!==null&&basis!=null&&Number.isFinite(Number(basis))&&Math.abs(m-Math.round(Number(basis)*percent)/100)>.005)problems.push(label+': المبلغ المثبت لا يطابق النسبة من قيمة العقد؛ راجع الأساس والمرفق قبل الاعتماد');
+  if(basis!=null&&!text(p.source))problems.push(label+': موضع البند في المرفق مطلوب');
   const key=text(p.title)+'|'+(p.due_date||text(p.description));if(seen.has(key))problems.push(label+': مكررة');seen.add(key);
   const items=p.items||[];
   if(items.length>50)problems.push(label+': عدد البنود أكثر من 50');
@@ -75,7 +77,7 @@ export function proposalForContract(raw,basis){
   const computed=Math.round(Number(basis)*Number(p.payment_percent))/100;
   if(p.amount_ex_vat!==''&&Math.abs(Number(p.amount_ex_vat)-computed)>.005)
    warnings.push('الدفعة '+(i+1)+' • المبلغ الوارد في الملف '+p.amount_ex_vat+' يختلف عن المبلغ المحسوب '+computed+'. راجع أساس النسبة قبل التأكيد.');
-  return {...p,amount_ex_vat:computed};
+  return {...p,source_amount_ex_vat:p.amount_ex_vat,source_payment_percent:p.payment_percent,calculated_amount_ex_vat:computed,amount_ex_vat:p.amount_ex_vat===''?computed:p.amount_ex_vat};
  });
  return {...proposal,installments,warnings};
 }
