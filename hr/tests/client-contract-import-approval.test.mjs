@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {contractUnitTypes,normalizeContractUnitType,inferContractUnitType} from '../lib/contract-unit-types.mjs';
 import {scopeImportedContract,importedReviewPermissions,importedReviewCanArchive,importedDraft,importedDraftFields,sanitizeImportedDraft,validateImportedDraft,findImportConflict,normalizeImportNumber,pendingImportConflict,importedDraft as draftSource,importReviewReadiness} from '../lib/client-contract-import-review.mjs';
 const src=readFileSync(new URL('../backend/client-finance.ts',import.meta.url),'utf8');
 const ui=readFileSync(new URL('../app/client-contract-import-review.tsx',import.meta.url),'utf8');
-const fn=new Function('env','identity','scopeImportedContract','importedReviewPermissions','importedReviewCanArchive','sanitizeImportedDraft','validateImportedDraft','findImportConflict','normalizeImportNumber','pendingImportConflict','importedDraft',src.replace(/^import\b[^;\n]*;\r?\n/gm,'').replace(/^export /gm,'')+'\nreturn POST;');
+const fn=new Function('env','identity','scopeImportedContract','importedReviewPermissions','importedReviewCanArchive','sanitizeImportedDraft','validateImportedDraft','findImportConflict','normalizeImportNumber','pendingImportConflict','importedDraft','contractUnitTypes','normalizeContractUnitType','inferContractUnitType',src.replace(/^import\b[^;\n]*;\r?\n/gm,'').replace(/^export /gm,'')+'\nreturn POST;');
 const admin={role:'admin',companies:'*',projects:'*',email:'admin@example.invalid'};
 const finance={...admin,role:'finance',email:'finance@example.invalid'};
 const row={id:'review-1',company:'A',source_row:2,project_name:'Approved project',project_record_ids:['p1','p2'],source_values:{'رقم العقد':'C-1','تاريخ بداية المشروع':'2025','المبلغ الواصل':1000},review_status:'pending',review_revision:0,review_data:{},review_note:'',alias_of_row:null};
@@ -21,7 +22,7 @@ function fixture({actor=finance,entry=row,contracts=[],documents=[{id:'doc-1',re
  else if(sql.startsWith('INSERT INTO client_contracts')){assert.equal(args.length,37);f.contracts.push({id:args[0],company:args[1],customer:args[2],project_name:args[3],contract_no:args[7],base_ex_vat:args[10],vat_rate:args[11],opening_received:args[28],project_record_id:args[30],contract_status:args[27]});}
  else if(sql.startsWith('INSERT INTO client_documents'))f.financialDocuments.push({id:args[0],contract_id:args[1],name:args[2],document_type:args[7],content_hash:args[8]});else if(sql.startsWith('UPDATE client_contract_import_documents SET financial_document_id'))f.documents.find(d=>d.id===args[1]).financial_document_id=args[0];else if(sql.startsWith('INSERT INTO audit'))f.audit.push({record_id:args[2],action:args[3],details:JSON.parse(args[5])});else throw Error('unexpected write '+sql)}
  }}}}};
- const post=fn({DB:db},async()=>actor,scopeImportedContract,importedReviewPermissions,importedReviewCanArchive,sanitizeImportedDraft,validateImportedDraft,findImportConflict,normalizeImportNumber,pendingImportConflict,importedDraft);
+ const post=fn({DB:db},async()=>actor,scopeImportedContract,importedReviewPermissions,importedReviewCanArchive,sanitizeImportedDraft,validateImportedDraft,findImportConflict,normalizeImportNumber,pendingImportConflict,importedDraft,contractUnitTypes,normalizeContractUnitType,inferContractUnitType);
  f.call=async(action,extra={})=>{const res=await post(new Request('https://example.invalid/client-finance',{method:'POST',body:JSON.stringify({action,review_id:f.entry.id,expected_revision:f.entry.review_revision,review_note:'Verified against signed contract',...extra})}));return {status:res.status,body:await res.json()}};
  return f;
 }
@@ -219,4 +220,14 @@ test('contract search, filters, page size and bulk actions are compact and remai
  assert.match(financial,/\.cf-contract-toolbar\{[^}]*flex-wrap:nowrap!important[^}]*overflow-x:auto/);
  assert.ok(financial.includes('role="search" aria-label="البحث في العقود المسجلة ماليًا"'));
  assert.ok(ui.includes('cf-contract-bulk-toolbar'));
+});
+
+
+test('Arabic unit types are inferred conservatively and explicit unit values remain editable',()=>{
+ for(const [description,type] of [['مشروع فلل الياسمين','فيلا'],['مشروع أدوار الريان','دور'],['عمارة الغدير','عمارة'],['مشروع شقق المصيف','شقة'],['مكاتب برج الرمز','مكتب'],['عمائر ازدان 102 مكتب',null],['مشروع فلل وادوار الريان','متعدد الأنواع'],['تاون هاوس القصيم','تاون هاوس'],['مشروع مجهول',null]])assert.equal(inferContractUnitType(description),type);
+ assert.equal(normalizeContractUnitType('أدوار'),'دور');assert.equal(normalizeContractUnitType('عمائر'),'عمارة');
+ assert.equal(importedDraft({...row,project_name:'مشروع عمارة الغدير'}).unit_type,'عمارة');
+ assert.equal(importedDraft({...row,project_name:'مشروع عمارة الغدير',review_data:{unit_type:'شقة'}}).unit_type,'شقة');
+ assert.equal(importedDraft({...row,project_name:'مشروع عمارة الغدير',review_revision:1,review_data:{unit_type:''}}).unit_type,'');
+ assert.equal(sanitizeImportedDraft({...d,unit_type:'عمارة'},row).unit_type,'عمارة');
 });
