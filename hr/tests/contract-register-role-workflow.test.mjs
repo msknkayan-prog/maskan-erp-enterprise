@@ -4,7 +4,8 @@ import {readFileSync} from 'node:fs';
 import {Buffer} from 'node:buffer';
 import * as review from '../lib/client-contract-import-review.mjs';
 import * as units from '../lib/contract-unit-types.mjs';
-import {unifiedContractRows} from '../lib/unified-contract-register.mjs';
+import {unifiedContractRows,groupUnifiedContracts,prioritizeAttachedContractGroups,visibleContractGroups} from '../lib/unified-contract-register.mjs';
+import {filterImportedContractGroups} from '../lib/contract-search.mjs';
 import {readContractAttachment,downloadContractAttachment,deleteContractAttachment,CONTRACT_ATTACHMENT_PART} from '../lib/contract-attachment-upload.mjs';
 
 const src=readFileSync(new URL('../backend/client-finance.ts',import.meta.url),'utf8');
@@ -177,4 +178,32 @@ test('contract review enables all editable data inputs and provides reason and e
  assert.match(edit,/\['base_ex_vat','قيمة العقد قبل الضريبة','number'\]/);
  assert.match(edit,/\['vat_rate','نسبة الضريبة %','number'\]/);
  assert.match(ui,/financial_confirmed:financialChanged,financial_change_reason,overpayment_confirmed/);
+});
+
+test('contract attachments are prioritized across mixed projects before pagination without losing or duplicating rows',()=>{
+ const row=(id,p,docs=[],extras={})=>({id,company:'A',project_name:'مشروع '+p,project_record_ids:[p],import_documents:docs,...extras});
+ const main={id:'main',document_type:'contract'},appendix={id:'app',document_type:'contract_appendix'},deleted={id:'deleted',document_type:'contract',deleted_at:'2026-12-28'};
+ const rows=[row('no-a','p1',[],{review_data:{contract_attachment_reference:'old reference'}}),row('appendix-a','p1',[appendix]),row('main-a','p1',[main]),row('deleted-a','p1',[deleted]),row('no-b','p2',[{document_type:'receipt'}]),row('main-b','p2',[main],{_financial:{company:'A'}}),row('both-c','p3',[main,appendix]),row('deleted-appendix','p4',[{...appendix,deleted_at:'2026-12-28'}])];
+ const groups=groupUnifiedContracts(rows),original=JSON.stringify(groups);
+ const sorted=prioritizeAttachedContractGroups(groups);
+ assert.deepEqual(sorted.flatMap(g=>g.entries.map(r=>r.id)),['main-a','main-b','both-c','appendix-a','no-a','deleted-a','no-b','deleted-appendix']);
+ assert.equal(new Set(sorted.map(g=>g.key)).size,sorted.length);
+ assert.equal(JSON.stringify(groups),original);
+ assert.equal(sorted.flatMap(g=>g.entries).length,rows.length);
+ assert.ok(sorted.every(g=>g.entries.every(r=>r.project_record_ids[0]===g.project_record_ids[0])));
+ assert.deepEqual(visibleContractGroups(sorted,4).flatMap(g=>g.entries.map(r=>r.id)),['main-a','main-b','both-c','appendix-a']);
+ assert.equal(visibleContractGroups(sorted,5).flatMap(g=>g.entries).length,5);
+ assert.equal(visibleContractGroups(sorted,0).length,0);
+ assert.equal(visibleContractGroups(sorted,5000).flatMap(g=>g.entries).length,rows.length);
+ const matches=filterImportedContractGroups(groups,{query:'p1'});
+ assert.deepEqual(prioritizeAttachedContractGroups(matches).flatMap(g=>g.entries.map(r=>r.id)),['main-a','appendix-a','no-a','deleted-a']);
+});
+test('unified register prioritizes filtered contracts, retains distinct project count and paginates actual contract rows',()=>{
+ const ui=readFileSync(new URL('../app/client-contract-import-review.tsx',import.meta.url),'utf8');
+ assert.ok(ui.includes('const filtered=prioritizeAttachedContractGroups(filteredProjects)'));
+ assert.ok(ui.includes('const visibleGroups=visibleContractGroups(filtered,limit)'));
+ assert.ok(ui.includes('visibleGroups.map((group,i)'));
+ assert.ok(ui.includes('{filteredProjects.length} مشروع · {matchedRows} عقد مطابق'));
+ assert.ok(ui.includes('const entries=filtered.flatMap'));
+ assert.ok(ui.includes('Math.min(limit,matchedRows)'));
 });
