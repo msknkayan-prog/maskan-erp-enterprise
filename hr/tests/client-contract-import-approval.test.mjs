@@ -217,9 +217,9 @@ test('contract search, filters, page size and bulk actions are compact and remai
  const financial=readFileSync(new URL('../app/client-finance.tsx',import.meta.url),'utf8');
  const begin=ui.indexOf('className="cf-controls cf-contract-toolbar" role="search"'),end=ui.indexOf('className="cf-controls cf-contract-toolbar cf-contract-bulk-toolbar"');
  const toolbar=ui.slice(begin,end);
- for(const label of ['البحث في العقود المستوردة','الشركة المنفذة','مدير المشروع','حالة المراجعة','سبب المراجعة','عدد الصفوف','مسح الفلاتر','مسح البحث'])assert.ok(toolbar.includes(label),label);
+ for(const label of ['البحث في العقود الموحدة','الشركة المنفذة','مدير المشروع','حالة المراجعة','سبب المراجعة','عدد الصفوف','مسح الفلاتر','مسح البحث'])assert.ok(toolbar.includes(label),label);
  assert.match(financial,/\.cf-contract-toolbar\{[^}]*flex-wrap:nowrap!important[^}]*overflow-x:auto/);
- assert.ok(financial.includes('role="search" aria-label="البحث في العقود المسجلة ماليًا"'));
+ assert.ok(financial.includes('ledgerActions={ledgerContractActions}'));assert.ok(!financial.includes('role="search" aria-label="البحث في العقود المسجلة ماليًا"'));
  assert.ok(ui.includes('cf-contract-bulk-toolbar'));
 });
 
