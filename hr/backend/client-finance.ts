@@ -1,5 +1,6 @@
 // @ts-nocheck
 import {env} from './runtime.ts';
+import {contractUnitTypes,normalizeContractUnitType,inferContractUnitType} from '../lib/contract-unit-types.mjs';
 import {Buffer} from 'node:buffer';
 import {identity} from './erp.ts';
 import {scopeImportedContract,importedReviewPermissions,importedReviewCanArchive,sanitizeImportedDraft,validateImportedDraft,findImportConflict,normalizeImportNumber,pendingImportConflict,importedDraft} from '../lib/client-contract-import-review.mjs';
@@ -22,8 +23,9 @@ const projectMetrics=(b,prior={},start)=>{
  const num=(k,max,integer=false)=>{const raw=get(k);if(raw===''||raw===null||raw===undefined)return null;const v=Number(raw);if(!Number.isFinite(v)||v<0||v>max||(integer&&(!Number.isInteger(v)||v<1)))throw Error('قيمة غير صالحة: '+k);return v;};
  const closure=get('closure_date')?date(get('closure_date')):null;
  if(closure&&start&&closure<start)throw Error('تاريخ الإغلاق يسبق بداية المشروع');
- const type=str(get('unit_type'),40)||null;
- if(type&&!['فيلا','شقة','دور','مكتب','مسطح','أخرى'].includes(type))throw Error('نوع الوحدة غير صالح');
+ const rawType=str(get('unit_type'),40);
+ const type=rawType?normalizeContractUnitType(rawType):(!prior.id?inferContractUnitType(b.contract_subject,b.project_name,b.proposed_project_name):null);
+ if(rawType&&(!type||!contractUnitTypes.includes(type)))throw Error('نوع الوحدة غير صالح');
  return [num('project_progress_percent',100),closure,num('unit_count',2147483647,true),type,num('actual_project_cost',1e12),(num('maintenance_percent',100)??0.005)];
 };
 const contractExtra=(b,prior={})=>[str(b.proposed_project_name??prior.proposed_project_name,250),str(b.department??prior.department,250),str(b.site_engineer??prior.site_engineer,250),str(b.proposed_department??prior.proposed_department,250),str(b.contract_addendum??prior.contract_addendum,2000),str(b.contract_attachment_reference??prior.contract_attachment_reference,2000)];
