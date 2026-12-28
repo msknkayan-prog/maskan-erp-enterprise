@@ -1346,8 +1346,9 @@ test('Excel contract import catches duplicates, invalid dates and protects again
  assert.match(backend,/keyset\.has\(signature\)/);
  const ui=readFileSync(new URL('../app/client-finance.tsx',import.meta.url),'utf8');
  assert.match(ui,/Load Excel/);
- assert.match(ui,/Export Excel/);
- assert.match(ui,/رقم العقد: \{c\.contract_no\}/);
+ const review=readFileSync(new URL('../app/client-contract-import-review.tsx',import.meta.url),'utf8');
+ assert.match(review,/تصدير السجل الموحد Excel/);
+ assert.match(review,/const v=unifiedContractValues\(r\),number=v.contract_no/);
 });
 
 test('contract XLSX importer supports Excel namespace-prefixed worksheet XML',async()=>{
@@ -1430,12 +1431,14 @@ test('contract installment percent, sequential number and safe archive are integ
  assert.match(ai,/payment_percent/);
 });
 
-test('delete and archive safely retain all contracts, with a separate restoration list',()=>{
+test('delete and archive safely retain all contracts, with a separate restoration filter',()=>{
  const api=readFileSync(new URL('../backend/client-finance.ts',import.meta.url),'utf8');
  const ui=readFileSync(new URL('../app/client-finance.tsx',import.meta.url),'utf8');
  for(const term of ["delete_contract","restore_contract","archive_contract","client_contract_archived","client_contract_restored","prior_status:c.contract_status"])assert.ok(api.includes(term),term);
  assert.doesNotMatch(api,/DELETE FROM client_contracts WHERE id=/);
- assert.match(ui,/العقود المحذوفة \/ المؤرشفة/);
+ const review=readFileSync(new URL('../app/client-contract-import-review.tsx',import.meta.url),'utf8');
+ assert.match(review,/archived:'العقود المحذوفة'/);
+ assert.match(review,/stateFilter==='all'\?r.review_status!=='archived'/);
  assert.match(ui,/استعادة العقد/);
  assert.match(ui,/حذف العقد/);
 });
@@ -1509,11 +1512,11 @@ test('Compact AI review displays numbered placeholders filled by extracted insta
  assert.ok(css.includes('.cf-ai-payment-table'));
 });
 
-test('Each contract card has working edit and safe delete controls with explicit confirmations',()=>{
+test('Each financial contract row has working edit and safe delete controls with explicit confirmations',()=>{
  const ui=readFileSync(new URL('../app/client-finance.tsx',import.meta.url),'utf8');
  const css=readFileSync(new URL('../app/globals.css',import.meta.url),'utf8');
- for(const token of ['cf-contract-record-actions','تعديل العقد','حذف العقد','openEditContract(c)','archiveContract(c)','confirm(',"action:'archive_contract'",'contract_id:target.id','قائمة العقود المحذوفة'])assert.ok(ui.includes(token),token);
- assert.match(css,/\.cf-contract-record-actions/);
+ for(const token of ['cf-contract-row-actions','مراجعة وتعديل','حذف العقد','openEditContract(c)','archiveContract(c)','confirm(',"action:'archive_contract'",'contract_id:target.id','ledgerActions={ledgerContractActions}'])assert.ok(ui.includes(token),token);
+ assert.match(css,/\.cf-contract-row-actions/);
  assert.match(ui,/canArchive&&\['delete_contract','archive_contract','restore_contract'\]/);
  assert.match(ui,/contract_id:currentRecord\.id/);
 });
