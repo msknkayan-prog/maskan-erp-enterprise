@@ -23,11 +23,12 @@ function fixture(actor){
  const bytes=new Uint8Array(CONTRACT_ATTACHMENT_PART+13);bytes.set(Buffer.from('%PDF-1.7'));bytes[bytes.length-1]=93;
  const doc={id:'doc-ledger',contract_id:'c0',name:'contract.pdf',mime:'application/pdf',size:bytes.length,blob_key:'same',document_type:'contract'};
  const imp={id:'doc-review',review_id:'r100',name:'review.pdf',mime:'application/pdf',size:bytes.length,blob_key:'same',document_type:'contract'};
- const events=[],audit=[],writes=[];
+ const events=[],audit=[],writes=[],installments=[],claims=[],receipts=[];
  const db={transaction:async fn=>fn(),prepare(sql){return {sql,bind(...args){return {
  readFirst:async()=>first(sql,args),first:async()=>first(sql,args),
  all:async()=>({results:all(sql,args)}),
- run:async()=>{writes.push({sql,args});if(sql.startsWith('UPDATE client_contracts SET')){const c=contracts.find(c=>c.id===args.at(-1));assert.ok(c);c.notes=args[18];c.contract_no=args[1];}
+ run:async()=>{writes.push({sql,args});if(sql.startsWith('UPDATE client_contracts SET')){const c=contracts.find(c=>c.id===args.at(-1));assert.ok(c);c.notes=args[18];c.contract_no=args[1];c.base_ex_vat=args[9];c.vat_rate=args[10];c.retention_percent=args[17];c.opening_received=args[26];c.opening_received_date=args[27];}
+ else if(sql.startsWith('UPDATE client_installments SET amount_ex_vat=')){const i=installments.find(i=>i.id===args[2]&&i.contract_id===args[3]);assert.ok(i);i.amount_ex_vat=args[0];i.percentage_basis=args[1];}
  else if(sql.startsWith('UPDATE client_documents SET deleted_at=')){assert.equal(args[1],doc.id);assert.equal(args[2],doc.contract_id);doc.deleted_at='2026-12-28';doc.deleted_by=args[0];}
  else if(sql.startsWith('UPDATE client_contract_import_documents SET deleted_at=')){assert.equal(args[1],imp.id);imp.deleted_at='2026-12-28';imp.deleted_by=args[0];}
  else if(sql.startsWith('INSERT INTO audit'))audit.push(args);
@@ -37,24 +38,28 @@ function fixture(actor){
  readBatch:async stmts=>stmts.map(s=>({results:s.sql.includes('FROM client_contracts')?contracts:s.sql.includes('FROM client_documents d')?[doc]:[]}))};
  function first(sql,a){events.push({sql,a});
   if(sql.startsWith('SELECT auto_generate_client_claims'))return {ok:true};
-  if(sql.startsWith('SELECT * FROM client_contracts WHERE id='))return contracts.find(c=>c.id===a[0]);
+  if(sql.startsWith('SELECT * FROM client_contracts WHERE id='))return contracts.find(c=>c.id===a[0])?{...contracts.find(c=>c.id===a[0])}:null;
   if(sql.startsWith('SELECT * FROM client_contract_import_documents'))return a[0]===imp.id&&!imp.deleted_at&&(!a[1]||a[1]===imp.review_id)?imp:null;
   if(sql.startsWith('SELECT * FROM client_documents WHERE id='))return a[0]===doc.id&&!doc.deleted_at&&(!a[1]||a[1]===doc.contract_id)?doc:null;
   if(sql.startsWith('SELECT id FROM client_ai_imports WHERE document_id='))return doc.protected?{id:'approved-ai'}:null;
   if(sql.startsWith('SELECT * FROM client_contract_import_review WHERE id='))return imports.find(r=>r.id===a[0]);
   if(sql.startsWith('SELECT substring(bytes'))return {bytes:bytes.slice(a[0]-1,a[0]-1+a[1])};
-  if(sql.startsWith('SELECT count(*) AS count FROM client_installments')||sql.startsWith('SELECT count(*) AS count FROM client_receipts'))return {count:0};
+  if(sql.startsWith('SELECT count(*) AS count FROM client_installments'))return {count:installments.filter(i=>i.contract_id===a[0]).length};
+  if(sql.startsWith('SELECT count(*) AS count FROM client_receipts'))return {count:receipts.filter(i=>i.contract_id===a[0]).length};
   if(sql.startsWith('SELECT id,company,data FROM records'))return {id:a[0],company:'A',data:JSON.stringify({name:'مشروع 0'})};
-  if(sql.startsWith('SELECT id FROM client_claims')||sql.startsWith('SELECT id FROM client_installments'))return null;
+  if(sql.startsWith('SELECT id FROM client_claims'))return claims.find(i=>i.contract_id===a[0])||null;
+  if(sql.startsWith('SELECT id FROM client_installments'))return installments.find(i=>i.contract_id===a[0]&&(i.pm_approved_at||i.opening_credit_confirmed_at))||null;
   throw Error('unexpected first '+sql);
  }
- function all(sql,a){if(sql.startsWith('SELECT kind,amount_ex_vat,approved_at')||sql.startsWith('SELECT paid_at,amount_inc_vat'))return [];
+ function all(sql,a){if(sql.startsWith('SELECT kind,amount_ex_vat,approved_at'))return [];
+  if(sql.startsWith('SELECT paid_at,amount_inc_vat'))return receipts.filter(i=>i.contract_id===a[0]);
+  if(sql.startsWith('SELECT i.id,i.amount_ex_vat,i.payment_percent'))return installments.filter(i=>i.contract_id===a[0]&&i.status!=='cancelled').map(i=>({...i}));
   if(sql.startsWith('SELECT id,contract_no,project_record_id FROM client_contracts'))return contracts.filter(c=>c.company===a[0]&&c.id!==a[1]);
   throw Error('unexpected all '+sql);}
  const {GET,POST}=build({DB:db},async()=>actor,...Object.values(bindings));
  const fetcher=(url,opts={})=>GET(new Request(new URL(url,'https://example.invalid'),opts));
  const post=body=>POST(new Request('https://example.invalid/api/client-finance',{method:'POST',body:JSON.stringify(body)}));
- return {contracts,imports,bytes,doc,imp,audit,writes,fetcher,post};
+ return {contracts,imports,bytes,doc,imp,audit,writes,installments,claims,receipts,fetcher,post};
 }
 for(const actor of actors){
  test(actor.role+' can read the entire unified ledger without counting approved source rows twice',async()=>{
@@ -110,6 +115,28 @@ for(const actor of actors){
   assert.equal(f.doc.deleted_by,actor.email);assert.equal(JSON.stringify([f.contracts,f.imports]),before);
   assert.equal(f.writes.length,4);
  });
+ test(actor.role+' can correct all financial contract inputs before approval and reprice existing percentage rows without duplicates',async()=>{
+  const f=fixture(actor),c=f.contracts[0];c.opening_received=20000;c.opening_received_date='2026-12-27';
+  f.installments.push(...[33.33,33.33,33.34].map((p,i)=>({id:'i'+i,contract_id:c.id,amount_ex_vat:100000*p/100,percentage_basis:100000,payment_percent:p,status:'scheduled',item_total:0})));
+  const input={action:'update_contract',contract_id:c.id,base_ex_vat:110000.01,vat_rate:10,retention_percent:2,opening_received:21000,opening_received_date:'2026-12-26'};
+  const missing=await f.post(input);assert.equal(missing.status,400);assert.match((await missing.json()).error,/أكد سبب/);assert.equal(f.writes.length,0);
+  const confirmed={...input,financial_confirmed:true,financial_change_reason:'تصحيح قيمة العقد الموقعة'};
+  const ok=await f.post(confirmed);assert.equal(ok.status,200,(await ok.clone().json()).error);assert.equal((await ok.json()).repriced_installments,3);
+  assert.equal(c.base_ex_vat,110000.01);assert.equal(c.vat_rate,.1);assert.equal(c.retention_percent,2);assert.equal(c.opening_received,21000);assert.equal(c.opening_received_date,'2026-12-26');
+  assert.equal(f.installments.length,3);assert.equal(Math.round(f.installments.reduce((z,i)=>z+i.amount_ex_vat,0)*100),11000001);assert.ok(f.installments.every(i=>i.percentage_basis===110000.01));
+  assert.deepEqual(f.installments.map(i=>i.payment_percent),[33.33,33.33,33.34]);assert.equal(f.claims.length,0);assert.equal(f.receipts.length,0);
+  assert.equal(f.writes.filter(w=>w.sql.startsWith('UPDATE client_installments SET amount_ex_vat')).length,3);
+  const audit=JSON.parse(f.audit.at(-1).at(-1));assert.equal(audit.previous_base,100000);assert.equal(audit.base_ex_vat,110000.01);assert.equal(audit.schedule_changes.length,3);
+  const count=f.writes.length;f.installments[0].pm_approved_at='2026-12-28';
+  const denied=await f.post({...confirmed,base_ex_vat:120000});assert.equal(denied.status,400);assert.match((await denied.json()).error,/مطالبات أو تحصيلات أو دفعات معتمدة/);assert.equal(f.writes.length,count);
+ });
+ test(actor.role+' can record confirmed excess opening as a reviewable credit but cannot silently create one',async()=>{
+  const f=fixture(actor),c=f.contracts[0];c.opening_received=100000;c.opening_received_date='2026-12-27';
+  const correction={action:'update_contract',contract_id:c.id,base_ex_vat:80000,financial_confirmed:true,financial_change_reason:'تصحيح قيمة العقد'};
+  const denied=await f.post(correction);assert.equal(denied.status,400);assert.match((await denied.json()).error,/الرصيد الافتتاحي يتجاوز قيمة العقد/);assert.equal(f.writes.length,0);
+  const ok=await f.post({...correction,overpayment_confirmed:true});assert.equal(ok.status,200,(await ok.clone().json()).error);
+  assert.equal(c.opening_received,100000);assert.equal(c.base_ex_vat,80000);assert.equal(JSON.parse(f.audit.at(-1).at(-1)).overpayment_confirmed,true);
+ });
  test(actor.role+' edits the same financial contract and rejects duplicate normalized contract numbers',async()=>{
   const f=fixture(actor);const ok=await f.post({action:'update_contract',contract_id:'c0',notes:'ملاحظة اختبار'});
   assert.equal(ok.status,200,(await ok.clone().json()).error);assert.equal(f.contracts[0].notes,'ملاحظة اختبار');assert.equal(f.contracts.length,96);
@@ -141,4 +168,13 @@ test('both unified register attachment columns expose local and scoped deletion 
  assert.match(cell,/setRemoved\(prev=>\[\.\.\.prev,doc.id\]\)/);
  assert.equal((rows.match(/onDeleteReload=\{financial\?onAttachmentRefresh:onReload\}/g)||[]).length,2);
  assert.match(rows,/financial\?ledgerEditable&&!archived:permission.edit&&pending/);
+});
+
+test('contract review enables all editable data inputs and provides reason and explicit financial confirmation',()=>{
+ const ui=readFileSync(new URL('../app/client-finance.tsx',import.meta.url),'utf8');
+ const edit=ui.slice(ui.indexOf('{contractEditOpen&&current'),ui.indexOf('{newOpen&&'));
+ assert.doesNotMatch(edit,/readOnly=|reviewAmountLocked|reviewIdentityLocked/);
+ assert.match(edit,/\['base_ex_vat','قيمة العقد قبل الضريبة','number'\]/);
+ assert.match(edit,/\['vat_rate','نسبة الضريبة %','number'\]/);
+ assert.match(ui,/financial_confirmed:financialChanged,financial_change_reason,overpayment_confirmed/);
 });
