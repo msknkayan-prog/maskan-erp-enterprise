@@ -251,7 +251,8 @@ const importedReviewAction=async(db,u,b,action)=>{
   if(!company||!scopeContains(u.companies,company))throw Error('ليس لديك صلاحية على الشركة المنفذة المختارة');
   const project=await db.prepare("SELECT id,company,data FROM records WHERE module='projects' AND id=? FOR SHARE").bind(id).first();
   const d=project?JSON.parse(project.data||'{}'):{};
-  if(!project||d._deleted||d._archived||!String(d.name||'').trim()||
+  if(!project)throw Error('المشروع غير موجود أو خارج نطاق الصلاحية');
+  if(d._deleted||d._archived||!String(d.name||'').trim()||
      (project.company!==company&&!(Array.isArray(d._shared_companies)&&d._shared_companies.includes(company))))throw Error('المشروع لم يعد متاحًا للشركة؛ راجع سجل المشاريع دون تغيير تخصيص الموظفين');
   return {...project,d};
  };
