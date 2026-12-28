@@ -3,12 +3,17 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const app=(name)=>readFileSync(new URL('../app/'+name,import.meta.url),'utf8');
 const review=app('client-contract-import-review.tsx'),ledger=app('client-finance.tsx'),files=app('contract-appendix-cell.tsx'),fileActions=app('contract-attachment-actions.tsx'),css=app('globals.css');
-test('one unified contract register uses a horizontal table, pinned columns and two synchronized scrollbars',()=>{
+test('one unified contract register uses a horizontal table, pinned columns and only native scrolling',()=>{
  assert.match(review,/cf-table cf-contract-dense cf-contract-horizontal/);
  assert.match(review,/cf-contract-inline cf-contract-row-actions/);
  assert.match(review,/cf-contract-summary-row/);
  assert.match(review,/cf-import-pinned/);
- assert.equal((review.match(/tableRef\.current\.scrollLeft=-\(scrollMax-Number\(e.target.value\)\)/g)||[]).length,2);
+ assert.doesNotMatch(review,/cf-register-scrubber|cf-scrubber-top|cf-scrubber-bottom|type="range"|syncScroll|scrollMax|scrollPosition/);
+ assert.doesNotMatch(css,/cf-register-scrubber|cf-scrubber-top|cf-scrubber-bottom/);
+ assert.match(review,/ref=\{tableRef\} dir="rtl" tabIndex=\{0\} role="region"/);
+ assert.match(css,/\.cf-contract-horizontal \{[\s\S]{0,180}overflow:auto!important/);
+ assert.match(css,/\.cf-contract-horizontal::-webkit-scrollbar \{height:13px/);
+ assert.match(review,/ResizeObserver\(syncLayout\)/);
  assert.doesNotMatch(ledger,/cf-table cf-contract-dense cf-contract-horizontal/);
  assert.equal((ledger.match(/<ContractImportReview\b/g)||[]).length,1);
  assert.match(css,/\.cf-contract-horizontal > table \{[\s\S]{0,180}width:max-content!important/);
