@@ -1409,3 +1409,5 @@ body{line-height:1.55}
  .client-finance .cf-contract-horizontal::-webkit-scrollbar-thumb {background:#ae9258;border-radius:8px;border:2px solid #f5f1e6}
  .client-finance .cf-contract-horizontal::-webkit-scrollbar-track {background:#f5f1e6}
 }
+
+.cf-contract-row-actions { align-items:center; gap:4px; }
