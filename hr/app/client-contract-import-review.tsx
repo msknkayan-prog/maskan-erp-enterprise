@@ -255,21 +255,24 @@ export default function ContractImportReview({rows,loading=false,error='',onRelo
  };
  useEffect(()=>{
   const el=tableRef.current;if(!el)return;
-  const table=el.querySelector(':scope > table'),first=table?.querySelector('thead .cf-pin-select'),second=table?.querySelector('thead .cf-pin-project');
+  const table=el.querySelector(':scope > table'),first=table?.querySelector('thead .cf-pin-select'),second=table?.querySelector('thead .cf-pin-project'),third=table?.querySelector('thead .cf-pin-company');
   const setPx=(name,value)=>{const next=value+'px';if(el.style.getPropertyValue(name)!==next)el.style.setProperty(name,next)};
   const syncLayout=()=>{
    const width=el.clientWidth;
-   // Keep a usable scrolling area on small displays, without hiding any frozen column.
+   // The project column may grow to fit its complete horizontal label.
+   // Pin it only when enough space remains to scroll the financial columns.
    setPx('--cf-pin-select-width',width<550?36:44);
    setPx('--cf-pin-project-width',Math.max(86,Math.min(215,Math.round(width*.27))));
    setPx('--cf-pin-company-width',Math.max(64,Math.min(105,Math.round(width*.17))));
-   if(first&&second){
-    const a=first.getBoundingClientRect().width,b=second.getBoundingClientRect().width;
+   if(first&&second&&third){
+    const a=first.getBoundingClientRect().width,b=second.getBoundingClientRect().width,c=third.getBoundingClientRect().width;
     setPx('--cf-pin-project-right',a);setPx('--cf-pin-company-right',a+b);
+    const reserve=Math.max(84,Math.min(140,Math.round(width*.25)));
+    el.toggleAttribute('data-project-columns-unpinned',a+b+c+reserve>width);
    }
   };
   syncLayout();const resize=new ResizeObserver(syncLayout);
-  resize.observe(el);if(table)resize.observe(table);if(first)resize.observe(first);if(second)resize.observe(second);
+  resize.observe(el);if(table)resize.observe(table);if(first)resize.observe(first);if(second)resize.observe(second);if(third)resize.observe(third);
   return ()=>resize.disconnect();
  },[open,expanded,filtersOpen,bulkOpen,filtered.length,limit,selected,datesVisible]);
  useEffect(()=>{if(!expanded)return;const prior=document.body.style.overflow;document.body.style.overflow='hidden';const onKey=e=>{if(e.key==='Escape'&&!document.querySelector('[role="dialog"][aria-modal="true"]'))setExpanded(false)};window.addEventListener('keydown',onKey);return()=>{document.body.style.overflow=prior;window.removeEventListener('keydown',onKey)}},[expanded]);
