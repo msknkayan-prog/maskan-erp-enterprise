@@ -1,5 +1,5 @@
 // Canonical unit types shared by the contract register and import review.
-export const contractUnitTypes = ["فيلا","شقة","دور","عمارة","مكتب","دوبلكس","تاون هاوس","برج","استراحة","عيادة","مقهى","محل تجاري","مسطح","متعدد الأنواع","أخرى"];
+export const contractUnitTypes = ["فيلا","شقق","دور","مكتب","دوبلكس","تاون هاوس","برج","استراحة","عيادة","مقهى","محل تجاري","مسطح","متعدد الأنواع","أخرى"];
 const clean = value => String(value ?? '').normalize('NFKC').replace(/[\u064B-\u065F\u0670\u0640]/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const match = (text, pattern) => new RegExp('(?:^| )'+pattern+'(?= |$|[0-9٠-٩])','u').test(text);
 export function inferContractUnitType(...texts) {
@@ -14,9 +14,9 @@ export function inferContractUnitType(...texts) {
     if(match(t,'(?:ال)?(?:دوبلكس|دبلكس|دوبليكس)')) return 'دوبلكس';
     if(villa&&floor&&match(t,'(?:ال)?(?:فلل|فيلات|فيلا) و(?:ال)?(?:ادوار|دور)')) return 'متعدد الأنواع';
     if(villa && !apartment && !building && !office) return 'فيلا';
-    if(apartment && !office && !villa) return 'شقة';
+    if(apartment && !office && !villa) return 'شقق';
     if(office && !building && !villa && !apartment) return 'مكتب';
-    if(building && !office && !villa && !apartment) return 'عمارة';
+    if(building && !office && !villa && !apartment) return 'شقق';
     if(floor && !villa && !building && !apartment && !office) return 'دور';
     if([villa,floor,apartment,building,office].some(Boolean)) continue;
     if(match(t,'(?:ال)?(?:برج|ابراج)')) return 'برج';
@@ -31,6 +31,6 @@ export function inferContractUnitType(...texts) {
 export function normalizeContractUnitType(value) {
   const s=String(value ?? '').trim();
   if(contractUnitTypes.includes(s)) return s;
-  const aliases={'فلا':'فيلا','فله':'فيلا','فلة':'فيلا','فلل':'فيلا','فيلات':'فيلا','ادوار':'دور','شقق':'شقة','عمائر':'عمارة','عمارات':'عمارة','مكاتب':'مكتب','دبلكس':'دوبلكس','دوبليكس':'دوبلكس','عيادات':'عيادة','استراحات':'استراحة','مقهي':'مقهى','ابراج':'برج','محلات تجارية':'محل تجاري','مسطحات':'مسطح'};
+  const aliases={'فلا':'فيلا','فله':'فيلا','فلة':'فيلا','فلل':'فيلا','فيلات':'فيلا','ادوار':'دور','شقة':'شقق','شقه':'شقق','عمارة':'شقق','عماره':'شقق','عمائر':'شقق','عمارات':'شقق','مكاتب':'مكتب','دبلكس':'دوبلكس','دوبليكس':'دوبلكس','عيادات':'عيادة','استراحات':'استراحة','مقهي':'مقهى','ابراج':'برج','محلات تجارية':'محل تجاري','مسطحات':'مسطح'};
   return aliases[clean(s)] ?? contractUnitTypes.find(t=>clean(t)===clean(s)) ?? null;
 }
