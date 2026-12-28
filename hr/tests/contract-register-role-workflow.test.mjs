@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {Buffer} from 'node:buffer';
+import {paymentForecast} from '../lib/contract-payment-forecast.mjs';
 import * as review from '../lib/client-contract-import-review.mjs';
 import * as units from '../lib/contract-unit-types.mjs';
 import {unifiedContractRows,groupUnifiedContracts,prioritizeAttachedContractGroups,visibleContractGroups} from '../lib/unified-contract-register.mjs';
@@ -28,7 +29,8 @@ function fixture(actor){
  const db={transaction:async fn=>fn(),prepare(sql){return {sql,bind(...args){return {
  readFirst:async()=>first(sql,args),first:async()=>first(sql,args),
  all:async()=>({results:all(sql,args)}),
- run:async()=>{writes.push({sql,args});if(sql.startsWith('UPDATE client_contracts SET')){const c=contracts.find(c=>c.id===args.at(-1));assert.ok(c);c.notes=args[18];c.contract_no=args[1];c.base_ex_vat=args[9];c.vat_rate=args[10];c.retention_percent=args[17];c.opening_received=args[26];c.opening_received_date=args[27];}
+ run:async()=>{writes.push({sql,args});if(sql.startsWith('UPDATE client_contracts SET project_progress_percent=')){const c=contracts.find(c=>c.id===args[1]);assert.ok(c);c.project_progress_percent=args[0];}
+ else if(sql.startsWith('UPDATE client_contracts SET')){const c=contracts.find(c=>c.id===args.at(-1));assert.ok(c);c.notes=args[18];c.contract_no=args[1];c.base_ex_vat=args[9];c.vat_rate=args[10];c.retention_percent=args[17];c.opening_received=args[26];c.opening_received_date=args[27];}
  else if(sql.startsWith('UPDATE client_installments SET amount_ex_vat=')){const i=installments.find(i=>i.id===args[2]&&i.contract_id===args[3]);assert.ok(i);i.amount_ex_vat=args[0];i.percentage_basis=args[1];}
  else if(sql.startsWith('UPDATE client_documents SET deleted_at=')){assert.equal(args[1],doc.id);assert.equal(args[2],doc.contract_id);doc.deleted_at='2026-12-28';doc.deleted_by=args[0];}
  else if(sql.startsWith('UPDATE client_contract_import_documents SET deleted_at=')){assert.equal(args[1],imp.id);imp.deleted_at='2026-12-28';imp.deleted_by=args[0];}
@@ -36,7 +38,7 @@ function fixture(actor){
  else throw Error('unexpected write '+sql);return {changes:1};}
  }},read:async()=>{if(sql.includes('client_contract_import_review'))return {results:imports.map(r=>({...r,import_documents:r.id===imp.review_id&&!imp.deleted_at?[imp]:[]}))};throw Error(sql)},
  first:async()=>first(sql,[]) }},
- readBatch:async stmts=>stmts.map(s=>({results:s.sql.includes('FROM client_contracts')?contracts:s.sql.includes('FROM client_documents d')?[doc]:[]}))};
+ readBatch:async stmts=>stmts.map(s=>({results:s.sql.includes('FROM client_contracts')?contracts:s.sql.includes('FROM client_installments ORDER BY')?installments:s.sql.includes('FROM client_claims ORDER BY')?claims:s.sql.includes('FROM client_receipts ORDER BY')?receipts:s.sql.includes('FROM client_documents d')?[doc]:[]}))};
  function first(sql,a){events.push({sql,a});
   if(sql.startsWith('SELECT auto_generate_client_claims'))return {ok:true};
   if(sql.startsWith('SELECT * FROM client_contracts WHERE id='))return contracts.find(c=>c.id===a[0])?{...contracts.find(c=>c.id===a[0])}:null;
@@ -209,4 +211,20 @@ test('unified register prioritizes filtered contracts, retains distinct project 
  assert.ok(ui.includes('{filteredProjects.length} مشروع · {matchedRows} عقد مطابق'));
  assert.ok(ui.includes('const entries=filtered.flatMap'));
  assert.ok(ui.includes('Math.min(limit,matchedRows)'));
+});
+
+
+test('general manager updates project progress directly, reloads every installment, and recalculates unpaid entitlements without duplicate collections',async()=>{
+ const f=fixture(actors[0]),c=f.contracts[0];c.project_progress_percent=30;c.opening_received=34500;
+ f.installments.push(...[30,30,40].map((p,k)=>({id:'gm'+k,contract_id:c.id,status:'scheduled',sequence_no:k+1,amount_ex_vat:1000*p,payment_percent:p,opening_credit_inc_vat:k===0?34500:0,opening_credit_confirmed_at:'2026-12-28',progress_percent:0,description:'بعد إنجاز المرحلة'})));
+ const ledger=async()=>{const r=await f.fetcher('/api/client-finance?exclude_import_review=1');assert.equal(r.status,200);const d=await r.json();assert.equal(d.installments.length,3);return paymentForecast(d.contracts.find(x=>x.id===c.id),{installments:d.installments,receipts:d.receipts,claims:d.claims},'2026-12-28')};
+ const before=await ledger();assert.equal(before.estimated,0);assert.equal(before.rows.get('gm0').fullyCoveredConfirmed,true);
+ const fixed=JSON.stringify(f.installments);
+ const result=await f.post({action:'update_project_progress',contract_id:c.id,project_progress_percent:60});assert.equal(result.status,200,(await result.clone().json()).error);
+ const after=await ledger();assert.equal(after.estimated,34500);assert.equal(after.rows.get('gm0').fullyCoveredConfirmed,true);assert.equal(after.rows.get('gm1').estimate,34500);assert.equal(after.rows.get('gm2').estimate,0);
+ const high=await f.post({action:'update_project_progress',contract_id:c.id,project_progress_percent:100});assert.equal(high.status,200);assert.equal((await ledger()).estimated,80500);
+ const lower=await f.post({action:'update_project_progress',contract_id:c.id,project_progress_percent:30});assert.equal(lower.status,200);assert.equal((await ledger()).estimated,0);
+ const invalid=await f.post({action:'update_project_progress',contract_id:c.id,project_progress_percent:101});assert.equal(invalid.status,400);assert.equal(c.project_progress_percent,30);
+ assert.equal(JSON.stringify(f.installments),fixed);assert.equal(f.claims.length,0);assert.equal(f.receipts.length,0);assert.equal(f.audit.filter(a=>a.includes('client_project_progress_updated')).length,3);
+ const ui=readFileSync(new URL('../app/client-finance.tsx',import.meta.url),'utf8');assert.ok(ui.includes("const canProgress=user?.role==='admin'||"));assert.ok(ui.includes('aria-label="تعديل نسبة الإنجاز الفعلية"'));assert.ok(ui.includes('<th>بيان الدفعة</th>'));assert.ok(ui.includes('setData(result)'));assert.ok(ui.includes('await reload()'));assert.ok(ui.includes('data-payment-state={e.state}'));assert.ok(ui.includes('className={forecastColor(i)}'));
 });
