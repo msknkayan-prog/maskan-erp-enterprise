@@ -87,3 +87,15 @@ test('finance account can export from payroll only with project and salary read 
  assert.match(direct,/canonicalCompany\(r.company\)===canonicalCompany\(co\)/);
  assert.match(direct,/month:payrollMonth/);
 });
+
+test('customer project linking is shown only in Projects and Costs with existing permissions',()=>{
+ const source=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.equal([...source.matchAll(/<CustomerProjectRegister\b/g)].length,1);
+ assert.match(source,/\{module==='project_customers'&&allowed\.includes\('projects'\)&&<CustomerProjectRegister\b/);
+ assert.match(source,/onClick=\{\(\)=>setModule\('project_customers'\)\}>ربط العملاء بالمشاريع<\/button>/);
+ assert.match(source,/\{module==='client_finance'&&clientFinanceAuthorized&&<ClientFinance\b/);
+ const component=source.slice(source.indexOf('function CustomerProjectRegister('),source.indexOf('function ApprovalStageCell('));
+ assert.match(component,/const canEdit=permittedWrite\(user\|\|\{\},'projects'\)/);
+ assert.match(component,/!company\|\|r\.company===company/);
+ assert.match(component,/if\(!canEdit\|\|!customer\|\|busy\|\|!pending\.length\)return/);
+});
