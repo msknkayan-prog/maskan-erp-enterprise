@@ -5,6 +5,9 @@ import ContractAttachmentActions from './contract-attachment-actions';
 import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 
+// A missing primary contract is actionable; an empty optional appendix is not.
+const attachmentTheme=(primary,count)=>count>0?{state:'attached',color:'#17613b',border:'#79a98a',background:'#e8f5ec',countBackground:'#cfe8d6'}:primary?{state:'missing',color:'#a51c26',border:'#d58b90',background:'#fff0f1',countBackground:'#f7d0d4'}:{state:'optional',color:'#6d674f',border:'#d7cbaa',background:'#fffdf7',countBackground:'#f1ebda'};
+
 // Use the existing scoped upload/download APIs. A supplemental document is
 // always a contract_appendix, never a replacement or a financial adjustment.
 export default function ContractAppendixCell({targetId,review=false,documents=[],editable=false,disabled=false,onReload,onDeleteReload=onReload,subject='',documentType='contract_appendix'}){
@@ -12,6 +15,7 @@ export default function ContractAppendixCell({targetId,review=false,documents=[]
  const [busy,setBusy]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[filesOpen,setFilesOpen]=useState(false),[removed,setRemoved]=useState([]);
  const primary=documentType==='contract',label=primary?'العقد':'الملحق',buttonLabel=primary?'العقود':'ملحق العقد',dialogLabel=primary?'العقود الأساسية':'ملحقات العقد';
  const files=documents.filter(d=>d.document_type===documentType&&!d.deleted_at&&!removed.includes(d.id));
+ const theme=attachmentTheme(primary,files.length);
  const closeFiles=()=>{if(inFlight.current)return;setFilesOpen(false);requestAnimationFrame(()=>triggerRef.current?.focus())};
  useEffect(()=>{
   if(!filesOpen)return;
@@ -63,8 +67,8 @@ export default function ContractAppendixCell({targetId,review=false,documents=[]
  // Render only a compact count button in the register cell; the portal is
  // outside the scrollable/sticky table and does not change its row or column size.
  return <div className="cf-contract-inline cf-contract-attachments">
-  <button ref={triggerRef} type="button" aria-haspopup="dialog" aria-expanded={filesOpen} aria-label={buttonLabel+' '+subject+' ('+files.length+')'} title={files.length?files.length+' مرفق محفوظ':'لا توجد مرفقات محفوظة'} onClick={()=>{setError('');setNotice('');setFilesOpen(true)}} style={{whiteSpace:'nowrap',display:'inline-flex',gap:5,alignItems:'center',justifyContent:'center',fontSize:12,padding:'4px 8px',color:files.length?'#285143':'#6d674f',borderColor:files.length?'#91ac99':'#d7cbaa',background:files.length?'#edf5ef':'#fffdf7'}}>
-   <span>{buttonLabel}</span><span aria-hidden="true" style={{fontWeight:700,minWidth:17,textAlign:'center',borderRadius:4,padding:'0 3px',background:files.length?'#d8eadd':'#f1ebda'}}>{files.length}</span>
+  <button ref={triggerRef} type="button" aria-haspopup="dialog" aria-expanded={filesOpen} aria-label={buttonLabel+' '+subject+' ('+files.length+')'} data-attachment-state={theme.state} title={files.length?files.length+' مرفق محفوظ':primary?'العقد الأساسي غير مرفق':'لا يوجد ملحق (اختياري)'} onClick={()=>{setError('');setNotice('');setFilesOpen(true)}} style={{whiteSpace:'nowrap',display:'inline-flex',gap:5,alignItems:'center',justifyContent:'center',fontSize:12,padding:'4px 8px',color:theme.color,borderColor:theme.border,background:theme.background}}>
+   <span>{buttonLabel}</span><span aria-hidden="true" style={{fontWeight:700,minWidth:17,textAlign:'center',borderRadius:4,padding:'0 3px',background:theme.countBackground}}>{files.length}</span>
   </button>
   {filesOpen&&createPortal(<div className="client-finance cf-overlay" dir="rtl" role="presentation" style={{position:'fixed',inset:0,zIndex:99998,display:'grid',placeItems:'center',padding:12,background:'rgba(20,30,23,.55)',overflow:'auto'}} onClick={e=>{if(e.target===e.currentTarget&&!busy)closeFiles()}}>
    <section ref={dialogRef} role="dialog" aria-modal="true" aria-label={dialogLabel+' — '+subject} style={{background:'#fff',border:'1px solid #c4b27d',borderRadius:12,boxShadow:'0 18px 50px #101a1744',width:'min(680px,100%)',maxHeight:'min(84dvh,760px)',display:'flex',flexDirection:'column',overflow:'hidden',color:'#283b32'}}>

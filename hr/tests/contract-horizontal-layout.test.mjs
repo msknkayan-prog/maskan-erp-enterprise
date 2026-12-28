@@ -136,3 +136,14 @@ test('full project labels are horizontal, intrinsically sized and never ellipsiz
  assert.match(css,/\[data-project-columns-unpinned\][\s\S]{0,200}position:static!important/);
  assert.match(css,/\.cf-register-note-summary\{[^}]*white-space:nowrap/);
 });
+
+
+test('contract button is red for a missing primary attachment, green when attached, and neutral for an optional empty appendix',()=>{
+ const theme=Function('return '+files.match(/const attachmentTheme=(.*);/)[1])();
+ assert.equal(theme(true,0).state,'missing');assert.equal(theme(true,0).color,'#a51c26');
+ assert.equal(theme(true,1).state,'attached');assert.equal(theme(true,1).color,'#17613b');
+ assert.equal(theme(false,2).state,'attached');assert.equal(theme(false,0).state,'optional');
+ assert.match(files,/documents.filter\(d=>d.document_type===documentType&&!d.deleted_at&&!removed.includes\(d.id\)\)/);
+ assert.match(files,/attachmentTheme\(primary,files.length\)/);
+ assert.match(files,/data-attachment-state=\{theme.state\}/);
+});
