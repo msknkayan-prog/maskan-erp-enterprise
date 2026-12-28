@@ -167,3 +167,20 @@ test('A4 project report uses company identity, preserves each contract and exclu
  const html=buildProjectPrintHtml(g,{brand:'شركة A',logo:'/logo.png',corporate:{commercial_registration:'123'},printedAt:'2026-12-28'});
  assert.match(html,/@page\{size:A4 portrait/);assert.match(html,/شركة A/);assert.match(html,/Project &lt;Test&gt;/);assert.doesNotMatch(html,/Project <Test>/);assert.match(html,/C-01/);assert.match(html,/C-02/);assert.match(html,/D-01/);assert.match(html,/غير معتمد — للمراجعة/);assert.match(html,/مؤرشف — خارج الإجماليات/);assert.match(html,/الاعتماد والتوقيع/);assert.match(html,/طباعة \/ حفظ PDF/);
 });
+
+
+test('claims desk uses compact full-width screen-only layout and combines status filter with search without dropping controls',()=>{
+ const css=ledger.slice(ledger.indexOf('/* Claims desk:'),ledger.indexOf('export default function ClientFinance'));
+ assert.match(css,/@media screen/);
+ assert.match(css,/main#workspace-content:has\(> \.client-finance #cf-claim-workspace\) > \.page-heading/);
+ assert.match(css,/grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
+ assert.match(css,/\.cf-claims-projects table\{width:100%;min-width:850px;table-layout:auto\}/);
+ assert.match(css,/padding:4px 7px!important;line-height:1.4!important/);
+ assert.match(css,/@media\(max-width:560px\)/);
+ assert.match(ledger,/className="cf-brief cf-claims-summary"/);
+ const toolbar=ledger.slice(ledger.indexOf('className="cf-controls cf-contract-toolbar cf-claims-toolbar"'),ledger.indexOf('{loading&&<p>جارٍ تحميل بيانات المطالبات'));
+ for(const term of ['value={search}','value={claimFilter}','setClaimFilter','مسح البحث','تحديث المستحقات','projectClaimRows.length'])assert.ok(toolbar.includes(term),term);
+ assert.equal((ledger.match(/value=\{claimFilter\}/g)||[]).length,1);
+ assert.match(ledger,/<small>\{c.company\} · \{c.customer\} · \{c.contract_no\}<\/small>/);
+ assert.match(ledger,/onPrintProject=\{printProjectRegister\}/);
+});
