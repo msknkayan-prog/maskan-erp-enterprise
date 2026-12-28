@@ -193,9 +193,9 @@ test('payment claim print keeps company header and bank footer visible despite g
  assert.match(claim,/\.single-print-content \.pc-paper \.pc-letterhead\{display:grid!important\}/);
  assert.match(claim,/\.single-print-content \.pc-paper \.pc-note\{display:block!important\}/);
  assert.match(claim,/\.pc-logo :is\(img,canvas\)\{width:46mm;height:34mm;object-fit:contain/);
- assert.match(claim,/installSinglePagePrint\(window,\{record:paper.current,marginMm:12,centerHorizontally:true\}\)/);
+ assert.match(claim,/installSinglePagePrint\(window,\{record:paper.current,marginMm:12,centerHorizontally:true,suppressBrowserHeaders:true\}\)/);
  assert.match(print,/marginMm = 10/);
- assert.match(print,/@page \{ size: A4 [^\n]*margin: \$\{margin\}mm;/);
+ assert.match(print,/@page \{ size: A4 [^\n]*margin: \$\{pageMargin\}mm;/);
  assert.match(claim,/\.pc-paper \.pc-title\{[^}]*background:var\(--pc-green\)/);
  assert.match(claim,/\.pc-paper \.pc-total th,\.pc-paper \.pc-total td\{background:#dce9db/);
  assert.match(claim,/<header className="pc-letterhead">[\s\S]*?<div className="pc-title">مطالبة مالية/);
@@ -284,3 +284,5 @@ test('claim workspace displays gross contract value, remaining distribution, pro
 });
 
 test('claim form has enlarged corporate identity, spaced signatures and a clearly nonofficial automatic preview reference',()=>{const modal=app('payment-claim.tsx');assert.match(modal,/font-size:15pt!important;color:var\(--pc-green\)/);assert.match(modal,/\.pc-section-title\{[^}]*margin:5mm/);assert.match(modal,/مرجع مسودة غير رسمي/);assert.match(ledger,/preview_reference:'PV-'/);assert.match(modal,/projectClaims\.filter/);});
+
+test('payment claim suppresses native browser title, date and URL headers without losing internal paper margins',()=>{const print=readFileSync(new URL('../lib/single-page-print.mjs',import.meta.url),'utf8');assert.match(app('payment-claim.tsx'),/suppressBrowserHeaders:true/);assert.match(print,/const pageMargin = suppressBrowserHeaders \? 0 : margin/);assert.match(print,/const internalTop = suppressBrowserHeaders \? margin \+ 1 : 0/);assert.match(print,/padding-top:\$\{internalTop\}mm!important/);});

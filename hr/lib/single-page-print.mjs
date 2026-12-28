@@ -25,7 +25,7 @@ function copyRecordForPrint(node) {
 }
 
 // Measure at the final paper width before the browser paginates the document.
-export function installSinglePagePrint(target, {record, landscape = false, marginMm = 10, centerHorizontally = false} = {}) {
+export function installSinglePagePrint(target, {record, landscape = false, marginMm = 10, centerHorizontally = false, suppressBrowserHeaders = false} = {}) {
   const doc = target.document;
   let sheet, styles;
   function reset() {
@@ -68,9 +68,14 @@ export function installSinglePagePrint(target, {record, landscape = false, margi
         if (rule.media?.mediaText === 'print') printRules.push(...Array.from(rule.cssRules, r => r.cssText));
       }
     }
+    // Chromium omits native URL/title/date headers when the page margins are zero.
+    // Preserve the selected document margins inside the printable sheet instead.
+    const pageMargin = suppressBrowserHeaders ? 0 : margin;
+    const internalTop = suppressBrowserHeaders ? margin + 1 : 0;
     styles.textContent = printRules.join('\n') + `
-      @page { size: A4 ${landscape ? 'landscape' : 'portrait'}; margin: ${margin}mm; }
+      @page { size: A4 ${landscape ? 'landscape' : 'portrait'}; margin: ${pageMargin}mm; }
       html.printing-one-form, html.printing-one-form body {display:block!important; margin:0!important; padding:0!important; min-height:0!important; height:auto!important; max-width:none!important; overflow:visible!important; background:white!important}
+      html.printing-one-form body {padding-top:${internalTop}mm!important; box-sizing:border-box!important}
       .printing-one-form body > :not(.single-print-sheet) {display:none!important}
       .single-print-sheet {display:block!important; position:relative; width:${width}mm; height:${height}mm; margin:0 auto; overflow:hidden; break-inside:avoid}
       .single-print-content {position:absolute; top:0; right:0; width:100%; display:flow-root; transform-origin:top right; overflow-wrap:anywhere}

@@ -83,7 +83,7 @@ export default function PaymentClaim({claim,contract,installment,profiles,claims
  const hasSeal=issued&&Boolean(d.stamp_file_id);
  const [logoState,setLogoState]=useState(logo?'loading':'missing');
  const [sealState,setSealState]=useState(hasSeal?'loading':'missing');
- useLayoutEffect(()=>installSinglePagePrint(window,{record:paper.current,marginMm:12,centerHorizontally:true}),[]);
+ useLayoutEffect(()=>installSinglePagePrint(window,{record:paper.current,marginMm:12,centerHorizontally:true,suppressBrowserHeaders:true}),[]);
  const previous=projectClaims.filter(x=>x.id!==claim.id&&x.status==='issued'&&(!issued||String(x.issued_at||x.created_at)<String(claim.issued_at||claim.created_at))).length;
  const base=num(d.contract_value??contract.base_ex_vat),vatRate=num(d.vat_rate??contract.vat_rate);
  const contractGross=(Math.round(base*100)+Math.round(Math.round(base*100)*vatRate))/100;
