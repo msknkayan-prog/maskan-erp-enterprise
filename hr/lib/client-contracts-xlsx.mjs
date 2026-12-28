@@ -82,6 +82,7 @@ export function parseContractsXlsx(bytes,{maxRows=500,maxBytes=5*1024*1024}={}){
  }
  if(!rows.length)throw Error('الملف فارغ');
  const header=rows[0],mapped=header.map(h=>headerAliases.get(normalizeHeader(h))||'');
+ if(header.some(h=>normalizeHeader(h)===normalizeHeader('حالة المراجعة'))&&header.some(h=>normalizeHeader(h)===normalizeHeader('ملاحظات المراجعة')))throw Error('هذا تقرير السجل الموحد للمراجعة وليس قالب اعتماد العقود. استخدم قالب الاستيراد المخصص أو عدّل العقد داخل السجل.');
  const present=new Set(mapped.filter(Boolean));
  if(!['company','contract_no','customer','project_name','base_ex_vat'].every(k=>present.has(k)))throw Error('الملف لا يحتوي أعمدة الشركة ورقم العقد والعميل والمشروع وقيمة العقد؛ استخدم القالب المحدّث.');
  if(mapped.filter(Boolean).length!==present.size)throw Error('يتضمن الملف عنوان عمود مكررًا.');
