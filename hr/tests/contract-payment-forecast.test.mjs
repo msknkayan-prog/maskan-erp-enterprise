@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {paymentForecast,collectionDisplay,planContractCollection} from '../lib/contract-payment-forecast.mjs';
+import {paymentForecast,collectionDisplay,collectionRemainingPercent,planContractCollection} from '../lib/contract-payment-forecast.mjs';
 const c={contract_status:'active',base_ex_vat:1000,vat_rate:.15,opening_received:345,project_progress_percent:60,signed_date:'2026-01-01'};
 const rows=[10,20,30,40].map((p,index)=>({id:'i'+index,status:'scheduled',sequence_no:index+1,payment_percent:p,amount_ex_vat:p*10,progress_percent:0,description:index===0?'عند توقيع العقد':'بعد إنجاز المرحلة'}));
 const run=(contract=c,installments=rows,claims=[],receipts=[])=>paymentForecast(contract,{installments,claims,receipts},'2026-12-28');
@@ -100,6 +100,17 @@ test('confirmed capped schedule with excess opening cash shows full coverage but
  const bad=payments.map((i,j)=>({...i,opening_credit_inc_vat:i.opening_credit_inc_vat+(j===0?1:j===1?-1:0)}));
  assert.equal(run({...c,opening_received:1400},bad).manualValid,false);
 });
+
+ test('remaining distribution percentage is the complement of allocated cash, independent of milestone certification',()=>{
+ assert.equal(collectionRemainingPercent({gross:100,covered:0}),100);
+ assert.equal(collectionRemainingPercent({gross:100,covered:60,verified:false}),40);
+ assert.equal(collectionRemainingPercent({gross:115,covered:50}),56.52);
+ assert.equal(collectionRemainingPercent({gross:100,covered:100}),0);
+ assert.equal(collectionRemainingPercent({gross:100,covered:120}),0);
+ assert.equal(collectionRemainingPercent({gross:0,covered:0}),0);
+ assert.equal(collectionRemainingPercent({gross:100000,covered:99999.99}),.01);
+ assert.equal(collectionRemainingPercent({gross:100,covered:60,confirmedCovered:0}),40);
+ });
 
 test('new receipts cover issued claim first then unclaimed installment and never reduce claim twice',()=>{
  const contract={...c,opening_received:0,project_progress_percent:30};

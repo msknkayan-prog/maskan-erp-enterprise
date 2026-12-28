@@ -115,7 +115,14 @@ const allData=async(db,u,includeReview=true)=>{
  // A consistent read-only snapshot replaces sequential transactions for each ledger.
  const batches=await db.readBatch([
   db.prepare('SELECT * FROM client_contracts ORDER BY created_at DESC LIMIT 5000'),
-  ...tables.map(t=>db.prepare('SELECT *'+(t==='client_installments'?', client_installment_contractual_gross(id) AS contractual_gross, client_installment_net_due(id) AS net_due':'')+' FROM '+t+' ORDER BY created_at DESC LIMIT 20000')),
+  ...tables.map(t=>t==='client_claims'?db.prepare(`SELECT cl.*, printed.at AS last_printed_at, printed.actor AS last_printed_by, printed.details::jsonb->>'status' AS last_printed_status,
+   prepared.at AS last_email_prepared_at, prepared.details::jsonb->>'recipient' AS last_email_prepared_recipient,
+   sent.at AS last_email_sent_at, sent.actor AS last_email_sent_by, sent.details::jsonb->>'recipient' AS last_email_recipient
+   FROM client_claims cl
+   LEFT JOIN LATERAL (SELECT at,actor,details FROM audit WHERE record_id=cl.id::text AND action='client_claim_print_confirmed' ORDER BY at DESC,id DESC LIMIT 1) printed ON true
+   LEFT JOIN LATERAL (SELECT at,details FROM audit WHERE record_id=cl.id::text AND action='client_claim_email_prepared' ORDER BY at DESC,id DESC LIMIT 1) prepared ON true
+   LEFT JOIN LATERAL (SELECT at,actor,details FROM audit WHERE record_id=cl.id::text AND action='client_claim_email_confirmed' ORDER BY at DESC,id DESC LIMIT 1) sent ON true
+   ORDER BY cl.created_at DESC LIMIT 20000`):db.prepare('SELECT *'+(t==='client_installments'?', client_installment_contractual_gross(id) AS contractual_gross, client_installment_net_due(id) AS net_due':'')+' FROM '+t+' ORDER BY created_at DESC LIMIT 20000')),
   db.prepare(`SELECT d.id,d.contract_id,d.name,d.mime,d.size,d.document_type,d.created_at,d.adjustment_id,d.claim_id,d.receipt_id,d.replaces_document_id,d.uploaded_by,d.content_hash,
   d.ai_draft IS NOT NULL AS has_draft,
   EXISTS(SELECT 1 FROM client_ai_imports a JOIN client_documents s ON s.id=a.document_id WHERE a.contract_id=d.contract_id AND (s.id=d.id OR s.content_hash=d.content_hash)) AS imported
@@ -447,6 +454,30 @@ export async function POST(req){
  if(['archive_import_review','restore_import_review'].includes(action))return archiveImportReview(db,u,b,action);
  if(['save_import_review','approve_import_review','link_import_review'].includes(action))return importedReviewAction(db,u,b,action);
  const perms=typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{};
+ // Print/dispatch documentation is an audit event; it does not change the claim or cash.
+ if(action==='record_claim_delivery'){
+   if(!allowed(u,'view')||(u.role==='project_manager'&&perms['client_finance:print']!==true))throw Error('ليس لديك صلاحية توثيق طباعة المطالبة');
+   const c=await row(db,str(b.contract_id,40),u);
+   const cl=await db.prepare('SELECT id,claim_no,status FROM client_claims WHERE id=? AND contract_id=?').bind(str(b.claim_id,40),c.id).first();
+   if(!cl||!['ready','issued'].includes(cl.status))throw Error('لا توجد مطالبة صالحة للتوثيق');
+   const event=str(b.event,40),recipient=str(b.recipient,200);
+   if(!['printed','email_prepared','email_confirmed'].includes(event))throw Error('نوع التوثيق غير صالح');
+   if(event==='printed'){
+     if(b.confirmed!==true)throw Error('أكد إتمام طباعة المطالبة أو حفظ PDF');
+     await addAudit(db,u,cl.id,'client_claim_print_confirmed',{contract_id:c.id,claim_no:cl.claim_no,status:cl.status});
+   }else{
+     if(!allowed(u,'edit')||cl.status!=='issued')throw Error('ليس لديك صلاحية إرسال المطالبات الصادرة');
+     if(!/^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/.test(recipient))throw Error('حدد بريدًا إلكترونيًا صالحًا للعميل');
+     if(event==='email_confirmed'){
+       if(b.confirmed!==true)throw Error('أكد الإرسال الفعلي من بريدك');
+       const prior=await db.prepare("SELECT details FROM audit WHERE record_id=? AND action='client_claim_email_prepared' ORDER BY at DESC,id DESC LIMIT 1").bind(cl.id).first();
+       const details=prior?JSON.parse(prior.details||'{}'):{};
+       if(details.recipient!==recipient)throw Error('جهّز رسالة البريد لنفس المستلم قبل تأكيد الإرسال');
+     }
+     await addAudit(db,u,cl.id,event==='email_prepared'?'client_claim_email_prepared':'client_claim_email_confirmed',{contract_id:c.id,claim_no:cl.claim_no,recipient,status:cl.status,transport:'user_mail_client'});
+   }
+   return json({ok:true});
+ }
  const isApproving=action==='approve_adjustment';
  const isDeleting=['archive_contract','delete_contract','restore_contract'].includes(action);
  const certifying=action==='approve_due_installment',installmentProgress=action==='update_installment_progress';

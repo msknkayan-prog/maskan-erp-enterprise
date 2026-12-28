@@ -75,6 +75,15 @@ export function collectionDisplay(row,due=null){
  return {state,amount:money(confirmed),pending:money(pending),remaining:money(gross-confirmed),percent:coveragePercent(confirmed,gross)};
 }
 
+// The financial remainder is the complement of distributed cash, not a
+// technical milestone. Keep proposed allocations explicitly distinguishable.
+export function collectionRemainingPercent(row){
+ const gross=cents(row?.gross);
+ if(!gross)return 0;
+ const distributed=Math.min(gross,cents(row?.covered));
+ return coveragePercent(gross-distributed,gross);
+}
+
 // A single actual bank/cash receipt may be split into mutually exclusive legs.
 // First clear outstanding issued claims; then allocate to eligible unclaimed
 // installments in contractual order. Never reprice an approved document.

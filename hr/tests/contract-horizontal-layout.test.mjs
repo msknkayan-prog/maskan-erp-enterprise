@@ -192,7 +192,7 @@ test('payment claim print keeps company header and bank footer visible despite g
  assert.match(css,/@media print\{aside,header,[^}]*footer,[^}]*display:none!important/);
  assert.match(claim,/\.single-print-content \.pc-paper \.pc-letterhead\{display:grid!important\}/);
  assert.match(claim,/\.single-print-content \.pc-paper \.pc-note\{display:block!important\}/);
- assert.match(claim,/\.pc-logo :is\(img,canvas\)\{width:38mm;height:28mm;object-fit:contain/);
+ assert.match(claim,/\.pc-logo :is\(img,canvas\)\{width:46mm;height:34mm;object-fit:contain/);
  assert.match(claim,/installSinglePagePrint\(window,\{record:paper.current,marginMm:12,centerHorizontally:true\}\)/);
  assert.match(print,/marginMm = 10/);
  assert.match(print,/@page \{ size: A4 [^\n]*margin: \$\{margin\}mm;/);
@@ -252,7 +252,7 @@ test('claim desk columns separate contract data, received cash, remaining balanc
  assert.match(ledger,/<th>المحصل حتى الآن<\/th><th>متبقي الدفعة<\/th><th>المستحق الآن<\/th>/);
  assert.match(ledger,/cash=collectionDisplay\(row,e.due\)/);
  assert.match(ledger,/data-collection-state=\{cash.state\}/);
- assert.match(ledger,/confirmedOpening\?\?0\)>0/);
+ assert.match(ledger,/\(r\?\.confirmedOpening\?\?0\)>0\|\|\(r\?\.directReceipt\?\?0\)>0/);
  assert.match(ledger,/paid=row.confirmedOpening/);
  assert.match(ledger,/تحصيل جزئي مثبت/);
  assert.match(ledger,/المحصل السابق المثبت/);
@@ -263,3 +263,24 @@ test('claim desk columns separate contract data, received cash, remaining balanc
  for(const state of ['paid','partial','proposed','unpaid','waiting'])assert.ok(ledger.includes('data-collection-state='+state),state);
  assert.match(ledger,/متبقي الدفعة/);
 });
+
+test('claim workspace displays gross contract value, remaining distribution, project sequence and delivery dates',()=>{
+ const modal=app('payment-claim.tsx');
+ const service=readFileSync(new URL('../backend/client-finance.ts',import.meta.url),'utf8');
+ const migration=readFileSync(new URL('../migrations/20261228_claim_project_sequence_and_delivery_audit.sql',import.meta.url),'utf8');
+ for(const label of ['قيمة العقد شامل الضريبة','نسبة المتبقي بعد التوزيع %','رقم المطالبة','تاريخ الطباعة / الإرسال','البريد الإلكتروني'])assert.ok(ledger.includes(label),label);
+ assert.match(ledger,/collectionRemainingPercent\(row\)/);
+ assert.match(ledger,/project_claim_sequence/);
+ assert.match(ledger,/last_printed_at/);assert.match(ledger,/last_email_sent_at/);
+ assert.match(modal,/onConfirmPrint/);assert.match(modal,/onConfirmEmail/);
+ assert.match(modal,/تأكيد تم الإرسال/);assert.match(modal,/فتح البريد وإرفاق PDF/);
+ assert.match(service,/action==='record_claim_delivery'/);
+ assert.match(service,/b.confirmed!==true/);
+ assert.match(service,/client_claim_email_confirmed/);
+ assert.match(service,/client_claim_print_confirmed/);
+ assert.match(migration,/CREATE UNIQUE INDEX IF NOT EXISTS client_claims_project_sequence_once/);
+ assert.match(migration,/pg_advisory_xact_lock/);
+ assert.match(migration,/project_record_id/);
+});
+
+test('claim form has enlarged corporate identity, spaced signatures and a clearly nonofficial automatic preview reference',()=>{const modal=app('payment-claim.tsx');assert.match(modal,/font-size:15pt!important;color:var\(--pc-green\)/);assert.match(modal,/\.pc-section-title\{[^}]*margin:5mm/);assert.match(modal,/مرجع مسودة غير رسمي/);assert.match(ledger,/preview_reference:'PV-'/);assert.match(modal,/projectClaims\.filter/);});
