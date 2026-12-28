@@ -39,7 +39,8 @@ export function groupUnifiedContracts(rows){
 export const uniqueNotes=values=>[...new Set(values.flatMap(x=>String(x??'').split(/\r?\n/)).map(x=>x.trim()).filter(Boolean))];
 export function contractReviewNotes(row,readiness){
  const b=row._summary||{};
- const notes=row._financial?[row._financial.notes,...(row._sources||[]).flatMap(r=>[r.review_note,r.review_data?.notes])]:[row.review_note,row.review_data?.notes,...(row.review_reasons||[])];
+ const sourceNotes=r=>[r.review_note,r.review_data?.notes,sourceField(r,39),...(r.aliases||[]).flatMap(a=>[a.review_note,a.review_data?.notes,sourceField(a,39)])];
+ const notes=row._financial?[row._financial.notes,...(row._sources||[]).flatMap(sourceNotes)]:[...sourceNotes(row),...(row.review_reasons||[])];
  if(row.review_status==='pending'&&!readiness?.ready&&readiness?.reason)notes.push(readiness.reason);
  if(row._financial&&Number(b.remaining)<-.005)notes.push('زيادة التحصيل: '+Number(-b.remaining).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' ر.س — للمراجعة المالية.');
  return uniqueNotes(notes);
@@ -48,7 +49,7 @@ export function unifiedContractValues(row){
  const c=row._financial,b=row._summary||{},d=c?row.review_data:importedDraft(row),read=(key,index)=>d[key]??sourceField(row,index)??'';
  const edited=Number(row.review_revision)>0&&row.review_data?.base_ex_vat!==undefined;
  const has=v=>v!==''&&v!=null&&Number.isFinite(Number(v));
- const gross=edited&&has(d.base_ex_vat)&&has(d.vat_rate)?Math.round(Number(d.base_ex_vat)*(1+Number(d.vat_rate)/100)*100)/100:sourceField(row,11);
+ const gross=edited?(has(d.base_ex_vat)&&has(d.vat_rate)?Math.round(Number(d.base_ex_vat)*(1+Number(d.vat_rate)/100)*100)/100:null):sourceField(row,11);
  const received=edited?d.opening_received:sourceField(row,12);
  const remaining=edited?(has(gross)&&has(received)?Math.round((Number(gross)-Number(received))*100)/100:null):sourceField(row,13);
  const progress=c?b.progress:read('project_progress_percent',14);
