@@ -1,0 +1,47 @@
+// Contractual schedule and cash coverage are separate from certification.
+// Amounts are in cents to preserve the total and avoid phantom balances.
+const cents=value=>Math.max(0,Math.round(Number(value||0)*100));
+const money=value=>value/100;
+const validPercent=value=>value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value))&&Number(value)>=0&&Number(value)<=100;
+const iso=value=>String(value||'').slice(0,10);
+const sequence=(a,b)=>Number(a.sequence_no||0)-Number(b.sequence_no||0)||String(a.id).localeCompare(String(b.id));
+const requiresExtraEvidence=i=>/(حسن\s*(الأعمال|اعمال|أعمال|التنفيذ)|حجز\s*الضمان|فترة\s*(الضمان|الصيانة)|بعد\s*(مرور\s*)?(سنة|عام|اثني عشر شهر|12\s*شهر|١٢\s*شهر)|بعد\s*(\d+|[٠-٩]+)\s*(يوم|أيام)\s*(من|عمل)|بعد\s*انتهاء\s*(مدة|فترة)\s*(الضمان|الصيانة))/i.test(String(i.description||'')+' '+String(i.title||''));
+const signingOnly=i=>/(?:مقدمة\s*)?(?:عند|بعد)\s*توقيع\s*(?:العقد|الاتفاقية|الإتفاقية)/.test(String(i.description||'').trim())&&!/(بعد الانتهاء|بعد التنفيذ|بعد إنجاز|مقابل سند)/.test(String(i.description||''));
+export function paymentForecast(contract,scope,date){
+ const c=contract||{}, payments=(scope?.installments||[]).filter(i=>i.status==='scheduled').slice().sort(sequence);
+ const receipts=scope?.receipts||[], claims=scope?.claims||[];
+ const opening=cents(c.opening_received), manualCount=payments.filter(i=>i.opening_credit_confirmed_at).length;
+ const manual=payments.length>0&&manualCount===payments.length;
+ const manualValid=manual&&payments.reduce((v,i)=>v+cents(i.opening_credit_inc_vat),0)===opening;
+ const partialManual=manualCount>0&&!manualValid;
+ const blockedScope=Number(c.retention_percent||0)>0||receipts.some(r=>!r.claim_id)||partialManual;
+ const progress=validPercent(c.project_progress_percent)?Number(c.project_progress_percent):null;
+ const validStatus=['active','completed'].includes(c.contract_status);
+ let left=opening, priorEx=0, cumulative=0, totalAllocated=0, paidCount=0, estimated=0;
+ const rows=new Map();
+ for(const i of payments){
+  const amount=cents(i.amount_ex_vat),nextEx=priorEx+amount;
+  const vat=Number(c.vat_rate||0);
+  const gross=i.contractual_gross!=null?cents(i.contractual_gross):Math.max(0,Math.round(nextEx*(1+vat))-Math.round(priorEx*(1+vat)));
+  priorEx=nextEx;
+  const percent=i.payment_percent!=null&&i.payment_percent!==''?Number(i.payment_percent):NaN;
+  // Fixed-amount items have no contractual % threshold; require explicit stage verification.
+  const threshold=Number.isFinite(percent)&&percent>0?Math.min(100,cumulative+percent):null;
+  if(threshold!==null)cumulative=threshold;
+  const credit=manualValid?Math.min(gross,cents(i.opening_credit_inc_vat)):partialManual?0:Math.min(left,gross);
+  left=Math.max(0,left-credit); totalAllocated+=credit;
+  const claim=claims.find(cl=>cl.installment_id===i.id&&cl.status!=='cancelled');
+  const claimPaid=claim?receipts.filter(r=>r.claim_id===claim.id).reduce((a,r)=>a+cents(r.amount_inc_vat),0):0;
+  const covered=Math.min(gross,credit+claimPaid);
+  const balance=Math.max(0,gross-covered);
+  const passedDate=!i.due_date||iso(i.due_date)<=date;
+  const verified=validPercent(i.progress_percent)&&Number(i.progress_percent)===100;
+  const isAdvance=signingOnly(i)&&!!iso(c.signed_date)&&iso(c.signed_date)<=date;
+  const reached=validStatus&&passedDate&&(verified||(!requiresExtraEvidence(i)&&(isAdvance||(threshold!==null&&progress!==null&&progress+1e-6>=threshold))));
+  const estimate=!claim&&reached&&!blockedScope?balance:0;
+  if(gross>0&&covered>=gross)paidCount++;
+  estimated+=estimate;
+  rows.set(i.id,{gross:money(gross),opening:money(credit),covered:money(covered),remaining:money(balance),estimate:money(estimate),threshold,verified,reached,confirmed:manualValid||opening===0,blockedScope,fullyCovered:gross>0&&covered>=gross});
+ }
+ return {rows,unallocated:money(Math.max(0,opening-totalAllocated)),allocated:money(totalAllocated),estimated:money(estimated),paidCount,manualValid,partialManual};
+}
