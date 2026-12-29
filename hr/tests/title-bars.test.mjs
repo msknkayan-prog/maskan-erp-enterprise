@@ -66,7 +66,7 @@ test('neutral title surfaces cover the page, section, modal, payroll, contract, 
  assert.ok(layout.indexOf("import './olive-heading-theme.css'")>layout.indexOf("import './professional-workspace.css'"));
  assert.match(style,/@media screen\s*\{/);
  for(const name of ['page-heading','panel-head','modal-head','members-head','payroll-workspace-head','payroll-pane-heading','payroll-preview-head','cf-head','cf-register-head','cf-claim-intro','finance-company-heading','platform-group-toggle','pc-controls'])assert.ok(style.includes('.'+name),name);
- assert.match(style,/--maskan-title-bg:#f5f7f6; --maskan-title-text:#263b32; --maskan-title-border:#dce4df/);
+ assert.match(style,/--maskan-title-bg:#f5f1e8; --maskan-title-text:#363329; --maskan-title-border:#e0d6c2/);
  assert.match(style,/border-radius:9px!important/);
  assert.ok(style.includes('.pc-paper *'));assert.ok(style.includes('.maskan-standard-paper *'));
  assert.doesNotMatch(style,/@media print|> tbody|data-role|user\.role/);
@@ -75,10 +75,23 @@ test('neutral title surfaces cover the page, section, modal, payroll, contract, 
 
 test('payroll manager headings and navigation are light with visible active state',()=>{
  const style=read('../app/olive-heading-theme.css'),payroll=read('../app/payroll-workspace.css'),finance=read('../app/finance-disbursement.tsx');
- assert.match(style,/details\.payroll-manager-card > summary \{background:transparent!important;border:0!important/);
+ assert.match(style,/details\.payroll-manager-card > summary \{background:var\(--maskan-title-bg\)!important;border:1px solid var\(--maskan-title-border\)!important/);
  assert.match(style,/\.app \.platform-sidebar \{background:#fff!important;color:#263b32!important/);
  assert.match(payroll,/color:var\(--pw-ink\); background:#fff;/);
  assert.match(payroll,/button\[aria-pressed="true"\] \{background:var\(--pw-tab\); color:var\(--pw-ink\)/);
  assert.match(finance,/background:mode===key\?'#edf3ee':'#fff',color:'#263b32'/);
  assert.doesNotMatch(style,/--maskan-title-bg:#586744/);
+});
+
+test('dashboard requests awaiting action and other workspace tabs share the same muted-gold selection with readable text',()=>{
+ const style=read('../app/olive-heading-theme.css'),workspace=read('../app/workspace-theme.css');
+ assert.match(workspace,/\.app \.follow-up-options button\[aria-pressed=true\] \{background:var\(--maskan-tab-active,#e8d6ac\)!important/);
+ assert.match(style,/--maskan-tab-active:#e8d6ac; --maskan-tab-ink:#493920; --maskan-tab-border:#c9ae73/);
+ assert.match(style,/\.follow-up-options,\.payroll-workspace-tabs,\.finance-phase-tabs,\.project-register-nav,\.cf-workspace-nav/);
+ assert.match(style,/button:is\(\[aria-pressed="true"\],\[aria-expanded="true"\],\[aria-current="page"\],\.active,\.primary\):not\(:disabled\):not\(\.danger-action\)/);
+ assert.match(style,/background:var\(--maskan-tab-active\)!important;color:var\(--maskan-tab-ink\)!important/);
+ assert.match(style,/\.finance-company-metrics>div \{\s*background:#fff!important/);
+ assert.match(style,/\.follow-up-options,\.payroll-workspace-tabs,\.finance-phase-tabs\) button\[aria-pressed="true"\]/);
+ const lum=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4).reduce((s,c,i)=>s+c*[.2126,.7152,.0722][i],0);
+ for(const [bg,fg] of [['#f5f1e8','#363329'],['#e8d6ac','#493920'],['#fffaf0','#493920']])assert.ok((lum(bg)+.05)/(lum(fg)+.05)>=4.5);
 });
