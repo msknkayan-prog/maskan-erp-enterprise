@@ -188,3 +188,22 @@ test('actual leave account preserves approved annual charge, separates late days
  assert.match(back,/insufficient_entitlement_review/);
  assert.match(back,/buildActualLeaveAccounts\(all\)/);
 });
+
+test('return registration preserves existing individual finance approvals even when the payroll and batch are draft',()=>{
+ const back=source.slice(source.indexOf('const resetReturnReview'),source.indexOf('const centsOf=',source.indexOf('const resetReturnReview')));
+ const start=back.indexOf('if(current&&(individualFinanceReserved(parse(current))');
+ const end=back.indexOf('){',start);
+ assert.ok(start>0&&end>start);
+ const predicate=back.slice(start+3,end);
+ const blocked=new Function('current','individualFinanceReserved','parse','return Boolean('+predicate+')');
+ const parse=r=>({...r,data:JSON.parse(r.data)});
+ for(const data of [{individual_finance_sent_at:'sent'},{individual_finance_approved_at:'approved'},{paid_at:'paid'}]){
+  const row={status:'draft',data:JSON.stringify(data)};
+  assert.equal(blocked(row,individualFinanceReserved,parse),true);
+ }
+ assert.equal(blocked({status:'finance_approved',data:'{}'},individualFinanceReserved,parse),true);
+ assert.equal(blocked({status:'draft',data:'{}'},individualFinanceReserved,parse),false);
+ assert.match(back,/payroll_sync_status='finance_approval_preserved'/);
+ assert.match(back,/prior\.paid_at\|\|\['approved','finance_approved','paid'\]\.includes\(row\.status\)\|\|individualFinanceReserved\(\{data:prior\}\)\)continue/);
+ assert.ok(back.indexOf("status='finance_approval_preserved'")<back.indexOf('const updated={...prior,...resetReturnReview(prior)'));
+});

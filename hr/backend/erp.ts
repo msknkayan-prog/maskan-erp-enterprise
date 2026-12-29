@@ -2732,7 +2732,12 @@ if(mod==='returns'){
  const current=matched.find((r:any)=>monthlyBatch&&JSON.parse(r.data||'{}').batch_id===monthlyBatch.id);
  data.payroll_sync_month=month;
  // Reconcile the month of actual attendance; never rewrite a different (current) payroll month.
- if(monthlyBatch&&['draft','manager_review','projects_review'].includes(monthlyBatch.status)&&current&&current.status!=='paid'&&!JSON.parse(current.data||'{}').paid_at){
+ if(current&&(individualFinanceReserved(parse(current))||['approved','finance_approved','paid'].includes(current.status)||JSON.parse(current.data||'{}').paid_at)){
+  // Individual finance approvals live in the payroll data even when the
+  // parent batch and line still have status 'draft'. Never reset them or
+  // alter amounts from a return/leave workflow; settle the evidence separately.
+  data.payroll_sync_status='finance_approval_preserved';returnPayrollSync.status='finance_approval_preserved';
+ }else if(monthlyBatch&&['draft','manager_review','projects_review'].includes(monthlyBatch.status)&&current&&current.status!=='paid'&&!JSON.parse(current.data||'{}').paid_at){
   const prior=JSON.parse(current.data||'{}');
   if(prior.excluded){
    data.payroll_sync_status='excluded_needs_restore';returnPayrollSync.status='excluded_needs_restore';
@@ -2805,7 +2810,7 @@ if(mod==='returns'){
  // historical month before another approval, without touching paid rows.
  for(const row of payrollRows){
   const prior=JSON.parse(row.data||'{}');
-  if(prior.employee_id!==data.employee_id||prior.month===month||prior.month<leaveData.start.slice(0,7)||prior.month>month||prior.excluded||prior._deleted||prior._archived||prior.paid_at||row.status==='paid')continue;
+  if(prior.employee_id!==data.employee_id||prior.month===month||prior.month<leaveData.start.slice(0,7)||prior.month>month||prior.excluded||prior._deleted||prior._archived||prior.paid_at||['approved','finance_approved','paid'].includes(row.status)||individualFinanceReserved({data:prior}))continue;
   const batch=openBatches.find((b:any)=>b.id===prior.batch_id);
   if(!batch||!['draft','manager_review','projects_review'].includes(batch.status)||payrollReturnHold(afterReturnHistory,data.employee_id,prior.month))continue;
   const updated={...prior,...resetReturnReview(prior),review_reason:[prior.review_reason,'اعتماد مباشرة الموظف؛ يلزم مراجعة حضور الشهر وتوزيع الراتب'].filter(Boolean).join('؛ ')};
