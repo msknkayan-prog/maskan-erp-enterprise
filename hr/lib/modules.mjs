@@ -57,7 +57,8 @@ export function leaveAccrualAsOf(data,at=saudiDate()){
  const resignation=data?.resignation_final?.date;
  if(typeof resignation==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(resignation)&&resignation<=at)return resignation;
  const manual=data?.contract_expiry_mode==='manual'&&/^\d{4}-\d{2}-\d{2}$/.test(String(data?.contract_expiry||''));
- return manual?data.contract_expiry:at;
+ // Before the first service anniversary, never display a future contract year's accrual as earned.
+ return manual?(firstYearLeaveStatus(data,at).firstYear&&data.contract_expiry>at?at:data.contract_expiry):at;
 }
 export function annualLeave(hire,at=saudiDate()){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(hire||''))return null;
@@ -69,7 +70,6 @@ export function annualLeave(hire,at=saudiDate()){
  let years=now.getUTCFullYear()-y;
  if(anniversary(years)>now)years--;
  const annual=years>=4?30:21;
- if(years===0)return {years,annual,accrued:0};
  const yearStart=anniversary(years);
  const monthDate=n=>{const yy=yearStart.getUTCFullYear(),mm=yearStart.getUTCMonth()+n;const last=new Date(Date.UTC(yy,mm+1,0)).getUTCDate();return new Date(Date.UTC(yy,mm,Math.min(yearStart.getUTCDate(),last)))};
  let months=(now.getUTCFullYear()-yearStart.getUTCFullYear())*12+now.getUTCMonth()-yearStart.getUTCMonth();
@@ -78,6 +78,27 @@ export function annualLeave(hire,at=saudiDate()){
  const monthFraction=(+now-+from)/(+to-+from);
  const accrued=Math.min(years,4)*21+Math.max(years-4,0)*30+annual*(months+monthFraction)/12;
  return {years,annual,accrued:Math.round(accrued*100)/100};
+}
+// A scheduling choice, independent of the earned leave ledger and of other leave types.
+export function firstYearLeaveStatus(data,today=saudiDate()){
+ const hire=String(data?.hire_date||'');
+ const status={firstYear:false,anniversary:'',policy:data?.first_year_leave_policy==='allow_early'?'allow_early':'after_year'};
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(hire)||!Number.isFinite(Date.parse(hire))||new Date(hire).toISOString().slice(0,10)!==hire)return status;
+ const [y,m,d]=hire.split('-').map(Number);
+ const anniversary=new Date(Date.UTC(y+1,m-1,Math.min(d,new Date(Date.UTC(y+1,m,0)).getUTCDate()))).toISOString().slice(0,10);
+ return {...status,anniversary,firstYear:today>=hire&&today<anniversary};
+}
+export function assertFirstYearLeaveAllowed(data,start,today=saudiDate()){
+ const s=firstYearLeaveStatus(data,today);
+ if(s.firstYear&&s.policy!=='allow_early'&&String(start||today)<s.anniversary)throw Error('رصيد الإجازة مكتسب، لكن استخدامه قبل اكتمال السنة الأولى يتطلب سماح مدير المشروع. تاريخ إكمال السنة: '+s.anniversary);
+}
+export function employeeLeaveBalanceSummary(data,approvedLeaves=[],today=saudiDate()){
+ const status=firstYearLeaveStatus(data,today),asOf=leaveAccrualAsOf(data,today);
+ const entitled=leaveEntitlement(data,asOf),service=annualLeave(data?.hire_date,asOf);
+ const used=approvedLeaves.reduce((total,row)=>total+leaveBalanceCharge(row.data||row,data?.leave_restart_date),0);
+ const remaining=entitled===null?null:Math.round((entitled-used)*100)/100;
+ const accrued=data?.leave_restart_date?entitled:data?.contract_expiry_mode!=='manual'&&data?.leave_balance_mode==='manual'?Number(data.manual_leave_entitlement||0):service?.accrued??null;
+ return {...status,asOf,accrued,entitled,used,remaining,available:remaining===null?null:status.firstYear&&status.policy!=='allow_early'?0:Math.max(0,Math.floor(remaining+1e-8))};
 }
 // A settlement date starts a new balance without changing original service.
 export function leaveEntitlement(data,at=leaveAccrualAsOf(data)){

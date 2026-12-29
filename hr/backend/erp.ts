@@ -18,7 +18,7 @@ import {saveEmployeeDelegations} from './employee-delegations.mjs';
 import {employeeProjectCompanyMatches,allocationRequiredCompanies,sameEmployeeProjectAllocation} from '../lib/employee-project-company.mjs';
 import {mayAssignEmployee,saveManagerAssignment} from './manager-project-assignment.mjs';
 import {scheduledDeductionContext} from './scheduled-deductions.mjs';
-import {leaveEntitlement,leaveBalanceCharge} from '../lib/modules.mjs';
+import {leaveEntitlement,leaveBalanceCharge,firstYearLeaveStatus,assertFirstYearLeaveAllowed,employeeLeaveBalanceSummary} from '../lib/modules.mjs';
 import {operationalActor} from './gm-execution.mjs';
 import {env} from './runtime.ts';
 import {currentUser} from './runtime.ts';
@@ -47,12 +47,18 @@ function departmentSupervisor(user,employeeId,employee){
  const direct=String(employee.delegated_manager_email||employee.manager_email||employee.supervisor_account||'').toLowerCase();
  return typeof department==='string'&&!!department&&department===employee.department&&direct===user.email.toLowerCase();
 }
-async function calculateAnnualLeaveSplit(db:any,employeeId:string,company:string,total:number,payment:string,draftActor=null){
+function canSetFirstYearLeavePolicy(u,employee,records){
+ if(!u||u.is_active===false||!employee||employee.module!=='employees'||employee.data?._deleted||employee.data?._archived||employee.data?.resignation_final||!permittedRead(u,'employees')||!permittedRead(u,'leave'))return false;
+ if(u.role==='admin')return true;
+ return ['project_manager','projects_director'].includes(u.role)&&(permission(u,'leave','approve')||permittedWrite(u,'leave'))&&managerRegisterIncludes(u,employee,employeeManagerAssignment(employee,records));
+}
+async function calculateAnnualLeaveSplit(db:any,employeeId:string,company:string,total:number,payment:string,draftActor=null,start=''){
  if(!['paid','unpaid'].includes(payment))throw Error('اختر إجازة مدفوعة الأجر أو مخصومة من الراتب');
  const record=await db.prepare("SELECT data FROM records WHERE id=? AND module='employees' AND company=?").bind(employeeId,company).first<any>();
  if(!record)throw Error('الموظف المحدد غير موجود');
  if(payment==='unpaid')return {paid_days:0,unpaid_days:total,leave_payment:'unpaid',balance_deducted:false};
  const e=JSON.parse(record.data||'{}');
+ assertFirstYearLeaveAllowed(e,start);
  const entitled=leaveEntitlement(e);
  if(entitled===null){
   if(departmentSupervisor(draftActor,employeeId,e))return null;
@@ -274,11 +280,12 @@ const sourceRows=snapshot.registerRead.results.map(parse);const suspensionRows=s
  }const assignedPayrollOnly=u.role==='hr'&&JSON.parse(u.permissions||'{}').assigned_payroll_only===true;const payrollScope=assignedPayrollScopeRequired(u)?managerPayrollScope(u,all):null;const handoffScope=isAuthorizedProjectManagerAccount(u,magdiProjectManagerName)?(payrollScope||managerPayrollScope(u,all)):null;const dashboardDecisions=all.filter((r:any)=>['work_suspensions','terminations'].includes(r.module));const dashboardDate=saudiDate();
  // One immutable manager directory per authenticated request. Preserve the same record order and assignment rules.
  const managerReviewDirectory=all.filter((r:any)=>r.module==='projects'||r.module==='project_managers');
+ const approvedLeaveByEmployee=new Map();for(const l of all){if(l.module!=='leave'||l.status!=='approved'||l.data?._deleted||!l.data?.employee_id)continue;const key=l.company+'|'+l.data.employee_id;const list=approvedLeaveByEmployee.get(key)||[];list.push(l);approvedLeaveByEmployee.set(key,list);}
  const assignmentCache=new WeakMap();
  const assignmentFor=(employee:any)=>{let assignment=assignmentCache.get(employee);if(!assignment){assignment=employeeManagerAssignment(employee,managerReviewDirectory);assignmentCache.set(employee,assignment);}return assignment;};
  const rows=all.filter((r:any)=>!r.data?._deleted&&(modules as any)[r.module]&&permittedRead(u,r.module)&&visible(u,r,all,false,payrollScope)).map((r:any)=>{
  if(r.module==='employees'){const hrFinance=hrEmployeeFinanceProjection(u,r);if(hrFinance!==null)r={...r,hr_employee_finance_summary:hrFinance};}
- if(r.module==='employees')r={...r,dashboard_active:isEmployeeAllocationEligible(r,dashboardDecisions,dashboardDate),...(assignedPayrollOnly?{assigned_payroll_visible:managerRegisterIncludes(u,r,assignmentFor(r)),can_edit_employee_profile:canEditAssignedEmployeeProfile(u,r,all)}:{})};
+ if(r.module==='employees')r={...r,employee_leave_summary:employeeLeaveBalanceSummary(r.data,approvedLeaveByEmployee.get(r.company+'|'+r.id)||[],dashboardDate),can_set_first_year_leave_policy:canSetFirstYearLeavePolicy(u,r,managerReviewDirectory),dashboard_active:isEmployeeAllocationEligible(r,dashboardDecisions,dashboardDate),...(assignedPayrollOnly?{assigned_payroll_visible:managerRegisterIncludes(u,r,assignmentFor(r)),can_edit_employee_profile:canEditAssignedEmployeeProfile(u,r,all)}:{})};
  if(r.module==='employees'&&['project_manager','projects_director'].includes(u.role)){
   const inRegister=managerRegisterIncludes(u,r,assignmentFor(r));
   if(!inRegister)throw Error('403'); // visibility must reject rather than return another employee's name or code
@@ -460,6 +467,23 @@ export async function POST(req:Request){try{// Same-origin CSRF checks occur at 
 // JWT, active session, and module/role permission checks remain mandatory.
 const u=operationalActor(await identity());const db=env.DB!;const raw=await req.text();if(raw.length>1000000)throw Error('الطلب كبير');const body=JSON.parse(raw);const now=new Date().toISOString();const mutation=crypto.randomUUID();
 const execute=async()=>{
+// This decision is a scheduling permission, never a credit, deduction, or approval.
+if(body.action==='set_first_year_leave_policy'){
+ if(!['allow_early','after_year'].includes(body.policy)||!body.id||!Number.isInteger(body.revision))throw Error('حدد قرار إجازة السنة الأولى ونسخة سجل الموظف');
+ return await db.transaction(async()=>{
+  const raw=await db.prepare("SELECT * FROM records WHERE id=? AND module='employees' FOR UPDATE").bind(body.id).first();
+  if(!raw||raw.revision!==body.revision)throw Error('تغير سجل الموظف؛ حدّث الصفحة قبل حفظ القرار');
+  const employee=parse(raw),directory=(await db.prepare("SELECT * FROM records WHERE module IN ('projects','project_managers','employees')").all()).results.map(parse);
+  if(!visible(u,employee,directory)||!canSetFirstYearLeavePolicy(u,employee,directory))throw Error('403');
+  const prior=firstYearLeaveStatus(employee.data);
+  if(!prior.firstYear)throw Error('هذا الخيار مخصص لمن لم يكمل السنة الأولى من الخدمة');
+  if(prior.policy===body.policy&&employee.data.first_year_leave_policy===body.policy)return json({ok:true,unchanged:true});
+  const next={...employee.data,first_year_leave_policy:body.policy};
+  const result=await db.batch([db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='employees' AND revision=?").bind(JSON.stringify(next),now,mutation,raw.id,raw.revision),db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,raw.id,'first_year_leave_policy_changed',now,JSON.stringify({previous:prior.policy,policy:body.policy,first_anniversary:prior.anniversary,balance_unchanged:true}),raw.id,mutation)]);
+  if(result.some(x=>x.meta?.changes!==1))throw Error('تغير سجل الموظف؛ حدّث الصفحة');
+  return json({ok:true,policy:body.policy});
+ });
+}
 // Explicit action: payroll suspension never changes employment or salary amounts.
 if(body.action==='set_employee_salary_hold'){
  if(!['admin','hr'].includes(u.role)||!permittedWrite(u,'employees')||!permission(u,'employee_status','edit'))throw Error('403');
@@ -1880,6 +1904,7 @@ if(body.action==='amend_approved_leave'||body.action==='amend_pending_leave'){
    next={...previous,...Object.fromEntries([...materialFields,...administrativeFields,'days','unpaid_days','paid_days','balance_deducted','expected_return'].map(k=>[k,normalized[k]]))};
    if(next.last_work_day&&next.last_work_day>=next.start&&(datesChanged||Object.hasOwn(patch,'last_work_day')))throw Error('آخر يوم عمل يجب أن يسبق بداية الإجازة؛ صحح التاريخ ثم احفظ');
    if(next.leave_type==='annual'&&next.leave_payment==='paid'){
+    if(pending||datesChanged||Object.hasOwn(patch,'leave_type')||Object.hasOwn(patch,'leave_payment'))assertFirstYearLeaveAllowed(employee,next.start);
     const entitlement=leaveEntitlement(employee);
     const used=await usedAnnualLeave(db,previous.employee_id,fresh.company,employee.leave_restart_date||'',fresh.id);
     if(entitlement===null||leaveBalanceCharge(next,employee.leave_restart_date||'')>Math.max(0,Math.floor(entitlement-used+1e-8)))throw Error('رصيد الإجازة غير كافٍ بعد استبعاد المدة القديمة');
@@ -2199,7 +2224,7 @@ if(mod==='leave'&&next==='approved'&&isFullyPaidLeave(details.leave_type)){
  Object.assign(details,{leave_payment:'paid',unpaid_days:0,paid_days:0,balance_deducted:false});
 }
 if(mod==='leave'&&next==='approved'&&details.leave_type==='annual'){
- const split=await calculateAnnualLeaveSplit(db,details.employee_id,old.company,Number(details.days||0),details.leave_payment||'paid');
+ const split=await calculateAnnualLeaveSplit(db,details.employee_id,old.company,Number(details.days||0),details.leave_payment||'paid',null,details.start);
  delete details.annual_balance_pending;
  Object.assign(details,{paid_days:split.paid_days,unpaid_days:split.unpaid_days,leave_payment:split.leave_payment,balance_deducted:split.balance_deducted});
 }
@@ -2213,6 +2238,8 @@ if(mod==='leave'&&current==='hr'&&JSON.parse(old.data).leave_type==='sick'&&next
  if(charge>available-used)throw Error('رصيد الإجازة غير كاف');
  balanceCondition=` AND (COALESCE((SELECT SUM(GREATEST(0,COALESCE(CAST(json_extract(data,'$.paid_days') AS NUMERIC),COALESCE(CAST(json_extract(data,'$.days') AS NUMERIC),0)-COALESCE(CAST(json_extract(data,'$.unpaid_days') AS NUMERIC),0)))) FROM records WHERE module='leave' AND status='approved' AND company=? AND json_extract(data,'$.employee_id')=? AND COALESCE(json_extract(data,'$._deleted'),'false') NOT IN ('true','1') AND COALESCE(json_extract(data,'$.leave_type'),'annual') NOT IN ('sick','annual_personal_day','umrah') AND COALESCE(json_extract(data,'$.balance_deducted'),CASE WHEN COALESCE(json_extract(data,'$.leave_type'),'annual')='annual' THEN 1 ELSE 0 END)=1 AND COALESCE(NULLIF(json_extract(data,'$.end'),''),?)>=?),0)+?<=?)`;
  balanceArgs=[old.company,details.employee_id,restart,restart,charge,available];
+ const firstYear=firstYearLeaveStatus(e);
+ if(firstYear.firstYear&&String(details.start||saudiDate())<firstYear.anniversary){balanceCondition+=` AND EXISTS (SELECT 1 FROM records emp WHERE emp.id=? AND emp.module='employees' AND json_extract(emp.data,'$.first_year_leave_policy')='allow_early')`;balanceArgs.push(details.employee_id);}
 }}
 const coveredApproval=mod==='leave'&&next==='approved'&&isFullyPaidLeave(details.leave_type);
 const resignationApproval=mod==='resignations'&&next==='approved'&&decision==='approve';
@@ -2367,6 +2394,8 @@ if(mod==='employees' && (data.leave_restart_date||'')!==(previous?.leave_restart
 }
 if(mod==='appointments'&&!data.employee_id)throw Error('اختر الموظف الموجود أو استخدم خيار تعيين موظف جديد لإنشاء سجل الموظف تلقائيًا');
 if(mod==='employees'&&!old){data.opening_leave='0';data.opening_leave_confirmed='no';}
+// Generic employee/profile imports cannot grant or silently clear early leave permission.
+if(mod==='employees'){delete data.first_year_leave_policy;if(previous&&['allow_early','after_year'].includes(previous.first_year_leave_policy))data.first_year_leave_policy=previous.first_year_leave_policy;}
 if(mod==='employees'&&old&&previous?.opening_leave_confirmed==='yes'&&!Object.prototype.hasOwnProperty.call(body.data||{},'opening_leave')){data.opening_leave=previous.opening_leave;data.opening_leave_confirmed='yes';}
 if(mod==='employees'&&typeof body.data?._direct_manager_manual==='boolean'){
  data._direct_manager_manual=body.data._direct_manager_manual;
@@ -2547,7 +2576,7 @@ const cents=x=>Math.round(Number(x||0)*100);
 if(cents(data.cash_amount)+cents(data.bank_amount)!==cents(data.net))throw Error('مجموع الكاش والتحويل البنكي يجب أن يساوي صافي الراتب');
 data.method=cents(data.cash_amount)>0&&cents(data.bank_amount)>0?'mixed':cents(data.cash_amount)>0?'cash':'bank';}}}
 if(mod==='leave'&&data.leave_type==='annual'){
- const split=await calculateAnnualLeaveSplit(db,data.employee_id,body.company,Number(data.days||0),data.leave_payment,u);
+ const split=await calculateAnnualLeaveSplit(db,data.employee_id,body.company,Number(data.days||0),data.leave_payment,u,data.start);
  if(split){
   delete data.annual_balance_pending;
   Object.assign(data,{paid_days:split.paid_days,unpaid_days:split.unpaid_days,leave_payment:split.leave_payment,balance_deducted:split.balance_deducted});

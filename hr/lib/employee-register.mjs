@@ -3,19 +3,19 @@ import {unifiedProjectCode,projectContractDisplay} from './project-groups.mjs';
 import {employeeProjectCompanyMatches} from './employee-project-company.mjs';
 import {employeeManagerAssignment} from './employee-manager-scope.mjs';
 import {linkedManagerEmployeeName,canonicalManagerPersonnelName} from './project-manager-roster.mjs';
-import {annualLeave,leaveAccrualAsOf,leaveEntitlement,leaveBalanceCharge,nextContractExpiry,serviceDuration,companyDisplayName} from './modules.mjs';
+import {annualLeave,leaveAccrualAsOf,leaveEntitlement,leaveBalanceCharge,firstYearLeaveStatus,nextContractExpiry,serviceDuration,companyDisplayName} from './modules.mjs';
 export const employeeRegisterFields = [
  ['working_company','الشركة التي يعمل بها'],['code','الرقم الوظيفي'],['name','اسم الموظف'],['sponsorship','حالة الكفالة'],['manager','مدير المشروع (المدير المباشر)'],['project_code','رمز المشروع'],['project_manager_name','مدير المشروع (المدير المباشر)'],['project_documented_manager','مدير المشروع (بيانات المشروع)'],
  ['hire_date','تاريخ التعيين'],['contract_start','تاريخ بداية العقد الحالي'],['job','المسمى الوظيفي'],['department','القسم'],
  ['nationality','الجنسية'],['gender','الجنس'],['identity','الهوية أو الإقامة'],['phone','الجوال'],
  ['email','البريد الإلكتروني'],['basic','الراتب الأساسي'],['housing','بدل السكن'],
  ['transport','بدل النقل'],['salary','الراتب الشهري الإجمالي'],['bank_amount','تحويل بنكي'],['cash_amount','المتبقي كاش'],['payment_method','طريقة الصرف'],['bank','البنك'],
- ['iban','الآيبان'],['opening_leave','رصيد افتتاحي للإجازات'],
+ ['iban','الآيبان'],['opening_leave','رصيد افتتاحي للإجازات'],['accrued_leave','الإجازة المتراكمة منذ التعيين'],['current_leave','رصيد الإجازات الحالي'],['first_year_leave_policy','استخدام إجازة السنة الأولى'],
  ['supervisor_account','حساب مدير المشروع (المدير المباشر)'],
  ['home_phone','هاتف الموظف في البلد الأم'],['employment_status','حالة الموظف'],
  ['project_id','اسم المشروع'],['project_customer','عميل المشروع'],['project_contract_no','رقم عقد المشروع'],['project_executing_company','الشركة المنفذة للمشروع'],['project_department','قسم المشروع'],['project_status','حالة المشروع'],['project_site_engineer','مهندس الموقع'],['project_location','موقع المشروع'],
- ['leave_restart_date','تاريخ بداية الاستحقاق بعد التسوية'],['current_leave','رصيد الإجازات الحالي'],['latest_leave','آخر طلب إجازة معتمد'],
- ['service_years','مدة الخدمة (سنوات / أشهر / أيام)'],['service_total_days','إجمالي أيام الخدمة'],['accrued_leave','الإجازة المتراكمة منذ التعيين']
+ ['leave_restart_date','تاريخ بداية الاستحقاق بعد التسوية'],['latest_leave','آخر طلب إجازة معتمد'],
+ ['service_years','مدة الخدمة (سنوات / أشهر / أيام)'],['service_total_days','إجمالي أيام الخدمة']
 ].map(([key,label])=>({key,label,type:'register'}));
 export function employeeHasProject(data,id){
  if(!id)return false;
@@ -103,8 +103,10 @@ export function employeeRegisterValue(row,key,rows,members=[]){
  if(key==='service_years'){const span=serviceDuration(data.hire_date,data.resignation_final?.date||undefined);return span?span.years+' سنة، '+span.months+' شهر، '+span.days+' يوم':'أكمل تاريخ التعيين';}
  if(key==='service_total_days'&&data.resignation_final?.date&&data.resignation_service_days!=null)return data.resignation_service_days;
  if(key==='service_total_days')return serviceDuration(data.hire_date,data.resignation_final?.date||undefined)?.totalDays??'أكمل تاريخ التعيين';
+ if(key==='first_year_leave_policy'){const s=row.employee_leave_summary||firstYearLeaveStatus(data);return !s.anniversary?'تاريخ التعيين غير مسجل':!s.firstYear?'أكمل السنة الأولى':s.policy==='allow_early'?'مسموح قبل السنة':'بعد إكمال السنة '+s.anniversary;}
+ if(key==='accrued_leave'&&row.employee_leave_summary)return row.employee_leave_summary.accrued??'أكمل تاريخ التعيين';
  if(key==='accrued_leave')return data.leave_restart_date?leaveEntitlement(data):data.contract_expiry_mode!=='manual'&&data.leave_balance_mode==='manual'?Number(data.manual_leave_entitlement||0):service?.accrued??'أكمل تاريخ التعيين';
- if(key==='current_leave'){if(data.resignation_final?.date&&data.resignation_settlement_id)return data.resignation_leave_settled===true?0:data.resignation_leave_days==null?'رصيد نهائي للمراجعة':data.resignation_leave_days;const entitled=leaveEntitlement(data);return entitled===null?'أكمل تاريخ التعيين':Math.round((entitled-used)*100)/100;}
+ if(key==='current_leave'){if(data.resignation_final?.date&&data.resignation_settlement_id)return data.resignation_leave_settled===true?0:data.resignation_leave_days==null?'رصيد نهائي للمراجعة':data.resignation_leave_days;if(row.employee_leave_summary)return row.employee_leave_summary.remaining??'أكمل تاريخ التعيين';const entitled=leaveEntitlement(data);return entitled===null?'أكمل تاريخ التعيين':Math.round((entitled-used)*100)/100;}
  if(key==='latest_leave'){
   const latest=[...leaves].sort((a,b)=>String(b.data.request_date||b.data.start||b.created_at).localeCompare(String(a.data.request_date||a.data.start||a.created_at)))[0];
   return latest?[latest.data.request_date||latest.data.start,latest.code].filter(Boolean).join(' · '):data.last_leave_request||data.extra_fields?.['آخر طلب إجازة معتمد']||'';
