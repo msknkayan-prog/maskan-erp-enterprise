@@ -66,7 +66,7 @@ test('wide title surfaces are unfilled across roles while compact table and side
  assert.ok(layout.indexOf("import './olive-heading-theme.css'")>layout.indexOf("import './professional-workspace.css'"));
  assert.match(style,/@media screen\s*\{/);
  for(const name of ['page-heading','panel-head','modal-head','members-head','payroll-workspace-head','payroll-pane-heading','payroll-preview-head','cf-head','cf-register-head','cf-claim-intro','finance-company-heading','platform-group-toggle','pc-controls'])assert.ok(style.includes('.'+name),name);
- assert.match(style,/--maskan-title-bg:#424044; --maskan-title-text:#ffffff; --maskan-title-border:#777277/);
+ assert.match(style,/--maskan-title-bg:#343236; --maskan-title-text:#ffffff; --maskan-title-border:#68666a/);
  assert.match(style,/--maskan-main-title-bg:transparent; --maskan-main-title-border:#dfd1b8; --maskan-heading-ink:#38363a/);
  assert.match(style,/background:var\(--maskan-main-title-bg\)!important;\s*color:var\(--maskan-heading-ink\)!important;\s*border:0!important;\s*border-bottom:1px solid var\(--maskan-main-title-border\)!important/);
  assert.match(style,/\.project-register-caption \{background:transparent!important;color:var\(--maskan-heading-ink\)!important/);
@@ -83,7 +83,7 @@ test('payroll manager disclosures stay light while main headings remain unfilled
  assert.match(style,/details\[open\]:is\(\.finance-company-statement,\.finance-statement-list,\.payroll-companies-disclosure\) > :is\(\.finance-company-heading,\.finance-statements-heading,\.payroll-companies-summary\) \{\s*background:#fff!important;border-inline-start-color:var\(--maskan-accent\)!important/);
  assert.match(style,/\.finance-company-heading \.finance-company-title > span \{\s*color:var\(--maskan-control-ink\)!important/);
  assert.doesNotMatch(style,/details\.payroll-manager-card > summary \{background:var\(--maskan-title-bg\)/);
- assert.match(style,/\.app \.platform-sidebar \{background:linear-gradient\(180deg,#f9f7f0 0%,#eee9dd 100%\)!important;color:#263b32!important/);
+ assert.match(style,/\.app \.platform-sidebar \{background:linear-gradient\(180deg,#ffffff 0%,#f4f5f6 100%\)!important;color:#263b32!important/);
  assert.match(payroll,/color:var\(--pw-ink\); background:#fff;/);
  assert.match(payroll,/button\[aria-pressed="true"\] \{background:var\(--pw-tab\); color:var\(--pw-ink\)/);
  assert.match(finance,/\.finance-flow-step \.finance-flow-button\[aria-pressed="true"\]\{[^}]*background:#e8d6ac;color:#493920/);
@@ -105,7 +105,7 @@ test('dashboard requests awaiting action and other workspace tabs share the same
 
 test('sidebar group labels and table title bars share light charcoal with white text, while light controls retain dark ink',()=>{
  const style=read('../app/olive-heading-theme.css');
- assert.match(style,/--maskan-title-bg:#424044; --maskan-title-text:#ffffff; --maskan-title-border:#777277; --maskan-title-muted:#efedee/);
+ assert.match(style,/--maskan-title-bg:#343236; --maskan-title-text:#ffffff; --maskan-title-border:#68666a; --maskan-title-muted:#efedee/);
  assert.match(style,/--maskan-control-ink:#363329; --maskan-control-border:#e0d6c2/);
  assert.match(style,/\.app \.platform-sidebar \.platform-group-toggle,[\s\S]*?background:var\(--maskan-title-bg\)!important;color:var\(--maskan-title-text\)!important/);
  assert.match(style,/\.app \.workspace \.records \.table-wrap thead th,[\s\S]*?background:var\(--maskan-title-bg\)!important;color:var\(--maskan-title-text\)!important/);
@@ -114,7 +114,7 @@ test('sidebar group labels and table title bars share light charcoal with white 
  assert.match(style,/\.finance-company-metrics>div :is\(strong,small,b\) \{\s*color:var\(--maskan-control-ink\)!important/);
  assert.match(style,/\.platform-group-toggle:hover \{background:var\(--maskan-title-hover\)!important/);
  const lum=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4).reduce((sum,c,i)=>sum+c*[.2126,.7152,.0722][i],0);
- for(const [bg,fg] of [['#424044','#ffffff'],['#424044','#efedee'],['#535057','#efedee'],['#ffffff','#363329']]){
+ for(const [bg,fg] of [['#343236','#ffffff'],['#343236','#efedee'],['#454349','#efedee'],['#ffffff','#363329']]){
   const [a,b]=[lum(bg),lum(fg)].sort((x,y)=>y-x);assert.ok((a+.05)/(b+.05)>=4.5);
  }
 });
@@ -149,11 +149,23 @@ test('screen title text is bold gold, without tinting wide title strips, control
 
 test('gold and charcoal corporate palette applies to screen chrome only and retains semantic controls',()=>{
  const style=read('../app/olive-heading-theme.css'),section=style.slice(style.indexOf('/* Corporate palette:'),style.indexOf('/* Bold gold heading text only.'));
- assert.match(section,/--maskan-brand-surface:#f8f5ef;--maskan-brand-line:#ded3c0;--maskan-brand-gold:#c49b5e/);
+ assert.match(section,/--maskan-brand-surface:#f7f8f9;--maskan-brand-line:#dfe1e4;--maskan-brand-gold:#c49b5e/);
  assert.match(section,/\.app \.workspace > header \{background:#fff!important;border-bottom:2px solid var\(--maskan-brand-gold\)/);
  assert.match(section,/button\.primary:not\(:disabled,\.danger-action,\.danger,\.success/);
  assert.ok(section.includes('.record-paper *')&&section.includes('.maskan-standard-paper *')&&section.includes('[role="alert"] *'));
  assert.doesNotMatch(section,/@media print|> tbody|status-badge\s*\{/);
  const lum=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4).reduce((s,c,i)=>s+c*[.2126,.7152,.0722][i],0);
- for(const [bg,fg] of [['#c49b5e','#2b2520'],['#d3ab70','#2b2520'],['#e5c68e','#493920'],['#424044','#ffffff'],['#f8f5ef','#80581f']]){const [a,b]=[lum(bg),lum(fg)].sort((a,b)=>b-a);assert.ok((a+.05)/(b+.05)>=4.5);}
+ for(const [bg,fg] of [['#c49b5e','#2b2520'],['#d3ab70','#2b2520'],['#e5c68e','#493920'],['#343236','#ffffff'],['#f7f8f9','#80581f']]){const [a,b]=[lum(bg),lum(fg)].sort((a,b)=>b-a);assert.ok((a+.05)/(b+.05)>=4.5);}
+});
+
+
+test('screen fonts are larger on the workspace and mobile menu, but print preview keeps its original sizes',()=>{
+ const style=read('../app/olive-heading-theme.css'),part=style.slice(style.indexOf('/* Readable screen typography'),style.indexOf('/* Bold gold heading text only.'));
+ assert.match(part,/\.app \{--maskan-body-font-size:14px;--maskan-heading-font-size:16px/);
+ assert.match(part,/\.record-paper,\.maskan-standard-paper[\s\S]*?--maskan-body-font-size:13px;--maskan-heading-font-size:14px/);
+ assert.match(part,/\.platform-nav-items \.nav,\.platform-nav-text[\s\S]*?font-size:15px!important/);
+ assert.match(part,/@media \(max-width:760px\)[\s\S]*?font-size:16px!important/);
+ assert.doesNotMatch(part,/@media print|background:/);
+ assert.match(style,/--maskan-brand-surface:#f7f8f9/);
+ assert.match(style,/--maskan-title-bg:#343236/);
 });
