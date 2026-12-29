@@ -1186,7 +1186,7 @@ test('printable documents and payroll receipts use company-based branding',()=>{
  assert.match(ui,/companyLogoPath\(b\.company,rows\)/);
  assert.match(ui,/companyLogoPath\(company,rows\)/);assert.match(ui,/renderCompany\(company,items\)/);
  assert.match(ui,/companyLogoPath\(company,rows\)/);
- assert.match(ui,/title==='جميع الشركات'\?'':companyLogoPath/);
+ assert.doesNotMatch(ui,/title==='جميع الشركات'\?'':companyLogoPath/);assert.match(ui,/const printableLogo=companyLogoPath\(company,rows\)/);
  assert.doesNotMatch(ui,/const logosrc=safe\(window\.location\.origin\+'\/maskan-logo.jpg'\)/);
  assert.doesNotMatch(ui,/const logoUrl=safe\(window\.location\.origin\+'\/maskan-logo.jpg'\)/);
 });
