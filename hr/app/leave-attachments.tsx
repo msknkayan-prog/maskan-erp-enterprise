@@ -2,10 +2,12 @@
 'use client';
 import {useEffect,useState} from 'react';
 import {Download,FileText,X} from 'lucide-react';
+import LeaveAmendmentAttachments from './leave-amendment-attachments';
 import {attachmentUrl,canPreviewAttachment,loadLeaveAttachments,loadAttachmentPreview} from '../lib/leave-attachments.mjs';
 
-export default function LeaveAttachments({row,employeeName,onClose}){
+export default function LeaveAttachments({row,employeeName,onClose,canUpload=false,notify,requestLabel='طلب الإجازة'}){
  const [files,setFiles]=useState([]);
+ const [uploadBusy,setUploadBusy]=useState(false);
  const [loading,setLoading]=useState(true);
  const [error,setError]=useState('');
  const [attempt,setAttempt]=useState(0);
@@ -35,11 +37,12 @@ export default function LeaveAttachments({row,employeeName,onClose}){
   return ()=>{controller.abort();if(url)URL.revokeObjectURL(url);};
  },[selected]);
  return <div className="modal-backdrop no-print">
-  <section className="modal" role="dialog" aria-modal="true" aria-label="مرفقات طلب الإجازة" dir="rtl" style={{width:'min(920px,96vw)',maxHeight:'92vh',overflowY:'auto'}} onKeyDown={e=>{if(e.key==='Escape')onClose()}}>
+  <section className="modal" role="dialog" aria-modal="true" aria-label={"مرفقات "+requestLabel} dir="rtl" style={{width:'min(920px,96vw)',maxHeight:'92vh',overflowY:'auto'}} onKeyDown={e=>{if(e.key==='Escape'&&!uploadBusy)onClose()}}>
    <div className="modal-head">
-    <div><h2>مرفقات طلب الإجازة</h2><small>{[employeeName,row.company,row.code||row.data?.document_no].filter(Boolean).join(' · ')}</small></div>
-    <button type="button" autoFocus onClick={onClose} aria-label="إغلاق"><X size={18}/></button>
+    <div><h2>مرفقات {requestLabel}</h2><small>{[employeeName,row.company,row.code||row.data?.document_no].filter(Boolean).join(' · ')}</small></div>
+    <button type="button" autoFocus disabled={uploadBusy} onClick={onClose} aria-label="إغلاق"><X size={18}/></button>
    </div>
+   {canUpload&&<LeaveAmendmentAttachments record={row.id} requestLabel={requestLabel} medicalOnly={row.module==='leave'&&row.data?.leave_type==='sick'} uploadOnly notify={notify} onBusy={busy=>{setUploadBusy(busy);if(!busy)setAttempt(n=>n+1)}}/>}
    {loading?<p role="status">جارٍ تحميل المرفقات…</p>:error?<div role="alert" className="error-box">{error} <button type="button" onClick={()=>setAttempt(n=>n+1)}>إعادة المحاولة</button></div>:!files.length?<p role="status">لا توجد مرفقات مرتبطة بهذا الطلب.</p>:<>
     <p><b>عدد المرفقات: {files.length}</b></p>
     <div style={{display:'grid',gap:8}}>
