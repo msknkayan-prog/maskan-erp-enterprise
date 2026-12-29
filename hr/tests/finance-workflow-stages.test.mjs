@@ -430,13 +430,13 @@ test('finance primary tabs use light surfaces and distinct selected and company 
  assert.match(ui,/background:mode===key\?'#edf3ee':'#fff'/);
  assert.match(ui,/minHeight:39/);
  assert.match(ui,/\.finance-statements-heading\{[^}]*background:#f5f7f6[^}]*min-height:30px/);
- assert.match(ui,/\.finance-statement-list\[open\]>.finance-statements-heading\{background:#eadbb6/);
+ assert.match(ui,/\.finance-statement-list\[open\]>.finance-statements-heading\{background:#f5f7f6/);
  assert.match(ui,/\.finance-company-statement>\.finance-company-heading\{[^}]*min-height:30px[^}]*background:#fff/);
  assert.match(ui,/\.finance-company-statement\[open\]>.finance-company-heading\{background:#edf3ee/);
  assert.match(ui,/table\.finance-responsive td\{[^}]*padding:3px 5px!important/);
  // Contrast ratios for the shared closed/open states and active primary tab.
  const lum=hex=>hex.match(/\w\w/g).map(x=>parseInt(x,16)/255).map(x=>x<=0.04045?x/12.92:((x+0.055)/1.055)**2.4).reduce((n,x,i)=>n+x*[.2126,.7152,.0722][i],0);
- for(const [fg,bg] of [['5d4722','f5eedc'],['573e17','eadbb6'],['29483b','eaf3ec'],['204732','d2e6d6'],['ffffff','80632e'],['ffffff','234639'],['ffffff','2f5847'],['29483b','d2e6d6']]){
+ for(const [fg,bg] of [['263b32','f5f7f6'],['29483b','ffffff'],['263b32','edf3ee'],['ffffff','80632e'],['263b32','ffffff'],['40564a','e9eeeb']]){
   const a=lum(fg),b=lum(bg);assert.ok((Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5);
  }
 });
