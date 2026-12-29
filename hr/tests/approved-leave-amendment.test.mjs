@@ -111,3 +111,30 @@ test('approved amendment editor shows the actual remaining balance, takes days i
  assert.match(ui,/المتبقي بعد التعديل/);
  assert.match(ui,/unpaid\(edit.data\)>unpaid\(original.data\)&&!window.confirm/);
 });
+
+test('date-driven leave summary counts September 1 through 21 inclusively and never changes payment classification',async()=>{
+ const {leaveDurationBreakdown,leaveDraftDurationFields}=await import('../lib/leave-duration-display.mjs');
+ const d={start:'2026-09-01',end:'2026-09-21',days:'44',leave_type:'annual',leave_payment:'paid'};
+ const before=structuredClone(d);
+ assert.deepEqual(leaveDurationBreakdown(d),{calendar:21,total:21,excluded:0,paid:21,unpaid:0,annualCharged:21,reason:''});
+ assert.deepEqual(leaveDraftDurationFields(d),{days:'21',paid_days:21,unpaid_days:'0'});
+ assert.deepEqual(d,before);
+ assert.equal(leaveDurationBreakdown({...d,leave_payment:'unpaid'}).unpaid,21);
+ assert.equal(leaveDurationBreakdown({...d,leave_payment:'mixed',unpaid_days:5}).paid,16);
+ assert.equal(leaveDurationBreakdown({...d,leave_payment:''}).paid,null);
+ assert.equal(leaveDurationBreakdown({...d,leave_payment:''},{legacyPaid:true}).paid,21);
+ const holiday=leaveDurationBreakdown({...d,holiday_dates:'2026-09-06,2026-09-07',holiday_policy:'exclude'});
+ assert.equal(holiday.calendar,21);assert.equal(holiday.total,19);assert.equal(holiday.paid,19);assert.equal(holiday.excluded,2);
+ assert.equal(leaveDurationBreakdown({...d,leave_type:'sick'}).annualCharged,0);
+ assert.equal(leaveDurationBreakdown({...d,leave_type:'sick'}).paid,21);
+ assert.equal(leaveDurationBreakdown({...d,leave_type:'unpaid'}).paid,0);
+ assert.equal(leaveDurationBreakdown({...d,leave_type:'umrah',end:d.start}).paid,1);
+ assert.equal(leaveDurationBreakdown({...d,leave_type:'umrah'}).total,null);
+ assert.equal(leaveDurationBreakdown({...d,end:'2026-08-31'}).total,null);
+ assert.equal(leaveDurationBreakdown({...d,leave_payment:'mixed',unpaid_days:21}).paid,null);
+ assert.equal(leaveDurationBreakdown({...d,holiday_dates:'2026-08-31'}).total,null);
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.match(ui,/<LeaveDurationSummary data=\{edit.data\} legacyPaid\/>/);
+ assert.match(ui,/f.type==='leave_duration_preview'\?<LeaveDurationSummary/);
+ assert.match(ui,/leaveDraftDurationFields\(row.data,\{legacyPaid:true\}\)/);
+});
