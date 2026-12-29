@@ -1,3 +1,4 @@
+import {financeChannelProof} from './finance-payment-channels.mjs';
 // Read-only register amounts. The ledger net already includes scheduled deductions.
 const cents=value=>Number.isFinite(Number(value))?Math.round(Number(value)*100):0;
 const flag=value=>value===true||value===1||value==='true'||value==='1';
@@ -7,8 +8,9 @@ export function payrollRegisterAmounts(row,batch){
  const net=excluded?0:cents(d.net);
  const scheduled=excluded?0:cents(d.scheduled_deduction);
  const paid=!excluded&&batch?.status==='paid';
+ const confirmed=excluded?0:paid?net:Math.min(net,(financeChannelProof(row,'bank')?.amount_cents||0)+(financeChannelProof(row,'cash')?.amount_cents||0));
  return {excluded,paid,net:net/100,scheduled:scheduled/100,beforeScheduled:(net+scheduled)/100,
-  paidAmount:paid?net/100:0,remaining:paid?0:net/100};
+  paidAmount:confirmed/100,remaining:(net-confirmed)/100};
 }
 export function payrollRegisterTotals(rows,batchFor){
  const sum={paidCount:0,paidAmount:0,remaining:0,scheduled:0};

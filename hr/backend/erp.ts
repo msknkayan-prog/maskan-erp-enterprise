@@ -12,6 +12,7 @@ import {missingPaidLeavePayrollRows,syncSuspensionPayroll,syncResignationPayroll
 import {payrollAttendanceFromRecords} from '../lib/payroll-month-bridges.mjs';
 import {isFullyPaidLeave,approvedPaidLeaves,eligibleForPayroll,effectiveSuspensionEmployee,suspensionPayrollInfo,resignationPayrollInfo} from '../lib/paid-leave.mjs';
 import {managerPayrollScope,payrollManagerReviewStatus} from '../lib/manager-payroll-scope.mjs';
+import {hasFinanceChannelEvidence} from '../lib/finance-payment-channels.mjs';
 import {managerPayrollHandoffLocked,payrollReviewClosed,individualFinanceReserved,employeePayrollSyncAllowed,financeAdvanceReviewRefresh} from '../lib/manager-payroll-handoff.mjs';
 // @ts-nocheck
 import {saveEmployeeDelegations} from './employee-delegations.mjs';
@@ -533,6 +534,7 @@ if(body.action==='set_employee_salary_hold'){
   for(const row of payroll){
    const d=row.data,batch=batches.get(d.batch_id);
    if(row.module!=='payroll'||d.employee_id!==employee.id||row.status==='paid'||d.paid_at||d._deleted||d._archived||d.excluded||!batch||batch.status==='paid')continue;
+   if(hasFinanceChannelEvidence(row))continue; // Preserve the approved snapshot and channel evidence while the hold is active.
    const changed={...d,split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_by:null,reviewed_at:null,
     manager_payroll_review_at:null,manager_payroll_review_by:null,manager_payroll_review_revision:null,
     projects_basket_approved_at:null,projects_basket_approved_by:null,projects_basket_revision:null,

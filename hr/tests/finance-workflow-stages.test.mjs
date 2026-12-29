@@ -50,12 +50,12 @@ test('unpaid register excludes paid, excluded, held, inactive and zero-value lin
 import {readFileSync} from 'node:fs';
 test('finance company statement lists and their detailed employee tables mount only after opening',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
- assert.equal((ui.match(/<StatementsDisclosure /g)||[]).length,4);
- assert.equal((ui.match(/<CompanyDisclosure /g)||[]).length,5); // unified review, group preview and execution statements
+ assert.equal((ui.match(/<StatementsDisclosure /g)||[]).length,5);
+ assert.equal((ui.match(/<CompanyDisclosure /g)||[]).length,6); // unified review, group preview and execution statements
  assert.equal((ui.match(/\{expanded&&<div/g)||[]).length,2);
  assert.equal((ui.match(/onToggle=\{e=>setExpanded\(e.currentTarget.open\)\}/g)||[]).length,2);
  assert.match(ui,/openReview\(groupReady.map\(i=>i.row\)\)/);
- assert.match(ui,/disabled=\{saving\|\|!executionReady\(i.row\)\}[^>]*[\s\S]*?اعتماد الصرف<\/button>/);
+ assert.match(ui,/disabled=\{saving\|\|!canRecord\|\|!onRecordChannel\}[^>]*onClick=\{\(\)=>record\(\[i\]\)\}/);
 });
 
 test('finance received totals are shown once before navigation and use the shared upper company filter',()=>{
@@ -63,7 +63,7 @@ test('finance received totals are shown once before navigation and use the share
  const workspace=ui.slice(ui.indexOf('export default function FinanceDisbursementWorkspace'),ui.indexOf('export function UnpaidPayrollRegister'));
  assert.ok(workspace.indexOf('aria-label="إجماليات الرواتب المحالة للمالية وغير المصروفة"')<workspace.indexOf('aria-label="مراحل المراجعة المالية"'));
  assert.doesNotMatch(workspace,/setCompany\(/);
- assert.match(workspace,/receivedTotal=sum\(review\)\+sum\(execution\)/);
+ assert.match(workspace,/receivedTotal=receivedBank\+receivedCash/);
  const parent=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.ok(parent.includes("company={payrollCompany==='__all__'?'':payrollCompany}"));
 });
@@ -220,9 +220,9 @@ test('approved basket exposes bank/cash execution and individual action independ
  assert.doesNotMatch(ui,/noticeGateOpen|notifiedKeys|allNotified/);
  assert.match(ui,/receivedBank=sum\(reviewBank\)\+sum\(approvedBank\)/);
  assert.match(ui,/key==='bank'\|\|key==='cash'\)\&\&count===0/);
- assert.match(ui,/disabled=\{saving\|\|!executionReady\(i.row\)\}[^>]*[\s\S]*?اعتماد الصرف<\/button>/);
+ assert.match(ui,/disabled=\{saving\|\|!canRecord\|\|!onRecordChannel\}[^>]*onClick=\{\(\)=>record\(\[i\]\)\}/);
  assert.doesNotMatch(parent,/!financeNoticePendingRows.length&&financeNoticeConfirmed\(row\)/);
- assert.match(parent,/execution&&group.items.some\(i=>!canRecordSalaryPayment\(i.row\)\|\|!cycleIndividualFinanceApproved\(i.row\)\)/);
+ assert.match(parent,/execution&&group.items.some\(i=>!canRecordSalaryPayment\(i.row\)\|\|!cycleIndividualFinanceApproved\(i.row\)\|\|financeChannelProof\(i.row,mode\)\)/);
 });
 
 test('finance schedule panel always exposes the scheduled tab even with no applied plans',()=>{
@@ -270,7 +270,7 @@ test('every configured company retains a distinct legible summary color across s
  }
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
  assert.match(ui,/financeCompanyColor\(company\|\|name\)/);
- assert.equal((ui.match(/<CompanyDisclosure key=\{[^}]+\} company=/g)||[]).length,5);
+ assert.equal((ui.match(/<CompanyDisclosure key=\{[^}]+\} company=/g)||[]).length,6);
  assert.match(ui,/grid-template-columns:minmax\(170px,1fr\) minmax\(0,auto\) 20px/);
  assert.match(ui,/\[?\s*\.finance-company-metrics\{display:flex/);
  assert.match(ui,/\.finance-deduction-layout>\.finance-company-statement\{margin:0\}/);
@@ -293,7 +293,7 @@ test('schedule verification requires the actual refreshed payroll and exact link
 test('finance approval packets are bounded, transactionally reuse the individual approval path and never pay',()=>{
  const backend=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
  const parent=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- const branch=backend.slice(backend.indexOf("if(action==='finance_approve_selected')"),backend.indexOf('const approvedRow='));
+ const branch=backend.slice(backend.indexOf("if(action==='finance_approve_selected')"),backend.indexOf("if(action==='finance_pay_channels')"));
  assert.match(branch,/db.transaction/);assert.match(branch,/execute\(\{action:'approve_employee_finance'/);assert.match(branch,/finance_selected_approved/);assert.doesNotMatch(branch,/action:'pay_employee_finance'/);
  assert.match(parent,/offset\+=12/);assert.match(parent,/action:'finance_approve_selected'/);
 });
@@ -457,7 +457,7 @@ test('one notification toolbar button opens a combined recipients and WhatsApp p
  assert.match(ui,/if\(!notice&&needsNotice.length\)onRegenerateNotice\(needsNotice\)/);
  assert.match(ui,/const needsNotice=noticeRows.filter\(row=>!financeNoticeConfirmed\(row\)\)/);
  assert.doesNotMatch(ui.slice(execution),/className="finance-whatsapp-action"|finance-notice-workspace/);
- assert.match(ui,/disabled=\{saving\|\|!executionReady\(i.row\)\}[^>]*[\s\S]*?اعتماد الصرف<\/button>/);
+ assert.match(ui,/disabled=\{saving\|\|!canRecord\|\|!onRecordChannel\}[^>]*onClick=\{\(\)=>record\(\[i\]\)\}/);
 });
 test('unsaved or invalid recipient edits cannot be used for notification sending',async()=>{
  const {noticeRecipientDraftMatches}=await import('../lib/finance-handoff-notice.mjs');
@@ -501,7 +501,7 @@ test('neutral table headers and per-company search are shared across ordinary st
  assert.match(ui,/visibleItems=useMemo\(\(\)=>reviewGroup\?[^\n]*expanded&&searchItems\?filterFinanceEmployeeItems/);
  assert.match(ui,/placeholder="اسم الموظف أو الرقم الوظيفي"/);
  assert.match(ui,/لا يوجد موظف مطابق للبحث في هذه الشركة/);
- assert.equal((ui.match(/searchItems=\{/g)||[]).length,3); // ordinary statements use the searchItems path; review uses reviewGroup
+ assert.equal((ui.match(/searchItems=\{/g)||[]).length,4); // ordinary statements use the searchItems path; review uses reviewGroup
  assert.equal((ui.match(/groupReady=visibleItems.filter\(i=>i.canApprove\)/g)||[]).length,1);
  assert.equal((ui.match(/groupSelected=selectedFinanceReviewItems\(visibleItems,selectedKeys\)/g)||[]).length,1);
  assert.match(ui,/مراجعة واعتماد نتائج البحث/);
@@ -610,9 +610,9 @@ test('approved payment authorization vouchers require exact approval without not
 test('approved execution enables pay and voucher buttons based only on current eligible approval; printing is read-only',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8'),parent=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.match(ui,/const executionReady=row=>eligible\(row\)&&financeVoucherEligible\(row\)/);
- assert.match(ui,/disabled=\{saving\|\|!executionReady\(i.row\)\}[^\n]*onClick=\{\(\)=>onRecord\(i.row\)\}>اعتماد الصرف/);
- assert.match(ui,/disabled=\{saving\|\|!executionReady\(i.row\)\} onClick=\{\(\)=>onVoucher\(\[i.row\]\)\}>طباعة سند الصرف/);
- assert.match(ui,/disabled=\{saving\|\|!g.items.every\(i=>executionReady\(i.row\)\)\}/);
+ assert.match(ui,/disabled=\{saving\|\|!canRecord\|\|!onRecordChannel\} onClick=\{\(\)=>record\(\[i\]\)\}/);
+ assert.match(ui,/onClick=\{\(\)=>onPrint\(\{\.\.\.group,items:\[i\]\},'cash',true\)\}>طباعة سند نقدي/);
+ assert.match(ui,/!groups.every\(g=>g.items.every\(i=>executionReady\(i.row\)\)\)/);
  const print=parent.slice(parent.indexOf('function printFinancePaymentVoucher('),parent.indexOf('async function adjustFinanceSplit('));
  assert.match(print,/!financeWorkspaceAllowed\(\)\|\|!canPrintPayroll\(\)/);
  assert.doesNotMatch(print,/financeNoticePendingRows|financeNoticeConfirmed/);

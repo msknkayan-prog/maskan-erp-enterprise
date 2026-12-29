@@ -4054,12 +4054,13 @@ test('employee statement and filtered printing are read-only and scoped before a
  const html=[],notices=[],printed=[],cyclePayroll=[row,another,removed],before=structuredClone(cyclePayroll);
  const selected=[row,removed];
  const {projectedPayrollPayout,formatPayrollPayout}=await import('../lib/payroll-payout-rounding.mjs');
- const scope={user:{role:'admin'},permission,permittedRead,payrollMonthDays,sentSuspensionView,projectedPayrollPayout,formatPayrollPayout,cyclePayroll,rows:[],cycleBatchFor:r=>r.data.batch_id==='B'?b:null,cycleRowIncluded:r=>!r.data.excluded,cycleIndividualSent:r=>r.data.individual_finance_revision===r.revision,cycleIndividualOpen:()=>true,cycleStatus:{draft:'draft'},companyLogoPath:()=>'',companyOfficialName:x=>x,cycleCostProjectName:()=>'',money:String,payrollWholeMoney:Math.round,payrollMonth:b.data.month,payrollManagedFilteredRows:selected,payrollManagedBatch:b,notify:s=>notices.push(s),installSinglePagePrint:(_,opts)=>printed.push(opts?.landscape?'landscape':'portrait'),window:{open:()=>({document:{open(){},write:s=>html.push(s),close(){}}})}};
+ const {financeChannelProof}=await import('../lib/finance-payment-channels.mjs');
+ const scope={user:{role:'admin'},financeChannelProof,permission,permittedRead,payrollMonthDays,sentSuspensionView,projectedPayrollPayout,formatPayrollPayout,cyclePayroll,rows:[],cycleBatchFor:r=>r.data.batch_id==='B'?b:null,cycleRowIncluded:r=>!r.data.excluded,cycleIndividualSent:r=>r.data.individual_finance_revision===r.revision,cycleIndividualOpen:()=>true,cycleStatus:{draft:'draft'},companyLogoPath:()=>'',companyOfficialName:x=>x,cycleCostProjectName:()=>'',money:String,payrollWholeMoney:Math.round,payrollMonth:b.data.month,payrollManagedFilteredRows:selected,payrollManagedBatch:b,notify:s=>notices.push(s),installSinglePagePrint:(_,opts)=>printed.push(opts?.landscape?'landscape':'portrait'),window:{open:()=>({document:{open(){},write:s=>html.push(s),close(){}}})}};
  const run=()=>new Function(...Object.keys(scope),source+';return {one:printSalaryStatement,selected:printManagedPayroll}')(...Object.values(scope));
  const print=run();print.selected();
  assert.equal(html.length,1);assert.match(html[0],/كشف راتب شهري/);assert.match(html[0],/معتمد فرديًا ومحال للمالية/);
  assert.match(html[0],/3,377\.62/);assert.match(html[0],/893\.75/);assert.match(html[0],/أيام الاستحقاق<\/th><td>14/);
- assert.match(html[0],/&lt;img onerror/);assert.doesNotMatch(html[0],/<img onerror|Second employee|Removed|أقر أنا/);
+ assert.match(html[0],/&lt;img onerror/);assert.doesNotMatch(html[0],/<img onerror|Second employee|Removed/);assert.match(html[0],/أقر أنا/);assert.match(html[0],/توقيع الموظف/);assert.match(html[0],/اعتماد المدير المالي/);
  selected.push(another);print.selected();
  assert.match(html[1],/Second employee/);assert.doesNotMatch(html[1],/Removed/);
  assert.deepEqual(printed,['portrait','landscape']);assert.deepEqual(before,cyclePayroll);
@@ -4084,7 +4085,8 @@ test('finance records an individual payment only against a confirmed, current ha
  const sent={id:'E1',revision:8,data:{month:'2026-12',employee_name:'One',individual_finance_sent_at:'now',individual_finance_revision:8,individual_finance_approved_at:'now',individual_finance_approved_revision:8,finance_notice_confirmed_at:'now',finance_notice_confirmed_by:'finance',finance_notice_approval_at:'now',finance_notice_confirmed_revision:8,split_confirmed:true,net:3377.62,bank_amount:0,cash_amount:3377.62}};
  const batch={id:'B',revision:4,status:'draft'},requests=[],prompts=[],opened=[];
  let reference='  example-1 ',confirm=true;
- const ctx={user:{role:'finance'},permission,isRequestFinanceActor,saving:false,financeNoticeConfirmed,financeNoticePendingRows:[],
+ const {hasFinanceChannelEvidence}=await import('../lib/finance-payment-channels.mjs');
+ const ctx={user:{role:'finance'},hasFinanceChannelEvidence,permission,isRequestFinanceActor,saving:false,financeNoticeConfirmed,financeNoticePendingRows:[],
   cycleIndividualSent:r=>Boolean(r.data.individual_finance_sent_at)&&r.data.individual_finance_revision===r.revision,
   cycleIndividualFinanceApproved:r=>Boolean(r.data.individual_finance_approved_at)&&r.data.individual_finance_approved_revision===r.revision,money:String,
   cycleIndividualOpen:()=>batch.status==='draft',financeRowAllowed:r=>!r.payroll_return_hold&&r.payroll_employee_eligible!==false,cycleBatchFor:()=>batch,setSaving:()=>{},notify:()=>{},refresh:async()=>[{...sent,status:'paid',data:{...sent.data,paid_at:'now',batch_id:'P'}}],
