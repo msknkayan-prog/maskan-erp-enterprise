@@ -134,7 +134,30 @@ test('date-driven leave summary counts September 1 through 21 inclusively and ne
  assert.equal(leaveDurationBreakdown({...d,leave_payment:'mixed',unpaid_days:21}).paid,null);
  assert.equal(leaveDurationBreakdown({...d,holiday_dates:'2026-08-31'}).total,null);
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- assert.match(ui,/<LeaveDurationSummary data=\{edit.data\} legacyPaid\/>/);
+ assert.match(ui,/<LeaveDurationSummary data=\{edit.data\} legacyPaid actualReturn=\{linked.actual\}/);
  assert.match(ui,/f.type==='leave_duration_preview'\?<LeaveDurationSummary/);
  assert.match(ui,/leaveDraftDurationFields\(row.data,\{legacyPaid:true\}\)/);
+});
+
+test('late return difference excludes the actual return day, uses this leave only, and protects other approved dates',async()=>{
+ const {leaveReturnDelay,linkedLeaveReturn}=await import('../lib/leave-duration-display.mjs');
+ const leave={id:'leave1',company:'c',data:{employee_id:'e',start:'2026-09-01',end:'2026-09-21',last_return:'2026-10-23',leave_type:'annual',leave_payment:'paid'}};
+ assert.deepEqual(leaveReturnDelay(leave.data,'2026-10-23'),{expected:'2026-09-22',actual:'2026-10-23',delayDays:31,unpaidLateDays:31,coveredDays:0});
+ assert.equal(leaveReturnDelay(leave.data,'2026-09-22').unpaidLateDays,0);
+ assert.equal(leaveReturnDelay(leave.data,'2026-09-20').unpaidLateDays,0);
+ assert.equal(leaveReturnDelay(leave.data,'').unpaidLateDays,null);
+ assert.equal(leaveReturnDelay(leave.data,'2026-02-31').unpaidLateDays,null);
+ assert.equal(linkedLeaveReturn(leave,[]).actual,'');
+ const linked={id:'r',module:'returns',status:'completed',company:'c',data:{leave_id:'leave1',employee_id:'e',actual_return:'2026-10-23'}};
+ assert.equal(linkedLeaveReturn(leave,[linked]).actual,'2026-10-23');
+ assert.equal(linkedLeaveReturn(leave,[{...linked,data:{...linked.data,leave_id:'leave2'}}]).actual,'');
+ const other=[{start:'2026-09-24',end:'2026-09-26'},{start:'2026-09-26',end:'2026-09-27'}];
+ const split=leaveReturnDelay(leave.data,'2026-10-23',other);
+ assert.equal(split.delayDays,31);assert.equal(split.coveredDays,4);assert.equal(split.unpaidLateDays,27);
+ const {returnPeriodAttendance}=await import('../lib/payroll-attendance.mjs');
+ const sum=['2026-09','2026-10'].reduce((n,m)=>n+returnPeriodAttendance(leave.data,'2026-10-23',m,[],null,other).late_days,0);
+ assert.equal(sum,split.unpaidLateDays);
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.match(ui,/المباشرة الفعلية لهذه الإجازة/);assert.match(ui,/openLeaveReturnFromReview/);
+ assert.match(ui,/أيام التأخر غير المدفوعة/);
 });
