@@ -25,7 +25,7 @@ import {scheduledDeductionContext,scheduledDeductionSnapshot,scheduledDeductionC
 import {financeSchedulePlans,financeAdvanceReviewDetails,financeScheduledReviewDetails,financeNewPlanData,financeScheduleRecalculation,financeAdditionalDeduction} from '../lib/finance-deduction-schedule.mjs';
 import {validatedProjectAllocation} from '../backend/project-allocation.mjs';
 import {calendarPatch} from '../lib/payroll-calendar.mjs';
-import {financeChannelPaymentPlan,hasFinanceChannelEvidence} from '../lib/finance-payment-channels.mjs';
+import {financeChannelPaymentPlan,hasFinanceChannelEvidence,financeChannelProof} from '../lib/finance-payment-channels.mjs';
 import {financeWorkspaceAccess,financeDeductionAccess,financeNoticeSponsorCompany,validSaudiIban} from '../lib/finance-disbursement.mjs';
 import {financeNoticeConfirmed,financeSplitAmounts,financeNoticePending,financeNoticeCoversAll} from '../lib/finance-review.mjs';
 import {wholeRiyalPayout} from '../lib/financial-entitlement-rounding.mjs';
@@ -177,6 +177,21 @@ function database(records,{conflict='',auditFailure=false,additionalPhone='',exe
      const allowed=stored.some(r=>r.id===projectId&&r.module==='projects'&&r.revision===projectRevision);
      if(allowed)stored.push({id,module:'employees',company,code:'70001',data:{...JSON.parse(data),code:'70001'},status:'draft',revision:1,created_by,created_at,updated_at,mutation});
      results.push({meta:{changes:allowed?1:0},results:allowed?[{code:'70001'}]:[]});
+    }else if(sql.startsWith("INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation) VALUES(?,'payroll_batches'")&&sql.includes("'paid',1")){
+     const [id,company,code,data,created_by,created_at,updated_at,mutation]=args;
+     const allowed=!stored.some(r=>r.id===id);
+     if(allowed){stored.push({id,module:'payroll_batches',company,code,data:JSON.parse(data),status:'paid',revision:1,created_by,created_at,updated_at,mutation});writes.push({sql,args:clone(args),transactionDepth:db.transactionDepth});}
+     results.push({meta:{changes:allowed?1:0}});
+    }else if(sql.startsWith("UPDATE records SET status=?,data=?,revision=revision+1,updated_at=?,mutation=? WHERE module='payroll_batches'")){
+     const [status,data,updated_at,mutation,id,revision,previous]=args;
+     const row=stored.find(r=>r.id===id&&r.module==='payroll_batches'&&r.revision===revision&&r.status===previous);
+     if(row){Object.assign(row,{status,data:JSON.parse(data),updated_at,mutation,revision:revision+1});writes.push({sql,args:clone(args),transactionDepth:db.transactionDepth});}
+     results.push({meta:{changes:row?1:0}});
+    }else if(sql.startsWith("UPDATE records SET data=?,status='paid',revision=revision+1")){
+     const [data,updated_at,mutation,id,revision,batchId]=args;
+     const row=stored.find(r=>r.id===id&&r.module==='payroll'&&r.revision===revision&&r.data.batch_id===batchId&&!r.data.paid_at);
+     if(row){Object.assign(row,{status:'paid',data:JSON.parse(data),updated_at,mutation,revision:revision+1});writes.push({sql,args:clone(args),transactionDepth:db.transactionDepth});}
+     results.push({meta:{changes:row?1:0}});
     }else if(sql.startsWith('UPDATE records SET data=?,revision=revision+1')&&sql.includes("module='employees'")){
      const hasStatus=sql.includes('mutation=?,status=?');
      const [data,updated_at,mutation]=args;
@@ -210,7 +225,7 @@ function database(records,{conflict='',auditFailure=false,additionalPhone='',exe
      const allowed=!!row&&liveRevision===revision&&!!batch&&(handoffUpdate?liveBatchRevision===batchCondition&&(exactBatchStatus?liveBatchStatus===batchStatus:['draft','manager_review'].includes(liveBatchStatus)):liveBatchStatus===batchCondition);
      if(allowed){row.data=JSON.parse(data);row.revision++;row.updated_at=updated_at;row.mutation=mutation;writes.push({sql,args:clone(args),transactionDepth:db.transactionDepth});}
      results.push({meta:{changes:allowed?1:0}});
-    }else if(sql==="INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)"&&['finance_payroll_schedule_adjust','finance_notice_recipients_updated'].includes(args[3])){
+    }else if(sql==="INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)"&&['finance_payroll_schedule_adjust','finance_notice_recipients_updated','payroll_employee_finance_pay'].includes(args[3])){
      const [id,actor,record_id,action,at,details]=args;
      assert.ok(db.transactionDepth>0);
      if(!auditFailure)audit.push({id,actor,record_id,action,at,details:JSON.parse(details)});
@@ -1894,4 +1909,30 @@ test('explicit full administrative project-manager grant stays individually scop
  assert.equal(db.record('other-salary').revision,13);
  const salaryReadActor={...actor,permissions:JSON.stringify({...JSON.parse(actor.permissions),'salary_data:view':true})},read=await compileBranch(registerSource+'\nreturn rows;',erpContext(salaryReadActor,db));
  assert.equal(read.find(r=>r.id===target.id).data.opening_leave,'3');assert.equal(read.find(r=>r.id==='company-profile').data.iban,undefined);
+});
+
+test('real channel endpoint: two mixed bank payments are independently recorded, then signed cash completes one salary',async()=>{
+ const actor={...generalActor,role:'finance',email:'altoom1900@gmail.com',permissions:{'salary_data:view':true,'payroll:view':true,'payroll_batches:view':true,'payroll:pay':true,'payroll_batches:pay':true}};
+ const {records,items}=preparedBulk(generalActor);
+ const iban='SA0380000000608010167519';assert.ok(validSaudiIban(iban));
+ for(const i of items){
+  const r=records.find(x=>x.id===i.row_id);Object.assign(r.data,{individual_finance_sent_at:'2026-12-22',individual_finance_sent_by:'admin',individual_finance_revision:r.revision,individual_finance_approved_at:'2026-12-23',individual_finance_approved_by:actor.email,individual_finance_approved_revision:r.revision});
+  records.find(x=>x.id===r.data.employee_id).data.iban=iban;
+ }
+ const payload={month,payment_channel:'bank',confirm_payment:true,reference:'BANK-FILE-EXAMPLE',items:items.map(i=>({...i,confirmed_net_cents:400000,confirmed_channel_cents:250000}))};
+ await expectDenied(harness(baseActor,records),'finance_pay_channels',payload,403);
+ await expectDenied(harness(actor,records),'finance_pay_channels',{...payload,items:[payload.items[0],{...payload.items[1],revision:1}]});
+ const h=harness(actor,records),confirmation=await h.request('finance_pay_channels',payload);
+ assert.equal(confirmation.status,200,JSON.stringify(confirmation));assert.equal(confirmation.body.confirmed.length,2);
+ for(const i of items){const row=h.db.record(i.row_id);assert.equal(row.data.net,4000);assert.equal(row.status,'draft');assert.equal(financeChannelProof(row,'bank')?.reference,'BANK-FILE-EXAMPLE');assert.equal(financeChannelProof(row,'cash'),null);assert.equal(row.data.paid_at,undefined);assert.equal(row.revision,i.revision+1);}
+ assert.equal(h.db.audit.filter(x=>x.action==='payroll_finance_channel_confirmed').length,2);
+ const current=h.db.record(items[0].row_id),batch=h.db.record(current.data.batch_id);
+ const pending={row_id:current.id,revision:current.revision,batch_id:batch.id,batch_revision:batch.revision,confirmed_net_cents:400000,confirmed_channel_cents:250000};
+ await expectDenied(h,'finance_pay_channels',{...payload,items:[pending]});
+ await expectDenied(h,'return_employee_finance',{row_id:current.id,batch_id:batch.id,revision:current.revision,note:'example'});
+ const complete=await h.request('finance_pay_channels',{...payload,payment_channel:'cash',reference:'SIGNED-CASH-EXAMPLE',items:[{...pending,confirmed_channel_cents:150000}]});
+ assert.equal(complete.status,200,JSON.stringify(complete));assert.equal(complete.body.confirmed[0].fully_paid,true);
+ const paid=h.db.record(current.id);
+ assert.equal(paid.status,'paid');assert.equal(paid.data.net,4000);assert.equal(financeChannelProof(paid,'bank').reference,'BANK-FILE-EXAMPLE');assert.equal(financeChannelProof(paid,'cash').reference,'SIGNED-CASH-EXAMPLE');assert.equal(h.db.record(paid.data.batch_id).status,'paid');
+ assert.equal(h.db.record(items[1].row_id).status,'draft');assert.equal(h.db.records().filter(r=>r.module==='repayments').length,0);
 });

@@ -501,7 +501,7 @@ test('neutral table headers and per-company search are shared across ordinary st
  assert.match(ui,/visibleItems=useMemo\(\(\)=>reviewGroup\?[^\n]*expanded&&searchItems\?filterFinanceEmployeeItems/);
  assert.match(ui,/placeholder="اسم الموظف أو الرقم الوظيفي"/);
  assert.match(ui,/لا يوجد موظف مطابق للبحث في هذه الشركة/);
- assert.equal((ui.match(/searchItems=\{/g)||[]).length,3); // ordinary statements use the searchItems path; review uses reviewGroup
+ assert.equal((ui.match(/searchItems=\{/g)||[]).length,4); // ordinary statements use the searchItems path; review uses reviewGroup
  assert.equal((ui.match(/groupReady=visibleItems.filter\(i=>i.canApprove\)/g)||[]).length,1);
  assert.equal((ui.match(/groupSelected=selectedFinanceReviewItems\(visibleItems,selectedKeys\)/g)||[]).length,1);
  assert.match(ui,/مراجعة واعتماد نتائج البحث/);
