@@ -61,21 +61,27 @@ test('recruitment and leave workspace reduces screen header bands without changi
  assert.ok(ui.includes('طباعة النموذج الرسمي'));
 });
 
-test('neutral title surfaces cover the page, section, modal, payroll, contract, finance and sidebar headers across roles, while print and status stay separate',()=>{
+test('wide title surfaces are unfilled across roles while compact table and sidebar titles, print and status stay separate',()=>{
  const layout=read('../app/layout.tsx'),style=read('../app/olive-heading-theme.css');
  assert.ok(layout.indexOf("import './olive-heading-theme.css'")>layout.indexOf("import './professional-workspace.css'"));
  assert.match(style,/@media screen\s*\{/);
  for(const name of ['page-heading','panel-head','modal-head','members-head','payroll-workspace-head','payroll-pane-heading','payroll-preview-head','cf-head','cf-register-head','cf-claim-intro','finance-company-heading','platform-group-toggle','pc-controls'])assert.ok(style.includes('.'+name),name);
  assert.match(style,/--maskan-title-bg:#505255; --maskan-title-text:#ffffff; --maskan-title-border:#717478/);
- assert.match(style,/border-radius:9px!important/);
+ assert.match(style,/--maskan-main-title-bg:transparent; --maskan-main-title-border:#e1e3e1; --maskan-heading-ink:#2e3032/);
+ assert.match(style,/background:var\(--maskan-main-title-bg\)!important;\s*color:var\(--maskan-heading-ink\)!important;\s*border:0!important;\s*border-bottom:1px solid var\(--maskan-main-title-border\)!important/);
+ assert.match(style,/background:transparent!important;box-shadow:none!important;[\s\S]*?border-radius:0!important;border:0!important;border-bottom:1px solid var\(--maskan-main-title-border\)!important/);
  assert.ok(style.includes('.pc-paper *'));assert.ok(style.includes('.maskan-standard-paper *'));
  assert.doesNotMatch(style,/@media print|> tbody|data-role|user\.role/);
  assert.ok(style.includes('button:not(.primary)'));
 });
 
-test('payroll manager headings use charcoal strips while navigation stays light with visible active state',()=>{
+test('payroll manager disclosures stay light while main headings remain unfilled and selection stays visible',()=>{
  const style=read('../app/olive-heading-theme.css'),payroll=read('../app/payroll-workspace.css'),finance=read('../app/finance-disbursement.tsx');
- assert.match(style,/details\.payroll-manager-card > summary \{background:var\(--maskan-title-bg\)!important;border:1px solid var\(--maskan-title-border\)!important/);
+ assert.match(style,/details\.payroll-manager-card > summary \{background:#fff!important;border:1px solid #dedfdd!important/);
+ assert.match(style,/\.finance-statements-heading,\.payroll-companies-summary\) \{\s*background:#f5f6f5!important/);
+ assert.match(style,/details\[open\]:is\(\.finance-company-statement,\.finance-statement-list,\.payroll-companies-disclosure\) > :is\(\.finance-company-heading,\.finance-statements-heading,\.payroll-companies-summary\) \{\s*background:#faf7ef!important/);
+ assert.match(style,/\.finance-company-heading \.finance-company-title > span \{\s*color:var\(--maskan-control-ink\)!important/);
+ assert.doesNotMatch(style,/details\.payroll-manager-card > summary \{background:var\(--maskan-title-bg\)/);
  assert.match(style,/\.app \.platform-sidebar \{background:#fff!important;color:#263b32!important/);
  assert.match(payroll,/color:var\(--pw-ink\); background:#fff;/);
  assert.match(payroll,/button\[aria-pressed="true"\] \{background:var\(--pw-tab\); color:var\(--pw-ink\)/);
@@ -110,4 +116,17 @@ test('sidebar group labels and table title bars share light charcoal with white 
  for(const [bg,fg] of [['#505255','#ffffff'],['#505255','#e8e9eb'],['#5d6063','#e8e9eb'],['#ffffff','#363329']]){
   const [a,b]=[lum(bg),lum(fg)].sort((x,y)=>y-x);assert.ok((a+.05)/(b+.05)>=4.5);
  }
+});
+
+
+test('larger branded logos are fitted in payroll prints, bank and cash statements, vouchers and personnel letterheads',()=>{
+ const ui=read('../app/ui.tsx'),finance=read('../lib/finance-disbursement.mjs'),print=read('../app/adaptive-print.css');
+ assert.match(ui,/width:36mm;height:29mm;flex:0 0 auto;object-fit:contain/);
+ assert.match(ui,/grid-template-columns:1fr 140px 1\.4fr/);
+ assert.match(ui,/width:140px;height:108px;object-fit:contain/);
+ assert.match(ui,/width:34mm;height:27mm;object-fit:contain/);
+ assert.equal((finance.match(/header img\[data-print-brand="logo"\]\{width:116px;height:86px;object-fit:contain/g)||[]).length,2);
+ assert.match(finance,/\[data-print-brand="logo"\]\{width:36mm;height:29mm;object-fit:contain/);
+ assert.match(print,/width:116px!important;height:92px!important;flex-basis:116px!important;object-fit:contain/);
+ assert.match(ui,/prepareBrandedPrintWindow\(w,\{logoCache:printLogoCache/);
 });

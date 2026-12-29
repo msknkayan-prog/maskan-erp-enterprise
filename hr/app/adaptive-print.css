@@ -22,3 +22,22 @@
  html:not(.printing-one-form) .app .workspace table :is(th,td) {padding:4px 5px!important;line-height:1.4!important;white-space:normal!important;position:static!important;overflow-wrap:anywhere}
  html:not(.printing-one-form) .app .workspace :is(.project-register-nav,.members-filter-panel,.members-head-actions) {display:none!important}
 }
+
+/* Larger letterheads in official print documents. Preserve aspect ratio and
+   reserve the space in the layout so company names and registration stay clear. */
+.maskan-standard-paper .paper-identity :is(img,canvas),
+.maskan-standard-paper .paper-identity .paper-logo-placeholder {
+ width:132px!important;height:102px!important;flex:0 0 132px!important;object-fit:contain!important;
+}
+.maskan-standard-paper .paper-letterhead {min-height:116px!important;}
+@media print {
+ .maskan-standard-paper .paper-identity :is(img,canvas),
+ .maskan-standard-paper .paper-identity .paper-logo-placeholder {
+  width:116px!important;height:92px!important;flex-basis:116px!important;object-fit:contain!important;
+ }
+ .maskan-standard-paper .paper-letterhead {min-height:105px!important;}
+}
+@media screen and (max-width:600px){
+ .record-print-preview .maskan-standard-paper .paper-identity :is(img,canvas),
+ .record-print-preview .maskan-standard-paper .paper-identity .paper-logo-placeholder {width:100px!important;height:79px!important;flex-basis:100px!important;}
+}
