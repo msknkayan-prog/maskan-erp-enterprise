@@ -2643,7 +2643,7 @@ function printPayrollRows(lines,title,batches){
  
  .payroll-company-print+.payroll-company-print{break-before:page;page-break-before:always}thead{display:table-header-group}tr,.sign{break-inside:avoid}
  </style></head><body>${[...groups].map(([company,items])=>renderCompany(company,items)).join('')}<button onclick="window.print()">طباعة / حفظ PDF</button></body></html>`;
- const w=window.open('','_blank');if(!w){notify('يرجى السماح بالنوافذ المنبثقة للطباعة');return;}w.opener=null;w.document.open();w.document.write(html);w.document.close(); // paginated by company; do not scale a full payroll register to one page.
+ const w=window.open('','_blank');if(!w){notify('يرجى السماح بالنوافذ المنبثقة للطباعة');return;}w.opener=null;w.document.open();w.document.write(html);w.document.close();if(groups.size===1&&lines.length<=12)installSinglePagePrint(w,{landscape:true}); // long and multi-company registers remain paginated.
 }
 function cycleReceipt(row){
  if(!canPrintPayroll()||!printablePayrollRow(row))return;
