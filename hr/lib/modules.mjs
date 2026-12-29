@@ -121,6 +121,29 @@ export function leaveBalanceCharge(data,restart=''){
  // Crossing or undated historical records are conservatively charged in full until reconciled.
  return paid;
 }
+
+/** Calculate actual earned leave at the requested start (never a future contract end).
+ * hire_date is the actual commencement date stored by the appointment workflow.
+ * Previously unpaid days are tracked separately; never deduct their pay twice.
+ */
+export function leaveDuesEligibility(employee,request,approvedLeaves=[],today=saudiDate()){
+ const d=request.data||request, id=request.id||'', valid=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+ const hire=employee?.hire_date||'', start=valid(d.start)?d.start:today;
+ const asOf=start<today?start:today, restart=employee?.leave_restart_date||'';
+ const total=Math.max(0,Math.trunc(Number(d.days)||0));
+ const unpaidOf=x=>isFullyPaidLeave(x.leave_type)?0:Math.min(Math.max(0,Number(x.days)||0),Math.max(0,Number(x.leave_type==='unpaid'||x.leave_payment==='unpaid'?x.days:x.unpaid_days??(x.leave_type==='annual'&&x.paid_days!=null?Number(x.days)-Number(x.paid_days):0))||0));
+ const recordedUnpaid=unpaidOf(d);
+ const prior=approvedLeaves.filter(r=>{const x=r.data||r;return (!id||r.id!==id)&&(!r.status||r.status==='approved')&&!x._deleted&&!x._archived&&(!valid(x.end)||x.end>=hire)&&(!valid(x.start)||x.start<start)&&(!restart||!valid(x.end)||x.end>=restart)});
+ const used=prior.reduce((n,r)=>n+leaveBalanceCharge(r.data||r,restart),0);
+ const priorUnpaid=prior.reduce((n,r)=>n+unpaidOf(r.data||r),0);
+ const priorTaken=prior.reduce((n,r)=>n+Math.max(0,Number((r.data||r).days)||0),0);
+ const earned=valid(hire)&&valid(d.start)&&start>=hire?leaveEntitlement(employee,asOf):null;
+ const available=earned===null?null:Math.max(0,Math.round((earned-used)*100)/100);
+ const requestedPaid=Math.max(0,total-recordedUnpaid);
+ const paid=d.leave_type==='annual'?(available===null?null:Math.min(requestedPaid,Math.floor(available+1e-8))):requestedPaid;
+ return {hire_date:hire,as_of:asOf,earned,used,prior_taken:priorTaken,prior_unpaid:priorUnpaid,available,total,paid,unpaid:paid===null?null:total-paid,remaining:available===null?null:Math.round((available-(d.leave_type==='annual'?(paid??0):0))*100)/100};
+}
+
 export function serviceDuration(hire,at=saudiDate()){
  const service=annualLeave(hire,at);
  if(!service)return null;
@@ -252,7 +275,7 @@ if(bankCents>cents)throw Error('التحويل البنكي لا يجوز أن �
 out.bank_amount=bankCents/100;out.cash_amount=(cents-bankCents)/100;}
 if(module==='settlements'){const sum=['wages_amount','leave_amount','ticket_amount','service_amount','other_amount'].reduce((n,k)=>n+numValue(out[k]),0);if(sum>0)out.amount=Math.round(sum*100)/100;}if(module==='payroll'&&!['bank','cash','mixed'].includes(out.method))throw Error('حدد طريقة الصرف');if(['payments','contracts','purchases','advances'].includes(module)&&out.amount<=0)throw Error('المبلغ يجب أن يكون أكبر من صفر');return out;}
 export const operationalModules=['vehicles','office_rents','work_suspensions','scheduled_deductions','employees','projects','project_managers','appointments','warnings','returns','terminations','company_profiles'];
-export const enumOptions={deduction_type:[['','اختر نوع الخصم'],...deductionTypes],project_work_scope:[['','غير مصنف — للمراجعة'],['structural','الأعمال الإنشائية'],['finishing','أعمال التشطيبات'],['mep','السباكة والكهرباء'],['hvac','أعمال التكييف'],['other','أعمال أخرى']],suspension_salary:[['','بانتظار التحديد'],['through_last_work_day','استحقاق الأجر حتى آخر يوم عمل'],['paid','استمرار صرف الأجر أثناء الإيقاف'],['unpaid','دون أجر من تاريخ بدء الإيقاف']],gender:[['','غير محدد'],['male','ذكر'],['female','أنثى']],advance_payment:[['cash','نقدًا (كاش)'],['bank','تحويل بنكي']],advance_schedule:[['auto','جدولة تلقائية مع مسير الرواتب'],['manual','سداد يدوي بدون خصم تلقائي']],calculation_mode:[['auto','تلقائي'],['manual','يدوي']],leave_payment:[['paid','مدفوعة الأجر من الرصيد السنوي'],['unpaid','مخصومة من الراتب (غير مدفوعة)'],['mixed','مدفوعة جزئيًا (سجل سابق)']],sponsorship:[['yes','على الكفالة'],['no','خارج الكفالة'],['unknown','غير محدد']],method:[['bank','تحويل بنكي'],['cash','كاش'],['mixed','كاش وتحويل بنكي']],employment:[['active','نشط'],['inactive','غير نشط'],['on_leave','في إجازة'],['needs_review','بحاجة مراجعة']],ticket_eligibility:[['yes','نعم'],['no','لا']],holiday_policy:[['include','احتساب العطلة ضمن أيام الإجازة'],['exclude','استبعاد العطلة من الرصيد المخصوم']],leave_type:[['annual','سنوية'],['annual_personal_day','يوم شخصي مدفوع'],['sick','مرضية'],['unpaid','بدون راتب'],['emergency','طارئة'],['bereavement','إجازة وفاة – 5 أيام'],['wife_childbirth','إجازة وضع الزوجة – شهران (60 يومًا)'],['marriage','إجازة زواج – 5 أيام'],['newborn','إجازة مولود – 3 أيام'],['umrah','إجازة عمرة – يوم واحد مدفوع الأجر'],['other','أخرى']],warning_type:[['first','إنذار أول'],['second','إنذار ثان'],['final','إنذار نهائي'],['notice','تنبيه']],case_status:[['draft','قيد التجهيز'],['completed','مكتمل التسجيل'],['cancelled','ملغي']]};
+export const enumOptions={deduction_type:[['','اختر نوع الخصم'],...deductionTypes],project_work_scope:[['','غير مصنف — للمراجعة'],['structural','الأعمال الإنشائية'],['finishing','أعمال التشطيبات'],['mep','السباكة والكهرباء'],['hvac','أعمال التكييف'],['other','أعمال أخرى']],suspension_salary:[['','بانتظار التحديد'],['through_last_work_day','استحقاق الأجر حتى آخر يوم عمل'],['paid','استمرار صرف الأجر أثناء الإيقاف'],['unpaid','دون أجر من تاريخ بدء الإيقاف']],gender:[['','غير محدد'],['male','ذكر'],['female','أنثى']],advance_payment:[['cash','نقدًا (كاش)'],['bank','تحويل بنكي']],advance_schedule:[['auto','جدولة تلقائية مع مسير الرواتب'],['manual','سداد يدوي بدون خصم تلقائي']],calculation_mode:[['auto','تلقائي'],['manual','يدوي']],leave_payment:[['paid','مدفوعة الأجر من الرصيد السنوي'],['unpaid','مخصومة من الراتب (غير مدفوعة)'],['mixed','مدفوعة جزئيًا']],sponsorship:[['yes','على الكفالة'],['no','خارج الكفالة'],['unknown','غير محدد']],method:[['bank','تحويل بنكي'],['cash','كاش'],['mixed','كاش وتحويل بنكي']],employment:[['active','نشط'],['inactive','غير نشط'],['on_leave','في إجازة'],['needs_review','بحاجة مراجعة']],ticket_eligibility:[['yes','نعم'],['no','لا']],holiday_policy:[['include','احتساب العطلة ضمن أيام الإجازة'],['exclude','استبعاد العطلة من الرصيد المخصوم']],leave_type:[['annual','سنوية'],['annual_personal_day','يوم شخصي مدفوع'],['sick','مرضية'],['unpaid','بدون راتب'],['emergency','طارئة'],['bereavement','إجازة وفاة – 5 أيام'],['wife_childbirth','إجازة وضع الزوجة – شهران (60 يومًا)'],['marriage','إجازة زواج – 5 أيام'],['newborn','إجازة مولود – 3 أيام'],['umrah','إجازة عمرة – يوم واحد مدفوع الأجر'],['other','أخرى']],warning_type:[['first','إنذار أول'],['second','إنذار ثان'],['final','إنذار نهائي'],['notice','تنبيه']],case_status:[['draft','قيد التجهيز'],['completed','مكتمل التسجيل'],['cancelled','ملغي']]};
 export const specialLeaveDays=Object.freeze({annual_personal_day:1,bereavement:5,wife_childbirth:60,marriage:5,newborn:3,umrah:1});
 enumOptions.work_company=companies.map(c=>[c,companyDisplayName(c)]);
 export const fixedLeaveDays=type=>specialLeaveDays[type]||null;
