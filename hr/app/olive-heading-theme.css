@@ -1,12 +1,12 @@
 /* Maskan screen title bars — a unified light charcoal and muted gold identity.
    Scope to title surfaces, never status chips, financial cells or print papers. */
 @media screen {
-  :root { --maskan-title-bg:#505255; --maskan-title-text:#ffffff; --maskan-title-border:#717478; --maskan-title-muted:#e8e9eb; --maskan-title-hover:#5d6063; --maskan-control-ink:#363329; --maskan-control-border:#e0d6c2; --maskan-control-tint:#f5f1e8; --maskan-tab-bg:#fff; --maskan-tab-active:#e8d6ac; --maskan-tab-ink:#493920; --maskan-tab-border:#c9ae73; --maskan-tab-hover:#f8f3e8; --maskan-accent:#987538; }
+  :root { --maskan-title-bg:#505255; --maskan-title-text:#ffffff; --maskan-title-border:#717478; --maskan-title-muted:#e8e9eb; --maskan-title-hover:#5d6063; --maskan-main-title-bg:linear-gradient(115deg,#4b594a,#596951); --maskan-main-title-border:#938a65; --maskan-control-ink:#363329; --maskan-control-border:#e0d6c2; --maskan-control-tint:#f5f1e8; --maskan-tab-bg:#fff; --maskan-tab-active:#e8d6ac; --maskan-tab-ink:#493920; --maskan-tab-border:#c9ae73; --maskan-tab-hover:#f8f3e8; --maskan-accent:#987538; }
   :is(.app .workspace,.app .modal,.modal-backdrop,.client-finance,.cf-overlay,.payroll-preview-overlay,.pc-window)
   :is(.page-heading,.panel-head,.modal-head,.members-head,.members-add-heading,.members-permissions-title,.payroll-workspace-head,.payroll-pane-heading,.payroll-main-heading,.payroll-all-header,.payroll-preview-head,.payroll-notice-header,.follow-up-heading,.cf-title,.cf-head,.cf-register-head,.cf-ai-compact-heading,.cf-claim-intro,.finance-review-heading,.finance-advance-title,.finance-notice-title,.pc-controls):not(.record-paper *,.maskan-standard-paper *,.cf-certificate *,.pc-paper *,.record-print-preview *,.cf-certificate-window *,.performance-paper *,.review-paper *) {
-    background:var(--maskan-title-bg)!important;
+    background:var(--maskan-main-title-bg)!important;
     color:var(--maskan-title-text)!important;
-    border:1px solid var(--maskan-title-border)!important;
+    border:1px solid var(--maskan-main-title-border)!important;
     border-radius:9px!important;
     box-shadow:none!important;
     min-width:0;
@@ -95,7 +95,7 @@
 @media screen {
   .app .workspace .overview-heading::before {content:none!important;}
   .app .workspace .overview-heading :is(h1,time,.company-picker label,.workspace-term) {color:var(--maskan-title-text)!important;}
-  .app .workspace :is(.page-heading,.panel-head,.modal-head,.payroll-workspace-head,.payroll-pane-heading,.payroll-main-heading,.payroll-all-header,.cf-title,.cf-head,.cf-register-head):not(.record-paper *,.maskan-standard-paper *,.cf-certificate *,.pc-paper *,.record-print-preview *,.cf-certificate-window *,.performance-paper *,.review-paper *) {background:var(--maskan-title-bg)!important;}
+  .app .workspace :is(.page-heading,.panel-head,.modal-head,.payroll-workspace-head,.payroll-pane-heading,.payroll-main-heading,.payroll-all-header,.cf-title,.cf-head,.cf-register-head):not(.record-paper *,.maskan-standard-paper *,.cf-certificate *,.pc-paper *,.record-print-preview *,.cf-certificate-window *,.performance-paper *,.review-paper *) {background:var(--maskan-main-title-bg)!important;}
   .app .workspace details.payroll-manager-card {background:#fff!important;border:1px solid var(--maskan-control-border)!important;box-shadow:none!important;padding:8px 12px!important;}
   .app .workspace details.payroll-manager-card > summary {background:var(--maskan-title-bg)!important;border:1px solid var(--maskan-title-border)!important;border-radius:7px!important;box-shadow:none!important;padding:5px 8px!important;}
   .app .workspace details.payroll-manager-card[open] > summary {border-bottom:1px solid var(--maskan-title-border)!important;padding-bottom:9px!important;}
