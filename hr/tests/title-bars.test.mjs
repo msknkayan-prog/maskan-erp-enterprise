@@ -131,3 +131,17 @@ test('larger branded logos are fitted on the left in payroll prints, bank and ca
  assert.match(print,/width:34mm!important;height:25mm!important;flex:0 0 34mm!important/);
  assert.match(ui,/prepareBrandedPrintWindow\(w,\{logoCache:printLogoCache/);
 });
+
+
+test('screen title text is bold olive, without tinting wide title strips, controls, table headers or printed papers',()=>{
+ const style=read('../app/olive-heading-theme.css'),section=style.slice(style.indexOf('/* Bold olive heading text only.'));
+ assert.match(style,/--maskan-heading-accent:#365c41/);
+ assert.match(section,/@media screen\s*\{/);
+ assert.match(section,/:is\(h1,h2,h3,h4\)/);
+ assert.match(section,/color:var\(--maskan-heading-accent\)!important;\s*font-weight:800!important/);
+ assert.match(section,/\.overview-heading :is\(h1,\.workspace-term\)/);
+ for(const exclusion of ['table *','button *','nav *','.record-paper *','.maskan-standard-paper *','[role="alert"] *','[role="status"] *'])assert.ok(section.includes(exclusion), exclusion);
+ assert.doesNotMatch(section,/background:|@media print/);
+ const lum=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4).reduce((s,c,i)=>s+c*[.2126,.7152,.0722][i],0);
+ for(const bg of ['#ffffff','#f5f7f6','#f2f2f2'])assert.ok((lum(bg)+.05)/(lum('#365c41')+.05)>=4.5);
+});
