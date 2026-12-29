@@ -238,7 +238,7 @@ function UnifiedProjectList({rows,members=[],company,user,onSave,onDelete,onOpen
  const chosen=useMemo(()=>projects.filter(p=>selected.includes(p.id)&&p.status==='draft'),[projects,selected]);
  const review=useMemo(()=>staff.filter(r=>r.data?._project_name_review&&(!company||canonicalCompany(r.data?.working_company||r.company)===canonicalCompany(company))),[staff,company]);
  const names=useMemo(()=>[...new Set(projects.map(p=>String(p.data?.name||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ar')),[projects]);
- const clients=useMemo(()=>customerOptions(projects.map(p=>p.data?.main_customer)),[projects]);
+ const clients=useMemo(()=>{const clients=customerOptions(projects.map(p=>p.data?.main_customer));return clients;},[projects]);
  const toggle=(id,on)=>setSelected(old=>on?[...new Set([...old,id])]:old.filter(x=>x!==id));
  const renameChoices=useMemo(()=>{const renameChoices=projects.filter(p=>p.status==='draft').sort((a,b)=>String(a.data?.name||'').localeCompare(String(b.data?.name||''),'ar'));return renameChoices;},[projects]);
  const renameMatches=(p,term)=>{const needle=payrollSearchNormalize(term);if(!needle)return true;const haystack=payrollSearchNormalize([p.data?.name,unifiedProjectCode(p),p.data?.code,p.code,p.company].filter(Boolean).join(' '));return needle.split(/\s+/).every(word=>haystack.includes(word));};
