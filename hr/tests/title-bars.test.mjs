@@ -66,8 +66,8 @@ test('wide title surfaces are unfilled across roles while compact table and side
  assert.ok(layout.indexOf("import './olive-heading-theme.css'")>layout.indexOf("import './professional-workspace.css'"));
  assert.match(style,/@media screen\s*\{/);
  for(const name of ['page-heading','panel-head','modal-head','members-head','payroll-workspace-head','payroll-pane-heading','payroll-preview-head','cf-head','cf-register-head','cf-claim-intro','finance-company-heading','platform-group-toggle','pc-controls'])assert.ok(style.includes('.'+name),name);
- assert.match(style,/--maskan-title-bg:#505255; --maskan-title-text:#ffffff; --maskan-title-border:#717478/);
- assert.match(style,/--maskan-main-title-bg:transparent; --maskan-main-title-border:#e1e3e1; --maskan-heading-ink:#2e3032/);
+ assert.match(style,/--maskan-title-bg:#424044; --maskan-title-text:#ffffff; --maskan-title-border:#777277/);
+ assert.match(style,/--maskan-main-title-bg:transparent; --maskan-main-title-border:#dfd1b8; --maskan-heading-ink:#38363a/);
  assert.match(style,/background:var\(--maskan-main-title-bg\)!important;\s*color:var\(--maskan-heading-ink\)!important;\s*border:0!important;\s*border-bottom:1px solid var\(--maskan-main-title-border\)!important/);
  assert.match(style,/\.project-register-caption \{background:transparent!important;color:var\(--maskan-heading-ink\)!important/);
  assert.match(style,/background:transparent!important;box-shadow:none!important;[\s\S]*?border-radius:0!important;border:0!important;border-bottom:1px solid var\(--maskan-main-title-border\)!important/);
@@ -93,7 +93,7 @@ test('payroll manager disclosures stay light while main headings remain unfilled
 test('dashboard requests awaiting action and other workspace tabs share the same muted-gold selection with readable text',()=>{
  const style=read('../app/olive-heading-theme.css'),workspace=read('../app/workspace-theme.css');
  assert.match(workspace,/\.app \.follow-up-options button\[aria-pressed=true\] \{background:var\(--maskan-tab-active,#e8d6ac\)!important/);
- assert.match(style,/--maskan-tab-active:#e8d6ac; --maskan-tab-ink:#493920; --maskan-tab-border:#c9ae73/);
+ assert.match(style,/--maskan-tab-active:#e5c68e; --maskan-tab-ink:#493920; --maskan-tab-border:#b58c4f/);
  assert.match(style,/\.follow-up-options,\.payroll-workspace-tabs,\.finance-phase-tabs,\.project-register-nav,\.cf-workspace-nav/);
  assert.match(style,/button:is\(\[aria-pressed="true"\],\[aria-expanded="true"\],\[aria-current="page"\],\.active,\.primary\):not\(:disabled\):not\(\.danger-action\)/);
  assert.match(style,/background:var\(--maskan-tab-active\)!important;color:var\(--maskan-tab-ink\)!important/);
@@ -105,7 +105,7 @@ test('dashboard requests awaiting action and other workspace tabs share the same
 
 test('sidebar group labels and table title bars share light charcoal with white text, while light controls retain dark ink',()=>{
  const style=read('../app/olive-heading-theme.css');
- assert.match(style,/--maskan-title-bg:#505255; --maskan-title-text:#ffffff; --maskan-title-border:#717478; --maskan-title-muted:#e8e9eb/);
+ assert.match(style,/--maskan-title-bg:#424044; --maskan-title-text:#ffffff; --maskan-title-border:#777277; --maskan-title-muted:#efedee/);
  assert.match(style,/--maskan-control-ink:#363329; --maskan-control-border:#e0d6c2/);
  assert.match(style,/\.app \.platform-sidebar \.platform-group-toggle,[\s\S]*?background:var\(--maskan-title-bg\)!important;color:var\(--maskan-title-text\)!important/);
  assert.match(style,/\.app \.workspace \.records \.table-wrap thead th,[\s\S]*?background:var\(--maskan-title-bg\)!important;color:var\(--maskan-title-text\)!important/);
@@ -114,7 +114,7 @@ test('sidebar group labels and table title bars share light charcoal with white 
  assert.match(style,/\.finance-company-metrics>div :is\(strong,small,b\) \{\s*color:var\(--maskan-control-ink\)!important/);
  assert.match(style,/\.platform-group-toggle:hover \{background:var\(--maskan-title-hover\)!important/);
  const lum=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4).reduce((sum,c,i)=>sum+c*[.2126,.7152,.0722][i],0);
- for(const [bg,fg] of [['#505255','#ffffff'],['#505255','#e8e9eb'],['#5d6063','#e8e9eb'],['#ffffff','#363329']]){
+ for(const [bg,fg] of [['#424044','#ffffff'],['#424044','#efedee'],['#535057','#efedee'],['#ffffff','#363329']]){
   const [a,b]=[lum(bg),lum(fg)].sort((x,y)=>y-x);assert.ok((a+.05)/(b+.05)>=4.5);
  }
 });
@@ -133,9 +133,9 @@ test('larger branded logos are fitted on the left in payroll prints, bank and ca
 });
 
 
-test('screen title text is bold olive, without tinting wide title strips, controls, table headers or printed papers',()=>{
- const style=read('../app/olive-heading-theme.css'),section=style.slice(style.indexOf('/* Bold olive heading text only.'));
- assert.match(style,/--maskan-heading-accent:#365c41/);
+test('screen title text is bold gold, without tinting wide title strips, controls, table headers or printed papers',()=>{
+ const style=read('../app/olive-heading-theme.css'),section=style.slice(style.indexOf('/* Bold gold heading text only.'));
+ assert.match(style,/--maskan-heading-accent:#80581f/);
  assert.match(section,/@media screen\s*\{/);
  assert.match(section,/:is\(h1,h2,h3,h4\)/);
  assert.match(section,/color:var\(--maskan-heading-accent\)!important;\s*font-weight:800!important/);
@@ -143,5 +143,17 @@ test('screen title text is bold olive, without tinting wide title strips, contro
  for(const exclusion of ['table *','button *','nav *','.record-paper *','.maskan-standard-paper *','[role="alert"] *','[role="status"] *'])assert.ok(section.includes(exclusion), exclusion);
  assert.doesNotMatch(section,/background:|@media print/);
  const lum=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4).reduce((s,c,i)=>s+c*[.2126,.7152,.0722][i],0);
- for(const bg of ['#ffffff','#f5f7f6','#f2f2f2'])assert.ok((lum(bg)+.05)/(lum('#365c41')+.05)>=4.5);
+ for(const bg of ['#ffffff','#f5f7f6','#f2f2f2'])assert.ok((lum(bg)+.05)/(lum('#80581f')+.05)>=4.5);
+});
+
+
+test('gold and charcoal corporate palette applies to screen chrome only and retains semantic controls',()=>{
+ const style=read('../app/olive-heading-theme.css'),section=style.slice(style.indexOf('/* Corporate palette:'),style.indexOf('/* Bold gold heading text only.'));
+ assert.match(section,/--maskan-brand-surface:#f8f5ef;--maskan-brand-line:#ded3c0;--maskan-brand-gold:#c49b5e/);
+ assert.match(section,/\.app \.workspace > header \{background:#fff!important;border-bottom:2px solid var\(--maskan-brand-gold\)/);
+ assert.match(section,/button\.primary:not\(:disabled,\.danger-action,\.danger,\.success/);
+ assert.ok(section.includes('.record-paper *')&&section.includes('.maskan-standard-paper *')&&section.includes('[role="alert"] *'));
+ assert.doesNotMatch(section,/@media print|> tbody|status-badge\s*\{/);
+ const lum=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4).reduce((s,c,i)=>s+c*[.2126,.7152,.0722][i],0);
+ for(const [bg,fg] of [['#c49b5e','#2b2520'],['#d3ab70','#2b2520'],['#e5c68e','#493920'],['#424044','#ffffff'],['#f8f5ef','#80581f']]){const [a,b]=[lum(bg),lum(fg)].sort((a,b)=>b-a);assert.ok((a+.05)/(b+.05)>=4.5);}
 });

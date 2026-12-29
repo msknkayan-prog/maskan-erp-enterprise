@@ -2,7 +2,7 @@
    muted gold selection and charcoal only for compact column/sidebar titles.
    Never change status chips, financial cells or print papers. */
 @media screen {
-  :root { --maskan-title-bg:#505255; --maskan-title-text:#ffffff; --maskan-title-border:#717478; --maskan-title-muted:#e8e9eb; --maskan-title-hover:#5d6063; --maskan-main-title-bg:transparent; --maskan-main-title-border:#e1e3e1; --maskan-heading-ink:#2e3032; --maskan-heading-accent:#365c41; --maskan-heading-muted:#63676b; --maskan-control-ink:#363329; --maskan-control-border:#e0d6c2; --maskan-control-tint:#f5f1e8; --maskan-tab-bg:#fff; --maskan-tab-active:#e8d6ac; --maskan-tab-ink:#493920; --maskan-tab-border:#c9ae73; --maskan-tab-hover:#f8f3e8; --maskan-accent:#987538; }
+  :root { --maskan-title-bg:#424044; --maskan-title-text:#ffffff; --maskan-title-border:#777277; --maskan-title-muted:#efedee; --maskan-title-hover:#535057; --maskan-main-title-bg:transparent; --maskan-main-title-border:#dfd1b8; --maskan-heading-ink:#38363a; --maskan-heading-accent:#80581f; --maskan-heading-muted:#63676b; --maskan-control-ink:#363329; --maskan-control-border:#e0d6c2; --maskan-control-tint:#f5f1e8; --maskan-tab-bg:#fff; --maskan-tab-active:#e5c68e; --maskan-tab-ink:#493920; --maskan-tab-border:#b58c4f; --maskan-tab-hover:#f8f3e8; --maskan-accent:#a77a38; }
   :is(.app .workspace,.app .modal,.modal-backdrop,.client-finance,.cf-overlay,.payroll-preview-overlay,.pc-window)
   :is(.page-heading,.panel-head,.modal-head,.members-head,.members-add-heading,.members-permissions-title,.payroll-workspace-head,.payroll-pane-heading,.payroll-main-heading,.payroll-all-header,.payroll-preview-head,.payroll-notice-header,.follow-up-heading,.cf-title,.cf-head,.cf-register-head,.cf-ai-compact-heading,.cf-claim-intro,.finance-review-heading,.finance-advance-title,.finance-notice-title,.pc-controls):not(.record-paper *,.maskan-standard-paper *,.cf-certificate *,.pc-paper *,.record-print-preview *,.cf-certificate-window *,.performance-paper *,.review-paper *) {
     background:var(--maskan-main-title-bg)!important;
@@ -225,7 +225,35 @@
  .app .platform-sidebar .platform-nav-items .nav:focus-visible {outline:2px solid var(--maskan-accent)!important;outline-offset:1px;}
 }
 
-/* Bold olive heading text only. Wide heading backgrounds and compact table bars
+/* Corporate palette: warm white, champagne gold and charcoal. Screen chrome
+   only, never replace the semantic colours of statuses, financial data or paper. */
+@media screen {
+  :root {
+    --maskan-brand-surface:#f8f5ef;--maskan-brand-line:#ded3c0;--maskan-brand-gold:#c49b5e;
+    --maskan-brand-ink:#38363a;--maskan-brand-soft:#f7ecda;--maskan-brand-hover:#d3ab70;
+    --hr-surface:var(--maskan-brand-surface);--hr-line:var(--maskan-brand-line);
+    --hr-ink:var(--maskan-brand-ink);--hr-gold:var(--maskan-brand-gold);--hr-pine:var(--maskan-heading-accent);--hr-muted:#6d655b;
+  }
+  .app {--enterprise-gold:var(--maskan-brand-gold);--enterprise-line:var(--maskan-brand-line);--enterprise-paper:var(--maskan-brand-surface);--pro-line:var(--maskan-brand-line);--pro-ink:var(--maskan-brand-ink);--pro-muted:#6d655b;--pro-alt:#faf8f4;--pro-hover:#f6eddd;}
+  .app .workspace > header {background:#fff!important;border-bottom:2px solid var(--maskan-brand-gold)!important;}
+  .app .workspace :is(.panel,.stat,.company-card):not([role="alert"],[role="status"],.warning,.alert,.error-box,[style*="border-color"]):not(.record-paper *,.maskan-standard-paper *,.cf-certificate *,.pc-paper *,.record-print-preview *,.performance-paper *,.review-paper *) {border-color:var(--maskan-brand-line)!important;box-shadow:0 2px 9px #44372a0b!important;}
+  .app .workspace :is(.stat,.company-card):not([role="alert"],[role="status"],.warning,.alert,.error-box,[style*="border-color"]):not(.record-paper *,.maskan-standard-paper *) {border-block-start:2px solid var(--maskan-brand-gold)!important;}
+  .app .platform-sidebar :is(.brand b,.platform-nav-items .nav:not(.active)) {color:var(--maskan-brand-ink)!important;}
+  .app .platform-sidebar .platform-nav-items .nav:not(.active) svg {color:#796649!important;}
+  .app .platform-sidebar .platform-nav-items .nav.active {background:var(--maskan-tab-active)!important;border-color:var(--maskan-tab-border)!important;}
+  .app .client-finance .cf-workspace-nav button[aria-expanded=true] {background:var(--maskan-tab-active)!important;color:var(--maskan-tab-ink)!important;border-color:var(--maskan-tab-border)!important;}
+  .app :is(.workspace,.modal) button.primary:not(:disabled,.danger-action,.danger,.success,[aria-pressed],[aria-expanded],[aria-current]):not(.record-paper *,.maskan-standard-paper *,.cf-certificate *,.pc-paper *,.record-print-preview *,.performance-paper *,.review-paper *,nav *,[role="alert"] *,[role="status"] *) {
+    background:var(--maskan-brand-gold)!important;border-color:#ac834a!important;color:#2b2520!important;font-weight:750;
+  }
+  .app :is(.workspace,.modal) button.primary:not(:disabled,.danger-action,.danger,.success,[aria-pressed],[aria-expanded],[aria-current]):not(.record-paper *,.maskan-standard-paper *,.cf-certificate *,.pc-paper *,.record-print-preview *,.performance-paper *,.review-paper *,nav *,[role="alert"] *,[role="status"] *):hover {
+    background:var(--maskan-brand-hover)!important;border-color:#9f763d!important;
+  }
+  .auth-identity {background:var(--maskan-title-bg)!important;border-inline-end:3px solid var(--maskan-brand-gold);}
+  .auth-form form>button:not(:disabled) {background:var(--maskan-brand-gold)!important;border-color:#ac834a!important;color:#2b2520!important;}
+  .app :is(.workspace,.modal) :is(.table-wrap,.members-table-scroll,.cf-table):not(.record-paper *,.maskan-standard-paper *) {scrollbar-color:var(--maskan-brand-gold) var(--maskan-brand-surface);}
+}
+
+/* Bold gold heading text only. Wide heading backgrounds and compact table bars
    keep their existing colours, including on mobile. */
 @media screen {
   :is(.app .workspace,.app .modal,.modal-backdrop,.client-finance,.cf-overlay,.payroll-preview-overlay,.pc-window) :is(h1,h2,h3,h4):not(.record-paper *,.maskan-standard-paper *,.cf-certificate *,.pc-paper *,.record-print-preview *,.cf-certificate-window *,.performance-paper *,.review-paper *,.empty *,.error-box *,table *,button *,a *,nav *,[role="alert"] *,[role="status"] *,.badge *, .chip *, .status-badge *) {
