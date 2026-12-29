@@ -116,5 +116,5 @@ test('manager employee register and profile show recorded hire date and clearly 
  assert.match(ui,/if\(f.key==='hire_date'\)return row.data\?\.hire_date\|\|'غير مسجل'/);
  assert.match(ui,/edit.data.hire_date\|\|'غير مسجل في سجل الموظف'/);
  assert.match(ui,/restrictedEmployeeEditable\('hire_date'\)/);
- assert.match(ui,/order=\['working_company','code','name','hire_date'\]/);
+ assert.match(ui,/order=\['working_company','code','name','hire_date','current_leave','first_year_leave_policy'\]/);
 });

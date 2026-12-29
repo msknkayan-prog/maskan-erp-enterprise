@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as modules from '../lib/modules.mjs';
 import * as backend from '../backend/modules.mjs';
+import {employeeRegisterValue} from '../lib/employee-register.mjs';
 const at='2026-07-01',hire_date='2026-01-01';
 for(const [label,m] of [['frontend',modules],['backend',backend]]){
  test(label+': accrues through first service year instead of zeroing earned leave',()=>{
@@ -54,4 +55,31 @@ test('register and leave request show safe summary, policy, and manager control'
  assert.match(ui,/firstYearPolicyControl/);
  assert.match(ui,/employee_leave_summary/);
  assert.match(register,/first_year_leave_policy/);
+});
+
+test('employee register shows earned first-year days regardless of permission to schedule them',()=>{
+ const data={hire_date,opening_leave_confirmed:'yes',opening_leave:'2'};
+ const approved=[{data:{leave_type:'annual',paid_days:3,balance_deducted:true}}];
+ const pending=modules.employeeLeaveBalanceSummary(data,approved,at);
+ const granted=modules.employeeLeaveBalanceSummary({...data,first_year_leave_policy:'allow_early'},approved,at);
+ for(const projection of [pending,granted])assert.equal(employeeRegisterValue({module:'employees',id:'e',data,employee_leave_summary:projection},'current_leave',[]),9.5);
+ assert.equal(pending.available,0);assert.equal(granted.available,9);
+});
+test('an unrecorded hire date is not mistaken for a zero earned balance',()=>{
+ const unknown={opening_leave_confirmed:'yes',opening_leave:'0'};
+ const row={module:'employees',id:'e',data:unknown,employee_leave_summary:modules.employeeLeaveBalanceSummary(unknown,[],at)};
+ assert.equal(employeeRegisterValue(row,'current_leave',[]),'أكمل تاريخ التعيين');
+ const known={hire_date:at,opening_leave_confirmed:'yes',opening_leave:'0'};
+ assert.equal(employeeRegisterValue({...row,data:known,employee_leave_summary:modules.employeeLeaveBalanceSummary(known,[],at)},'current_leave',[]),0);
+ const manual={leave_balance_mode:'manual',manual_leave_entitlement:'0'};
+ assert.equal(employeeRegisterValue({...row,data:manual,employee_leave_summary:modules.employeeLeaveBalanceSummary(manual,[],at)},'current_leave',[]),0);
+ const opening={opening_leave_confirmed:'yes',opening_leave:'5'};
+ assert.equal(employeeRegisterValue({...row,data:opening,employee_leave_summary:modules.employeeLeaveBalanceSummary(opening,[],at)},'current_leave',[]),5);
+});
+test('first-year balance is prominent beside hire date and distinct from scheduling',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.match(ui,/order=\['working_company','code','name','hire_date','current_leave','first_year_leave_policy'\]/);
+ assert.match(ui,/registerDisplay\(e,\{key:'current_leave'\}\)/);
+ assert.match(ui,/الرصيد المكتسب المتبقي/);
+ assert.match(ui,/مؤجل حتى إكمال السنة/);
 });
