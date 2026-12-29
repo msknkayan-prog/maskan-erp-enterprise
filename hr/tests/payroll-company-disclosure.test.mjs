@@ -17,10 +17,10 @@ test('company payroll cards are inside a default-collapsed native disclosure wit
  assert.match(section,/معاينة ومراجعة المسير/);
  assert.ok(ui.indexOf("reviewSelectionBar(filteredPayrollRegister,'register')",end)>end);
 });
-test('payroll navigation tabs share the first green tone with a distinct selected indicator',()=>{
- assert.match(css,/--pw-tab:#234639/);
- assert.match(css,/\.payroll-workspace-tabs button \{[^}]*color:#fff; background:var\(--pw-tab\)/);
- assert.match(css,/\.payroll-workspace-tabs button\[aria-pressed="true"\] \{[^}]*background:var\(--pw-tab\)[^}]*box-shadow:inset 0 -3px 0/);
- assert.match(css,/\.payroll-companies-summary \{[^}]*background:var\(--pw-tab\)/);
+test('payroll navigation tabs use light backgrounds with a distinct selected indicator',()=>{
+ assert.match(css,/--pw-tab:#edf3ee/);
+ assert.match(css,/\.payroll-workspace-tabs button \{[^}]*color:var\(--pw-ink\); background:#fff/);
+ assert.match(css,/\.payroll-workspace-tabs button\[aria-pressed="true"\] \{[^}]*background:var\(--pw-tab\)[^}]*box-shadow:inset 0 -2px 0/);
+ assert.match(css,/\.payroll-companies-summary \{[^}]*background:#f5f7f6/);
  assert.match(ui,/aria-pressed=\{activePayrollPane===tab.id\}/);
 });

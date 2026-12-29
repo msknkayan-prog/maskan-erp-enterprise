@@ -71,7 +71,7 @@ const CompactStatementStyles=()=> <style>{`
 .finance-statement-list summary,.finance-company-statement summary{list-style:none;cursor:pointer;box-sizing:border-box}
 .finance-statement-list summary::-webkit-details-marker,.finance-company-statement summary::-webkit-details-marker{display:none}
 .finance-statement-list>summary::marker,.finance-company-statement>summary::marker{content:""}
-.finance-statements-heading{display:grid;grid-template-columns:minmax(0,1fr) auto 20px;gap:6px;align-items:center;background:#f5eedc;color:#5d4722;border-inline-start:3px solid #b29a5e;padding:3px 8px;min-height:30px;font-size:12px;line-height:1.3}
+.finance-statements-heading{display:grid;grid-template-columns:minmax(0,1fr) auto 20px;gap:6px;align-items:center;background:#f5f7f6;color:#263b32;border-inline-start:3px solid #b29a5e;padding:3px 8px;min-height:30px;font-size:12px;line-height:1.3}
 .finance-heading-text,.finance-heading-total{display:flex;align-items:center;flex-wrap:wrap;gap:4px;min-width:0}
 .finance-heading-total{justify-content:flex-end;text-align:left}
 .finance-heading-text small,.finance-heading-total small{color:#6f5d3d;font-size:11px}
@@ -79,7 +79,7 @@ const CompactStatementStyles=()=> <style>{`
 .finance-expand-mark{display:grid;place-items:center;border:1px solid currentColor;border-radius:4px;width:18px;height:18px;line-height:1;font-size:14px;font-weight:600}
 .finance-statements-body{padding:4px;display:grid;gap:3px}
 .finance-statements-body>.finance-company-statement,.finance-deduction-layout>.finance-company-statement{margin:0}
-.finance-company-statement>.finance-company-heading{display:grid;grid-template-columns:minmax(170px,1fr) minmax(0,auto) 20px;align-items:center;gap:6px;padding:3px 8px;min-height:30px;box-sizing:border-box;background:#eaf3ec;border-inline-start:3px solid #9bbca3;border-inline-start-color:color-mix(in srgb,var(--company-color,#234639) 25%,#9bbca3);color:#29483b;font-size:12px;line-height:1.3}
+.finance-company-statement>.finance-company-heading{display:grid;grid-template-columns:minmax(170px,1fr) minmax(0,auto) 20px;align-items:center;gap:6px;padding:3px 8px;min-height:30px;box-sizing:border-box;background:#fff;border-inline-start:3px solid #9bbca3;border-inline-start-color:color-mix(in srgb,var(--company-color,#234639) 25%,#9bbca3);color:#29483b;font-size:12px;line-height:1.3}
 .finance-company-title{display:block;min-width:0;font-weight:700;line-height:1.3;font-size:12px;overflow-wrap:anywhere;color:inherit}
 .finance-company-metrics{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:4px;min-width:0}
 .finance-company-metrics>div{display:flex;align-items:center;justify-content:space-between;gap:5px;background:rgba(255,255,255,.68);border:1px solid #d2e1d5;border-radius:4px;padding:1px 5px;min-width:0;max-width:100%;box-sizing:border-box}
@@ -90,7 +90,7 @@ const CompactStatementStyles=()=> <style>{`
 .finance-company-toggle{justify-self:end}
 .finance-company-contents{padding:4px;min-width:0;max-width:100%}
 .finance-company-contents .table-wrap{overflow-x:auto;max-width:100%;margin-top:3px}
-.finance-company-contents table.finance-responsive thead th{background:#80632e!important;color:#fff!important;border-color:#aa8d52!important}
+.finance-company-contents table.finance-responsive thead th{background:#f5f7f6!important;color:#263b32!important;border-color:#dce4df!important}
 .finance-company-search{display:flex;align-items:end;flex-wrap:wrap;gap:5px;margin:0 0 5px;padding:3px 0}
 .finance-company-search label{display:flex;align-items:center;flex-wrap:wrap;gap:5px;font-size:12px;color:#3b5043;min-width:min(100%,270px)}
 .finance-company-search input{min-width:0;flex:1;min-height:30px;padding:3px 7px;font-size:12px}
@@ -106,17 +106,17 @@ const CompactStatementStyles=()=> <style>{`
 .finance-company-contents table.finance-responsive td small{font-size:11px;line-height:1.3}
 .finance-company-contents table.finance-responsive button{min-height:28px!important;padding:2px 5px!important;line-height:1.3!important;font-size:12px!important;white-space:normal}
 .finance-statement-list summary:focus-visible,.finance-company-statement summary:focus-visible{outline:3px solid #c9ad65;outline-offset:-3px}
-.finance-statement-list[open]>.finance-statements-heading{background:#eadbb6;border-inline-start-color:#9c7d3b;box-shadow:inset 0 -1px #d0bb85;color:#573e17}
-.finance-company-statement[open]>.finance-company-heading{background:#d2e6d6;box-shadow:inset 0 -1px #b5cdb8;color:#204732}
+.finance-statement-list[open]>.finance-statements-heading{background:#f5f7f6;border-inline-start-color:#b2975e;box-shadow:inset 0 -1px #dce4df;color:#263b32}
+.finance-company-statement[open]>.finance-company-heading{background:#edf3ee;box-shadow:inset 0 -1px #c7d6ca;color:#263b32}
 .finance-statement-list[open]>.finance-statements-heading .finance-expand-mark{background:#80632e;color:#fff;border-color:#80632e}
-.finance-company-statement[open]>.finance-company-heading .finance-expand-mark{background:#50765b;color:#fff;border-color:#50765b}
+.finance-company-statement[open]>.finance-company-heading .finance-expand-mark{background:#e9eeeb;color:#40564a;border-color:#c7d6ca}
 .finance-disbursement-workspace .finance-review-pane{border:1px solid #ded4b9;border-radius:8px;padding:6px;margin:5px 0;background:#fff;min-width:0}
 .finance-disbursement-workspace .finance-review-heading{font-size:14px;line-height:1.3;margin:0 0 5px;color:#6b5126}
 .finance-disbursement-workspace .finance-review-pane>.finance-statement-list{margin:0 0 3px}
-.finance-disbursement-workspace .finance-phase-tabs button .payroll-tab-count{background:rgba(255,255,255,.2);color:#fff}
+.finance-disbursement-workspace .finance-phase-tabs button .payroll-tab-count{background:#e9eeeb;color:#40564a}
 .finance-disbursement-workspace .finance-phase-tabs button{padding:5px 8px;line-height:1.3;font-size:12px}
-.finance-disbursement-workspace .finance-phase-tabs button:disabled{background:#d2e6d6!important;border-color:#b5cdb8!important;color:#29483b!important;opacity:1;box-shadow:none!important;cursor:not-allowed}
- .finance-disbursement-workspace .finance-phase-tabs button:disabled .payroll-tab-count{background:#eaf3ec;color:#29483b}
+.finance-disbursement-workspace .finance-phase-tabs button:disabled{background:#f1f3f2!important;border-color:#dce4df!important;color:#68796f!important;opacity:1;box-shadow:none!important;cursor:not-allowed}
+ .finance-disbursement-workspace .finance-phase-tabs button:disabled .payroll-tab-count{background:#e9eeeb;color:#68796f}
 .finance-disbursement-workspace .finance-phase-tabs button:focus-visible{outline:2px solid #50765b;outline-offset:2px}
 .finance-disbursement-workspace>.payroll-own-summary{gap:6px;margin:5px 0}
 .finance-disbursement-workspace>.payroll-own-summary>div{padding:6px 9px;min-height:0;gap:3px;background:#eaf3ec;border-color:#cfddd0}
@@ -439,7 +439,7 @@ export default function FinanceDisbursementWorkspace({rows,noticeRows=rows,paidR
   return <div dir="rtl" className="finance-disbursement-workspace"><CompactStatementStyles/>
  <div className="payroll-own-summary" aria-label="إجماليات الرواتب المحالة للمالية وغير المصروفة"><div><small>إجمالي التحويل البنكي</small><strong>{financeMoney(receivedBank)} ر.س</strong></div><div><small>إجمالي الكاش</small><strong>{financeMoney(receivedCash)} ر.س</strong></div><div><small>إجمالي المبالغ غير المصروفة</small><strong>{financeMoney(receivedTotal)} ر.س</strong></div><div><small>الشركات</small><strong>{receivedCompanyCount}</strong></div></div>
  <nav className="payroll-workspace-tabs finance-phase-tabs" aria-label="مراحل المراجعة المالية" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,165px),1fr))',gap:5,margin:'7px 0'}}>
- { [['review','سلة المراجعة',reviewCount],['execution','سلة المعتمد للصرف',approvedRows.length],['bank','كشوف التحويل البنكي',bank.reduce((n,g)=>n+g.items.length,0)],['cash','كشوف تسليم الكاش',cash.reduce((n,g)=>n+g.items.length,0)],['unpaid','لم يستلموا رواتبهم',scopedUnpaid.length],['paid','سجل الصرف والمستندات',scopePaid.length]].map(([key,label,count])=><button key={key} type="button" aria-pressed={mode===key} style={{background:mode===key?'#234639':'#2f5847',color:'#fff',border:mode===key?'1px solid #88b69b':'1px solid #2f5847',borderRadius:7,minHeight:39,fontWeight:700,boxShadow:mode===key?'inset 0 0 0 1px #b5cdb8,0 2px 0 #88b69b':'none'}} disabled={saving||noticeWorkspaceOpen||Boolean(edit||schedule||reviewDraft)||(key==='bank'||key==='cash')&&count===0} title={(key==='bank'||key==='cash')&&count===0?'لا توجد رواتب معتمدة لهذه القناة':undefined} onClick={()=>setMode(key)}><span>{label}</span><span className="payroll-tab-count">{count}</span></button>)}
+ { [['review','سلة المراجعة',reviewCount],['execution','سلة المعتمد للصرف',approvedRows.length],['bank','كشوف التحويل البنكي',bank.reduce((n,g)=>n+g.items.length,0)],['cash','كشوف تسليم الكاش',cash.reduce((n,g)=>n+g.items.length,0)],['unpaid','لم يستلموا رواتبهم',scopedUnpaid.length],['paid','سجل الصرف والمستندات',scopePaid.length]].map(([key,label,count])=><button key={key} type="button" aria-pressed={mode===key} style={{background:mode===key?'#edf3ee':'#fff',color:'#263b32',border:mode===key?'1px solid #b8cbbd':'1px solid #dce4df',borderRadius:7,minHeight:39,fontWeight:700,boxShadow:mode===key?'inset 0 -2px #b2975e':'none'}} disabled={saving||noticeWorkspaceOpen||Boolean(edit||schedule||reviewDraft)||(key==='bank'||key==='cash')&&count===0} title={(key==='bank'||key==='cash')&&count===0?'لا توجد رواتب معتمدة لهذه القناة':undefined} onClick={()=>setMode(key)}><span>{label}</span><span className="payroll-tab-count">{count}</span></button>)}
  </nav>
 
  <div className="finance-notice-toolbar" role="group" aria-label="إشعارات اعتماد الرواتب"><button type="button" className="finance-whatsapp-action" data-notice-state={needsNotice.length?"pending":noticeRows.length?"confirmed":"empty"} aria-haspopup="dialog" aria-expanded={noticeWorkspaceOpen} disabled={saving||recipientSaving||Boolean(edit||schedule||reviewDraft)} onClick={openNoticeWorkspace}>إشعار الرواتب ومستلموه {needsNotice.length?'· لم يرسل ('+needsNotice.length+' راتب)':noticeRows.length?'· تم تأكيد الإرسال':'· لا توجد رواتب معتمدة'}</button></div>

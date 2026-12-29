@@ -1,14 +1,14 @@
-/* Maskan screen title bars — the same frame and olive tone as the registers.
+/* Maskan screen title bars — light, neutral titles and registers.
    Scope to title surfaces, never status chips, financial cells or print papers. */
 @media screen {
-  :root { --maskan-title-bg:#586744; --maskan-title-text:#fffef5; --maskan-title-border:#34432a; --maskan-title-muted:#e7eddd; }
+  :root { --maskan-title-bg:#f5f7f6; --maskan-title-text:#263b32; --maskan-title-border:#dce4df; --maskan-title-muted:#62736a; }
   :is(.app .workspace,.app .modal,.modal-backdrop,.client-finance,.cf-overlay,.payroll-preview-overlay,.pc-window)
   :is(.page-heading,.panel-head,.modal-head,.members-head,.members-add-heading,.members-permissions-title,.payroll-workspace-head,.payroll-pane-heading,.payroll-main-heading,.payroll-all-header,.payroll-preview-head,.payroll-notice-header,.follow-up-heading,.cf-title,.cf-head,.cf-register-head,.cf-ai-compact-heading,.cf-claim-intro,.finance-review-heading,.finance-advance-title,.finance-notice-title,.pc-controls):not(.record-paper *,.maskan-standard-paper *,.cf-certificate *,.pc-paper *,.record-print-preview *,.cf-certificate-window *,.performance-paper *,.review-paper *) {
     background:var(--maskan-title-bg)!important;
     color:var(--maskan-title-text)!important;
     border:1px solid var(--maskan-title-border)!important;
     border-radius:9px!important;
-    box-shadow:0 2px 6px #34432a12!important;
+    box-shadow:none!important;
     min-width:0;
     padding:8px 12px;
   }
@@ -23,8 +23,8 @@
   :is(.page-heading,.panel-head,.modal-head,.members-head,.members-add-heading,.members-permissions-title,.payroll-workspace-head,.payroll-pane-heading,.payroll-main-heading,.payroll-all-header,.payroll-preview-head,.payroll-notice-header,.follow-up-heading,.cf-title,.cf-head,.cf-register-head,.cf-ai-compact-heading,.cf-claim-intro,.finance-review-heading,.finance-advance-title,.finance-notice-title,.pc-controls):not(.record-paper *,.maskan-standard-paper *,.cf-certificate *,.pc-paper *,.record-print-preview *,.cf-certificate-window *,.performance-paper *,.review-paper *)
   :is(button:not(.primary),select,input:not([type=checkbox]):not([type=radio])) {
     color:#293929!important;
-    background:#fffef7!important;
-    border:1px solid #c1cbb4!important;
+    background:#fff!important;
+    border:1px solid #dce4df!important;
   }
   /* Bare section headings in forms and detail cards, including standalone financial sections. */
   :is(.app .workspace,.app .modal,.modal-backdrop,.client-finance,.cf-overlay,.payroll-preview-overlay)
@@ -43,14 +43,14 @@
     font-weight:750;
   }
   :is(.finance-statements-heading,.finance-company-heading,.payroll-companies-summary) :is(strong,small,b,.finance-company-title,.finance-heading-text,.finance-heading-total):not(.badge *,button *) {color:var(--maskan-title-text)!important;}
-  details[open] > :is(.finance-company-heading,.finance-statements-heading,.payroll-companies-summary) { box-shadow:inset 0 -3px #b8c49b; }
+  details[open] > :is(.finance-company-heading,.finance-statements-heading,.payroll-companies-summary) { box-shadow:inset 0 -2px #b6c8ba; }
   /* Tables that are not housed in a standard register scroller. */
   :is(.app .workspace,.app .modal,.modal-backdrop,.client-finance,.cf-overlay)
   table:not(.record-paper table,.maskan-standard-paper table,.cf-certificate table,.pc-paper table,.record-print-preview table,.cf-certificate-window table,.performance-paper table,.review-paper table) > thead > tr > th:not([data-heading-group]) {
     background:var(--maskan-title-bg)!important;color:var(--maskan-title-text)!important;
     border-block-start:1px solid var(--maskan-title-border)!important;
     border-block-end:2px solid var(--maskan-title-border)!important;
-    border-inline-end:1px solid #899777!important;
+    border-inline-end:1px solid #dce4df!important;
   }
   :is(.app .workspace,.app .modal,.modal-backdrop,.client-finance,.cf-overlay)
   table:not(.record-paper table,.maskan-standard-paper table,.cf-certificate table,.pc-paper table,.record-print-preview table,.cf-certificate-window table,.performance-paper table,.review-paper table) > thead > tr > th:first-child {
@@ -65,12 +65,12 @@
   .app .platform-sidebar .platform-group-toggle.platform-finance-heading,
   .app aside .nav-label.nav-label-finance {
     background:var(--maskan-title-bg)!important;color:var(--maskan-title-text)!important;
-    border:1px solid #849172!important;border-radius:8px!important;
+    border:1px solid #dce4df!important;border-radius:8px!important;
     box-shadow:none!important;
   }
   .app .platform-sidebar .platform-group-toggle small,
   .app .platform-sidebar .platform-group-toggle svg {color:var(--maskan-title-muted)!important;}
-  .app .platform-sidebar .platform-group-toggle:hover {background:#4b5d3d!important;}
+  .app .platform-sidebar .platform-group-toggle:hover {background:#eef3ef!important;}
   /* Preserve the natural wrapping of action/search controls at narrow sizes. */
   @media (max-width:760px) {
     .app .workspace .page-heading {padding:8px 10px;gap:8px;}
@@ -78,9 +78,9 @@
   }
 }
 
-/* Use the dashboard olive on alternate grouped register headers, too. */
+/* Use neutral backgrounds on alternate grouped register headers, too. */
 @media screen {
-  /* One source of truth for the olive title colour across all screen registers.
+  /* One source of truth for the neutral title colour across all screen registers.
      Preserve financial status colours, brand gold and document/print layouts. */
   .app { --pro-head:var(--maskan-title-bg); --pro-head-text:var(--maskan-title-text); --pro-head-edge:var(--maskan-title-border); }
   .app .client-finance .cf-unified-register .cf-import-pinned > table.cf-register-table > thead > tr > th,
@@ -88,4 +88,37 @@
     background:var(--maskan-title-bg)!important;color:var(--maskan-title-text)!important;
     border-block-color:var(--maskan-title-border)!important;
   }
+}
+
+/* Calm screen surfaces: structure through whitespace and fine dividers, not solid colour bands.
+   Explicitly limited to the interactive workspace, not official documents. */
+@media screen {
+  .app .workspace .overview-heading::before {content:none!important;}
+  .app .workspace .overview-heading :is(h1,time,.company-picker label,.workspace-term) {color:var(--maskan-title-text)!important;}
+  .app .workspace :is(.page-heading,.panel-head,.modal-head,.payroll-workspace-head,.payroll-pane-heading,.payroll-main-heading,.payroll-all-header,.cf-title,.cf-head,.cf-register-head):not(.record-paper *,.maskan-standard-paper *,.cf-certificate *,.pc-paper *,.record-print-preview *,.cf-certificate-window *,.performance-paper *,.review-paper *) {background:#fff!important;}
+  .app .workspace details.payroll-manager-card {background:#fff!important;border:1px solid var(--maskan-title-border)!important;box-shadow:none!important;padding:8px 12px!important;}
+  .app .workspace details.payroll-manager-card > summary {background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;padding:5px 0!important;}
+  .app .workspace details.payroll-manager-card[open] > summary {border-bottom:1px solid var(--maskan-title-border)!important;padding-bottom:9px!important;}
+  .app .workspace details.payroll-manager-card > summary:hover {background:#f5f7f6!important;}
+  .app .platform-sidebar {background:#fff!important;color:#263b32!important;border-inline-end:1px solid #dce4df!important;box-shadow:none!important;}
+  .app .platform-sidebar :is(.brand b,.brand small,.nav-label,.sidebar-bottom,.sidebar-bottom small) {color:#52675c!important;border-color:#dce4df!important;}
+  .app .platform-sidebar .brand b {color:#263b32!important;}
+  .app .platform-sidebar .platform-nav-search {background:#f5f7f6!important;border-color:#dce4df!important;color:#52675c!important;}
+  .app .platform-sidebar .platform-nav-search input {color:#263b32!important;}
+  .app .platform-sidebar .platform-nav-search input::placeholder {color:#68796f!important;}
+  .app .platform-sidebar .platform-nav-search button {color:#52675c!important;}
+  .app .platform-sidebar .platform-nav-items .nav {color:#263b32!important;}
+  .app .platform-sidebar .platform-nav-items .nav svg {color:#65786b!important;}
+  .app .platform-sidebar .platform-nav-items .nav:hover {background:#f2f5f3!important;}
+  .app .platform-sidebar .platform-nav-items .nav.active {background:#edf3ee!important;border-color:#c7d6ca!important;color:#263b32!important;box-shadow:inset -3px 0 #b2975e!important;}
+  .app .platform-sidebar .platform-nav-items .nav.active svg {color:#80652f!important;}
+  .app .platform-sidebar .platform-nav-count {background:#e9eeeb!important;color:#40564a!important;}
+  .app .platform-sidebar .platform-mobile-toggle {background:#fff!important;color:#263b32!important;border-color:#dce4df!important;}
+  .app .workspace nav[aria-label]:is([aria-label="التبويبات المتاحة"],[aria-label="تبويبات الأصول والخدمات الإدارية"],[aria-label="تبويبات التعيين والمباشرة والإجازات"],[aria-label="تبويبات المشاريع"],[aria-label="نوافذ الطلبات"],[aria-label="أقسام الرواتب"]) button {
+    background:#fff!important;color:#263b32!important;border-color:#dce4df!important;box-shadow:none!important;
+  }
+  .app .workspace nav[aria-label]:is([aria-label="التبويبات المتاحة"],[aria-label="تبويبات الأصول والخدمات الإدارية"],[aria-label="تبويبات التعيين والمباشرة والإجازات"],[aria-label="تبويبات المشاريع"],[aria-label="نوافذ الطلبات"],[aria-label="أقسام الرواتب"]) button:is(.primary,.active,[aria-pressed="true"],[aria-current="page"]) {
+    background:#edf3ee!important;color:#263b32!important;border-color:#b8cbbd!important;box-shadow:inset 0 -2px #b2975e!important;
+  }
+  .app .client-finance .cf-workspace-nav button[aria-expanded=true] {background:#edf3ee!important;color:#263b32!important;border-color:#b8cbbd!important;box-shadow:inset 0 -2px #b2975e!important;}
 }

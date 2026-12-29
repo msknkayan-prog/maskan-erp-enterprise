@@ -9,24 +9,24 @@ test('recent universal gold title overlay is removed while the original workspac
  for(const file of ['globals.css','workspace-theme.css','professional-workspace.css','olive-heading-theme.css'])assert.ok(layout.includes("import './"+file+"'"));
  assert.match(theme,/\.app \.workspace \.page-heading \{[^}]*background:#fff!important/);
 });
-test('finance tabs use green while distinct disclosure colors and company-local filters are preserved',()=>{
+test('finance tabs use neutral surfaces while distinct disclosure accents and company-local filters are preserved',()=>{
  const ui=read('../app/finance-disbursement.tsx');
- assert.match(ui,/\.finance-statements-heading\{[^}]*background:#f5eedc/);
- assert.match(ui,/\.finance-company-statement>\.finance-company-heading\{[^}]*background:#eaf3ec/);
- assert.match(ui,/\.finance-company-statement\[open\]>\.finance-company-heading\{background:#d2e6d6/);
- assert.match(ui,/background:mode===key\?'#234639':'#2f5847'/);
+ assert.match(ui,/\.finance-statements-heading\{[^}]*background:#f5f7f6/);
+ assert.match(ui,/\.finance-company-statement>\.finance-company-heading\{[^}]*background:#fff/);
+ assert.match(ui,/\.finance-company-statement\[open\]>\.finance-company-heading\{background:#edf3ee/);
+ assert.match(ui,/background:mode===key\?'#edf3ee':'#fff'/);
  assert.match(ui,/filterFinanceCompanyReview\(reviewGroup,companyQuery,companyKind\)/);
 });
 
-test('olive screen table headers are compact, high-contrast and framed, leaving print and body status styling independent',()=>{
+test('neutral screen table headers are compact, high-contrast and framed, leaving print and body status styling independent',()=>{
  const pro=read('../app/professional-workspace.css'),theme=read('../app/workspace-theme.css'),css=read('../app/globals.css');
  assert.match(pro,/^\/\*[\s\S]*?\*\/\s*@media screen\s*\{/);
- assert.match(pro,/--pro-head:#586744; --pro-head-text:#fffef5; --pro-head-edge:#34432a/);
- assert.match(theme,/\.app \.records \.table-wrap thead th,\.app \.dashboard-company-summary table thead th \{background:#586744!important;color:#fffef5!important/);
+ assert.match(pro,/--pro-head:#f5f7f6; --pro-head-text:#263b32; --pro-head-edge:#dce4df/);
+ assert.match(theme,/\.app \.records \.table-wrap thead th,\.app \.dashboard-company-summary table thead th \{background:#f5f7f6!important;color:#263b32!important/);
  const olive=pro.slice(pro.indexOf('/* Olive screen register headers:'));
  assert.match(olive,/@media screen\s*\{/);
  assert.ok(olive.includes('.members-table-scroll'));
- assert.match(olive,/border:1px solid #a6af98!important/);
+ assert.match(olive,/border:1px solid #dce4df!important/);
  assert.match(olive,/border-block-start:1px solid var\(--pro-head-edge\)!important/);
  assert.match(olive,/border-block-end:2px solid var\(--pro-head-edge\)!important/);
  assert.match(olive,/border-start-start-radius:7px/);
@@ -35,8 +35,8 @@ test('olive screen table headers are compact, high-contrast and framed, leaving 
  assert.ok(olive.includes('.maskan-standard-paper table'));
  assert.doesNotMatch(olive,/> tbody|@media print|data-role|user\.role/);
  const lum=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4).reduce((s,c,i)=>s+c*[.2126,.7152,.0722][i],0);
- for(const tone of ['#586744','#435536','#62734e','#536542','#455437','#5d6d46']){
-   assert.ok((lum('#fffef5')+.05)/(lum(tone)+.05)>=4.5);
+ for(const tone of ['#f5f7f6','#eff3f0','#f0f4f1']){
+   assert.ok((lum(tone)+.05)/(lum('#263b32')+.05)>=4.5);
    assert.ok(pro.includes(tone)||css.includes(tone));
  }
 });
@@ -61,14 +61,24 @@ test('recruitment and leave workspace reduces screen header bands without changi
  assert.ok(ui.includes('طباعة النموذج الرسمي'));
 });
 
-test('olive title strips cover the page, section, modal, payroll, contract, finance and sidebar headers across roles, while print and status stay separate',()=>{
+test('neutral title surfaces cover the page, section, modal, payroll, contract, finance and sidebar headers across roles, while print and status stay separate',()=>{
  const layout=read('../app/layout.tsx'),style=read('../app/olive-heading-theme.css');
  assert.ok(layout.indexOf("import './olive-heading-theme.css'")>layout.indexOf("import './professional-workspace.css'"));
  assert.match(style,/@media screen\s*\{/);
  for(const name of ['page-heading','panel-head','modal-head','members-head','payroll-workspace-head','payroll-pane-heading','payroll-preview-head','cf-head','cf-register-head','cf-claim-intro','finance-company-heading','platform-group-toggle','pc-controls'])assert.ok(style.includes('.'+name),name);
- assert.match(style,/--maskan-title-bg:#586744; --maskan-title-text:#fffef5; --maskan-title-border:#34432a/);
+ assert.match(style,/--maskan-title-bg:#f5f7f6; --maskan-title-text:#263b32; --maskan-title-border:#dce4df/);
  assert.match(style,/border-radius:9px!important/);
  assert.ok(style.includes('.pc-paper *'));assert.ok(style.includes('.maskan-standard-paper *'));
  assert.doesNotMatch(style,/@media print|> tbody|data-role|user\.role/);
  assert.ok(style.includes('button:not(.primary)'));
+});
+
+test('payroll manager headings and navigation are light with visible active state',()=>{
+ const style=read('../app/olive-heading-theme.css'),payroll=read('../app/payroll-workspace.css'),finance=read('../app/finance-disbursement.tsx');
+ assert.match(style,/details\.payroll-manager-card > summary \{background:transparent!important;border:0!important/);
+ assert.match(style,/\.app \.platform-sidebar \{background:#fff!important;color:#263b32!important/);
+ assert.match(payroll,/color:var\(--pw-ink\); background:#fff;/);
+ assert.match(payroll,/button\[aria-pressed="true"\] \{background:var\(--pw-tab\); color:var\(--pw-ink\)/);
+ assert.match(finance,/background:mode===key\?'#edf3ee':'#fff',color:'#263b32'/);
+ assert.doesNotMatch(style,/--maskan-title-bg:#586744/);
 });
