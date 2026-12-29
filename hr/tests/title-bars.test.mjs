@@ -120,14 +120,14 @@ test('sidebar group labels and table title bars share light charcoal with white 
 });
 
 
-test('larger branded logos are fitted in payroll prints, bank and cash statements, vouchers and personnel letterheads',()=>{
+test('larger branded logos are fitted on the left in payroll prints, bank and cash statements, vouchers and personnel letterheads',()=>{
  const ui=read('../app/ui.tsx'),finance=read('../lib/finance-disbursement.mjs'),print=read('../app/adaptive-print.css');
- assert.match(ui,/width:36mm;height:29mm;flex:0 0 auto;object-fit:contain/);
- assert.match(ui,/grid-template-columns:1fr 140px 1\.4fr/);
- assert.match(ui,/width:140px;height:108px;object-fit:contain/);
- assert.match(ui,/width:34mm;height:27mm;object-fit:contain/);
- assert.equal((finance.match(/header img\[data-print-brand="logo"\]\{width:116px;height:86px;object-fit:contain/g)||[]).length,2);
- assert.match(finance,/\[data-print-brand="logo"\]\{width:36mm;height:29mm;object-fit:contain/);
- assert.match(print,/width:116px!important;height:92px!important;flex-basis:116px!important;object-fit:contain/);
+ assert.match(ui,/order:2;margin-inline-start:auto;width:34mm;height:25mm;flex:0 0 34mm;object-fit:contain/);
+ assert.match(ui,/grid-template-columns:minmax\(0,1fr\) auto 36mm/);
+ assert.match(ui,/grid-column:3;grid-row:1;justify-self:end;width:36mm;height:25mm;object-fit:contain/);
+ assert.match(ui,/order:2;margin-inline-start:auto;flex:0 0 34mm;width:34mm;height:25mm;object-fit:contain/);
+ assert.equal((finance.match(/header :is\(img,canvas\)\[data-print-brand="logo"\]\{order:2;margin-inline-start:auto;flex:0 0 36mm;width:36mm;height:25mm;object-fit:contain/g)||[]).length,2);
+ assert.match(finance,/\[data-print-brand="logo"\]\{order:2;margin-inline-start:auto;width:34mm;height:25mm;object-fit:contain/);
+ assert.match(print,/width:34mm!important;height:25mm!important;flex:0 0 34mm!important/);
  assert.match(ui,/prepareBrandedPrintWindow\(w,\{logoCache:printLogoCache/);
 });
