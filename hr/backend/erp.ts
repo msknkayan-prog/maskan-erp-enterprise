@@ -174,6 +174,15 @@ function hrEmployeeProfileAllGranted(u){
  if(u.role!=='hr'||u.is_active===false)return false;
  try{return (typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{})['hr_employee_profile_all:edit']===true;}catch{return false;}
 }
+// Expanded administrative profile is explicit, scoped, and never grants HR or salary access.
+function scopedManagerEmployeeProfileAllGranted(u){
+ if(!['project_manager','projects_director'].includes(u?.role)||u.is_active===false||!permittedRead(u,'employees')||!permission(u,'employees','edit')||!permission(u,'manager_employee_profile','edit'))return false;
+ try{return (typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{})['manager_employee_profile_all:edit']===true;}catch{return false;}
+}
+function basicManagerCompanyProfile(u){
+ if(!['project_manager','projects_director'].includes(u?.role)||u.is_active===false)return false;
+ try{return (typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{})['manager_company_profile_basic:view']===true;}catch{return false;}
+}
 function assignedEmployeeProfileActor(u){
  if(['project_manager','projects_director'].includes(u.role))return true;
  if(u.role==='finance')return isAuthorizedProjectManagerAccount(u,magdiProjectManagerName)&&permittedWrite(u,'employees');
@@ -306,10 +315,11 @@ const sourceRows=snapshot.registerRead.results.map(parse);const suspensionRows=s
  if(assignedPayrollScopeRequired(u)&&r.module==='payroll_batches')return {...r,data:{month:r.data.month,employee_count:payrollScope.count(r)}};
  if(assignedPayrollOnly&&r.module==='payroll')return r;
  if(r.module==='payroll_batches'&&!permittedRead(u,'payroll'))return {id:r.id,module:r.module,company:r.company,status:r.status,updated_at:r.updated_at,data:{month:r.data?.month}};
+if(r.module==='company_profiles'&&basicManagerCompanyProfile(u)){const safe=['name','english_name','commercial_registration','vat_registration','phone','email','mobile','website','city','address'];return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([key])=>safe.includes(key))) };}
 if(!permission(u,'salary_data','view')){if(r.module==='scheduled_deductions'){
  const allowed=['employee_id','deduction_type','amount','date','installments','monthly_deduction','final_installment','first_month','notes','document_no','projects_approval_at','projects_approval_decision','finance_approval_at','remaining_installments','_archived'];
  return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.includes(k)))};
-}if(r.module==='employees'){const allowed=['name','code','_archived',...(assignedPayrollOnly&&r.assigned_payroll_visible?['basic','housing','transport','salary','bank_amount','cash_amount','payment_method']:[]),...(r.can_edit_employee_profile?[...managerProfileFields,...(hrEmployeeProfileAllGranted(u)?[...hrProfileKeys,'employee_status','last_return_date']:[]),'document_no','probation','probation_start','probation_end','contract_expiry_mode']:[]),...(r.can_assign_projects?['cost_allocations','delegated_manager_email']:[]),'job','department','project_id','manager','direct_manager_id','working_company','employment_status','nationality','gender','hire_date','contract_start','contract_expiry','iqama_expiry','health_insurance_expiry','sponsorship','sponsor_company'];return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.includes(k)))};}if(u.role==='hr'&&isRequestStageActor(u,'hr')&&['advances','repayments'].includes(r.module)&&permission(u,r.module,'view')){
+}if(r.module==='employees'){const allowed=['name','code','_archived',...(assignedPayrollOnly&&r.assigned_payroll_visible?['basic','housing','transport','salary','bank_amount','cash_amount','payment_method']:[]),...(r.can_edit_employee_profile?[...managerProfileFields,...((hrEmployeeProfileAllGranted(u)||scopedManagerEmployeeProfileAllGranted(u))?[...hrProfileKeys,'employee_status','last_return_date']:[]),'document_no','probation','probation_start','probation_end','contract_expiry_mode']:[]),...(r.can_assign_projects?['cost_allocations','delegated_manager_email']:[]),'job','department','project_id','manager','direct_manager_id','working_company','employment_status','nationality','gender','hire_date','contract_start','contract_expiry','iqama_expiry','health_insurance_expiry','sponsorship','sponsor_company'];return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.includes(k)))};}if(u.role==='hr'&&isRequestStageActor(u,'hr')&&['advances','repayments'].includes(r.module)&&permission(u,r.module,'view')){
  const allowed=r.module==='advances'?['employee_id','amount','date','installments','monthly_deduction','installment_amount','first_month','schedule_mode','notes','document_no','paid_at','remaining_installments','deferred_months']:['advance_id','amount','date','code','payroll_month','payroll_reference','method','notes','_opening_balance'];
  return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.includes(k)))};
 } if(r.module==='leave_dues'&&permittedWrite(u,'leave_dues')){
@@ -322,7 +332,7 @@ if(!permission(u,'salary_data','view')){if(r.module==='scheduled_deductions'){
  if(safe.direct_manager&&typeof safe.direct_manager==='object'){const d:any=safe.direct_manager;safe.direct_manager={name:d.name,email:d.email};}
  return {...r,data:safe};
 } if(!['projects','project_managers','company_profiles'].includes(r.module))return {...r,data:{}};}
-if(!['project_manager','projects_director'].includes(u.role))return r;if(r.module==='employees')return {...r,data:{...(r.can_edit_employee_profile?Object.fromEntries(Object.entries(r.data||{}).filter(([key])=>managerProfileFields.includes(key)||['document_no','hire_date','contract_start','probation','probation_start','probation_end','contract_expiry_mode'].includes(key))):{}),name:r.data.name,code:r.data.code,job:r.data.job,project_id:r.data.project_id,cost_allocations:r.data.cost_allocations||[],delegated_manager_email:r.data.delegated_manager_email||'',manager:r.data.manager||'',employment_status:r.data.employment_status,employee_status:r.data.employee_status,_archived:r.data._archived,sponsorship:r.data.sponsorship,sponsor_company:r.data.sponsor_company,working_company:r.data.working_company,department:r.data.department,nationality:r.data.nationality,gender:r.data.gender,iqama_expiry:r.data.iqama_expiry,health_insurance_expiry:r.data.health_insurance_expiry,contract_expiry:r.data.contract_expiry}};if(r.data?.employee_snapshot){const {employee_snapshot,...safeData}=r.data;return {...r,data:safeData};}return r;});
+if(!['project_manager','projects_director'].includes(u.role))return r;if(r.module==='employees')return {...r,data:{...(r.can_edit_employee_profile?Object.fromEntries(Object.entries(r.data||{}).filter(([key])=>managerProfileFields.includes(key)||(scopedManagerEmployeeProfileAllGranted(u)&&hrProfileKeys.includes(key))||['document_no','hire_date','contract_start','probation','probation_start','probation_end','contract_expiry_mode'].includes(key))):{}),name:r.data.name,code:r.data.code,job:r.data.job,project_id:r.data.project_id,cost_allocations:r.data.cost_allocations||[],delegated_manager_email:r.data.delegated_manager_email||'',manager:r.data.manager||'',employment_status:r.data.employment_status,employee_status:r.data.employee_status,_archived:r.data._archived,sponsorship:r.data.sponsorship,sponsor_company:r.data.sponsor_company,working_company:r.data.working_company,department:r.data.department,nationality:r.data.nationality,gender:r.data.gender,iqama_expiry:r.data.iqama_expiry,health_insurance_expiry:r.data.health_insurance_expiry,contract_expiry:r.data.contract_expiry}};if(r.data?.employee_snapshot){const {employee_snapshot,...safeData}=r.data;return {...r,data:safeData};}return r;});
 const rawById=new Map(all.map((r:any)=>[r.id,r]));
  const mgrAccounts=snapshot.managerRead.results;
  const canonicalManagerNames=new Map(mgrAccounts.map((m:any)=>{const employee:any=rawById.get(m.employee_id);return [String(m.email||'').trim().toLowerCase(),employee?.module==='employees'&&!employee.data?._deleted&&!employee.data?._archived?String(employee.data.name||''):'' ]}).filter((pair:any)=>pair[1]));
@@ -402,7 +412,7 @@ const rawById=new Map(all.map((r:any)=>[r.id,r]));
  });
  const hasDelegation=snapshot.delegation;
 const jobClassification=snapshot.classification;
-return json({syncVersion:snapshot.version,jobClassification:jobClassification?{...JSON.parse(jobClassification.data),revision:jobClassification.revision}:{rules:[],revision:0},user:{employee_profile_restricted:assignedEmployeeProfileActor(u),hr_employee_profile_all:hrEmployeeProfileAllGranted(u),hr_employee_finance_view:hrEmployeeFinanceViewGranted(u),can_create_manager_employee_profile:canCreateManagerEmployeeProfile(u),has_gm_delegation:!!hasDelegation,name:u.username||u.displayName,email:u.email,role:u.role,employee_id:u.employee_id,companies:u.companies,projects:u.projects,permissions:u.permissions},rows:currentRows,companies});}catch(e:any){return json({error:e.message==='401'?'يرجى تسجيل الدخول':e.message==='403'?'الحساب غير مخوّل':'تعذر قراءة البيانات'},['401','403'].includes(e.message)?Number(e.message):500);}}
+return json({syncVersion:snapshot.version,jobClassification:jobClassification?{...JSON.parse(jobClassification.data),revision:jobClassification.revision}:{rules:[],revision:0},user:{employee_profile_restricted:assignedEmployeeProfileActor(u),hr_employee_profile_all:hrEmployeeProfileAllGranted(u),scoped_manager_employee_profile_all:scopedManagerEmployeeProfileAllGranted(u),hr_employee_finance_view:hrEmployeeFinanceViewGranted(u),can_create_manager_employee_profile:canCreateManagerEmployeeProfile(u),has_gm_delegation:!!hasDelegation,name:u.username||u.displayName,email:u.email,role:u.role,employee_id:u.employee_id,companies:u.companies,projects:u.projects,permissions:u.permissions},rows:currentRows,companies});}catch(e:any){return json({error:e.message==='401'?'يرجى تسجيل الدخول':e.message==='403'?'الحساب غير مخوّل':'تعذر قراءة البيانات'},['401','403'].includes(e.message)?Number(e.message):500);}}
 
 async function pendingManagerUpdates(db:any,employees:any[],now:string,mutation:string){
  const byId=new Map(employees.map(e=>[e.record.id,e.data]));
@@ -604,7 +614,7 @@ if(body.action==='save_manager_employee_profile'){
  const employee=records.find((r:any)=>r.module==='employees'&&r.id===body.id);
  if(!canEditAssignedEmployeeProfile(u,employee,records))throw Error('403');
  if(employee.revision!==body.revision)throw Error('تغير سجل الموظف؛ أعد فتحه قبل التعديل');
- const values=body.changes,wideScope=hrEmployeeProfileAllGranted(u),fields=wideScope?[...managerProfileFields,...hrProfileKeys]:managerProfileFields;
+ const values=body.changes,wideScope=hrEmployeeProfileAllGranted(u)||scopedManagerEmployeeProfileAllGranted(u),fields=wideScope?[...managerProfileFields,...hrProfileKeys]:managerProfileFields;
  if(!values||typeof values!=='object'||Array.isArray(values)||Object.keys(values).some(k=>!fields.includes(k)))throw Error('حقول تعديل الموظف غير صالحة');
  const patch:Record<string,any>={};
  for(const [key,value] of Object.entries(values)){
@@ -632,7 +642,7 @@ if(body.action==='save_manager_employee_profile'){
  }
  const assignment=employeeManagerAssignment(employee,records);
  const project=assignment.project;
- const statements=[db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=?"+(changingStatus?",status=?":"")+" WHERE id=? AND module='employees' AND revision=?"+(project?" AND EXISTS(SELECT 1 FROM records p WHERE p.id=? AND p.module='projects' AND p.revision=?)":"")).bind(JSON.stringify({...employee.data,...patch}),now,mutation,...(changingStatus?[nextStatus]:[]),employee.id,employee.revision,...(project?[project.id,project.revision]:[])),db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,employee.id,'manager_employee_profile_update',now,JSON.stringify({fields:Object.keys(patch),profile_scope:hrEmployeeProfileAllGranted(u)?'hr_visible_register':'individual_manager',...(statusAudit?{status_change:statusAudit,payroll_amounts_unchanged:true}:{})}),employee.id,mutation)];
+ const statements=[db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=?"+(changingStatus?",status=?":"")+" WHERE id=? AND module='employees' AND revision=?"+(project?" AND EXISTS(SELECT 1 FROM records p WHERE p.id=? AND p.module='projects' AND p.revision=?)":"")).bind(JSON.stringify({...employee.data,...patch}),now,mutation,...(changingStatus?[nextStatus]:[]),employee.id,employee.revision,...(project?[project.id,project.revision]:[])),db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,employee.id,'manager_employee_profile_update',now,JSON.stringify({fields:Object.keys(patch),profile_scope:hrEmployeeProfileAllGranted(u)?'hr_visible_register':scopedManagerEmployeeProfileAllGranted(u)?'individual_manager_full_administrative':'individual_manager',...(statusAudit?{status_change:statusAudit,payroll_amounts_unchanged:true}:{})}),employee.id,mutation)];
  const result=await db.batch(statements);
  if(!result[0]?.meta?.changes)throw Error('تغير سجل الموظف أو تخصيصه؛ أعد فتحه قبل التعديل');
  return json({ok:true});
@@ -777,6 +787,7 @@ if(body.action==='update_member'){
  if(body.role==='project_manager'&&existingGrants.department_request_submission)editableGrants.department_request_submission=existingGrants.department_request_submission;
  if(body.role==='hr'&&existingGrants.assigned_payroll_only===true)editableGrants.assigned_payroll_only=true;
  if(body.role!=='hr'){delete editableGrants['hr_employee_profile_all:edit'];delete editableGrants['hr_employee_finance:view'];}
+ if(!['project_manager','projects_director'].includes(body.role)){delete editableGrants['manager_employee_profile_all:edit'];delete editableGrants['manager_company_profile_basic:view'];}
  // This specialized grant is for display only: reject any attempted edit/create/delete/approve variant.
  for(const key of Object.keys(editableGrants))if(key.startsWith('hr_employee_finance:')&&key!=='hr_employee_finance:view')delete editableGrants[key];
  body.permissions=editableGrants;

@@ -388,7 +388,7 @@ const compileBranch=(source,context)=>new Function(...Object.keys(context),strip
 const profileSource=between(erpSource,'const managerProfileFields=','export async function GET');
 const firstYearPolicySource=between(erpSource,'function canSetFirstYearLeavePolicy','async function calculateAnnualLeaveSplit');
 const canSetFirstYearLeavePolicy=new Function('permittedRead','permittedWrite','permission','managerRegisterIncludes','employeeManagerAssignment',firstYearPolicySource+'\nreturn canSetFirstYearLeavePolicy;')(modules.permittedRead,modules.permittedWrite,modules.permission,employeeAssignment.managerRegisterIncludes,employeeAssignment.employeeManagerAssignment);
-const profileHelpers=new Function('permittedRead','permittedWrite','permission','visible','managerRegisterIncludes','employeeManagerAssignment','isAuthorizedProjectManagerAccount','magdiProjectManagerName',profileSource+'\nreturn {managerProfileFields,hrEmployeeProfileAllGranted,assignedEmployeeProfileActor,canCreateManagerEmployeeProfile,canEditAssignedEmployeeProfile};')(modules.permittedRead,modules.permittedWrite,modules.permission,modules.visible,employeeAssignment.managerRegisterIncludes,employeeAssignment.employeeManagerAssignment,roster.isAuthorizedProjectManagerAccount,roster.magdiProjectManagerName);
+const profileHelpers=new Function('permittedRead','permittedWrite','permission','visible','managerRegisterIncludes','employeeManagerAssignment','isAuthorizedProjectManagerAccount','magdiProjectManagerName',profileSource+'\nreturn {managerProfileFields,hrEmployeeProfileAllGranted,scopedManagerEmployeeProfileAllGranted,basicManagerCompanyProfile,assignedEmployeeProfileActor,canCreateManagerEmployeeProfile,canEditAssignedEmployeeProfile};')(modules.permittedRead,modules.permittedWrite,modules.permission,modules.visible,employeeAssignment.managerRegisterIncludes,employeeAssignment.employeeManagerAssignment,roster.isAuthorizedProjectManagerAccount,roster.magdiProjectManagerName);
 const erpContext=(u,db)=>({...dependencies,...employeeAssignment,...managerEmployeeStatus,...profileHelpers,canSetFirstYearLeavePolicy,hrProfileKeys,validateHrProfilePatch,employeeHireDateReviewFlags,hrEmployeeFinanceProjection,hrEmployeeFinanceViewGranted,nextContractExpiry:modules.nextContractExpiry,u,db,mayAssignEmployee,payrollMonthDays,parse:row=>({...row,data:JSON.parse(row.data)}),json:value=>value,now:'2026-12-20T00:00:00Z',mutation:'test-mutation'});
 
 test('real ERP monthly inputs: every assigned manager role sees and enforces the post-send lock',async()=>{
@@ -1869,4 +1869,26 @@ test('financial register section never adds editable fields or raw account numbe
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.ok(ui.includes("user?.hr_employee_finance_view===true"));assert.ok(ui.includes("f.type==='employee_finance_readonly'?<label"));
  assert.ok(ui.includes("readOnly aria-label={f.label+' (عرض فقط)'} value={hrEmployeeFinanceDisplay"));
+});
+
+test('explicit full administrative project-manager grant stays individually scoped and cannot change salary, assignment or leave policy',async()=>{
+ const actor={...baseActor,role:'projects_director',projects:'*',permissions:JSON.stringify({...permissions,'employees:view':true,'employees:edit':true,'manager_employee_profile:edit':true,'manager_employee_profile_all:edit':true,'salary_data:view':false,'leave:view':true,'company_profiles:view':true,'manager_company_profile_basic:view':true,'company_profiles:edit':false})};
+ const records=fixture(actor),target=records.find(r=>r.id==='worker');
+ Object.assign(target.data,{hire_date:'2026-07-01',contract_start:'2026-07-01',contract_expiry_mode:'auto',opening_leave:'2',opening_leave_confirmed:'yes',leave_balance_mode:'auto',first_year_leave_policy:'after_year',salary:7000,iban:'private',notes:'original'});
+ records.push({id:'company-profile',module:'company_profiles',company,status:'draft',revision:1,data:{name:'Company',commercial_registration:'123',bank_account:'private-account',iban:'private-iban'}});
+ const db=database(records),source=between(erpSource,"if(body.action==='save_manager_employee_profile'){","if(body.action==='save_manager_assignment')");
+ const project=await compileBranch(registerSource+'\nreturn rows;',erpContext(actor,db));const row=project.find(r=>r.id===target.id);
+ assert.equal(row.can_edit_employee_profile,true);assert.equal(row.data.hire_date,'2026-07-01');assert.equal(row.data.opening_leave,'2');assert.equal(row.data.salary,undefined);assert.equal(row.data.iban,undefined);assert.ok(!project.some(r=>r.id==='other-worker'));
+ const profile=project.find(r=>r.id==='company-profile');assert.equal(profile.data.commercial_registration,'123');assert.equal(profile.data.bank_account,undefined);assert.equal(profile.data.iban,undefined);
+ const invoke=(changes,id=target.id,revision=db.record(id).revision,user=actor)=>compileBranch(source,{...erpContext(user,db),body:{action:'save_manager_employee_profile',id,revision,changes}});
+ assert.equal((await invoke({hire_date:'2026-06-01',contract_start:'2026-06-01',opening_leave:'3',notes:'updated'})).ok,true);
+ const updated=db.record(target.id);assert.equal(updated.data.hire_date,'2026-06-01');assert.equal(updated.data.opening_leave,'3');assert.equal(updated.data.salary,7000);assert.equal(updated.data.iban,'private');assert.equal(updated.data.first_year_leave_policy,'after_year');assert.equal(updated.data.project_id,'project');
+ await assert.rejects(invoke({notes:'foreign'},'other-worker'),/403/);
+ await assert.rejects(invoke({notes:'stale'},target.id,target.revision),/تغير سجل الموظف/);
+ for(const [key,value] of Object.entries({salary:'9999',bank_amount:'5',iban:'changed',project_id:'other-project',working_company:otherCompany,first_year_leave_policy:'allow_early'}))await assert.rejects(invoke({[key]:value}),/حقول تعديل/);
+ const before=db.record(target.id);await assert.rejects(invoke({hire_date:'2027-01-01'}),/تاريخ التعيين/);assert.deepEqual(db.record(target.id),before);
+ const limited={...actor,permissions:JSON.stringify({...JSON.parse(actor.permissions),'manager_employee_profile_all:edit':false})};await assert.rejects(invoke({hire_date:'2026-05-01'},target.id,db.record(target.id).revision,limited),/حقول تعديل/);
+ assert.equal(db.record('other-salary').revision,13);
+ const salaryReadActor={...actor,permissions:JSON.stringify({...JSON.parse(actor.permissions),'salary_data:view':true})},read=await compileBranch(registerSource+'\nreturn rows;',erpContext(salaryReadActor,db));
+ assert.equal(read.find(r=>r.id===target.id).data.opening_leave,'3');assert.equal(read.find(r=>r.id==='company-profile').data.iban,undefined);
 });
