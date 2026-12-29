@@ -745,7 +745,7 @@ function LeaveDurationSummary({data,legacyPaid=false}){
  const b=leaveDurationBreakdown(data,{legacyPaid});
  return <section className="full leave-duration-summary" dir="rtl" role="status" aria-label="مدة الإجازة والأيام المدفوعة وغير المدفوعة" style={{gridColumn:'1 / -1',margin:'0',padding:'7px 9px',border:'1px solid #d3d9cb',borderRadius:6,background:'#f6f8f3'}}>
  <div style={{display:'grid',gridTemplateColumns:'repeat(3,minmax(0,1fr))',gap:6}}>
- {[[ 'مدة الإجازة المحتسبة',b.total,'#40543b','#fff'],['الأيام المدفوعة',b.paid,'#24613e','#e6f1e8'],['الأيام غير المدفوعة',b.unpaid,'#a02e34','#fcebed']].map(([label,value,color,background])=><div key={label} style={{padding:'6px 7px',borderRadius:5,background,display:'grid',gap:3,textAlign:'center',border:'1px solid #dce1d7'}}><small style={{color}}>{label}</small><strong style={{color,fontSize:16,fontVariantNumeric:'tabular-nums'}}>{value===null?'—':value+' يوم'}</strong></div>)}
+ {[[ 'أيام الإجازة المحتسبة',b.total,'#40543b','#fff'],['الأيام المدفوعة',b.paid,'#24613e','#e6f1e8'],['الأيام غير المدفوعة',b.unpaid,'#a02e34','#fcebed']].map(([label,value,color,background])=><div key={label} style={{padding:'6px 7px',borderRadius:5,background,display:'grid',gap:3,textAlign:'center',border:'1px solid #dce1d7'}}><small style={{color}}>{label}</small><strong style={{color,fontSize:16,fontVariantNumeric:'tabular-nums'}}>{value===null?'—':value+' يوم'}</strong></div>)}
  </div>
  <small style={{display:'block',marginTop:5,color:'#596452'}}>{b.calendar!==null?'الفترة التقويمية: '+b.calendar+' يوم'+(b.excluded>0?' · العطلات المستبعدة: '+b.excluded+' يوم':'')+' · تشمل تاريخ البداية والنهاية.':'تُحتسب المدة تلقائيًا من تاريخ البداية والنهاية.'}{b.reason?' '+b.reason:''}</small>
  </section>;
