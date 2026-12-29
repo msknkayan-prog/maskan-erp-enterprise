@@ -99,3 +99,22 @@ test('endpoint wires financial authorization and final approval in one transacti
  assert.match(ui,/pendingRequestRows=allPendingRequestRows.filter\(r=>pendingInboxOpen\(r\)/);
  assert.match(ui,/<ResignationSettlements records=\{rows\}/);
 });
+
+test('settlement register provides direct review, printable request and financial stage without generic transitions',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8'),settlementUi=readFileSync(new URL('../app/resignation-settlements.tsx',import.meta.url),'utf8');
+ assert.match(ui,/const approvable=!\(module==='settlements'&&row.data\?\.source==='resignation'\)/);
+ assert.match(ui,/<SettlementRegisterActions row=\{row\} records=\{rows\}/);
+ assert.match(ui,/function resignationSettlementAllowed\(\).*requestApprovalOwners.finance.email.*permission\(user,'settlements','pay'\)/);
+ assert.match(settlementUi,/readOnly=\{!canApprove\}/);
+ assert.match(settlementUi,/!readOnly&&r.status==='finance'&&<form/);
+ assert.match(settlementUi,/الاعتماد النهائي من المالية/);
+ assert.match(settlementUi,/printScopedRecord\(window,printRef.current,\{landscape:false,suppressBrowserHeaders:true\}\)/);
+ assert.match(settlementUi,/!readOnly&&approved\(r\)&&!paid\(r\)/);
+});
+test('manager employee register and profile show recorded hire date and clearly flag missing values',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.match(ui,/if\(f.key==='hire_date'\)return row.data\?\.hire_date\|\|'غير مسجل'/);
+ assert.match(ui,/edit.data.hire_date\|\|'غير مسجل في سجل الموظف'/);
+ assert.match(ui,/restrictedEmployeeEditable\('hire_date'\)/);
+ assert.match(ui,/order=\['working_company','code','name','hire_date'\]/);
+});
