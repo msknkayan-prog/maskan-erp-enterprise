@@ -637,9 +637,9 @@ test('company-branded cash receipt list and bank list preserve only the respecti
  assert.equal(total(w.execution.bank),580000);
  const render=mode=>combineFinancePrintHtml(financePayerGroups({items:w.execution[mode].flatMap(g=>g.items)}).map(g=>financeDisbursementPrintHtml(g,mode,'2026-12',{execution:true,officialName:companyOfficialName(g.company,profiles),logoUrl:companyLogoPath(g.company,profiles)})));
  const cash=render('cash'),bank=render('bank');
- assert.match(cash,/كشف الصرف النقدي وتسليم الرواتب/);assert.match(cash,/توقيع الموظف بالاستلام النقدي/);assert.match(cash,/تاريخ الاستلام/);
+ assert.match(cash,/كشف الصرف النقدي وتسليم الرواتب/);assert.match(cash,/توقيع المستلم بعد الدفع/);assert.match(cash,/تاريخ الاستلام/);
  assert.doesNotMatch(cash,/رقم الآيبان|bank-only|review-mixed/);assert.match(cash,/cash-only/);assert.match(cash,/1,000/);
- assert.match(bank,/رقم الآيبان/);assert.match(bank,/تحتاج استكمال|استكمال بيانات الحساب/);assert.doesNotMatch(bank,/cash-only|توقيع الموظف بالاستلام النقدي/);
+ assert.match(bank,/رقم الآيبان/);assert.match(bank,/تحتاج استكمال|استكمال بيانات الحساب/);assert.doesNotMatch(bank,/cash-only|توقيع المستلم بعد الدفع/);
  assert.ok(cash.includes(logoA)&&cash.includes(logoB));assert.ok(bank.includes(logoA)&&!bank.includes(logoB));
  assert.equal(companyLogoPath('شركة بلا شعار',profiles),'');
  assert.equal(companyLogoPath('رياح الاعمار',[{...profiles[1],data:{...profiles[1].data,_archived:true}}]),'');
