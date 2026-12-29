@@ -8,3 +8,9 @@ export function requestAttachmentAccess(user,row,{permittedRead,permission,scope
  if(!permittedRead(user,row.module)||!permission(user,row.module,'attachment_view'))return denied;
  return {read:true,upload:managerRoles.has(user.role)&&permission(user,row.module,'attachment_upload')};
 }
+
+ // Deletion is scoped separately; an explicit denial always wins and read-only
+ // accounts cannot remove attachments even if granted the delete flag.
+export function canDeleteRequestAttachment(user,row,checks){
+ return requestAttachmentAccess(user,row,checks).upload&&checks.permission(user,row.module,'attachment_delete');
+}

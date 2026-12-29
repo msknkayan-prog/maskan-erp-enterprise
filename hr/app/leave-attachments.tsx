@@ -1,13 +1,16 @@
 // @ts-nocheck
 'use client';
 import {useEffect,useState} from 'react';
-import {Download,FileText,X} from 'lucide-react';
+import {Download,FileText,Trash2,X} from 'lucide-react';
 import LeaveAmendmentAttachments from './leave-amendment-attachments';
-import {attachmentUrl,canPreviewAttachment,loadLeaveAttachments,loadAttachmentPreview} from '../lib/leave-attachments.mjs';
+import {attachmentUrl,canPreviewAttachment,loadLeaveAttachments,loadAttachmentPreview,deleteLeaveAttachment} from '../lib/leave-attachments.mjs';
 
 export default function LeaveAttachments({row,employeeName,onClose,canUpload=false,notify,requestLabel='طلب الإجازة'}){
  const [files,setFiles]=useState([]);
  const [uploadBusy,setUploadBusy]=useState(false);
+ const [deleting,setDeleting]=useState('');
+ const [deleteError,setDeleteError]=useState('');
+ const [deleteNotice,setDeleteNotice]=useState('');
  const [loading,setLoading]=useState(true);
  const [error,setError]=useState('');
  const [attempt,setAttempt]=useState(0);
@@ -36,13 +39,23 @@ export default function LeaveAttachments({row,employeeName,onClose,canUpload=fal
    .finally(()=>{if(!controller.signal.aborted)setPreviewLoading(false);});
   return ()=>{controller.abort();if(url)URL.revokeObjectURL(url);};
  },[selected]);
+ const remove=async file=>{
+  if(!canUpload||!file.canDelete||uploadBusy||deleting)return;
+  if(!window.confirm('هل تريد حذف المرفق «'+file.name+'»؟ سيتم حذف الملف فقط دون المساس بالطلب.'))return;
+  setDeleting(file.id);setDeleteError('');setDeleteNotice('');
+  try{await deleteLeaveAttachment(row.id,file.id);setFiles(prev=>prev.filter(f=>f.id!==file.id));if(selected?.id===file.id)setSelected(null);setDeleteNotice('تم حذف المرفق.');notify?.('تم حذف المرفق.');setAttempt(n=>n+1);}
+  catch(e){setDeleteError(e.message||'تعذر حذف المرفق.');}
+  finally{setDeleting('');}
+ };
  return <div className="modal-backdrop no-print">
-  <section className="modal" role="dialog" aria-modal="true" aria-label={"مرفقات "+requestLabel} dir="rtl" style={{width:'min(920px,96vw)',maxHeight:'92vh',overflowY:'auto'}} onKeyDown={e=>{if(e.key==='Escape'&&!uploadBusy)onClose()}}>
+  <section className="modal" role="dialog" aria-modal="true" aria-label={"مرفقات "+requestLabel} dir="rtl" style={{width:'min(920px,96vw)',maxHeight:'92vh',overflowY:'auto'}} onKeyDown={e=>{if(e.key==='Escape'&&!uploadBusy&&!deleting)onClose()}}>
    <div className="modal-head">
     <div><h2>مرفقات {requestLabel}</h2><small>{[employeeName,row.company,row.code||row.data?.document_no].filter(Boolean).join(' · ')}</small></div>
-    <button type="button" autoFocus disabled={uploadBusy} onClick={onClose} aria-label="إغلاق"><X size={18}/></button>
+    <button type="button" autoFocus disabled={uploadBusy||!!deleting} onClick={onClose} aria-label="إغلاق"><X size={18}/></button>
    </div>
-   {canUpload&&<LeaveAmendmentAttachments record={row.id} requestLabel={requestLabel} medicalOnly={row.module==='leave'&&row.data?.leave_type==='sick'} uploadOnly notify={notify} onBusy={busy=>{setUploadBusy(busy);if(!busy)setAttempt(n=>n+1)}}/>}
+   {canUpload&&<LeaveAmendmentAttachments record={row.id} requestLabel={requestLabel} medicalOnly={row.module==='leave'&&row.data?.leave_type==='sick'} uploadOnly readOnly={!!deleting} refreshKey={attempt} notify={notify} onBusy={busy=>{setUploadBusy(busy);if(!busy)setAttempt(n=>n+1)}}/>}
+   {deleteError&&<div role="alert" className="error-box">{deleteError}</div>}
+   {deleteNotice&&<p role="status" style={{color:'#28643d'}}>{deleteNotice}</p>}
    {loading?<p role="status">جارٍ تحميل المرفقات…</p>:error?<div role="alert" className="error-box">{error} <button type="button" onClick={()=>setAttempt(n=>n+1)}>إعادة المحاولة</button></div>:!files.length?<p role="status">لا توجد مرفقات مرتبطة بهذا الطلب.</p>:<>
     <p><b>عدد المرفقات: {files.length}</b></p>
     <div style={{display:'grid',gap:8}}>
@@ -50,6 +63,7 @@ export default function LeaveAttachments({row,employeeName,onClose,canUpload=fal
       <FileText size={18}/><div style={{flex:'1 1 180px',minWidth:0,overflowWrap:'anywhere'}}><strong>{file.name}</strong><div><small>{Number.isFinite(Number(file.size))?Math.ceil(Number(file.size)/1024)+' كيلوبايت':''}{file.at?' · '+String(file.at).slice(0,10):''}</small></div></div>
       {canPreviewAttachment(file)?<button type="button" className={selected?.id===file.id?'primary':''} onClick={()=>setSelected({...file})}>معاينة</button>:<small>التنزيل فقط</small>}
       <a className="button-link" href={attachmentUrl(file.id)} download={file.name}><Download size={15}/>تحميل</a>
+      {canUpload&&file.canDelete===true&&<button type="button" disabled={uploadBusy||!!deleting} aria-label={'حذف المرفق '+file.name} style={{color:'#a61b1b',borderColor:'#c78b8b',background:'#fff5f5'}} onClick={()=>remove(file)}><Trash2 size={15}/>{deleting===file.id?'جارٍ الحذف…':'حذف'}</button>}
      </div>)}
     </div>
     {selected&&<section aria-label="معاينة المرفق" style={{marginTop:16,border:'1px solid #d9d8cf',borderRadius:8,padding:10}}>

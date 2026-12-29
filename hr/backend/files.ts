@@ -1,6 +1,7 @@
 // @ts-nocheck
 import {env} from './runtime.ts';import {identity} from './erp.ts';import {canRead,visible,permission,permittedRead,assignedEmployeeScopeRequired} from './modules.mjs';
-import {isRequestAttachmentModule,requestAttachmentAccess} from '../lib/request-attachment-policy.mjs';
+import {isRequestAttachmentModule,requestAttachmentAccess,canDeleteRequestAttachment} from '../lib/request-attachment-policy.mjs';
+import {deleteScopedRequestAttachment} from '../lib/request-attachment-deletion.mjs';
 import {canReviewReturnedRequest} from '../lib/request-approval.mjs';
 import {employeeManagerAssignment,managerRegisterIncludes} from '../lib/employee-manager-scope.mjs';
 export const dynamic='force-dynamic';const json=(o:any,status=200)=>Response.json(o,{status,headers:{'Cache-Control':'no-store'}});
@@ -42,14 +43,20 @@ if(isCompanyLogo){
  const record=await env.DB!.prepare("SELECT module,data FROM records WHERE id=?").bind(f.record_id).first<any>();
  if(record?.module!=='company_profiles'||JSON.parse(record.data).logo_file_id!==id)throw Error('403');
 }
-return new Response(object.body,{headers:{'Content-Type':f.mime,'Content-Disposition':isCompanyLogo?'inline':"attachment; filename*=UTF-8''"+encodeURIComponent(f.name),'X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store'}})}const record=q.get('record')||'';await recordAccess(u,record);return json({files:(await env.DB!.prepare('SELECT id,name,mime,size,sha,at FROM files WHERE record_id=? ORDER BY at DESC').bind(record).all()).results});}catch(e:any){return json({error:e.message==='403'?'غير مصرح':e.message},['401','403'].includes(e.message)?Number(e.message):400)}}
+return new Response(object.body,{headers:{'Content-Type':f.mime,'Content-Disposition':isCompanyLogo?'inline':"attachment; filename*=UTF-8''"+encodeURIComponent(f.name),'X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store'}})}const record=q.get('record')||'';const row=await recordAccess(u,record);const canDelete=canDeleteRequestAttachment(u,row,{permittedRead,permission,scopeAllowed:true});const files=(await env.DB!.prepare('SELECT id,name,mime,size,sha,at FROM files WHERE record_id=? ORDER BY at DESC').bind(record).all()).results;return json({files:files.map(file=>({...file,canDelete}))});}catch(e:any){return json({error:e.message==='403'?'غير مصرح':e.message},['401','403'].includes(e.message)?Number(e.message):400)}}
 export async function POST(req:Request){try{
 // The frontend proxy validates the browser origin and forwards its request using
 // the public Supabase origin. The gateway may rewrite req.url to an internal host.
 const origin=req.headers.get('origin');
 const publicUrl=Deno.env.get('SUPABASE_URL');
 if(origin!==new URL(req.url).origin&&(!publicUrl||origin!==new URL(publicUrl).origin))throw Error('403');
-const u:any=await identity();const form=await req.formData();const record=String(form.get('record')||'');if(form.get('purpose')==='suspension_signature'){
+const u:any=await identity();const form=await req.formData();const record=String(form.get('record')||'');
+if(form.get('action')==='delete_attachment'){
+ const fileId=String(form.get('id')||'');
+ const result=await deleteScopedRequestAttachment({db:env.DB!,user:u,recordId:record,fileId,recordAccess,canDelete:(user,row)=>canDeleteRequestAttachment(user,row,{permittedRead,permission,scopeAllowed:true})});
+ return json(result);
+}
+if(form.get('purpose')==='suspension_signature'){
  const records=(await env.DB!.prepare("SELECT id,module,company,status,revision,data FROM records WHERE module IN ('work_suspensions','employees','projects')").all()).results.map((r:any)=>({...r,data:JSON.parse(r.data)}));
  const row=records.find((r:any)=>r.id===record&&r.module==='work_suspensions');
  if(!row||!['admin','projects_director'].includes(u.role)||!permittedRead(u,row.module)||!permission(u,row.module,'approve')||!visible(u,row,records)||row.data._deleted||row.data._archived||row.status!=='approved'||String(row.data.projects_approval_by||'').toLowerCase()!==u.email.toLowerCase())throw Error('403');

@@ -42,3 +42,13 @@ export async function uploadLeaveAttachment(recordId,file,medicalOnly=false,fetc
  if(result.ok!==true||typeof result.id!=='string'||!result.id)throw Error('تعذر تأكيد حفظ المرفق؛ راجع القائمة قبل إعادة الرفع.');
  return result;
 }
+
+export async function deleteLeaveAttachment(recordId,fileId,fetcher=fetch){
+ if(!String(recordId||'').trim()||!String(fileId||'').trim())throw Error('حدد المرفق والطلب.');
+ const data=new FormData();data.append('record',String(recordId));data.append('id',String(fileId));data.append('action','delete_attachment');
+ const response=await fetcher('/api/files',{method:'POST',body:data,signal:AbortSignal.timeout(30000)});
+ const result=await response.json().catch(()=>({}));
+ if(!response.ok)throw Error(response.status===401?'انتهت الجلسة. سجّل الدخول مرة أخرى.':response.status===403?'ليس لديك صلاحية حذف المرفق لهذا الطلب.':result.error||'تعذر حذف المرفق. حدّث القائمة قبل إعادة المحاولة.');
+ if(result.ok!==true||result.id!==String(fileId))throw Error('تعذر تأكيد حذف المرفق. حدّث القائمة قبل إعادة المحاولة.');
+ return result;
+}

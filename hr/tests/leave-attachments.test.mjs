@@ -107,3 +107,49 @@ test('all request registers and pending inbox can open scoped attachment uploads
  assert.ok(backend.includes('scopeAllowed:true}).upload'));
  assert.ok(backend.indexOf('scopeAllowed:true}).upload')<backend.lastIndexOf('env.BUCKET!.put(key,bytes'));
 });
+
+import {deleteLeaveAttachment} from '../lib/leave-attachments.mjs';
+import {canDeleteRequestAttachment} from '../lib/request-attachment-policy.mjs';
+import {deleteScopedRequestAttachment} from '../lib/request-attachment-deletion.mjs';
+test('delete attachment sends exact scoped ID, preserves request and requires server confirmation',async()=>{
+ const result=await deleteLeaveAttachment('request-1','file-2',async(url,opts)=>{
+  assert.equal(url,'/api/files');assert.equal(opts.method,'POST');assert.equal(opts.body.get('record'),'request-1');assert.equal(opts.body.get('id'),'file-2');assert.equal(opts.body.get('action'),'delete_attachment');assert.equal(opts.body.has('file'),false);
+  return Response.json({ok:true,id:'file-2'});
+ });
+ assert.equal(result.id,'file-2');
+ await assert.rejects(deleteLeaveAttachment('request-1','file-2',async()=>Response.json({error:'403'},{status:403})),/صلاحية/);
+ await assert.rejects(deleteLeaveAttachment('request-1','file-2',async()=>Response.json({ok:true,id:'other'})),/تأكيد/);
+});
+test('delete attachment permission respects assigned scope and explicit denial for every request module',()=>{
+ for(const module of requestAttachmentModules){
+  const row=attachmentRow(module);
+  const u={role:'project_manager',is_active:true,companies:'*',permissions:{[module+':view']:true}};
+  const allowed=(user,scopeAllowed=true)=>canDeleteRequestAttachment(user,row,{permittedRead,permission,scopeAllowed});
+  assert.equal(allowed(u),true);assert.equal(allowed(u,false),false);
+  assert.equal(allowed({...u,permissions:{...u.permissions,[module+':attachment_delete']:false}}),false);
+  assert.equal(allowed({...u,permissions:{...u.permissions,[module+':attachment_upload']:false}}),false);
+  assert.equal(allowed({...u,role:'employee'}),false);
+ }
+});
+test('delete attachment transaction uses only selected file, its blob and an audit entry; denies other or last medical file',async()=>{
+ const calls=[];const user={email:'test@example.invalid'};const row={...attachmentRow(),status:'approved',data:{leave_type:'sick'}};
+ let other=1,allowed=true,storedFile={id:'f2',record_id:'r1',key:'attachments/f2',mime:'application/pdf',name:'test.pdf',size:10,sha:'hash'};
+ const db={transaction:async fn=>{calls.push(['begin']);return fn()},prepare:q=>({bind:(...args)=>({first:async()=>{calls.push([q,args]);return q.startsWith('SELECT count')?{n:other}:args[0]===storedFile?.id&&args[1]===storedFile?.record_id?storedFile:null;},run:async()=>{calls.push([q,args]);return {meta:{changes:1}};}})})};
+ const remove=(recordId='r1',fileId='f2')=>deleteScopedRequestAttachment({db,user,recordId,fileId,recordAccess:async(u,id)=>({...row,id}),canDelete:()=>allowed});
+ assert.deepEqual(await remove(),{ok:true,id:'f2'});
+ assert.ok(calls.some(([q,a])=>q==='DELETE FROM files WHERE id=? AND record_id=?'&&a[0]==='f2'&&a[1]==='r1'));
+ assert.ok(calls.some(([q,a])=>q.startsWith('DELETE FROM blobs')&&a[0]==='attachments/f2'));
+ assert.ok(calls.some(([q,a])=>q.startsWith('INSERT INTO audit')&&a[3]==='attachment_delete'));
+ assert.ok(!calls.some(([q])=>q.includes('UPDATE records')||q.includes('DELETE FROM records')));
+ calls.length=0;other=0;await assert.rejects(remove(),/مستنداً طبياً بديلاً/);assert.ok(!calls.some(([q])=>q.startsWith('DELETE')));
+ calls.length=0;other=1;await assert.rejects(remove('r2'),/غير موجود/);assert.ok(!calls.some(([q])=>q.startsWith('DELETE')));
+ calls.length=0;allowed=false;await assert.rejects(remove(),/403/);assert.deepEqual(calls,[['begin']]);
+});
+test('delete attachment actions use confirmation and server-provided permission in both attachment interfaces',()=>{
+ for(const path of ['../app/leave-attachments.tsx','../app/leave-amendment-attachments.tsx']){
+  const c=readFileSync(new URL(path,import.meta.url),'utf8');
+  assert.ok(c.includes('window.confirm'));assert.ok(c.includes('file.canDelete===true'));assert.ok(c.includes('deleteLeaveAttachment('));
+ }
+ const files=readFileSync(new URL('../backend/files.ts',import.meta.url),'utf8');
+ assert.ok(files.includes("form.get('action')==='delete_attachment'"));assert.ok(files.includes('deleteScopedRequestAttachment'));assert.ok(files.includes('files.map(file=>({...file,canDelete}))'));
+});
