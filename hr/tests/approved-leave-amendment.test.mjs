@@ -161,3 +161,30 @@ test('late return difference excludes the actual return day, uses this leave onl
  assert.match(ui,/المباشرة الفعلية لهذه الإجازة/);assert.match(ui,/openLeaveReturnFromReview/);
  assert.match(ui,/أيام التأخر غير المدفوعة/);
 });
+
+test('actual leave account preserves approved annual charge, separates late days by month and verifies payroll evidence',async()=>{
+ const {buildActualLeaveAccounts}=await import('../lib/leave-actual-account.mjs');
+ const l={id:'l',company:'c',module:'leave',status:'approved',data:{employee_id:'e',start:'2026-09-01',end:'2026-09-21',days:21,paid_days:21,unpaid_days:0,leave_type:'annual',leave_payment:'paid',balance_deducted:true}};
+ const r={id:'r',company:'c',module:'returns',status:'completed',data:{employee_id:'e',leave_id:'l',actual_return:'2026-10-23'}};
+ const before=structuredClone([l,r]);
+ let a=buildActualLeaveAccounts([l,r]).byLeave.get('l');
+ assert.equal(a.actual_calendar_days,52);assert.equal(a.annual_balance_days,21);
+ assert.equal(a.late_days,31);assert.equal(a.unpaid_days,31);assert.equal(a.pending_days,31);
+ assert.deepEqual(a.months.map(m=>[m.month,m.days,m.status]),[['2026-09',9,'pending'],['2026-10',22,'pending']]);
+ const p=(month,days,status,amount,extra={})=>({id:month,module:'payroll',status,data:{employee_id:'e',month,salary:3100,absence_deduction:amount,return_parts:[{leave_id:'l',actual_return:r.data.actual_return,late_days:days,unpaid_leave_days:0}],...extra}});
+ a=buildActualLeaveAccounts([l,r,p('2026-09',9,'paid',930),p('2026-10',22,'draft',2200)]).byLeave.get('l');
+ assert.equal(a.paid_payroll_days,9);assert.equal(a.open_payroll_days,22);assert.equal(a.pending_days,0);
+ a=buildActualLeaveAccounts([l,r,p('2026-09',9,'paid',0),p('2026-10',22,'paid',2200,{return_parts:[]})]).byLeave.get('l');
+ assert.equal(a.paid_payroll_days,0);assert.equal(a.pending_days,31);
+ const p2={...r,id:'r2',data:{...r.data,leave_id:'l2'}};
+ const l2={...l,id:'l2',data:{...l.data,start:'2026-09-01',end:'2026-09-21'}};
+ const all=buildActualLeaveAccounts([l,r,l2,p2]);
+ assert.equal(all.byEmployee.get('e').unpaid_days,31); // overlapping dates cannot debit twice
+ assert.deepEqual([l,r],before);
+ assert.equal(buildActualLeaveAccounts([l]).byLeave.has('l'),false);
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.match(ui,/حساب الإجازات الفعلية والأيام غير المدفوعة/);
+ const back=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ assert.match(back,/insufficient_entitlement_review/);
+ assert.match(back,/buildActualLeaveAccounts\(all\)/);
+});

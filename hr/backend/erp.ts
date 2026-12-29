@@ -20,6 +20,7 @@ import {mayAssignEmployee,saveManagerAssignment} from './manager-project-assignm
 import {scheduledDeductionContext} from './scheduled-deductions.mjs';
 import {leaveEntitlement,leaveBalanceCharge,firstYearLeaveStatus,assertFirstYearLeaveAllowed,employeeLeaveBalanceSummary,leaveDuesEligibility} from '../lib/modules.mjs';
 import {leaveAmendmentBalance} from '../lib/leave-amendment.mjs';
+import {buildActualLeaveAccounts} from '../lib/leave-actual-account.mjs';
 import {operationalActor} from './gm-execution.mjs';
 import {env} from './runtime.ts';
 import {currentUser} from './runtime.ts';
@@ -305,10 +306,13 @@ const sourceRows=snapshot.registerRead.results.map(parse);const suspensionRows=s
  const approvedLeaveByEmployee=new Map();for(const l of all){if(l.module!=='leave'||l.status!=='approved'||l.data?._deleted||!l.data?.employee_id)continue;const key=l.company+'|'+l.data.employee_id;const list=approvedLeaveByEmployee.get(key)||[];list.push(l);approvedLeaveByEmployee.set(key,list);}
  const leaveHistoryById=new Map();for(const l of all){if(l.module!=='leave'||l.status!=='approved'||l.data?._deleted||l.data?._archived||!l.data?.employee_id)continue;const list=leaveHistoryById.get(l.data.employee_id)||[];list.push(l);leaveHistoryById.set(l.data.employee_id,list);}
  const leaveEmployeeById=new Map(all.filter(r=>r.module==='employees'&&!r.data?._deleted).map(r=>[r.id,r]));
+ const actualLeaveAccounts=buildActualLeaveAccounts(all);
  const assignmentCache=new WeakMap();
  const assignmentFor=(employee:any)=>{let assignment=assignmentCache.get(employee);if(!assignment){assignment=employeeManagerAssignment(employee,managerReviewDirectory);assignmentCache.set(employee,assignment);}return assignment;};
  const rows=all.filter((r:any)=>!r.data?._deleted&&(modules as any)[r.module]&&permittedRead(u,r.module)&&visible(u,r,all,false,payrollScope)).map((r:any)=>{
- if(r.module==='leave'){const employee=leaveEmployeeById.get(r.data?.employee_id);if(employee)r={...r,leave_dues_eligibility:leaveDuesEligibility(employee.data,r,leaveHistoryById.get(employee.id)||[],dashboardDate)};}
+ if(r.module==='leave'){const employee=leaveEmployeeById.get(r.data?.employee_id);if(employee)r={...r,leave_dues_eligibility:leaveDuesEligibility(employee.data,r,leaveHistoryById.get(employee.id)||[],dashboardDate),leave_actual_account:actualLeaveAccounts.byLeave.get(r.id)||null};}
+ if(r.module==='returns')r={...r,leave_actual_account:actualLeaveAccounts.byLeave.get(r.data?.leave_id)||null};
+ if(r.module==='employees'&&(permittedRead(u,'leave')||permittedRead(u,'returns')))r={...r,leave_actual_accounts:actualLeaveAccounts.byEmployee.get(r.id)||null};
  if(r.module==='employees'){const hrFinance=hrEmployeeFinanceProjection(u,r);if(hrFinance!==null)r={...r,hr_employee_finance_summary:hrFinance};}
  if(r.module==='employees')r={...r,employee_leave_summary:employeeLeaveBalanceSummary(r.data,approvedLeaveByEmployee.get(r.company+'|'+r.id)||[],dashboardDate),can_set_first_year_leave_policy:canSetFirstYearLeavePolicy(u,r,managerReviewDirectory),dashboard_active:isEmployeeAllocationEligible(r,dashboardDecisions,dashboardDate),...(assignedPayrollOnly?{assigned_payroll_visible:managerRegisterIncludes(u,r,assignmentFor(r)),can_edit_employee_profile:canEditAssignedEmployeeProfile(u,r,all)}:{})};
  if(r.module==='employees'&&['project_manager','projects_director'].includes(u.role)){
@@ -2699,11 +2703,14 @@ if(mod==='returns'){
  // The return-to-work event updates the current open payroll in the same transaction.
  // Approved, paid, and prior-month batches remain untouched.
  const month=String(data.actual_return).slice(0,7);
- const attendance=returnAttendance;
  const returnHistory=(await db.prepare("SELECT * FROM records WHERE (module IN ('leave','returns','work_suspensions') AND json_extract(data,'$.employee_id')=?) OR (module='employees' AND id=?)").bind(data.employee_id,data.employee_id).all()).results.map(parse);
  const afterReturnHistory=[...returnHistory.filter(r=>r.id!==id&&r.id!==returnLeaveRecord.id),
   {id:returnLeaveRecord.id,module:'leave',status:returnLeaveRecord.status,data:updatedLeave},
   {id,module:'returns',status:'completed',data:{...data,leave_id:returnLeaveRecord.id}}];
+ // Reconcile all attendance sources together so the same absent day cannot be
+ // deducted twice, even when another leave or suspension exists in this month.
+ const combinedAttendance=payrollAttendanceFromRecords(afterReturnHistory,data.employee_id,month);
+ const attendance={...combinedAttendance,unpaid_leave_days:combinedAttendance.return_parts.reduce((n,p)=>n+Number(p.unpaid_leave_days||0),0),late_days:combinedAttendance.return_parts.reduce((n,p)=>n+Number(p.late_days||0),0)};
  const resetReturnReview=(prior:any)=>({split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_by:null,reviewed_at:null,
   manager_payroll_review_at:null,manager_payroll_review_by:null,manager_payroll_review_revision:null,
   projects_basket_approved_at:null,projects_basket_approved_by:null,projects_basket_revision:null,
@@ -2713,10 +2720,10 @@ if(mod==='returns'){
   individual_finance_approved_at:null,individual_finance_approved_by:null,individual_finance_approved_revision:null,
   ...(prior.manager_projects_sent_at?{manager_projects_sent_at:null,manager_projects_sent_by:null,manager_projects_sent_revision:null,manager_projects_returned_at:now,manager_projects_returned_by:u.email,manager_projects_return_note:'تسجيل المباشرة؛ يلزم مراجعة الراتب من جديد'}:{}),
   needs_review:true});
- data.absence_days=attendance.absence_days;
- data.payable_days=attendance.payable_days;
- data.unpaid_leave_days=attendance.unpaid_leave_days;
- data.late_days=attendance.late_days;
+ data.absence_days=returnAttendance.absence_days;
+ data.payable_days=returnAttendance.payable_days;
+ data.unpaid_leave_days=returnAttendance.unpaid_leave_days;
+ data.late_days=returnAttendance.late_days;
  const workCompany=String(employeeData.working_company||body.company);
  const openBatches=(await db.prepare("SELECT * FROM records WHERE module='payroll_batches' AND company=?").bind(workCompany).all()).results;
  const monthlyBatch=openBatches.find((b:any)=>{const d=JSON.parse(b.data||'{}');return d.month===month&&!d.source_batch_id});
@@ -2731,24 +2738,26 @@ if(mod==='returns'){
    data.payroll_sync_status='excluded_needs_restore';returnPayrollSync.status='excluded_needs_restore';
   }else{
    const monthlySalary=Number(prior.basic||0)+Number(prior.housing||0)+Number(prior.transport||0);
-   let payrollDays=attendance.absence_days;
-   let automaticDays=payrollDays;
-   if(resignationCutoff||isFullyPaidLeave(leaveData.leave_type)){
-    const history=(await db.prepare("SELECT * FROM records WHERE (module IN ('leave','returns','work_suspensions') AND json_extract(data,'$.employee_id')=?) OR (module='employees' AND id=?)").bind(data.employee_id,data.employee_id).all()).results.map(parse);
-    const otherHistory=history.filter(r=>r.id!==id&&r.id!==returnLeaveRecord.id);
-    automaticDays=payrollAttendanceFromRecords([...otherHistory,{id:returnLeaveRecord.id,module:'leave',status:returnLeaveRecord.status,data:updatedLeave}],data.employee_id,month).absence_days;
-    const tracked=Number(prior.return_absence_days??(prior.return_to_work_at?prior.absence_days:0));
-    payrollDays=Math.min(payrollMonthDays(month),automaticDays+Math.max(0,Number(prior.absence_days||0)-tracked));
-   }
+   const automaticDays=attendance.absence_days;
+   const beforeAutomatic=payrollAttendanceFromRecords(returnHistory,data.employee_id,month).absence_days;
+   const tracked=Number(prior.return_absence_days??Math.min(Number(prior.absence_days||0),beforeAutomatic));
+   const payrollDays=Math.min(payrollMonthDays(month),automaticDays+Math.max(0,Number(prior.absence_days||0)-tracked));
    const newAbsenceDeduction=salaryAbsenceDeduction(monthlySalary,payrollDays,month);
    const newNet=Math.round((monthlySalary+Number(prior.bonus||0)+Number(prior.extra_allowance||0)+Number(prior.overtime||0)-newAbsenceDeduction-Number(prior.advance_deduction||0)-Number(prior.deductions||0)-Number(prior.scheduled_deduction||0))*100)/100;
-   if(newNet<0)throw Error('الخصومات تتجاوز المستحق بعد المباشرة؛ يلزم تصحيح المسير');
+   if(newNet<0){
+    // The return itself is an attendance fact. Do not prevent recording it when
+    // available pay cannot cover all deductions, or create a negative payment.
+    const pending={...prior,...resetReturnReview(prior),review_reason:[prior.review_reason,'مباشرة مسجلة؛ الخصومات تتجاوز المستحق المتاح. راجع توزيع الخصومات قبل الاعتماد دون تكرار غياب الإجازة'].filter(Boolean).join('؛ ')};
+    returnSyncUpdates.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll' AND revision=?")
+     .bind(JSON.stringify(pending),now,mutation,current.id,current.revision));
+    returnPayrollSync.updated++;returnPayrollSync.status='insufficient_entitlement_review';data.payroll_sync_status='insufficient_entitlement_review';
+   }else{
    const bank=resignationCutoff?Math.min(newNet,Math.max(0,Number(prior.bank_amount||0))):Math.max(0,Number(prior.bank_amount||0));
    const updated={...prior,...resetReturnReview(prior),employment_status:resignationCutoff?'inactive':'active',return_to_work_at:data.actual_return,return_record_id:id,
     cost_project_id:employeeData.project_id||prior.project_id||'',
     absence_days:payrollDays,return_absence_days:automaticDays,absence_deduction:newAbsenceDeduction,
     return_payable_days:payrollMonthDays(month)-payrollDays,return_unpaid_leave_days:attendance.unpaid_leave_days,
-    return_late_days:attendance.late_days,net:newNet,bank_amount:bank,cash_amount:Math.round(Math.max(0,newNet-bank)*100)/100,
+    return_late_days:attendance.late_days,return_parts:attendance.return_parts,net:newNet,bank_amount:bank,cash_amount:Math.round(Math.max(0,newNet-bank)*100)/100,
     split_confirmed:false,manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,
     reviewed_by:null,reviewed_at:null,
     review_reason:[prior.review_reason,'اعتماد مباشرة الموظف؛ يلزم مراجعة حضور الشهر وتوزيع الراتب'].filter(Boolean).join('؛ ')};
@@ -2756,6 +2765,7 @@ if(mod==='returns'){
     .bind(JSON.stringify(updated),now,mutation,current.id,current.revision));
    returnPayrollSync.updated++;returnPayrollSync.status='updated';
    data.payroll_sync_status='updated';
+   }
   }
  }else if(!resignationCutoff&&monthlyBatch&&monthlyBatch.status==='draft'&&!payrollReturnHold(afterReturnHistory,data.employee_id,month)&&!matched.some((r:any)=>!JSON.parse(r.data||'{}').excluded)){
   const basic=Number(employeeData.basic??employeeData.basic_salary??0);
@@ -2775,7 +2785,7 @@ if(mod==='returns'){
    employee_name:employeeData.name||'',employee_number:employeeData.code||employeeRecord.id,
    employment_status:'active',project_id:employeeData.project_id||'',cost_company:workCompany,cost_project_id:employeeData.project_id||'',
    manager_reviewed:false,manager_notes:'',basic,housing,transport,salary,bonus:0,extra_allowance:0,overtime_hours:0,overtime:0,
-   absence_days:attendance.absence_days,absence_deduction:salaryAbsenceDeduction(salary,attendance.absence_days,month),return_payable_days:attendance.payable_days,return_unpaid_leave_days:attendance.unpaid_leave_days,return_late_days:attendance.late_days,advance_deduction:loanDeduction,advance_allocations:allocations,deductions:0,
+   absence_days:attendance.absence_days,return_absence_days:attendance.absence_days,absence_deduction:salaryAbsenceDeduction(salary,attendance.absence_days,month),return_payable_days:attendance.payable_days,return_unpaid_leave_days:attendance.unpaid_leave_days,return_late_days:attendance.late_days,return_parts:attendance.return_parts,advance_deduction:loanDeduction,advance_allocations:allocations,deductions:0,
    ...scheduled,net:Math.round((beforeScheduled-scheduled.scheduled_deduction)*100)/100,cash_amount:0,bank_amount:0,split_confirmed:false,excluded:false,
    exception_note:'',needs_review:false,review_reason:'أضيف إلى المسير بعد تسجيل المباشرة؛ راجع استحقاق الشهر والغياب والسلف والتوزيع',
    notes:'',method:'bank',return_to_work_at:data.actual_return,return_record_id:id,
