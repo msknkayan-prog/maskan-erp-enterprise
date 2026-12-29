@@ -25,7 +25,8 @@ import {scheduledDeductionContext,scheduledDeductionSnapshot,scheduledDeductionC
 import {financeSchedulePlans,financeAdvanceReviewDetails,financeScheduledReviewDetails,financeNewPlanData,financeScheduleRecalculation,financeAdditionalDeduction} from '../lib/finance-deduction-schedule.mjs';
 import {validatedProjectAllocation} from '../backend/project-allocation.mjs';
 import {calendarPatch} from '../lib/payroll-calendar.mjs';
-import {financeWorkspaceAccess,financeDeductionAccess,financeNoticeSponsorCompany} from '../lib/finance-disbursement.mjs';
+import {financeChannelPaymentPlan,hasFinanceChannelEvidence} from '../lib/finance-payment-channels.mjs';
+import {financeWorkspaceAccess,financeDeductionAccess,financeNoticeSponsorCompany,validSaudiIban} from '../lib/finance-disbursement.mjs';
 import {financeNoticeConfirmed,financeSplitAmounts,financeNoticePending,financeNoticeCoversAll} from '../lib/finance-review.mjs';
 import {wholeRiyalPayout} from '../lib/financial-entitlement-rounding.mjs';
 import * as financeWhatsApp from '../lib/finance-whatsapp.mjs';
@@ -37,7 +38,7 @@ import {financeDetailedNoticePdf,financePdfBase64} from '../lib/finance-detailed
 const source=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
 const erpSource=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
 const executable=stripTypeScriptTypes(source.replace(/^import\b[^;\n]*;\r?\n/gm,'').replace(/^export /gm,''),{mode:'strip'});
-const dependencies={buildActualLeaveAccounts,leaveDuesEligibility,wholeRiyalPayout,financeDetailedNoticePdf,financePdfBase64,...financeWhatsApp,...modules,...roster,...handoff,...monthlyInputs,...scope,...employeeAssignment,...paidLeave,...returnToWork,...monthBridges,operationalActor,calculateScheduledAdvances,calculatePayrollAdvances,bankAfterAdvance,payrollMonthDays,salaryAbsenceDeduction,scheduledDeductionContext,scheduledDeductionSnapshot,scheduledDeductionCalculator,financeSchedulePlans,financeAdvanceReviewDetails,financeScheduledReviewDetails,financeNewPlanData,financeScheduleRecalculation,financeAdditionalDeduction,validatedProjectAllocation,calendarPatch,financeWorkspaceAccess,financeDeductionAccess,financeNoticeSponsorCompany,financeNoticeConfirmed,financeSplitAmounts,financeNoticePending,financeNoticeCoversAll,crypto:webcrypto};
+const dependencies={financeChannelPaymentPlan,hasFinanceChannelEvidence,validSaudiIban,buildActualLeaveAccounts,leaveDuesEligibility,wholeRiyalPayout,financeDetailedNoticePdf,financePdfBase64,...financeWhatsApp,...modules,...roster,...handoff,...monthlyInputs,...scope,...employeeAssignment,...paidLeave,...returnToWork,...monthBridges,operationalActor,calculateScheduledAdvances,calculatePayrollAdvances,bankAfterAdvance,payrollMonthDays,salaryAbsenceDeduction,scheduledDeductionContext,scheduledDeductionSnapshot,scheduledDeductionCalculator,financeSchedulePlans,financeAdvanceReviewDetails,financeScheduledReviewDetails,financeNewPlanData,financeScheduleRecalculation,financeAdditionalDeduction,validatedProjectAllocation,calendarPatch,financeWorkspaceAccess,financeDeductionAccess,financeNoticeSponsorCompany,financeNoticeConfirmed,financeSplitAmounts,financeNoticePending,financeNoticeCoversAll,crypto:webcrypto};
 const handlerFactory=new Function(...Object.keys(dependencies),'env','identity',executable+'\nreturn POST;');
 const clone=value=>structuredClone(value);
 const company='مسكن الكيان',otherCompany='بيت الكيان',month='2026-12';
@@ -1202,7 +1203,7 @@ test('salary hold action preserves employment and amounts, blocks managers, rele
  const held=harness(generalActor,records);
  const action={action:'set_employee_salary_hold',id:employee.id,revision:employee.revision,held:true};
  const source=between(erpSource,"if(body.action==='set_employee_salary_hold'){","if(body.action==='save_job_classification')");
- const invoke=(actor,db,body)=>compileBranch(source,{...erpContext(actor,db),body});
+ const invoke=(actor,db,body)=>compileBranch(source,{...erpContext(actor,db),hasFinanceChannelEvidence,body});
  const denied=harness(baseActor,records);
  await assert.rejects(invoke(baseActor,denied.db,action),/403/);assert.equal(denied.db.writes.length,0);
  const result=await invoke(generalActor,held.db,action);
@@ -1519,7 +1520,7 @@ test('designated finance manager confirms exact approved salaries in one audited
  const missingReference=await expectDenied(h,'pay_employee_finance',{batch_id:'batch',batch_revision:7,row_id:row.id,revision:row.revision,confirmed_net_cents:Math.round(row.data.net*100),confirm_payment:true,reference:''});
  assert.match(missingReference.body.error,/مرجع الحوالة أو سند الصرف/);
  const unnotified=harness(actor,records);
- const gateCheck=await unnotified.request('pay_employee_finance',{batch_id:'batch',batch_revision:7,row_id:row.id,revision:row.revision,confirmed_net_cents:Math.round(row.data.net*100),confirm_payment:true,reference:'test receipt'});
+ const gateCheck=await unnotified.request('pay_employee_finance',{batch_id:'batch',batch_revision:7,row_id:row.id,revision:row.revision,confirmed_net_cents:Math.round(row.data.net*100),confirm_payment:true,reference:'test receipt',payment_channel:'cash',confirmed_channel_cents:Math.round(row.data.cash_amount*100)});
  assert.match(String(gateCheck.body.error||''),/راجع أيام الغياب وخصمها/); // Reaches the normal attendance validation rather than a notice gate.
  assert.equal(unnotified.db.record(row.id).data.paid_at,undefined);
  const contacts=await h.request('finance_notice_recipients');

@@ -6,7 +6,8 @@ import {approvedPaidLeaves,eligibleForPayroll,effectiveSuspensionEmployee,suspen
 // No bank transfer or actual cash payment is performed by this service.
 import {operationalActor} from './gm-execution.mjs';
 import {financeSplitAmounts,financeNoticePending,financeNoticeCoversAll} from '../lib/finance-review.mjs';
-import {financeWorkspaceAccess,financeDeductionAccess,financeNoticeSponsorCompany} from '../lib/finance-disbursement.mjs';
+import {financeChannelPaymentPlan,hasFinanceChannelEvidence} from '../lib/finance-payment-channels.mjs';
+import {financeWorkspaceAccess,financeDeductionAccess,financeNoticeSponsorCompany,validSaudiIban} from '../lib/finance-disbursement.mjs';
 import {financeDetailedNoticePdf,financePdfBase64} from '../lib/finance-detailed-notice-pdf.mjs';
 import {financeWhatsAppContacts,financeRecipientSettings,financeRecipientDefaultName,financeRecipientVersion} from '../lib/finance-whatsapp.mjs';
 import {env} from './runtime.ts';
@@ -436,14 +437,14 @@ export async function POST(req){
    if(restrictedDirectorPayroll(u)&&!managerHandoff&&!managerInputs)return err('هذه العملية تتطلب صلاحية اعتماد إدارة المشاريع العامة؛ استخدم مدخلات الموظف المخصص ومراجعته وإرساله',403);
   // Project managers submit only explicitly granted monthly inputs through ERP.
   // A separately designated finance actor retains its existing finance actions.
-  if(u.role==='project_manager'&&!managerHandoff&&!managerInputs&&!(isFinance(u)&&['finance_approve','approve_employee_finance','finance_approve_selected','finance_confirm_notice','finance_notice_pdf','finance_adjust_split','finance_schedule_options','finance_schedule_preview','finance_schedule_save','finance_pay','return','return_employee_finance','pay_employee_finance'].includes(action)))return err('هذه العملية ليست ضمن صلاحيات مدير المشروع',403);
-  if(assignedEmployeeScopeRequired(u)&&!managerHandoff&&!managerInputs&&!(isFinance(u)&&['approve_employee_finance','finance_approve_selected','finance_confirm_notice','finance_notice_pdf','finance_adjust_split','finance_schedule_options','finance_schedule_preview','finance_schedule_save','return_employee_finance','pay_employee_finance'].includes(action)))return err('إجراء المسير العام ليس ضمن تخصيص مدير المشروع',403);
+  if(u.role==='project_manager'&&!managerHandoff&&!managerInputs&&!(isFinance(u)&&['finance_approve','approve_employee_finance','finance_approve_selected','finance_confirm_notice','finance_notice_pdf','finance_adjust_split','finance_schedule_options','finance_schedule_preview','finance_schedule_save','finance_pay','return','return_employee_finance','pay_employee_finance','finance_pay_channels'].includes(action)))return err('هذه العملية ليست ضمن صلاحيات مدير المشروع',403);
+  if(assignedEmployeeScopeRequired(u)&&!managerHandoff&&!managerInputs&&!(isFinance(u)&&['approve_employee_finance','finance_approve_selected','finance_confirm_notice','finance_notice_pdf','finance_adjust_split','finance_schedule_options','finance_schedule_preview','finance_schedule_save','return_employee_finance','pay_employee_finance','finance_pay_channels'].includes(action)))return err('إجراء المسير العام ليس ضمن تخصيص مدير المشروع',403);
   const perms=typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{};
   const restrictedSubmit=action==='submit'&&u.role==='administrative_assistant'&&perms['monthly_submit:approve']===true&&permission(u,'payroll_batches','view');
   if(!restrictedSubmit&&!(managerHandoff&&managerPayrollHandoffAccess(u,permission))&&!(managerInputs&&managerPayrollMonthlyEditKeys(u,permission).length)&&(!permission(u,'salary_data','view')||!permission(u,'payroll','view')))return err('غير مخول بالوصول إلى الرواتب',403);
   // Conservative restriction until non-cost payroll operations are individually classified.
   const costRestricted=!permission(u,'cost_changes','edit');
-  const financeDecision=isFinance(u)&&permission(u,'payroll','pay')&&permission(u,'payroll_batches','pay')&&['finance_approve','approve_employee_finance','finance_approve_selected','finance_confirm_notice','finance_notice_pdf','finance_adjust_split','finance_schedule_options','finance_schedule_preview','finance_schedule_save','finance_pay','return','return_employee_finance','pay_employee_finance'].includes(action);
+  const financeDecision=isFinance(u)&&permission(u,'payroll','pay')&&permission(u,'payroll_batches','pay')&&['finance_approve','approve_employee_finance','finance_approve_selected','finance_confirm_notice','finance_notice_pdf','finance_adjust_split','finance_schedule_options','finance_schedule_preview','finance_schedule_save','finance_pay','return','return_employee_finance','pay_employee_finance','finance_pay_channels'].includes(action);
   const singleSubmittedReview=action==='review_matching'&&typeof body.row_id==='string'&&Boolean(body.row_id);
   const directorDecision=isProjectsDirector(u)&&permission(u,'payroll','approve')&&(['review_preview_open','review_preview_confirm','projects_approve','send_employee_finance','projects_bulk_send_finance','projects_stage_approve','projects_stage_selected','projects_review_stage_selected','projects_return_manager','projects_unstage','projects_basket_send_finance','projects_basket_approve_send','projects_manager_group_approve','projects_manager_group_reject','return'].includes(action)||singleSubmittedReview&&permission(u,'payroll_batches','approve'));
   const monthlyFields={overtime_hours:'monthly_overtime:edit',absence_days:'monthly_absence:edit',bonus:'monthly_bonus:edit',extra_allowance:'monthly_allowance:edit',deductions:'monthly_deductions:edit',unscheduled_advance_deduction:'monthly_deductions:edit'};
@@ -705,6 +706,32 @@ export async function POST(req){
     return response({ok:true,status:'finance_selected_approved',approved:completed});
    });
   }
+  // A confirmation records evidence only; each bounded packet uses the existing
+  // individual finalization transaction and re-reads the batch after each reparent.
+  if(action==='finance_pay_channels'){
+   if(!financeWorkspaceAccess(u,permission)||!isFinance(u)||!permission(u,'payroll','pay')||!permission(u,'payroll_batches','pay'))return err('توثيق كشف الصرف مخصص لحساب المدير المالي',403);
+   const selected=body.items,channel=body.payment_channel,reference=typeof body.reference==='string'?body.reference.trim():'';
+   if(!['bank','cash'].includes(channel)||body.confirm_payment!==true||!reference||reference.length>200||!validMonth(body.month)||!Array.isArray(selected)||!selected.length||selected.length>12||(channel==='cash'&&selected.length!==1)||selected.some(x=>!x||typeof x.row_id!=='string'||!x.row_id||typeof x.batch_id!=='string'||!x.batch_id||!Number.isSafeInteger(x.revision)||x.revision<1||!Number.isSafeInteger(x.batch_revision)||x.batch_revision<1||!Number.isSafeInteger(x.confirmed_net_cents)||x.confirmed_net_cents<=0||!Number.isSafeInteger(x.confirmed_channel_cents)||x.confirmed_channel_cents<=0)||new Set(selected.map(x=>x.row_id)).size!==selected.length)return err('حدد القناة والرواتب والمرجع الفعلي للشهر الحالي',400);
+   return await db.transaction(async()=>{
+    const batchIds=[...new Set(selected.map(x=>x.batch_id))];
+    const batches=new Map((await db.prepare("SELECT * FROM records WHERE module='payroll_batches' AND id IN (SELECT jsonb_array_elements_text(?::text::jsonb)) ORDER BY id FOR UPDATE").bind(JSON.stringify(batchIds)).all()).results.map(parse).map(r=>[r.id,r]));
+    const locked=new Map((await db.prepare("SELECT * FROM records WHERE module='payroll' AND data::jsonb->>'batch_id' IN (SELECT jsonb_array_elements_text(?::text::jsonb)) ORDER BY id FOR UPDATE").bind(JSON.stringify(batchIds)).all()).results.map(parse).map(r=>[r.id,r]));
+    for(const item of selected){
+     const batch=batches.get(item.batch_id),row=locked.get(item.row_id);
+     if(!batch||!allowed(u,batch.company)||batch.data.month!==body.month||batch.revision!==item.batch_revision||!row||row.revision!==item.revision||row.company!==batch.company||row.data.batch_id!==batch.id||row.data.month!==body.month)throw Error('تغير المسير أو الراتب؛ حدّث كشف الصرف');
+     financeChannelPaymentPlan(row,channel,item.confirmed_channel_cents,reference,u.email,now);
+    }
+    const confirmed=[];
+    for(const item of selected){
+     const batch=await batchOf(item.batch_id);
+     const result=await execute({action:'pay_employee_finance',batch_id:batch.id,batch_revision:batch.revision,row_id:item.row_id,revision:item.revision,confirmed_net_cents:item.confirmed_net_cents,confirmed_channel_cents:item.confirmed_channel_cents,payment_channel:channel,reference,confirm_payment:true});
+     const data=await result.json();
+     if(!result.ok||!['paid','finance_channel_confirmed'].includes(data.status))throw Error('لم يوثق كشف الصرف: '+String(data.error||'راجع الراتب'));
+     confirmed.push({row_id:item.row_id,fully_paid:data.status==='paid'});
+    }
+    return response({ok:true,status:'finance_channels_confirmed',confirmed});
+   });
+  }
   const approvedRow=r=>Boolean(r.data.individual_finance_approved_at)&&Number(r.data.individual_finance_approved_revision)===r.revision;
   // Opening the editor is read-only: never queue behind the global write lock.
   // Full payroll, allocation, deductions and eligibility checks still run on preview/save.
@@ -740,6 +767,8 @@ export async function POST(req){
    if(!isFinance(u)||!permission(u,'payroll','pay')||!permission(u,'payroll_batches','pay'))
     return err('توثيق صرف الراتب متاح للمالية أو المدير العام فقط',403);
    const reference=typeof body.reference==='string'?body.reference.trim():'';
+   const paymentChannel=action==='pay_employee_finance'&&body.payment_channel?String(body.payment_channel):'';
+   if(paymentChannel&&(!['bank','cash'].includes(paymentChannel)||!financeWorkspaceAccess(u,permission)))return err('توثيق قناة الصرف مخصص لحساب المدير المالي',403);
    if(approving&&body.confirm_approval!==true)throw Error('أكد اعتماد الصرف دون تسجيل الدفع');
    if(!approving&&!adjusting&&(body.confirm_payment!==true||!reference||reference.length>200))throw Error('أكد الصرف الفعلي وأدخل مرجع الحوالة أو سند الصرف');
    return await (action==='finance_schedule_preview'?db.readTransaction:db.transaction)(async()=>{
@@ -762,6 +791,8 @@ export async function POST(req){
      throw Error('الراتب غير محال للمالية بهذه النسخة أو تم صرفه بالفعل');
     if((approving||adjusting)&&approvedRow(selected)||adjusting&&selected.data.individual_finance_approved_at)throw Error('سبق اعتماد الصرف لهذه النسخة');
     if(!approving&&!adjusting&&!approvedRow(selected))throw Error('يجب اعتماد الصرف أولاً لهذه النسخة من الراتب');
+    if((approving||adjusting)&&hasFinanceChannelEvidence(selected))throw Error('تم توثيق جزء من الراتب؛ لا يمكن إعادة اعتماده أو تعديل مبالغه');
+    if(!approving&&!adjusting&&!paymentChannel&&(hasFinanceChannelEvidence(selected)||cents(selected.data.bank_amount)>0&&cents(selected.data.cash_amount)>0))throw Error('وثق كل جزء من الراتب من كشف التحويل أو الكاش المستقل');
     // Optional manual notices never authorize or block an otherwise valid payment.
     const history=financeShared?.history??(scheduling?(await db.prepare("SELECT * FROM records WHERE (module IN ('leave','returns','work_suspensions') AND data::jsonb->>'employee_id'=?) OR (module='employees' AND id=?)").bind(selected.data.employee_id,selected.data.employee_id).all()).results.map(parse):(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions','employees')").all()).results.map(parse));
     const d=sentSuspensionView(selected,history).data;
@@ -881,6 +912,18 @@ export async function POST(req){
      if(results.some(r=>Number(r.meta?.changes)!==1))throw Error('تعارض في اعتماد الصرف؛ حدّث الصفحة');
      return response({ok:true,status:'finance_approved'});
     }
+    const channelPlan=paymentChannel?financeChannelPaymentPlan(selected,paymentChannel,body.confirmed_channel_cents,reference,u.email,now):null;
+    if(paymentChannel==='bank'&&!validSaudiIban(master?.data?.iban))throw Error('استكمل الآيبان الصحيح قبل تأكيد التحويل البنكي');
+    if(channelPlan&&!channelPlan.fullyPaid){
+     const nextRevision=selected.revision+1;
+     const nextData={...selected.data,finance_payment_channels:channelPlan.channels,individual_finance_revision:nextRevision,individual_finance_approved_revision:nextRevision,
+      ...(Number(selected.data.finance_notice_confirmed_revision)===selected.revision?{finance_notice_confirmed_revision:nextRevision}:{})};
+     const results=await db.batch([
+      db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll' AND revision=? AND EXISTS(SELECT 1 FROM records WHERE id=? AND module='payroll_batches' AND revision=? AND status=?)").bind(JSON.stringify(nextData),now,mutation,selected.id,selected.revision,source.id,source.revision,source.status),
+      db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,selected.id,'payroll_finance_channel_confirmed',now,JSON.stringify({batch_id:source.id,month,channel:paymentChannel,amount_cents:body.confirmed_channel_cents,reference,fully_paid:false,approved_revision:selected.revision}),selected.id,mutation)]);
+     if(results.length!==2||results.some(r=>Number(r.meta?.changes)!==1))throw Error('تغير الراتب؛ لم يتم توثيق قناة الصرف');
+     return response({ok:true,status:'finance_channel_confirmed',row_id:selected.id,channel:paymentChannel,revision:nextRevision});
+    }
     // Reuse the paid-batch ledger, receipts, and immutability rules. Reparent
     // the original line rather than copying it or settling the other employees.
     const split=items.some(x=>x.id!==selected.id&&!x.data.excluded);
@@ -888,7 +931,7 @@ export async function POST(req){
     const proof={individual_payment:true,individual_payroll_id:selected.id,projects_approved_at:d.individual_finance_sent_at,
      projects_approved_by:d.individual_finance_sent_by,finance_approved_at:d.individual_finance_approved_at,finance_approved_by:d.individual_finance_approved_by,
      paid_at:now,paid_by:u.email,payment_reference:reference,workflow_version:3};
-    const updated={...d,batch_id:paidId,individual_payment:true,paid_at:now,paid_by:u.email,payment_reference:reference,
+    const updated={...d,...(channelPlan?{finance_payment_channels:channelPlan.channels}:{}),batch_id:paidId,individual_payment:true,paid_at:now,paid_by:u.email,payment_reference:reference,
       individual_source_batch_id:source.id,individual_paid_revision:selected.revision};
     const statements=[];
     if(split){
@@ -909,7 +952,7 @@ export async function POST(req){
      statements.push(db.prepare("INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation) VALUES(?,'repayments',?,?,?,'draft',1,?,?,?,?)")
       .bind(crypto.randomUUID(),advanceRepaymentCompany(loan,d.employee_id,month),code,JSON.stringify(entry),u.email,now,now,mutation));
     }
-    const audit=JSON.stringify({source_batch_id:source.id,paid_batch_id:paidId,row_id:selected.id,month,approved_revision:selected.revision,net:d.net,bank:d.bank_amount,cash:d.cash_amount,reference,installments:due.length,mutation});
+    const audit=JSON.stringify({source_batch_id:source.id,paid_batch_id:paidId,row_id:selected.id,month,approved_revision:selected.revision,net:d.net,bank:d.bank_amount,cash:d.cash_amount,reference,payment_channel:paymentChannel||null,channel_evidence:channelPlan?.channels??null,installments:due.length,mutation});
     for(const id of new Set([selected.id,source.id,paidId]))statements.push(db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)")
      .bind(crypto.randomUUID(),u.email,id,'payroll_employee_finance_pay',now,audit));
     const results=await db.batch(statements);
@@ -1128,6 +1171,7 @@ export async function POST(req){
    const sent=Number(d.individual_finance_revision||0)===Number(row.revision)&&Boolean(d.individual_finance_sent_at);
    const note=String(body.note||'').trim().slice(0,1000);
    if(returning){
+    if(hasFinanceChannelEvidence(row))throw Error('تم توثيق جزء من الراتب؛ لا يمكن إعادته للمراجعة قبل تسوية الصرف');
     if((!individualFinanceReserved(row))||!note)throw Error('الراتب غير محال للمالية أو سبب الإعادة غير محدد');
    }else{
     throw Error('اعتمد الطلب بعد المعاينة وأرسله من سلة الرواتب المعتمدة');
@@ -1641,6 +1685,7 @@ export async function syncResignationPayroll(request,details,now,actor,mutation)
  const batchById=new Map(batches.filter(b=>!b.data._deleted&&!b.data._archived).map(b=>[b.id,b]));
  const paid=r=>r.status==='paid'||Boolean(r.data.paid_at)||batchById.get(r.data.batch_id)?.status==='paid'||Boolean(batchById.get(r.data.batch_id)?.data.paid_at);
  const open=r=>individualPayrollOpen(batchById.get(r.data.batch_id))&&['draft','manager_review','projects_review'].includes(r.status);
+ if(history.some(r=>!paid(r)&&hasFinanceChannelEvidence(r)))throw Error('يوجد راتب موثق جزئيًا؛ راجع المالية لإتمام تسوية الصرف قبل اعتماد الاستقالة');
  const current=history.filter(r=>r.data.month===month&&(!r.data.excluded||paid(r)));
  if(current.length>1)throw Error('توجد قيود رواتب متكررة لنفس الموظف والشهر؛ راجعها قبل اعتماد الاستقالة');
  const future=history.filter(r=>r.data.month>month&&!r.data.excluded&&!paid(r));
