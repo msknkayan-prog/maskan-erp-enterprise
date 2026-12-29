@@ -2261,7 +2261,9 @@ test('integrated financial screens keep one linked record per leave and never pa
  assert.match(ui,/kind:module==='leave'\?'leave_dues':'repayments'/);
  assert.match(ui,/سداد السلفة والسدادات السابقة/);
  assert.match(ui,/مستحقات الإجازة المرتبطة بالطلب/);
- assert.match(server,/data.days=Math.max\(0,paidDays\)/);
+ assert.match(server,/data.days=eligibility.paid/);
+ assert.match(server,/data.unpaid_leave_days=eligibility.unpaid/);
+ assert.match(server,/authoritativeLeaveDuesEligibility/);
  assert.match(server,/مستحقات هذه الإجازة مسجلة بالفعل/);
  assert.match(server,/SUM\(GREATEST\(0,COALESCE\(CAST\(json_extract\(data,'\$\.paid_days'\)/);
  assert.match(server,/السداد يتجاوز الرصيد المتبقي/);
