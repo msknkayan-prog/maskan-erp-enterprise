@@ -1,0 +1,41 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {ADDENDUM_MAX,appendAddendumTemplate} from '../lib/contract-addendum-details.mjs';
+import {importedDraft,sanitizeImportedDraft} from '../lib/client-contract-import-review.mjs';
+const get=p=>readFileSync(new URL(p,import.meta.url),'utf8');
+test('appendix template retains earlier text, supports multiple references, and never truncates',()=>{
+ const original='ملحق موقع سابقاً — بيانات محفوظة';
+ const next=appendAddendumTemplate(original);
+ assert.ok(next.startsWith(original+'\n\n'));
+ assert.match(next,/رقم الملحق/);
+ assert.match(next,/تاريخ الملحق/);
+ assert.match(next,/قيمة الملحق/);
+ assert.ok(appendAddendumTemplate(next).startsWith(next));
+ assert.equal(appendAddendumTemplate('x'.repeat(ADDENDUM_MAX)),'x'.repeat(ADDENDUM_MAX));
+});
+test('existing review data keeps addendum separate from the original amounts and persists through the old draft field',()=>{
+ const row={company:'مسكن الكيان',project_record_ids:['p'],source_values:{'ملحق العقد':'ملحق قديم'},review_data:{base_ex_vat:'10000',opening_received:'5000'}};
+ const before=importedDraft(row);
+ assert.equal(before.contract_addendum,'ملحق قديم');
+ const value=appendAddendumTemplate(before.contract_addendum).trim();
+ const after=sanitizeImportedDraft({...before,contract_addendum:value},row);
+ assert.equal(after.contract_addendum,value);
+ assert.equal(after.base_ex_vat,'10000');
+ assert.equal(after.opening_received,'5000');
+ const backend=get('../backend/client-finance.ts');
+ assert.ok(backend.includes('...contractExtra(draft)'));
+ assert.ok(backend.includes('await promoteImportDocuments(db,documents,id)'));
+});
+test('both contract editors render dedicated annex data and attach only supplemental documents',()=>{
+ const review=get('../app/client-contract-import-review.tsx'), finance=get('../app/client-finance.tsx'), section=get('../app/contract-addendum-section.tsx');
+ assert.ok(review.includes("key!=='contract_addendum'"));
+ assert.ok(review.includes("onUpload={files=>upload(files,'contract_appendix')}"));
+ assert.ok(review.includes('value={draft.contract_addendum}'));
+ assert.ok(finance.includes('value={editContract.contract_addendum}'));
+ assert.ok(finance.includes("uploadDocument(file,targetId,{document_type:'contract_appendix'})"));
+ assert.ok(section.includes("d.document_type==='contract_appendix'&&!d.deleted_at"));
+ assert.ok(section.includes('multiple disabled={disabled}'));
+ assert.ok(section.includes('ContractAttachmentActions'));
+ assert.ok(section.includes('لا تُعدِّل قيمة العقد أو المطالبات'));
+});
