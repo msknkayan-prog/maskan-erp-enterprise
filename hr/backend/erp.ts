@@ -19,6 +19,7 @@ import {employeeProjectCompanyMatches,allocationRequiredCompanies,sameEmployeePr
 import {mayAssignEmployee,saveManagerAssignment} from './manager-project-assignment.mjs';
 import {scheduledDeductionContext} from './scheduled-deductions.mjs';
 import {leaveEntitlement,leaveBalanceCharge,firstYearLeaveStatus,assertFirstYearLeaveAllowed,employeeLeaveBalanceSummary} from '../lib/modules.mjs';
+import {leaveAmendmentBalance} from '../lib/leave-amendment.mjs';
 import {operationalActor} from './gm-execution.mjs';
 import {env} from './runtime.ts';
 import {currentUser} from './runtime.ts';
@@ -1880,7 +1881,7 @@ if(body.action==='amend_approved_leave'||body.action==='amend_pending_leave'){
   if(!canReviewLeaveAsDirector(u,{...fresh,data:previous}))throw Error('الطلب غير متاح للتعديل');
   const raw=body.changes||{};
   // No reassignment, status, financial ledger, approvals or return fields from the client.
-  const materialFields=['leave_type','leave_payment','start','end','holiday_policy','holiday_dates','ticket','ticket_due_date','last_work_day'];
+  const materialFields=['leave_type','leave_payment','unpaid_days','start','end','holiday_policy','holiday_dates','ticket','ticket_due_date','last_work_day'];
   const administrativeFields=['contact_phone','replacement','request_date','last_return','conduct','other_reason','notes'];
   const patch:any={};
   for(const key of [...materialFields,...administrativeFields]){
@@ -1892,7 +1893,7 @@ if(body.action==='amend_approved_leave'||body.action==='amend_pending_leave'){
   let next={...previous,...patch};
   for(const k of ['request_date','last_return','last_work_day'])if(next[k]&&(!/^\d{4}-\d{2}-\d{2}$/.test(next[k])||!Number.isFinite(Date.parse(next[k]))||new Date(next[k]).toISOString().slice(0,10)!==next[k]))throw Error('أدخل تاريخًا صحيحًا');
   const dues=(await db.prepare("SELECT * FROM records WHERE module='leave_dues' AND data::jsonb->>'leave_id'=?").bind(fresh.id).all()).results.map(parse).filter(r=>!r.data._deleted&&!r.data._archived);
-  const employeeRecord=await db.prepare("SELECT * FROM records WHERE module='employees' AND id=? AND company=?").bind(previous.employee_id,fresh.company).first();
+  const employeeRecord=await db.prepare("SELECT * FROM records WHERE module='employees' AND id=? AND company=? FOR UPDATE").bind(previous.employee_id,fresh.company).first();
   if(!employeeRecord)throw Error('سجل الموظف غير موجود');
   const employee=JSON.parse(employeeRecord.data||'{}');
   const paidDues=dues.some(r=>r.status==='paid'||r.data.paid_at||r.data.payment_reference)||Boolean((Array.isArray(employee.leave_payment_ledger)?employee.leave_payment_ledger:[]).some(x=>x.leave_id===fresh.id));
@@ -1908,18 +1909,28 @@ if(body.action==='amend_approved_leave'||body.action==='amend_pending_leave'){
    if(linkedReturn&&datesChanged)throw Error('توجد مباشرة مسجلة؛ لا يمكن تغيير تاريخ بداية أو نهاية الإجازة قبل تصحيح المباشرة. يمكن تعديل نوع الإجازة مع إبقاء التاريخين.');
 
    next.holiday_policy=next.holiday_policy||'include';
-   if(next.leave_type==='annual'&&!['paid','unpaid'].includes(next.leave_payment))throw Error('اختر إجازة سنوية مدفوعة أو غير مدفوعة');
+   if(next.leave_type==='annual'&&!(pending?['paid','unpaid']:['paid','unpaid','mixed']).includes(next.leave_payment))throw Error('اختر تصنيف الإجازة السنوية المدفوعة أو غير المدفوعة'+(pending?'':' أو المدفوعة جزئيًا'));
    const charged=leaveChargedDays(next.start,next.end,next.holiday_dates||'',next.holiday_policy);
    if(charged===null||charged<1)throw Error('راجع فترة الإجازة والعطلات');
    const normalized=normalize('leave',{company:fresh.company,data:{...next,days:charged}});
    next={...previous,...Object.fromEntries([...materialFields,...administrativeFields,'days','unpaid_days','paid_days','balance_deducted','expected_return'].map(k=>[k,normalized[k]]))};
-   if(next.last_work_day&&next.last_work_day>=next.start&&(datesChanged||Object.hasOwn(patch,'last_work_day')))throw Error('آخر يوم عمل يجب أن يسبق بداية الإجازة؛ صحح التاريخ ثم احفظ');
-   if(next.leave_type==='annual'&&next.leave_payment==='paid'){
-    if(pending||datesChanged||Object.hasOwn(patch,'leave_type')||Object.hasOwn(patch,'leave_payment'))assertFirstYearLeaveAllowed(employee,next.start);
-    const entitlement=leaveEntitlement(employee);
-    const used=await usedAnnualLeave(db,previous.employee_id,fresh.company,employee.leave_restart_date||'',fresh.id);
-    if(entitlement===null||leaveBalanceCharge(next,employee.leave_restart_date||'')>Math.max(0,Math.floor(entitlement-used+1e-8)))throw Error('رصيد الإجازة غير كافٍ بعد استبعاد المدة القديمة');
+   if(next.last_work_day&&next.last_work_day>=next.start&&(String(next.start||'')!==String(previous.start||'')||Object.hasOwn(patch,'last_work_day')))throw Error('آخر يوم عمل يجب أن يسبق بداية الإجازة؛ صحح التاريخ ثم احفظ');
+   const entitlement=leaveEntitlement(employee);
+   const usedOther=await usedAnnualLeave(db,previous.employee_id,fresh.company,employee.leave_restart_date||'',fresh.id);
+   const balance=leaveAmendmentBalance({entitlement,usedOther,previous,next,restart:employee.leave_restart_date||'',approved:!pending});
+   if(next.leave_type==='annual'&&Number(next.paid_days)>0){
+    // Only a contained, non-increasing correction preserves the already-approved paid entitlement.
+    const oldPaid=previous.leave_type==='annual'&&previous.leave_payment!=='unpaid'?Math.max(0,Number(previous.paid_days??(Number(previous.days||0)-Number(previous.unpaid_days||0)))):0;
+    const sameApproval=balance.historicalCorrection&&Number(next.paid_days)<=oldPaid;
+    if(!sameApproval)assertFirstYearLeaveAllowed(employee,next.start);
+    if(!balance.allowed||(!sameApproval&&balance.before===null)||(!sameApproval&&balance.whole!==null&&balance.newCharge>balance.whole)){
+     throw Error(balance.before===null?'أكمل تاريخ التعيين أو اعتمد رصيد الإجازة قبل زيادة الأيام المدفوعة':('الرصيد المتاح لهذا الطلب '+balance.before.toFixed(2)+' يوم بعد استبعاد الإجازة القديمة، والمطلوب '+balance.newCharge+' يوم. قلل المدة أو اختر تصنيفًا غير مدفوع/مدفوعًا جزئيًا.'));
+    }
     delete next.annual_balance_pending;
+   }
+   if(!pending&&(datesChanged||balance.oldCharge!==balance.newCharge||previous.leave_type!==next.leave_type||previous.leave_payment!==next.leave_payment)){
+    if(balance.before===null)delete next.leave_balance_snapshot;
+    else next.leave_balance_snapshot={before:balance.before,after:balance.after,as_of:now,amendment:true,old_charge:balance.oldCharge,new_charge:balance.newCharge,entitlement,used_other:usedOther};
    }
    if(next.leave_type==='umrah')await assertUmrahAvailable(db,previous.employee_id,next.start,fresh.id);
    if(next.leave_type==='sick'){

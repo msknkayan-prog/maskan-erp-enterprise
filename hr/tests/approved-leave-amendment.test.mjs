@@ -9,15 +9,16 @@ import * as modules from '../backend/modules.mjs';
 import {payrollAttendanceFromRecords} from '../lib/payroll-month-bridges.mjs';
 import {payrollMonthDays,salaryAbsenceDeduction} from '../lib/payroll-attendance.mjs';
 import {individualFinanceReserved} from '../lib/manager-payroll-handoff.mjs';
+import {leaveAmendmentBalance,leaveAmendmentEndDate} from '../lib/leave-amendment.mjs';
 const source=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
 const section=source.slice(source.indexOf("if(body.action==='amend_approved_leave'||body.action==='amend_pending_leave')"),source.indexOf("if(body.action==='amend_suspension')"));
 const executable=stripTypeScriptTypes('async function action(){'+section+'}',{mode:'strip'});
 const now='2026-12-21T10:00:00Z',mutation='test-amendment',company='مسكن الكيان';
-const deps={canReviewLeaveAsDirector,entitlementRounding,...modules,individualFinanceReserved,payrollAttendanceFromRecords,payrollMonthDays,salaryAbsenceDeduction,crypto:webcrypto,now,mutation,mod:'leave',json:v=>v,parse:r=>({...r,data:JSON.parse(r.data)}),usedAnnualLeave:async()=>3,assertUmrahAvailable:async()=>{}};
+const deps={canReviewLeaveAsDirector,entitlementRounding,...modules,leaveAmendmentBalance,individualFinanceReserved,payrollAttendanceFromRecords,payrollMonthDays,salaryAbsenceDeduction,crypto:webcrypto,now,mutation,mod:'leave',json:v=>v,parse:r=>({...r,data:JSON.parse(r.data)}),usedAnnualLeave:async()=>3,assertUmrahAvailable:async()=>{}};
 const run=new Function(...Object.keys(deps),'db','old','body','u',executable+';return action()');
-function harness({paid=false,closed=false,role='admin',changes={start:'2026-12-24',end:'2026-12-26'},reason='تصحيح التاريخ',dues=true,returned=false,status='approved',duesStatus='finance',active=true}={}){
- const data={employee_id:'e',leave_type:'annual',leave_payment:'paid',start:'2026-12-24',end:'2026-12-25',days:2,paid_days:2,unpaid_days:0,balance_deducted:true,ticket:'no',holiday_policy:'include',notes:'قديم',manager_approved_at:'before',hr_approved_at:'before'};
- const e={id:'e',module:'employees',company,data:{name:'موظف',hire_date:'2020-01-01',opening_leave_confirmed:'yes',opening_leave:20,leave_payment_ledger:paid?[{leave_id:'l',amount:200}]:[]}};
+function harness({paid=false,closed=false,role='admin',changes={start:'2026-12-24',end:'2026-12-26'},reason='تصحيح التاريخ',dues=true,returned=false,status='approved',duesStatus='finance',active=true,employeePatch={},leavePatch={}}={}){
+ const data={employee_id:'e',leave_type:'annual',leave_payment:'paid',start:'2026-12-24',end:'2026-12-25',days:2,paid_days:2,unpaid_days:0,balance_deducted:true,ticket:'no',holiday_policy:'include',notes:'قديم',manager_approved_at:'before',hr_approved_at:'before',...leavePatch};
+ const e={id:'e',module:'employees',company,data:{name:'موظف',hire_date:'2020-01-01',opening_leave_confirmed:'yes',opening_leave:20,leave_payment_ledger:paid?[{leave_id:'l',amount:200}]:[],...employeePatch}};
  const l={id:'l',module:'leave',company,status,revision:2,data};
  const d={id:'d',module:'leave_dues',company,status:paid?'paid':duesStatus,revision:1,data:{leave_id:'l',days:2,salary_basis:3000,travel_amount:0,other_amount:0,deductions:0,net:200,paid_at:paid?'before':null,dues_approval:{director_at:'prior'}}};
  const p={id:'p',module:'payroll',company,status:closed?'paid':'draft',batch_status:closed?'paid':'draft',revision:1,data:{employee_id:'e',month:'2026-12',net:3000}};
@@ -72,4 +73,41 @@ test('pending review denied to other roles, inactive admin, closed records, and 
   const h=harness({status:'projects_director',duesStatus:'draft',...opts});
   await assert.rejects(h.call);assert.equal(h.writes.length,0,JSON.stringify(opts));
  }
+});
+
+test('direct day editing calculates the inclusive end date with excluded holidays and respects fixed durations',()=>{
+ assert.equal(leaveAmendmentEndDate('2026-12-24',3),'2026-12-26');
+ assert.equal(leaveAmendmentEndDate('2026-12-24',3,'2026-12-25,2026-12-27','exclude'),'2026-12-28');
+ assert.equal(leaveAmendmentEndDate('2026-12-24',2,'','include','umrah'),'');
+ assert.equal(leaveAmendmentEndDate('2026-12-24',0),'');
+});
+test('approved historical deficit can be reduced without issuing new paid days or changing prior approval',async()=>{
+ const employeePatch={leave_balance_mode:'manual',manual_leave_entitlement:0};
+ const h=harness({employeePatch,changes:{end:'2026-12-24'},leavePatch:{last_work_day:'2026-12-29'}});
+ await h.call();
+ assert.equal(h.l.data.days,1);assert.equal(h.l.data.paid_days,1);assert.equal(h.l.status,'approved');
+ assert.equal(h.l.data.manager_approved_at,'before');
+ assert.equal(h.l.data.leave_balance_snapshot.before,-3);
+ assert.equal(h.l.data.leave_balance_snapshot.after,-4);
+ assert.equal(h.d.data.net,100);
+ const increase=harness({employeePatch,changes:{end:'2026-12-26'}});
+ await assert.rejects(increase.call,/الرصيد المتاح/);assert.equal(increase.writes.length,0);
+ const pending=harness({employeePatch,status:'projects_director',duesStatus:'draft',changes:{end:'2026-12-24'}});
+ await assert.rejects(pending.call,/الرصيد المتاح/);assert.equal(pending.writes.length,0);
+});
+test('GM can document an approved mixed correction with paid days within the available balance, but cannot overdraw or change paid records',async()=>{
+ const employeePatch={leave_balance_mode:'manual',manual_leave_entitlement:4};
+ const changes={end:'2026-12-26',leave_payment:'mixed',unpaid_days:'2'};
+ const h=harness({employeePatch,changes});await h.call();assert.equal(h.l.data.days,3);assert.equal(h.l.data.paid_days,1);assert.equal(h.l.data.unpaid_days,2);assert.equal(h.d.data.net,100);assert.equal(h.l.data.leave_balance_snapshot.after,0);
+ const excess=harness({employeePatch,changes:{...changes,unpaid_days:'1'}});await assert.rejects(excess.call,/الرصيد المتاح/);assert.equal(excess.writes.length,0);
+ const paid=harness({paid:true,employeePatch,changes});await assert.rejects(paid.call,/صرف/);assert.equal(paid.writes.length,0);
+ const pending=harness({employeePatch,changes,status:'projects_director',duesStatus:'draft'});await assert.rejects(pending.call,/تصنيف/);
+});
+test('approved amendment editor shows the actual remaining balance, takes days input and confirms a new unpaid split',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.match(ui,/aria-label="عدد أيام الإجازة بعد التعديل" type="number"/);
+ assert.match(ui,/onChange=\{e=>applyAmendedLeaveDays\(e.target.value\)\}/);
+ assert.match(ui,/المتاح لهذا الطلب بعد استبعاد مدته السابقة/);
+ assert.match(ui,/المتبقي بعد التعديل/);
+ assert.match(ui,/unpaid\(edit.data\)>unpaid\(original.data\)&&!window.confirm/);
 });

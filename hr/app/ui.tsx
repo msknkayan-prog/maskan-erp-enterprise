@@ -52,6 +52,7 @@ import {Migration,Attachments,CompanyStampUpload,ApprovalSignatureUpload,RecordP
 import LeaveAttachments from './leave-attachments';
 import {requestAttachmentAccess} from '../lib/request-attachment-policy.mjs';
 import LeaveAmendmentAttachments from './leave-amendment-attachments';
+import {leaveAmendmentEndDate,leaveAmendmentBalance} from '../lib/leave-amendment.mjs';
 import dynamic from 'next/dynamic';
 const sectionLoading=()=> <p role="status" aria-live="polite">جارٍ تحميل النافذة…</p>;
 const ClientFinance=dynamic(()=>import('./client-finance'),{loading:sectionLoading});
@@ -1086,14 +1087,17 @@ async function deleteSuspensionRequest(row){
 }
 async function saveApprovedLeaveAmendment(event){
  event.preventDefault();if(saving||edit.medicalUploadBusy)return;
+ if(edit.amendDaysInput!==undefined){setEdit(p=>({...p,amendError:'أدخل عدد أيام صحيحًا وتاريخ بداية صالحًا قبل الحفظ.'}));return;}
  const reason=String(edit.amendReason||'').trim();
  if(!reason){setEdit(p=>({...p,amendError:'اكتب سبب التعديل أولًا ثم اضغط حفظ.'}));document.getElementById('approved-leave-amend-reason')?.focus();return;}
  setEdit(p=>({...p,amendError:''}));setSaving(true);try{
  const original=rows.find(r=>r.id===edit.id&&r.module==='leave');
  if(!original)throw Error('حدّث سجل الإجازة قبل التعديل');
- const fields=['leave_type','leave_payment','start','end','holiday_policy','holiday_dates','ticket','ticket_due_date','last_work_day','contact_phone','replacement','request_date','last_return','conduct','other_reason','notes'];
+ const fields=['leave_type','leave_payment','unpaid_days','start','end','holiday_policy','holiday_dates','ticket','ticket_due_date','last_work_day','contact_phone','replacement','request_date','last_return','conduct','other_reason','notes'];
  const changes=Object.fromEntries(fields.filter(k=>String(edit.data[k]??'')!==String(original.data[k]??'')).map(k=>[k,String(edit.data[k]??'')]));
  const pending=edit.status!=='approved';
+ const unpaid=d=>d.leave_type==='unpaid'||d.leave_payment==='unpaid'?Number(d.days||0):d.leave_payment==='mixed'?Number(d.unpaid_days||0):0;
+ if(!pending&&unpaid(edit.data)>unpaid(original.data)&&!window.confirm('سيصبح '+unpaid(edit.data)+' يوم من الإجازة غير مدفوع. هل تؤكد هذا التصحيح؟ سيعاد فحص أثره على المستحقات غير المصروفة دون تغيير المدفوعات السابقة.'))return;
  const result=await post({action:pending?'amend_pending_leave':'amend_approved_leave',module:'leave',id:edit.id,revision:edit.revision,changes,reason,medical_verified:edit.medicalVerified===true});
  setEdit(null);await refresh();notify((pending?'تم حفظ مراجعة وتعديل الطلب دون اعتماد تلقائي':'تم حفظ تعديل الإجازة المعتمدة')+(result.dues_reset?' وإعادة إعداد المستحقات غير المصروفة':'')+(result.payroll_review?'؛ راجع المسير المتأثر قبل إرساله':''));
  }catch(error){setEdit(p=>p?{...p,amendError:error.message||'تعذر حفظ التعديل'}:p);notify(error.message||'تعذر حفظ التعديل')}finally{setSaving(false)}
@@ -1723,7 +1727,7 @@ const leaveBalanceFor=(employeeId,companyName,request=null)=>{
    const before=Math.round((entitledValue-prior)*100)/100;
    const after=Math.round((before-charged)*100)/100;
    const snapshot=target.data?.leave_balance_snapshot;
-   if(snapshot&&Number.isFinite(snapshot.before)&&Number.isFinite(snapshot.after))return {...firstYear,entitled:Math.round(entitledValue*100)/100,used,remaining,before:snapshot.before,after:snapshot.after};
+   if(snapshot&&Number.isFinite(snapshot.before)&&Number.isFinite(snapshot.after))return {...firstYear,entitled:Math.round(entitledValue*100)/100,used,remaining,before:snapshot.before,after:snapshot.after,reason:snapshot.amendment?'الرصيد عند آخر تعديل موثق':'رصيد الطلب عند الاعتماد'};
    return {...firstYear,entitled:Math.round(entitledValue*100)/100,used,remaining,before,after,reason:'رصيد تاريخي معاد بناؤه من الاستحقاق الحالي وترتيب الطلبات'};
   }
  }
@@ -2669,12 +2673,17 @@ function applyLeaveToForm(leaveId){
   const recordCompany=advance&&!edit.id?advanceRepaymentCompany(advance,owner,String(edit.data.date||'').slice(0,7)):edit.company;
   setEdit({...edit,company:recordCompany||edit.company,...(!edit.id?{requestCompanyFilter:edit.requestCompanyFilter||edit.company}:{}),data:{...edit.data,advance_id:advanceId}});
  }
+ function applyAmendedLeaveDays(value){
+ const n=Number(value),end=leaveAmendmentEndDate(edit.data.start,n,edit.data.holiday_dates,edit.data.holiday_policy||'include',edit.data.leave_type||'annual');
+ if(!String(value).trim()||!end){setEdit(p=>({...p,amendDaysInput:value,amendError:''}));return;}
+ applyLeaveField('end',end);
+ }
  function applyLeaveField(key,value){
  const next={...edit.data,[key]:value};
  if(key==='leave_type'&&value==='annual'&&edit.data.leave_type!=='annual'){next.leave_payment='';next.unpaid_days='0'}
  if(key==='leave_type'&&value==='unpaid'){next.leave_payment='unpaid';next.unpaid_days=String(next.days||0)}
  if(key==='leave_type'&&value!=='annual'&&value!=='unpaid'){next.leave_payment='paid';next.unpaid_days='0'}
- if(key==='leave_payment'){next.unpaid_days=value==='unpaid'?String(next.days||0):value==='paid'?'0':String(next.unpaid_days==='0'?'1':next.unpaid_days||1)}
+ if(key==='leave_payment'){next.unpaid_days=value==='unpaid'?String(next.days||0):value==='paid'?'0':String(next.unpaid_days==='0'?'1':next.unpaid_days||1);if(edit.amendingApprovedLeave&&value==='mixed')next.unpaid_days=String(Math.max(1,Math.min(Number(next.days||0)-1,Number(next.unpaid_days)||1)))}
  const fixed=fixedLeaveDays(next.leave_type);
  if(fixed!==null&&(key==='leave_type'||key==='start')){
   const days=fixedLeaveDays(next.leave_type);
@@ -2691,7 +2700,8 @@ function applyLeaveToForm(leaveId){
  if(next.leave_payment==='paid')next.unpaid_days='0';
   if(next.leave_type==='annual'&&next.employee_id)Object.assign(next,automaticLeaveSplit(next,next.employee_id,edit.company)||{});
  if(key==='ticket'&&value==='no')next.ticket_due_date='';
- setEdit({...edit,data:next});
+ if(edit.amendingApprovedLeave&&next.leave_type==='annual'&&next.leave_payment==='mixed')next.paid_days=Math.max(0,Number(next.days||0)-Number(next.unpaid_days||0));
+ setEdit({...edit,data:next,...(edit.amendingApprovedLeave?{amendDaysInput:undefined,amendError:''}:{})});
 }
 function addLeaveHolidayDate(){
  if(!leaveHolidayCandidate||!edit?.data)return;
@@ -3990,12 +4000,26 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
 {contractEmployee&&<div className="modal-backdrop"><section className="modal" role="dialog" aria-label="عقود الموظف" dir="rtl"><div className="modal-head"><div><h2>عقود الموظف</h2><small>{contractEmployee.data.name} · {contractEmployee.data.code||contractEmployee.code}</small></div><button type="button" onClick={()=>setContractEmployee(null)} aria-label="إغلاق"><X/></button></div><Attachments record={contractEmployee.id} notify={notify} contractOnly={true} readOnly={!permittedWrite(user||{},'employees')}/><small>يُحفظ كل عقد جديد كمرفق مستقل، وتظل العقود السابقة متاحة.</small></section></div>}
  {edit?.assignmentOnly&&<div className="modal-backdrop"><section className="modal" dir="rtl"><div className="modal-head"><h2>تخصيص مشاريع {edit.data.name}</h2><button disabled={saving} onClick={()=>setEdit(edit.employeeDraft||null)} aria-label="إغلاق"><X/></button></div><fieldset disabled={saving}>{renderProjectAssignment()}</fieldset><button className="primary" disabled={saving} onClick={saveManagerProjects}>حفظ التخصيص</button></section></div>}
 {edit?.amendingApprovedLeave&&<div className="modal-backdrop"><form className="modal" noValidate onSubmit={saveApprovedLeaveAmendment}><div className="modal-head"><div><h2>{edit.status==='approved'?'تعديل الإجازة المعتمدة':'مراجعة وتعديل طلب الإجازة'}</h2><small>{rows.find(r=>r.id===edit.data.employee_id)?.data?.name||edit.data.employee_snapshot?.name} · {edit.code}</small></div><button type="button" disabled={saving||edit.medicalUploadBusy} onClick={()=>setEdit(null)}>إغلاق</button></div>
- <div className="review-warning-box">{edit.status==='approved'?'تبقى الإجازة معتمدة. تُراجع المستحقات غير المصروفة عند تغيير المدة أو النوع، ولا تتغير المدفوعات السابقة. يمكن تصحيح نوع الإجازة مع إبقاء المباشرة والتواريخ المسجلة. يتطلب تغيير تواريخ إجازة لها مباشرة تصحيح محضر المباشرة أولًا.':'تُحفظ التعديلات في المرحلة الحالية دون اعتماد تلقائي أو صرف. لا يمكن تغيير الموظف أو الشركة.'}</div>
+ <div className="review-warning-box">{edit.status==='approved'?'تبقى الإجازة معتمدة. يمكن تعديل المدة والحقول، وتُراجع المستحقات غير المصروفة دون تغيير المدفوعات السابقة. لا يُغيّر تاريخ إجازة مرتبطة بمباشرة أو صرف إلا بعد تصحيح ارتباطها بالطريقة المعتمدة.':'تُحفظ التعديلات في المرحلة الحالية دون اعتماد تلقائي أو صرف. لا يمكن تغيير الموظف أو الشركة.'}</div>
+ {(()=>{const original=rows.find(r=>r.id===edit.id&&r.module==='leave'),employee=rows.find(r=>r.module==='employees'&&r.id===edit.data.employee_id),base=leaveBalanceFor(edit.data.employee_id,edit.company),restart=employee?.data?.leave_restart_date||'',approved=edit.status==='approved',oldCharge=approved&&original?leaveBalanceCharge(original.data,restart):0,total=Math.max(0,Number(edit.data.days)||0),unpaid=edit.data.leave_type==='unpaid'||edit.data.leave_payment==='unpaid'?total:edit.data.leave_type==='annual'&&edit.data.leave_payment==='mixed'?Math.max(0,Number(edit.data.unpaid_days)||0):0,paidDays=Math.max(0,total-unpaid),annual=edit.data.leave_type==='annual',planned={...edit.data,paid_days:annual?paidDays:0,unpaid_days:unpaid,balance_deducted:annual&&paidDays>0},usedOther=base.used==null?null:Math.max(0,Number(base.used)-oldCharge),entitled=base.entitled;
+ const b=leaveAmendmentBalance({entitlement:entitled,usedOther,previous:original?.data,next:planned,restart,approved}),amount=v=>v==null?'غير متاح':Number(v).toFixed(2)+' يوم',needsMore=annual&&paidDays>0&&!b.allowed,unknown=entitled==null||(!base.anniversary&&entitled===0&&employee?.data?.leave_balance_mode!=='manual');
+ return <section dir="rtl" aria-label="معاينة رصيد الإجازة بعد التعديل" style={{background:'#f3f6ef',border:'1px solid #ccd4c5',borderRadius:8,padding:10,margin:'8px 0 12px'}}>
+  <strong>رصيد الإجازة المستحق وأثر التعديل</strong>
+  <div style={{display:'grid',gridTemplateColumns:'repeat(2,minmax(0,1fr))',gap:7,marginTop:8}}>
+  {[['إجمالي الاستحقاق المكتسب',unknown?'استكمال تاريخ التعيين':amount(entitled)],['المستخدم في الإجازات الأخرى',amount(usedOther)],['المتاح لهذا الطلب بعد استبعاد مدته السابقة',unknown?'غير مكتمل':amount(b.before)],['المتبقي بعد التعديل',unknown?'غير مكتمل':amount(b.after)]].map(([label,value],i)=><div key={label} style={{padding:'6px 9px',border:'1px solid #d9e0d3',borderRadius:5,background:'#fff',display:'grid',gap:2}}><small>{label}</small><b style={{color:i===3&&b.after!==null&&b.after<0?'#9b3535':'#33583b'}}>{value}</b></div>)}
+  </div>
+  <div style={{display:'flex',gap:10,flexWrap:'wrap',marginTop:9}}><span>المدة السابقة: <b>{original?.data?.days??'—'} يوم</b></span><span>المدة الجديدة: <b>{total} يوم</b></span><span>مدفوعة: <b>{paidDays} يوم</b></span><span>غير مدفوعة: <b>{unpaid} يوم</b></span></div>
+  {needsMore&&<div role="alert" style={{color:'#9a3412',marginTop:8}}>{b.before===null?'يلزم استكمال تاريخ التعيين قبل زيادة المدة المدفوعة.':'الأيام المدفوعة تتجاوز الرصيد المتاح لهذا الطلب. عدّل المدة أو التصنيف.'}{b.whole>0&&b.whole<total&&<div style={{display:'flex',gap:6,flexWrap:'wrap',marginTop:5}}><button type="button" disabled={saving} onClick={()=>applyAmendedLeaveDays(String(b.whole))}>تقليل المدة إلى {b.whole} يوم</button>{approved&&<button type="button" disabled={saving} onClick={()=>setEdit(p=>({...p,amendError:'',data:{...p.data,leave_payment:'mixed',unpaid_days:String(total-b.whole),paid_days:b.whole,balance_deducted:true}}))}>توزيع {b.whole} مدفوعة والباقي غير مدفوع</button>}</div>}</div>}
+  {!needsMore&&b.historicalCorrection&&b.after!==null&&b.after<0&&<small style={{color:'#925d27'}}>تصحيح اعتماد سابق دون زيادة الأيام المخصومة؛ يبقى العجز التاريخي ظاهرًا للمراجعة.</small>}
+  {base.firstYear&&base.policy!=='allow_early'&&String(edit.data.start||today)<base.anniversary&&<small style={{display:'block',marginTop:6,color:'#925d27'}}>الاستحقاق مكتسب؛ زيادة الإجازة المدفوعة قبل إكمال السنة تتطلب سماح المدير.</small>}
+ </section>;})()}
  <div className="form-grid">
  <label>نوع الإجازة<select disabled={saving||edit.medicalUploadBusy} value={edit.data.leave_type||'annual'} onChange={e=>applyLeaveField('leave_type',e.target.value)}>{enumOptions.leave_type.map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
- {edit.data.leave_type==='annual'&&<label>تصنيف الإجازة<select required value={edit.data.leave_payment||'paid'} onChange={e=>applyLeaveField('leave_payment',e.target.value)}><option value="paid">مدفوعة</option><option value="unpaid">مخصومة من الراتب</option></select></label>}
+ {edit.data.leave_type==='annual'&&<label>تصنيف الإجازة<select required value={edit.data.leave_payment||'paid'} onChange={e=>applyLeaveField('leave_payment',e.target.value)}><option value="paid">مدفوعة</option><option value="unpaid">مخصومة من الراتب</option>{edit.status==='approved'&&<option value="mixed">مدفوعة جزئيًا</option>}</select></label>}
+ {edit.data.leave_type==='annual'&&edit.data.leave_payment==='mixed'&&<label>عدد الأيام غير المدفوعة<input type="number" min={1} max={Math.max(1,Number(edit.data.days||1)-1)} step={1} required value={edit.data.unpaid_days??''} onChange={e=>applyLeaveField('unpaid_days',e.target.value)}/><small>الأيام المدفوعة: {Math.max(0,Number(edit.data.days||0)-Number(edit.data.unpaid_days||0))}</small></label>}
  {[['start','من تاريخ'],['end','إلى تاريخ'],['last_work_day','آخر يوم عمل'],['request_date','تاريخ الطلب'],['last_return','آخر مباشرة سابقة']].map(([key,label])=><label key={key}>{label}<input type="date" required={key==='start'||key==='end'} disabled={key==='end'&&fixedLeaveDays(edit.data.leave_type)!==null} value={edit.data[key]||''} onChange={e=>applyLeaveField(key,e.target.value)}/></label>)}
- <label>عدد أيام الإجازة<input value={edit.data.days||''} readOnly/></label>
+ <label>عدد أيام الإجازة<input aria-label="عدد أيام الإجازة بعد التعديل" type="number" min={1} max={3660} step={1} required readOnly={fixedLeaveDays(edit.data.leave_type)!==null} disabled={saving||edit.medicalUploadBusy} value={edit.amendDaysInput??edit.data.days??''} onChange={e=>applyAmendedLeaveDays(e.target.value)}/><small>{fixedLeaveDays(edit.data.leave_type)!==null?'مدة ثابتة حسب نوع الإجازة':'يتغير تاريخ النهاية تلقائيًا عند تعديل الأيام.'}</small></label>
+ <label>المباشرة المتوقعة<input readOnly value={edit.data.expected_return||leaveNextDate(edit.data.end)||'—'}/></label>{edit.data.last_work_day&&edit.data.start&&edit.data.last_work_day>=edit.data.start&&<div className="full" style={{color:'#925d27',fontSize:12}}>آخر يوم عمل المسجل لا يسبق بداية الإجازة؛ راجع هذا التاريخ قبل تعديل بداية الإجازة.</div>}
  <label>احتساب العطلات<select value={edit.data.holiday_policy||'include'} onChange={e=>applyLeaveField('holiday_policy',e.target.value)}><option value="include">احتساب العطلات</option><option value="exclude">استبعاد العطلات المحددة</option></select></label>
  {edit.data.holiday_policy==='exclude'&&<label>تواريخ العطلات (مفصولة بفاصلة)<input value={edit.data.holiday_dates||''} onChange={e=>applyLeaveField('holiday_dates',e.target.value)}/></label>}
  <label>تذكرة السفر<select value={edit.data.ticket||'no'} onChange={e=>applyLeaveField('ticket',e.target.value)}><option value="yes">نعم</option><option value="no">لا</option></select></label>
