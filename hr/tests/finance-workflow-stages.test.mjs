@@ -647,7 +647,7 @@ test('company-branded cash receipt list and bank list preserve only the respecti
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
  const parent=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.match(ui,/طباعة سند نقدي/);assert.match(ui,/onPrint\(mode==='bank'\?bank:cash,mode,true\)/);
- assert.match(parent,/logoUrl:path\?window.location.origin\+path:''/);assert.match(parent,/groups\.map|\[\.\.\.groups\]\.map\(\(\[company,items\]\)=>renderCompany/);
+ assert.match(parent,/logoUrl:window\.location\.origin\+\(path\|\|brandPath\)/);assert.match(parent,/groups\.map|\[\.\.\.groups\]\.map\(\(\[company,items\]\)=>renderCompany/);
 });
 
 test('salary vouchers carry only their paying company identity and print-ready logo markup',()=>{
@@ -661,9 +661,10 @@ test('salary vouchers carry only their paying company identity and print-ready l
  const parent=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const code=parent.slice(parent.indexOf('function printFinancePaymentVoucher('),parent.indexOf('async function adjustFinanceSplit('));
  assert.match(code,/brand=logo&document=/);
- assert.ok(code.indexOf('await prepareRecordPrintImages')<code.indexOf('installSinglePagePrint'));
- assert.match(code,/record:w\.document\.querySelector\('\.voucher'\),suppressBrowserHeaders:true/);
- assert.match(code,/buttons\.forEach\(b=>\{b\.onclick=\(\)=>w\.print\(\);b\.disabled=false/);
+ assert.match(code,/prepareBrandedPrintWindow\(w,\{logoCache:printLogoCache,fit:current\.length===1\?\{suppressBrowserHeaders:true\}:null,recordSelector:'\.voucher'/);
+ const shared=readFileSync(new URL('../lib/single-page-print.mjs',import.meta.url),'utf8').split('export function prepareBrandedPrintWindow(')[1];
+ assert.ok(shared.indexOf('await prepareRecordPrintImages')<shared.indexOf('installSinglePagePrint'));
+ assert.match(shared,/buttons\.forEach\(b=>\{b\.onclick=\(\)=>target\.print\(\);b\.disabled=false/);
 });
 
 test('voucher brand preparation fetches once per company and decodes every copy before printing',async()=>{
@@ -678,4 +679,50 @@ test('voucher brand preparation fetches once per company and decodes every copy 
   assert.deepEqual(calls.sort(),['/brand/a','/brand/b','/same-company-fallback'].sort());
   assert.ok(images.every(i=>i.complete&&i.src.startsWith('data:image/png')));
  }finally{globalThis.fetch=previousFetch;globalThis.FileReader=previousReader;}
+});
+
+test('immutable company logos are fetched or reused once per workspace cache, and document proofs are not cached',async()=>{
+ const {createPrintLogoCache,prepareRecordPrintImages}=await import('../lib/single-page-print.mjs');
+ const originalFetch=globalThis.fetch,originalReader=globalThis.FileReader,calls=[];
+ const origin='https://example.test',source=origin+'/api/files?id=11111111-1111-1111-1111-111111111111&logo=1';
+ const cache=createPrintLogoCache({origin});
+ try{
+  globalThis.fetch=async url=>{calls.push(url);return new Response(new Uint8Array([1,2,3]),{headers:{'content-type':'image/png'}});};
+  globalThis.FileReader=class {readAsDataURL(){this.result='data:image/png;base64,AQID';this.onload();}};
+  await Promise.all([cache.get(source),cache.get(source)]);
+  const img=()=>({src:'',dataset:{printBrand:'logo',brandSource:source},style:{removeProperty(){}},complete:false,naturalWidth:0,async decode(){this.complete=true;this.naturalWidth=80;}});
+  const a=img(),b=img();
+  await prepareRecordPrintImages({querySelectorAll:()=>[a]},new AbortController().signal,{logoCache:cache});
+  await prepareRecordPrintImages({querySelectorAll:()=>[b]},new AbortController().signal,{logoCache:cache});
+  assert.deepEqual(calls,[source]);assert.ok(a.complete&&b.complete);
+  assert.equal(cache.get(origin+'/api/files?brand=logo&document=employee'),undefined);
+  assert.equal(cache.get('https://other.example/api/files?id=11111111-1111-1111-1111-111111111111&logo=1'),undefined);
+  cache.clear();await cache.get(source);assert.equal(calls.length,2);
+ }finally{cache.clear();globalThis.fetch=originalFetch;globalThis.FileReader=originalReader;}
+});
+test('native and button printing stay gated until a company logo has decoded, even when cached',async()=>{
+ const {prepareBrandedPrintWindow}=await import('../lib/single-page-print.mjs');
+ let release,decoded=false,printed=0;
+ const img={src:'',dataset:{printBrand:'logo',brandSource:'/logo'},style:{removeProperty(){}},complete:false,naturalWidth:0,decode:()=>new Promise(resolve=>{release=()=>{decoded=true;resolve();};})};
+ const button={textContent:'طباعة',disabled:false},status={parentElement:null,hidden:false,classList:{add(){},remove(){}},textContent:''};
+ const body={querySelectorAll:()=>[img],prepend(){}};
+ status.parentElement=body;
+ const document={body,querySelectorAll:selector=>selector==='button'?[button]:[status],createElement:()=>({textContent:''}),head:{append(){}},documentElement:{dataset:{}}};
+ const target={document,addEventListener(){},closed:false,print(){assert.equal(decoded,true);printed++;}};
+ const done=prepareBrandedPrintWindow(target,{logoCache:{get:()=>Promise.resolve('data:image/png;base64,AQID')}});
+ assert.equal(button.disabled,true);assert.equal(document.documentElement.dataset.brandPrintReady,'false');
+ for(let i=0;!release&&i<10;i++)await Promise.resolve();
+ assert.ok(release);assert.equal(button.disabled,true);release();await done;
+ assert.equal(button.disabled,false);assert.equal(document.documentElement.dataset.brandPrintReady,'true');assert.equal(status.hidden,true);
+ button.onclick();assert.equal(printed,1);
+});
+test('monthly salary, payroll register, receipts and finance statements use the same logo gate before printing',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ for(const [first,next] of [['printSalaryStatement','salaryPrintAction'],['printPayrollRows','cycleReceipt'],['printFinanceDisbursement','printFinancePaymentVoucher'],['cycleReceipt','linkedEmployeeFor']]){
+  const part=ui.slice(ui.indexOf('function '+first+'('),ui.indexOf('function '+next+'('));
+  assert.match(part,/prepareBrandedPrintWindow\(w,\{logoCache:printLogoCache/);
+  assert.match(part,/brand=logo&document=/);
+ }
+ assert.match(ui,/createPrintLogoCache\(\{origin:/);
+ assert.match(ui,/module!=='payroll'\|\|!user\|\|!canPrintPayroll\(\)/);
 });

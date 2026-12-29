@@ -17,6 +17,8 @@ function copyRecordForPrint(node) {
     bitmap.dataset.printBrand = node.dataset.printBrand;
     bitmap.setAttribute('role', 'img');
     bitmap.setAttribute('aria-label', node.alt);
+    bitmap.className = node.className;
+    bitmap.style.cssText = node.style.cssText;
     return bitmap;
   }
   const copy = node.cloneNode(false);
@@ -58,17 +60,17 @@ export function installSinglePagePrint(target, {record, landscape = false, margi
     sheet.className = 'single-print-sheet';
     const content = doc.createElement('div');
     content.className = 'single-print-content';
-    if (record) {
-      try {
-        content.append(copyRecordForPrint(record));
-      } catch (error) {
-        const message = doc.createElement('p');
-        message.dir = 'rtl';
-        message.textContent = error.message;
-        content.append(message);
+    try {
+      if (record) content.append(copyRecordForPrint(record));
+      else for (const child of Array.from(source.children)) {
+        if (!child.matches('button, script, style, .print-brand-status')) content.append(copyRecordForPrint(child));
       }
-    } else for (const child of Array.from(source.children)) {
-      if (!child.matches('button, script, style')) content.append(child.cloneNode(true));
+    } catch (error) {
+      content.replaceChildren();
+      const message = doc.createElement('p');
+      message.dir = 'rtl';
+      message.textContent = error.message;
+      content.append(message);
     }
     sheet.append(content);
     styles = doc.createElement('style');
@@ -141,26 +143,76 @@ export function installSinglePagePrint(target, {record, landscape = false, margi
   };
 }
 
-export async function prepareRecordPrintImages(paper, signal) {
+// Fetching an immutable logo file is read-only. Keep its decoded bytes only
+// in the current workspace session; never persist signatures, stamps or
+// document-scoped branding in this cache.
+async function readBrandImage(source,signal){
+ const response=await fetch(source,{cache:'no-store',signal});
+ if(signal.aborted||response.status===204)return null;
+ if(!response.ok)throw Error('brand unavailable');
+ const blob=await response.blob();
+ const reader=new FileReader();
+ return await new Promise((resolve,reject)=>{
+  reader.onload=()=>resolve(reader.result);
+  reader.onerror=reject;
+  reader.readAsDataURL(blob);
+ });
+}
+export function createPrintLogoCache({origin='',sourceDocument=null,limit=12,ttlMs=300000}={}){
+ const entries=new Map();
+ let controller=new AbortController();
+ const identify=source=>{
+  try{
+   const url=new URL(source,origin);
+   if(url.origin!==origin)return '';
+   if(url.pathname==='/maskan-logo.jpg'&&!url.search)return url.href;
+   const id=url.searchParams.get('id')||'';
+   return url.pathname==='/api/files'&&url.searchParams.get('logo')==='1'&&/^[0-9a-f]{8}-[0-9a-f-]{27,36}$/i.test(id)&&[...url.searchParams.keys()].every(k=>k==='id'||k==='logo')?url.href:'';
+  }catch{return '';}
+ };
+ function get(source){
+  const key=identify(source);
+  if(!key)return undefined;
+  const previous=entries.get(key);
+  if(previous&&previous.expires>Date.now())return previous.promise;
+  entries.delete(key);
+  // The company card often already contains a decoded copy. Reuse it without
+  // another request if it can be drawn safely in the current origin.
+  const existing=Array.from(sourceDocument?.images||[]).find(img=>img.complete&&img.naturalWidth&&identify(img.currentSrc||img.src)===key);
+  const signal=controller.signal;
+  const promise=(async()=>{
+   if(existing){
+    try{
+     const canvas=sourceDocument.createElement('canvas'),scale=Math.min(1,1600/Math.max(existing.naturalWidth,existing.naturalHeight));
+     canvas.width=Math.max(1,Math.round(existing.naturalWidth*scale));canvas.height=Math.max(1,Math.round(existing.naturalHeight*scale));
+     const ctx=canvas.getContext('2d');if(!ctx)throw Error();
+     ctx.drawImage(existing,0,0,canvas.width,canvas.height);
+     return canvas.toDataURL('image/png');
+    }catch{/* authorized fetch fallback */}
+   }
+   return await readBrandImage(key,signal);
+  })();
+  const entry={promise,expires:Date.now()+ttlMs};
+  entries.set(key,entry);
+  while(entries.size>limit)entries.delete(entries.keys().next().value);
+  // Never retain failed or missing logo responses.
+  promise.then(value=>{if(!value&&entries.get(key)===entry)entries.delete(key);},()=>{if(entries.get(key)===entry)entries.delete(key);});
+  return promise;
+ }
+ return {get,clear(){controller.abort();entries.clear();controller=new AbortController();}};
+}
+
+export async function prepareRecordPrintImages(paper, signal,{logoCache}={}) {
   if (!paper) throw Error('تعذر فتح نموذج الطباعة');
   const labels = {logo:'شعار الشركة', stamp:'ختم الشركة', signature:'توقيع الاعتماد'};
-  // A company may occupy many pages in a batch of vouchers. Fetch and decode
-  // the same authorized brand once per source/fallback, not once per employee.
   const sources = new Map();
-  const load = async (source, fallback) => {
-    let response = await fetch(source, {cache:'no-store', signal});
-    if ((!response.ok || response.status === 204) && fallback && fallback !== source) {
-      response = await fetch(fallback, {cache:'no-store', signal});
-    }
-    if (signal.aborted || response.status === 204) return null;
-    if (!response.ok) throw Error();
-    const blob = await response.blob();
-    const reader = new FileReader();
-    return await new Promise((resolve,reject) => {
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = reject;
-      reader.readAsDataURL(blob);
-    });
+  const load = async (source, fallback,kind) => {
+    const one=path=>(kind==='logo'?logoCache?.get(path):undefined)||readBrandImage(path,signal);
+    try{
+      const url=await one(source);
+      if(url||signal.aborted||!fallback||fallback===source)return url;
+    }catch(error){if(signal.aborted||!fallback||fallback===source)throw error;}
+    return await one(fallback);
   };
   await Promise.all(Array.from(paper.querySelectorAll('img[data-print-brand]'), async img => {
     if (img.src.startsWith('data:') && img.complete && img.naturalWidth) return;
@@ -168,8 +220,8 @@ export async function prepareRecordPrintImages(paper, signal) {
     if (!source) return;
     img.dataset.brandSource = source;
     try {
-      const key=JSON.stringify([source,img.dataset.fallback||'']);
-      if (!sources.has(key)) sources.set(key,load(source,img.dataset.fallback));
+      const key=JSON.stringify([source,img.dataset.fallback||'',img.dataset.printBrand]);
+      if (!sources.has(key)) sources.set(key,load(source,img.dataset.fallback,img.dataset.printBrand));
       const url=await sources.get(key);
       if (signal.aborted) return;
       if (!url) { img.style.display = 'none'; return; }
@@ -180,6 +232,47 @@ export async function prepareRecordPrintImages(paper, signal) {
       throw Error('تعذر تحميل '+labels[img.dataset.printBrand]+' للطباعة');
     }
   }));
+}
+
+// After the synchronously opened preview receives its HTML, never expose a
+// printable copy until company branding has been decoded. This also handles
+// the browser's native print shortcut while the network is still pending.
+export function prepareBrandedPrintWindow(target,{logoCache,fit=null,recordSelector=''}={}){
+ const doc=target.document,controller=new AbortController();
+ let disposeFit=null;
+ target.addEventListener('pagehide',()=>{controller.abort();disposeFit?.();},{once:true});
+ const buttons=Array.from(doc.querySelectorAll('button'));
+ const buttonLabels=buttons.map(b=>b.textContent);
+ let statuses=Array.from(doc.querySelectorAll('.print-brand-status'));
+ if(!statuses.some(s=>s.parentElement===doc.body)){
+  const status=doc.createElement('p');status.className='print-brand-status';status.setAttribute('role','status');
+  doc.body.prepend(status);statuses=[status,...statuses];
+ }
+ const guard=doc.createElement('style');
+ guard.textContent='.print-brand-status{font:12px Tahoma,Arial,sans-serif;margin:8px 0;padding:8px;background:#f7f3e8;color:#5d4722}.print-brand-error{color:#a02020}@media print{.print-brand-status{display:none!important}html[data-brand-print-ready="false"] body>*{display:none!important}html[data-brand-print-ready="false"] body>.print-brand-status:first-child{display:block!important}}';
+ doc.head.append(guard);
+ const setReady=ready=>{doc.documentElement.dataset.brandPrintReady=String(ready);};
+ const prepare=async()=>{
+  setReady(false);
+  buttons.forEach((b,i)=>{b.disabled=true;b.textContent=buttonLabels[i];});
+  statuses.forEach(s=>{s.hidden=false;s.classList.remove('print-brand-error');s.textContent='جاري تجهيز هوية الشركة للطباعة…';});
+  try{
+   await prepareRecordPrintImages(doc.body,controller.signal,{logoCache});
+   if(controller.signal.aborted||target.closed)return;
+   if(fit){
+    disposeFit?.();
+    disposeFit=installSinglePagePrint(target,{...fit,...(recordSelector?{record:doc.querySelector(recordSelector)}:{})});
+   }
+   setReady(true);
+   statuses.forEach(s=>{s.hidden=true;});
+   buttons.forEach(b=>{b.onclick=()=>target.print();b.disabled=false;});
+  }catch(error){
+   if(controller.signal.aborted||target.closed)return;
+   statuses.forEach(s=>{s.classList.add('print-brand-error');s.textContent='تعذر تجهيز شعار الشركة. أعد المحاولة قبل الطباعة.';});
+   buttons.forEach(b=>{b.textContent='إعادة تحميل هوية الشركة';b.onclick=()=>{void prepare();};b.disabled=false;});
+  }
+ };
+ return prepare();
 }
 
 /** Print only the currently displayed report, and remove the temporary clone afterwards. */
