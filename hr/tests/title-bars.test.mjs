@@ -169,3 +169,16 @@ test('screen fonts are larger on the workspace and mobile menu, but print previe
  assert.match(style,/--maskan-brand-surface:#f7f8f9/);
  assert.match(style,/--maskan-title-bg:#343236/);
 });
+
+
+test('all payroll window tiles and collapsed section headers are gold with a distinct selected state, without recolouring status data or print',()=>{
+ const css=read('../app/olive-heading-theme.css'),part=css.slice(css.indexOf('/* Payroll navigation windows:'),css.indexOf('/* Corporate palette:'));
+ assert.match(part,/--maskan-payroll-window:#efd8a8;--maskan-payroll-window-hover:#e1bd81;--maskan-payroll-window-active:#c49b5e/);
+ assert.match(part,/nav\.payroll-workspace-tabs button:not\(:disabled,\.danger-action\) \{\s*background:var\(--maskan-payroll-window\)!important/);
+ assert.match(part,/button\[aria-pressed="true"\][^}]*background:var\(--maskan-payroll-window-active\)!important/);
+ for(const name of ['payroll-modal-disclosure','payroll-companies-disclosure','payroll-manager-card','finance-company-statement','finance-statement-list'])assert.ok(part.includes('details.'+name));
+ assert.match(part,/\[open\] > summary \{\s*background:var\(--maskan-payroll-window-active\)!important/);
+ assert.doesNotMatch(part,/@media print|> tbody|thead|status-chip|finance-company-metrics/);
+ const lum=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4).reduce((s,c,i)=>s+c*[.2126,.7152,.0722][i],0);
+ for(const [bg,fg] of [['#efd8a8','#493920'],['#e1bd81','#493920'],['#c49b5e','#2b2520']])assert.ok((lum(bg)+.05)/(lum(fg)+.05)>=4.5);
+});
