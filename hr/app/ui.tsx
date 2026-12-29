@@ -2543,10 +2543,11 @@ async function recordFinanceChannelPayments(requested,channel){
  const selected=requested.map(row=>financeUnifiedRows.find(r=>r.id===row.id&&r.revision===row.revision));
  if(selected.some(r=>!r||!canRecordSalaryPayment(r)||!cycleIndividualFinanceApproved(r)||!(channelAmount(r,channel)>0)||financeChannelProof(r,channel))||new Set(selected.map(r=>r.id)).size!==selected.length)return notify('تغير كشف الصرف؛ حدّث الصفحة قبل التوثيق');
  const label=channel==='bank'?'التحويل البنكي':'التسليم النقدي',total=selected.reduce((n,r)=>n+channelAmount(r,channel),0);
- const reference=window.prompt(channel==='bank'?'أدخل مرجع الحوالة أو ملف التحويل البنكي المنفذ بالفعل:':'أدخل مرجع سند الاستلام النقدي الموقع:');
+ // Bank documentation needs no bank reference or account number. This is a unique internal audit reference, not a bank transaction ID.
+ const reference=channel==='bank'?'توثيق داخلي BANK-DOC-'+crypto.randomUUID():window.prompt('أدخل مرجع سند الاستلام النقدي الموقع:');
  if(!reference?.trim())return false;
  if(reference.trim().length>200)return notify('الحد الأقصى لمرجع الصرف 200 حرف');
- if(!window.confirm('هل تؤكد '+label+' الفعلي لعدد '+selected.length+' موظفًا بمبلغ '+(total/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' ريال؟\nالمرجع: '+reference.trim()+'\nيُوثّق هذا الجزء فقط؛ ولا ينفذ النظام أي تحويل أو دفع.'))return false;
+ if(!window.confirm('هل تؤكد '+label+' الفعلي لعدد '+selected.length+' موظفًا بمبلغ '+(total/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' ريال؟\n'+(channel==='bank'?'سيُحفظ مرجع توثيق داخلي تلقائيًا، وليس رقم حوالة بنكية.':'المرجع: '+reference.trim())+'\nيُوثّق هذا الجزء فقط؛ ولا ينفذ النظام أي تحويل أو دفع.'))return false;
  setSaving(true);setFinanceBulkProgress({kind:'channel',done:0,total:selected.length,failed:0});
  let done=0,failed=0,problem='',latest=rows;
  try{

@@ -97,7 +97,7 @@ export function financeDisbursementGroups(rows,mode,{identity,employeeFor,approv
   const payerCompany=financePayrollCompany(row),emp=employeeFor(row),person=identity(row),company=companyFor?companyFor(row):payerCompany;
   const iban=mode==='bank'&&emp&&!emp.data?._deleted&&!emp.data?._archived&&canonicalCompany(emp.data?.working_company||emp.company)===payerCompany?validSaudiIban(emp.data?.iban):'';
   const current=Boolean(eligible(row))&&net>0,accepted=Boolean(current&&valid&&approved(row));
-  const item={row,name:person.name,number:person.number,company,payerCompany,amount:amount??0,net:net??0,valid,iban,bankName:mode==='bank'&&iban?String(emp?.data?.bank||''):'',mixed:bank>0&&cash>0,approved:accepted,canApprove:current&&valid&&!accepted,executable:accepted&&(mode==='cash'||Boolean(iban))};
+  const item={row,name:person.name,number:person.number,company,payerCompany,amount:amount??0,net:net??0,valid,iban,bankName:mode==='bank'&&iban?String(emp?.data?.bank||''):'',mixed:bank>0&&cash>0,approved:accepted,canApprove:current&&valid&&!accepted,executable:accepted};
   if(!result.has(company))result.set(company,{company,name:companyDisplayName(company),items:[],total:0,approvedTotal:0,executableTotal:0});
   const group=result.get(company);group.items.push(item);if(valid)group.total+=item.amount;if(accepted)group.approvedTotal+=item.amount;if(item.executable)group.executableTotal+=item.amount;
  }

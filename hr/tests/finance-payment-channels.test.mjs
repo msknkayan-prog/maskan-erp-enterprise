@@ -46,9 +46,29 @@ test('bank confirmation is scoped and transactional, partial payment never migra
  for(const marker of ['financeWorkspaceAccess','FOR UPDATE','db.transaction','batch.revision!==item.batch_revision','row.revision!==item.revision',"action:'pay_employee_finance'"])assert.ok(group.includes(marker),marker);
  const part=api.slice(api.indexOf('if(channelPlan&&!channelPlan.fullyPaid)'),api.indexOf('// Reuse the paid-batch ledger'));
  assert.match(part,/individual_finance_approved_revision:nextRevision/);assert.doesNotMatch(part,/repayments|status='paid'|paid_at:now/);
- assert.match(api,/paymentChannel==='bank'&&!validSaudiIban/);
+ assert.doesNotMatch(api,/paymentChannel==='bank'&&!validSaudiIban/);
+ assert.match(readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8'),/channel==='bank'\?'توثيق داخلي BANK-DOC-'\+crypto\.randomUUID\(\)/);
  assert.match(api,/hasFinanceChannelEvidence\(row\)\)throw Error\('تم توثيق جزء/);
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8'),view=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
  assert.match(ui,/action:'finance_pay_channels'/);assert.match(ui,/توقيع الموظف/);assert.match(ui,/تاريخ الاستلام/);
  assert.match(view,/تأكيد جميع التحويلات الجاهزة/);assert.match(view,/تأكيد المحدد/);assert.match(view,/تأكيد الاستلام/);assert.match(view,/سجل التحويلات المؤكدة/);
+});
+
+test('missing or invalid IBAN is informational; approved transfers remain documentable and cash stays independent',()=>{
+ const row=mk(3500,1500);
+ const base={identity:r=>({name:r.id,number:'001'}),approved:()=>true,eligible:()=>true};
+ for(const account of [null,'','invalid','SA0380000000608010167519']){
+  const employeeFor=()=>account===null?null:{id:'emp',company:row.company,data:{iban:account,bank:'test'}};
+  const opts={...base,employeeFor};
+  const group=financeWorkflowGroups([row],opts).execution.bank[0];
+  assert.equal(group.items[0].executable,true);
+  assert.equal(group.executableTotal,350000);
+  assert.equal(financeWorkflowGroups([row],opts).execution.cash[0].items[0].executable,true);
+  assert.equal(financeWorkflowGroups([row],{...opts,approved:()=>false}).execution.bank.length,0);
+  assert.equal(financeWorkflowGroups([row],{...opts,eligible:()=>false}).execution.bank.length,0);
+  const partial=saved(row,financeChannelPaymentPlan(row,'bank',350000,'توثيق داخلي BANK-DOC-test',actor,now));
+  assert.equal(financeWorkflowGroups([partial],opts).execution.bank.length,0);
+  assert.equal(financeChannelHistoryGroups([partial],'bank',opts)[0].items[0].channelProof.reference,'توثيق داخلي BANK-DOC-test');
+  assert.equal(financeWorkflowGroups([partial],opts).execution.cash[0].total,150000);
+ }
 });

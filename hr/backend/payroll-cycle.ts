@@ -7,7 +7,7 @@ import {approvedPaidLeaves,eligibleForPayroll,effectiveSuspensionEmployee,suspen
 import {operationalActor} from './gm-execution.mjs';
 import {financeSplitAmounts,financeNoticePending,financeNoticeCoversAll} from '../lib/finance-review.mjs';
 import {financeChannelPaymentPlan,hasFinanceChannelEvidence} from '../lib/finance-payment-channels.mjs';
-import {financeWorkspaceAccess,financeDeductionAccess,financeNoticeSponsorCompany,validSaudiIban} from '../lib/finance-disbursement.mjs';
+import {financeWorkspaceAccess,financeDeductionAccess,financeNoticeSponsorCompany} from '../lib/finance-disbursement.mjs';
 import {financeDetailedNoticePdf,financePdfBase64} from '../lib/finance-detailed-notice-pdf.mjs';
 import {financeWhatsAppContacts,financeRecipientSettings,financeRecipientDefaultName,financeRecipientVersion} from '../lib/finance-whatsapp.mjs';
 import {env} from './runtime.ts';
@@ -913,7 +913,8 @@ export async function POST(req){
      return response({ok:true,status:'finance_approved'});
     }
     const channelPlan=paymentChannel?financeChannelPaymentPlan(selected,paymentChannel,body.confirmed_channel_cents,reference,u.email,now):null;
-    if(paymentChannel==='bank'&&!validSaudiIban(master?.data?.iban))throw Error('استكمل الآيبان الصحيح قبل تأكيد التحويل البنكي');
+    // This is internal documentation of a transfer already made externally, not a bank instruction.
+    // A missing IBAN in the HR profile is informational, not a financial approval or payment-evidence gate.
     if(channelPlan&&!channelPlan.fullyPaid){
      const nextRevision=selected.revision+1;
      const nextData={...selected.data,finance_payment_channels:channelPlan.channels,individual_finance_revision:nextRevision,individual_finance_approved_revision:nextRevision,
