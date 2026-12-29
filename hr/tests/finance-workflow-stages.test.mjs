@@ -622,3 +622,29 @@ test('approved execution enables pay and voucher buttons based only on current e
  assert.doesNotMatch(print,/cyclePost\(|post\(|recordSalaryPayment\(/);
  assert.match(parent,/onVoucher=\{printFinancePaymentVoucher\}/);
 });
+
+import {companyLogoPath,companyOfficialName} from '../lib/company-brand.mjs';
+import {financePayerGroups,combineFinancePrintHtml} from '../lib/finance-disbursement.mjs';
+test('company-branded cash receipt list and bank list preserve only the respective approved amounts',()=>{
+ const logoA='11111111-1111-1111-1111-111111111111',logoB='22222222-2222-2222-2222-222222222222';
+ const profiles=[{module:'company_profiles',company:'مسكن الكيان',data:{logo_file_id:logoA,name:'مسكن الرسمية'}},{module:'company_profiles',company:'رياح الاعمار',data:{logo_file_id:logoB,name:'رياح الرسمية'}}];
+ const approvedCash=mk('cash-only','رياح الاعمار',0,2750,{individual_finance_approved_at:'now',individual_finance_approved_revision:2});
+ const approvedBank=mk('bank-only','مسكن الكيان',1800,0,{individual_finance_approved_at:'now',individual_finance_approved_revision:2});
+ const w=financeWorkflowGroups([b,approvedCash,approvedBank,a,d],opts);
+ assert.deepEqual(ids(w.execution.cash),['approved-mixed','cash-only']);
+ assert.deepEqual(ids(w.execution.bank),['approved-mixed','bank-only']);
+ assert.equal(total(w.execution.cash),375000);
+ assert.equal(total(w.execution.bank),580000);
+ const render=mode=>combineFinancePrintHtml(financePayerGroups({items:w.execution[mode].flatMap(g=>g.items)}).map(g=>financeDisbursementPrintHtml(g,mode,'2026-12',{execution:true,officialName:companyOfficialName(g.company,profiles),logoUrl:companyLogoPath(g.company,profiles)})));
+ const cash=render('cash'),bank=render('bank');
+ assert.match(cash,/كشف الصرف النقدي وتسليم الرواتب/);assert.match(cash,/توقيع الموظف بالاستلام النقدي/);assert.match(cash,/تاريخ الاستلام/);
+ assert.doesNotMatch(cash,/رقم الآيبان|bank-only|review-mixed/);assert.match(cash,/cash-only/);assert.match(cash,/1,000/);
+ assert.match(bank,/رقم الآيبان/);assert.match(bank,/تحتاج استكمال|استكمال بيانات الحساب/);assert.doesNotMatch(bank,/cash-only|توقيع الموظف بالاستلام النقدي/);
+ assert.ok(cash.includes(logoA)&&cash.includes(logoB));assert.ok(bank.includes(logoA)&&!bank.includes(logoB));
+ assert.equal(companyLogoPath('شركة بلا شعار',profiles),'');
+ assert.equal(companyLogoPath('رياح الاعمار',[{...profiles[1],data:{...profiles[1].data,_archived:true}}]),'');
+ const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
+ const parent=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.match(ui,/طباعة سند نقدي/);assert.match(ui,/onPrint\(mode==='bank'\?bank:cash,mode,true\)/);
+ assert.match(parent,/logoUrl:path\?window.location.origin\+path:''/);assert.match(parent,/groups\.map|\[\.\.\.groups\]\.map\(\(\[company,items\]\)=>renderCompany/);
+});
