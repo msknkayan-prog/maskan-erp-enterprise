@@ -25,3 +25,20 @@ export async function loadAttachmentPreview(file,signal,fetcher=fetch){
  if(!valid)throw Error('تعذر التحقق من صيغة الملف للمعاينة. يمكنك تنزيله.');
  return blob;
 }
+
+export const LEAVE_ATTACHMENT_MAX=4*1024*1024;
+export function validateLeaveUpload(file,medicalOnly=false){
+ if(!file||typeof file.name!=='string'||!file.name.trim()||!Number.isSafeInteger(file.size)||file.size<=0||file.size>LEAVE_ATTACHMENT_MAX)throw Error('اختر ملفًا غير فارغ، حتى 4 ميجابايت لكل ملف.');
+ if(medicalOnly&&!previewTypes.has(file.type))throw Error('المستند الطبي يجب أن يكون PDF أو صورة PNG أو JPG أو WebP.');
+ return file;
+}
+export async function uploadLeaveAttachment(recordId,file,medicalOnly=false,fetcher=fetch){
+ if(!String(recordId||'').trim())throw Error('رقم طلب الإجازة غير محدد.');
+ validateLeaveUpload(file,medicalOnly);
+ const data=new FormData();data.append('record',String(recordId));data.append('file',file,file.name);
+ const response=await fetcher('/api/files',{method:'POST',body:data,signal:AbortSignal.timeout(60000)});
+ if(!response.ok)await checkResponse(response);
+ const result=await response.json();
+ if(result.ok!==true||typeof result.id!=='string'||!result.id)throw Error('تعذر تأكيد حفظ المرفق؛ راجع القائمة قبل إعادة الرفع.');
+ return result;
+}

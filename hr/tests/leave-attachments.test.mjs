@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {attachmentUrl,canPreviewAttachment,loadLeaveAttachments,loadAttachmentPreview} from '../lib/leave-attachments.mjs';
+import {attachmentUrl,canPreviewAttachment,loadLeaveAttachments,loadAttachmentPreview,uploadLeaveAttachment,validateLeaveUpload,LEAVE_ATTACHMENT_MAX} from '../lib/leave-attachments.mjs';
 test('leave attachment list uses record ID and supports empty lists',async()=>{
  const calls=[];const signal=new AbortController().signal;
  const files=await loadLeaveAttachments('leave/1',signal,async(url,opts)=>{calls.push([url,opts]);return Response.json({files:[]})});
@@ -32,4 +32,34 @@ test('leave register exposes an independent read-only dialog and direct download
  assert.ok(ui.includes('setLeaveAttachmentRow(row)'));assert.ok(ui.includes('عرض المرفقات'));assert.ok(ui.includes('key={leaveAttachmentRow.id}'));
  assert.ok(dialog.includes('download={file.name}'));assert.ok(dialog.includes('URL.revokeObjectURL(url)'));assert.ok(dialog.includes('controller.abort()'));assert.ok(dialog.includes('loadLeaveAttachments(row.id'));
  assert.ok(backend.includes('await recordAccess(u,f.record_id)'));assert.ok(backend.includes('await recordAccess(u,record)'));assert.ok(!dialog.includes("method:'POST'"));
+});
+
+test('amendment attachments upload to the exact existing leave, without approval or amendment requests',async()=>{
+ const medical=new File(['%PDF-1.7'],'medical.pdf',{type:'application/pdf'});
+ let calls=0;
+ const result=await uploadLeaveAttachment('leave-123',medical,true,async(url,options)=>{
+  calls++;assert.equal(url,'/api/files');assert.equal(options.method,'POST');assert.equal(options.body.get('record'),'leave-123');
+  assert.equal(options.body.get('file').name,'medical.pdf');assert.equal(await options.body.get('file').text(),'%PDF-1.7');
+  assert.equal(options.body.has('action'),false);return Response.json({ok:true,id:'f1'});
+ });
+ assert.equal(result.id,'f1');assert.equal(calls,1);
+ const word=new File(['document'],'note.docx',{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+ assert.equal(validateLeaveUpload(word,false),word);
+ await assert.rejects(uploadLeaveAttachment('leave-123',word,true,async()=>{throw Error('must not submit')}),/المستند الطبي/);
+ assert.throws(()=>validateLeaveUpload({name:'big.pdf',size:LEAVE_ATTACHMENT_MAX+1,type:'application/pdf'},true),/4 ميجابايت/);
+ await assert.rejects(uploadLeaveAttachment('leave-123',medical,true,async()=>Response.json({error:'403'},{status:403})),/صلاحية/);
+ await assert.rejects(uploadLeaveAttachment('leave-123',medical,true,async()=>Response.json({ok:false})),/تأكيد حفظ/);
+});
+test('all leave amendment types expose an upload panel with medical-only verification and block saving while files are being sent',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const panel=readFileSync(new URL('../app/leave-amendment-attachments.tsx',import.meta.url),'utf8');
+ const w=ui.slice(ui.indexOf('{edit?.amendingApprovedLeave&&'),ui.indexOf('{edit?.amendingSuspension&&'));
+ assert.ok(w.includes("<LeaveAmendmentAttachments key={edit.id} record={edit.id} medicalOnly={edit.data.leave_type==='sick'}"));
+ assert.ok(w.includes("readOnly={saving||!permittedWrite(user||{},'leave')}"));
+ assert.ok(w.includes("{edit.data.leave_type==='sick'&&<label>"));
+ assert.ok(w.includes('disabled={saving||edit.medicalUploadBusy}'));
+ assert.ok(panel.includes('type="file" multiple'));
+ assert.ok(panel.includes('uploadLeaveAttachment(record,file,medicalOnly)'));
+ assert.ok(panel.includes('download={file.name}'));
+ assert.ok(panel.includes('onBusy(true)')&&panel.includes('onBusy(false)'));
 });
