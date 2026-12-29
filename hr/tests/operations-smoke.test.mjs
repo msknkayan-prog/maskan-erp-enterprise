@@ -2289,8 +2289,8 @@ test('manual leave entitlement is honored consistently in UI and backend final-a
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const server=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  assert.match(ui,/const entitled=leaveEntitlement\(d\)/);
- assert.match(server,/const entitled=leaveEntitlement\(e\)/);
- assert.match(server,/const available=leaveEntitlement\(e\)/);
+ assert.match(server,/const entitled=leaveEntitlement\(e,start&&start<saudiDate\(\)\?start:saudiDate\(\)\)/);
+ assert.match(server,/const available=leaveEntitlement\(e,details.start&&details.start<saudiDate\(\)\?details.start:saudiDate\(\)\)/);
  assert.match(server,/leaveBalanceCharge\(details,restart\)/);
  assert.match(ui,/طريقة تحديد انتهاء العقد/);
 });
@@ -2408,7 +2408,7 @@ test('leave dues require general manager approval before finance payout with imm
  assert.match(schema,/f\('other_description','تفاصيل الإضافات'\)/);
 });
 
-test('Annual leave preserves explicit paid or unpaid selection and validates balance at approval',()=>{
+test('Annual leave preserves explicit unpaid selection and caps paid portion to earned balance at approval',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  const match=ui.match(/const automaticLeaveSplit=\(data,employeeId,companyName\)=>\{[\s\S]*?\n\s*\};/);
@@ -2418,13 +2418,13 @@ test('Annual leave preserves explicit paid or unpaid selection and validates bal
  assert.equal(classify({leave_type:'annual',leave_payment:'paid',days:3},'A','C').unpaid_days,'0');
  assert.equal(classify({leave_type:'annual',leave_payment:'unpaid',days:3},'A','C').paid_days,0);
  assert.equal(classify({leave_type:'annual',leave_payment:'unpaid',days:3},'A','C').unpaid_days,'3');
- assert.equal(classify({leave_type:'annual',leave_payment:'mixed',days:3},'A','C'),null);
+ assert.equal(classify({leave_type:'annual',leave_payment:'mixed',days:3,unpaid_days:1},'A','C').paid_days,2);
  assert.equal(classify({leave_type:'annual',leave_payment:'',days:3},'A','C'),null);
- assert.ok(backend.includes("if(!['paid','unpaid'].includes(payment))"));
- assert.ok(backend.includes('if(total>Math.floor(available+1e-8))'));
+ assert.ok(backend.includes("if(!['paid','unpaid','mixed'].includes(payment))"));
+ assert.ok(backend.includes('const paid=Math.min(requested,Math.floor(available+1e-8))'));
  assert.ok(backend.includes("details.leave_payment||'paid'"));
  assert.ok(backend.includes('data.leave_payment,u'));
- assert.ok(ui.includes('لا يتم التحويل تلقائيًا'));
+ assert.ok(ui.includes('الجزء غير المغطى يسجل غير مدفوع'));
 });
 
 test('V87 manual contract date accrues leave from hire date, not saved manual 84 days',()=>{
@@ -2435,7 +2435,7 @@ test('V87 manual contract date accrues leave from hire date, not saved manual 84
  const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  assert.match(ui,/contract_expiry_mode:'manual',leave_balance_mode:'auto'/);
  assert.equal(leaveEntitlement(employee),114);
- assert.match(backend,/leaveEntitlement\(e\)/);
+ assert.match(backend,/leaveEntitlement\(e,start&&start<saudiDate\(\)\?start:saudiDate\(\)\)/);
 });
 
 // Regression: a return in a prior month must not rewrite the current month's payroll.
