@@ -111,7 +111,7 @@
   .app .workspace details.payroll-manager-card > summary {background:#fff!important;border:1px solid #dedfdd!important;border-inline-start:3px solid #d3c19b!important;color:var(--maskan-control-ink)!important;border-radius:7px!important;box-shadow:none!important;padding:5px 8px!important;}
   .app .workspace details.payroll-manager-card[open] > summary {background:#fff!important;border-inline-start-color:var(--maskan-accent)!important;padding-bottom:9px!important;}
   .app .workspace details.payroll-manager-card > summary:hover {background:#f6f6f6!important;}
-  .app .platform-sidebar {background:linear-gradient(180deg,#ffffff 0%,#f4f5f6 100%)!important;color:#263b32!important;border-inline-end:1px solid var(--maskan-control-border)!important;box-shadow:inset 2px 0 0 #ffffff80!important;}
+  .app .platform-sidebar {background:#fff!important;color:#263b32!important;border-inline-end:1px solid var(--maskan-control-border)!important;box-shadow:inset 2px 0 0 #ffffff80!important;}
   .app .platform-sidebar :is(.brand b,.brand small,.nav-label,.sidebar-bottom,.sidebar-bottom small) {color:#52675c!important;border-color:#dce4df!important;}
   .app .platform-sidebar .brand b {color:#263b32!important;}
   .app .platform-sidebar .platform-nav-search {background:#ffffff!important;border-color:#dfe1e4!important;color:#52675c!important;}
@@ -265,7 +265,7 @@
    only, never replace the semantic colours of statuses, financial data or paper. */
 @media screen {
   :root {
-    --maskan-brand-surface:#f7f8f9;--maskan-brand-line:#dfe1e4;--maskan-brand-gold:#c49b5e;
+    --maskan-brand-surface:#ffffff;--maskan-brand-line:#dfe1e4;--maskan-brand-gold:#c49b5e;
     --maskan-brand-ink:#38363a;--maskan-brand-soft:#f7ecda;--maskan-brand-hover:#d3ab70;
     --hr-surface:var(--maskan-brand-surface);--hr-line:var(--maskan-brand-line);
     --hr-ink:var(--maskan-brand-ink);--hr-gold:var(--maskan-brand-gold);--hr-pine:var(--maskan-heading-accent);--hr-muted:#6d655b;
@@ -327,4 +327,39 @@
   .app .workspace details.payroll-manager-card > summary > strong {
     color:var(--maskan-heading-accent)!important;font-weight:800!important;
   }
+}
+
+/* Main and secondary window title hierarchy: charcoal main ribbons, gold secondary labels,
+   white content surfaces. Only the text-sized label is filled, never the wide row. */
+@media screen {
+  .app #workspace-content .page-heading h1:not(.record-paper *,.maskan-standard-paper *,.cf-certificate *,.pc-paper *,.record-print-preview *,.cf-certificate-window *,.performance-paper *,.review-paper *,table *,button *,nav *,a *,[role="alert"] *,[role="status"] *,.badge *, .chip *, .status-badge *) {
+    inline-size:fit-content;max-inline-size:100%;box-sizing:border-box;overflow-wrap:anywhere;white-space:normal;
+    background:var(--maskan-title-bg)!important;color:var(--maskan-title-text)!important;
+    border-inline-start:5px solid var(--maskan-brand-gold)!important;border-radius:6px!important;
+    padding:6px 12px!important;line-height:1.45!important;font-weight:800!important;
+  }
+  .app #workspace-content .page-heading .workspace-term {margin-block-start:5px;color:var(--maskan-heading-accent)!important;}
+  :is(.app #workspace-content,.app .modal,.modal-backdrop,.client-finance,.cf-overlay,.payroll-preview-overlay,.pc-window)
+  :is(.panel-head,.modal-head,.members-head,.members-add-heading,.payroll-workspace-head,.payroll-pane-heading,.payroll-main-heading,.payroll-all-header,.payroll-preview-head,.payroll-notice-header,.follow-up-heading,.cf-title,.cf-head,.cf-register-head,.cf-claim-intro,.finance-review-heading,.finance-advance-title,.finance-notice-title)
+  :is(h2,h3,h4):not(.record-paper *,.maskan-standard-paper *,.cf-certificate *,.pc-paper *,.record-print-preview *,.cf-certificate-window *,.performance-paper *,.review-paper *,table *,button *,nav *,a *,[role="alert"] *,[role="status"] *,.badge *, .chip *, .status-badge *),
+  :is(.app #workspace-content,.app .modal,.modal-backdrop,.client-finance,.cf-overlay,.payroll-preview-overlay,.pc-window)
+  :is(.panel,.modal,.cf-form,.cf-claim-info-column,.review-criteria) > :is(h2,h3,h4):not(.record-paper *,.maskan-standard-paper *,.cf-certificate *,.pc-paper *,.record-print-preview *,.cf-certificate-window *,.performance-paper *,.review-paper *,table *,button *,nav *,a *,[role="alert"] *,[role="status"] *,.badge *, .chip *, .status-badge *) {
+    inline-size:fit-content;max-inline-size:100%;box-sizing:border-box;overflow-wrap:anywhere;white-space:normal;
+    background:#efd8a8!important;color:#493920!important;border:0!important;border-inline-start:3px solid var(--maskan-brand-gold)!important;
+    border-radius:5px!important;padding:5px 10px!important;font-weight:800!important;line-height:1.5!important;
+  }
+  .app #workspace-content nav[aria-label]:is([aria-label="التبويبات المتاحة"],[aria-label="تبويبات الأصول والخدمات الإدارية"],[aria-label="تبويبات التعيين والمباشرة والإجازات"],[aria-label="تبويبات المشاريع"],[aria-label="نوافذ الطلبات"]):not(.payroll-workspace-tabs,.finance-phase-tabs) button:not(:disabled,.danger-action,.danger,.success),
+  .app #workspace-content :is(.follow-up-options,.project-register-nav,.cf-workspace-nav,.cf-register-states,.cf-ai-queue) button:not(:disabled,.danger-action,.danger,.success) {
+    background:#efd8a8!important;color:#493920!important;border-color:var(--maskan-tab-border)!important;font-weight:750;
+  }
+  .app #workspace-content nav[aria-label]:is([aria-label="التبويبات المتاحة"],[aria-label="تبويبات الأصول والخدمات الإدارية"],[aria-label="تبويبات التعيين والمباشرة والإجازات"],[aria-label="تبويبات المشاريع"],[aria-label="نوافذ الطلبات"]):not(.payroll-workspace-tabs,.finance-phase-tabs) button:not(:disabled,.danger-action,.danger,.success):hover,
+  .app #workspace-content :is(.follow-up-options,.project-register-nav,.cf-workspace-nav,.cf-register-states,.cf-ai-queue) button:not(:disabled,.danger-action,.danger,.success):hover {
+    background:#e1bd81!important;
+  }
+  .app #workspace-content nav[aria-label]:is([aria-label="التبويبات المتاحة"],[aria-label="تبويبات الأصول والخدمات الإدارية"],[aria-label="تبويبات التعيين والمباشرة والإجازات"],[aria-label="تبويبات المشاريع"],[aria-label="نوافذ الطلبات"]):not(.payroll-workspace-tabs,.finance-phase-tabs) button:is([aria-pressed="true"],[aria-expanded="true"],[aria-current="page"],.active,.primary):not(:disabled,.danger-action,.danger,.success),
+  .app #workspace-content :is(.follow-up-options,.project-register-nav,.cf-workspace-nav,.cf-register-states,.cf-ai-queue) button:is([aria-pressed="true"],[aria-expanded="true"],[aria-current="page"],.active,.primary):not(:disabled,.danger-action,.danger,.success) {
+    background:var(--maskan-brand-gold)!important;color:#2b2520!important;border-color:#987538!important;box-shadow:inset 0 -3px #987538!important;font-weight:800;
+  }
+  .app .platform-sidebar .platform-nav-items .nav:not(.active) {color:var(--maskan-heading-accent)!important;font-weight:700!important;}
+  .app .platform-sidebar .platform-nav-items .nav:not(.active) svg {color:var(--maskan-heading-accent)!important;}
 }

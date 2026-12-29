@@ -83,7 +83,7 @@ test('payroll manager disclosures stay light while main headings remain unfilled
  assert.match(style,/details\[open\]:is\(\.finance-company-statement,\.finance-statement-list,\.payroll-companies-disclosure\) > :is\(\.finance-company-heading,\.finance-statements-heading,\.payroll-companies-summary\) \{\s*background:#fff!important;border-inline-start-color:var\(--maskan-accent\)!important/);
  assert.match(style,/\.finance-company-heading \.finance-company-title > span \{\s*color:var\(--maskan-control-ink\)!important/);
  assert.doesNotMatch(style,/details\.payroll-manager-card > summary \{background:var\(--maskan-title-bg\)/);
- assert.match(style,/\.app \.platform-sidebar \{background:linear-gradient\(180deg,#ffffff 0%,#f4f5f6 100%\)!important;color:#263b32!important/);
+ assert.match(style,/\.app \.platform-sidebar \{background:#fff!important;color:#263b32!important/);
  assert.match(payroll,/color:var\(--pw-ink\); background:#fff;/);
  assert.match(payroll,/button\[aria-pressed="true"\] \{background:var\(--pw-tab\); color:var\(--pw-ink\)/);
  assert.match(finance,/\.finance-flow-step \.finance-flow-button\[aria-pressed="true"\]\{[^}]*background:#e8d6ac;color:#493920/);
@@ -134,7 +134,7 @@ test('larger branded logos are fitted on the left in payroll prints, bank and ca
 
 
 test('screen title text is bold gold, without tinting wide title strips, controls, table headers or printed papers',()=>{
- const style=read('../app/olive-heading-theme.css'),section=style.slice(style.indexOf('/* Bold gold heading text only.'));
+ const style=read('../app/olive-heading-theme.css'),section=style.slice(style.indexOf('/* Bold gold heading text only.'),style.indexOf('/* Main and secondary window title hierarchy:'));
  assert.match(style,/--maskan-heading-accent:#80581f/);
  assert.match(section,/@media screen\s*\{/);
  assert.match(section,/:is\(h1,h2,h3,h4\)/);
@@ -149,13 +149,13 @@ test('screen title text is bold gold, without tinting wide title strips, control
 
 test('gold and charcoal corporate palette applies to screen chrome only and retains semantic controls',()=>{
  const style=read('../app/olive-heading-theme.css'),section=style.slice(style.indexOf('/* Corporate palette:'),style.indexOf('/* Bold gold heading text only.'));
- assert.match(section,/--maskan-brand-surface:#f7f8f9;--maskan-brand-line:#dfe1e4;--maskan-brand-gold:#c49b5e/);
+ assert.match(section,/--maskan-brand-surface:#ffffff;--maskan-brand-line:#dfe1e4;--maskan-brand-gold:#c49b5e/);
  assert.match(section,/\.app \.workspace > header \{background:#fff!important;border-bottom:2px solid var\(--maskan-brand-gold\)/);
  assert.match(section,/button\.primary:not\(:disabled,\.danger-action,\.danger,\.success/);
  assert.ok(section.includes('.record-paper *')&&section.includes('.maskan-standard-paper *')&&section.includes('[role="alert"] *'));
  assert.doesNotMatch(section,/@media print|> tbody|status-badge\s*\{/);
  const lum=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4).reduce((s,c,i)=>s+c*[.2126,.7152,.0722][i],0);
- for(const [bg,fg] of [['#c49b5e','#2b2520'],['#d3ab70','#2b2520'],['#e5c68e','#493920'],['#343236','#ffffff'],['#f7f8f9','#80581f']]){const [a,b]=[lum(bg),lum(fg)].sort((a,b)=>b-a);assert.ok((a+.05)/(b+.05)>=4.5);}
+ for(const [bg,fg] of [['#c49b5e','#2b2520'],['#d3ab70','#2b2520'],['#e5c68e','#493920'],['#343236','#ffffff'],['#ffffff','#80581f']]){const [a,b]=[lum(bg),lum(fg)].sort((a,b)=>b-a);assert.ok((a+.05)/(b+.05)>=4.5);}
 });
 
 
@@ -166,7 +166,7 @@ test('screen fonts are larger on the workspace and mobile menu, but print previe
  assert.match(part,/\.platform-nav-items \.nav,\.platform-nav-text[\s\S]*?font-size:15px!important/);
  assert.match(part,/@media \(max-width:760px\)[\s\S]*?font-size:16px!important/);
  assert.doesNotMatch(part,/@media print|background:/);
- assert.match(style,/--maskan-brand-surface:#f7f8f9/);
+ assert.match(style,/--maskan-brand-surface:#ffffff/);
  assert.match(style,/--maskan-title-bg:#343236/);
 });
 
@@ -181,4 +181,18 @@ test('all payroll window tiles and collapsed section headers are gold with a dis
  assert.doesNotMatch(part,/@media print|> tbody|thead|status-chip|finance-company-metrics/);
  const lum=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4).reduce((s,c,i)=>s+c*[.2126,.7152,.0722][i],0);
  for(const [bg,fg] of [['#efd8a8','#493920'],['#e1bd81','#493920'],['#c49b5e','#2b2520']])assert.ok((lum(bg)+.05)/(lum(fg)+.05)>=4.5);
+});
+
+
+test('main titles use a compact charcoal white-text ribbon, secondary windows use gold and the content surface is white',()=>{
+ const style=read('../app/olive-heading-theme.css'),part=style.slice(style.indexOf('/* Main and secondary window title hierarchy:'));
+ assert.match(style,/--maskan-brand-surface:#ffffff/);
+ assert.match(style,/\.app \.platform-sidebar \{background:#fff!important/);
+ assert.match(part,/\.page-heading h1[^}]*background:var\(--maskan-title-bg\)!important;color:var\(--maskan-title-text\)!important/);
+ assert.match(part,/inline-size:fit-content;max-inline-size:100%/);
+ assert.match(part,/border-inline-start:5px solid var\(--maskan-brand-gold\)/);
+ assert.match(part,/background:#efd8a8!important;color:#493920!important/);
+ assert.ok(part.includes('.panel-head')&&part.includes('.follow-up-heading')&&part.includes('.project-register-nav'));
+ for(const name of ['.record-paper *','.maskan-standard-paper *','table *','[role="alert"] *','[role="status"] *'])assert.ok(part.includes(name));
+ assert.doesNotMatch(part,/@media print|> tbody|thead|\.page-heading \{background:/);
 });
