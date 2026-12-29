@@ -1,7 +1,7 @@
 // @ts-nocheck
 'use client';
 import {hrProfileFields,groupedEmployeeEditorFields,hrEmployeeFinanceFields,hrEmployeeFinanceDisplay} from '../lib/hr-profile-fields.mjs';
-import {installSinglePagePrint,printScopedRecord} from '../lib/single-page-print.mjs';
+import {installSinglePagePrint,printScopedRecord,prepareRecordPrintImages} from '../lib/single-page-print.mjs';
 import {isEmployeeAllocationEligible,employeeManagerAssignment,employeeAssignmentLocked,managerRegisterIncludes,canDelegateEmployee,scopeIncludes,managerStaffOverview} from '../lib/employee-manager-scope.mjs';
 import {employeeProjectCompanyMatches} from '../lib/employee-project-company.mjs';
 import {employeeSponsorshipCompany} from '../lib/leave-company-scope.mjs';
@@ -73,7 +73,7 @@ import {entitlementRounding} from '../lib/financial-entitlement-rounding.mjs';
 import {projectedPayrollPayout,projectedPayrollRow,formatPayrollPayout} from '../lib/payroll-payout-rounding.mjs';
 import {iqamaAlert,matchesIqamaFilter} from '../lib/iqama-expiry.mjs';
 import EmployeeReportsDashboard from './employee-dashboard';
-import {companyLogoPath,companyOfficialName} from '../lib/company-brand.mjs';
+import {companyLogoPath,companyOfficialName,companyPrintIdentity} from '../lib/company-brand.mjs';
 import {readXlsx,workbookBytes,multiSheetWorkbookBytes} from '../lib/sheets.mjs';
 import {preferredProjectManagers,preferredManagerForName,suggestedProjectsForManager,employeeDirectManagerOptions,managerOptionMatchesName,normalizeManagerName,magdiGeneralManagerEmail,magdiProjectManagerName,isMagdiGeneralManagerAccount,isAuthorizedProjectManagerAccount,managerAccountDisplayName} from '../lib/project-manager-roster.mjs';
 import {canSelectManagerProject,managerReassignmentConflicts,savedManagerAllocation,pendingManagerAllocation,setProjectTransferMode,reconcileIndependentTransfer,prioritizeManagerProjects,projectAssignmentSummary,projectTransferCheckboxState,includeSavedManagerAllocation} from '../lib/manager-assignment.mjs';
@@ -2408,10 +2408,37 @@ function printFinancePaymentVoucher(requested,{paid=false}={}){
  if(current.some(r=>!r||!printablePayrollRow(r)||!financeVoucherEligible(r,{paid})||(!paid&&(!canRecordSalaryPayment(r)||!cycleIndividualFinanceApproved(r)))))return notify('تغير الراتب أو حالة الصرف؛ حدّث المسير قبل الطباعة');
  const month=current[0].data.month,payers=new Map();
  for(const row of current){if(!payers.has(row.company))payers.set(row.company,[]);payers.get(row.company).push({row,...registerIdentity(row)});}
- const html=combineFinancePrintHtml([...payers].map(([company,items])=>{const logo=companyLogoPath(company,rows);return financePaymentVoucherHtml(items,month,{paid,date:saudiDate(),officialName:companyOfficialName(company,rows),logoUrl:logo?window.location.origin+logo:''});}));
+ const html=combineFinancePrintHtml([...payers].map(([company,items])=>{
+  const identity=companyPrintIdentity(company,rows);
+  // Resolve branding from the authorized payroll document, even if the company
+  // profile or its logo ID wasn't included in this role's workspace projection.
+  const brandPath='/api/files?brand=logo&document='+encodeURIComponent(items[0].row.id);
+  return financePaymentVoucherHtml(items,month,{paid,date:saudiDate(),...identity,logoUrl:window.location.origin+brandPath,fallbackLogoUrl:identity.logoPath?window.location.origin+identity.logoPath:''});
+ }));
  if(!html)return notify('لا توجد سندات صالحة ضمن الشركة والشهر المحددين');
  const w=window.open('','_blank');if(!w)return notify('اسمح بفتح نافذة الطباعة في المتصفح');
- w.opener=null;w.document.write(html);w.document.close();if(current.length===1)installSinglePagePrint(w);
+ w.opener=null;w.document.write(html);w.document.close();
+ // Prepare decoded, self-contained logo data BEFORE enabling printing. The single
+ // page fitter copies the decoded mark into a canvas rather than a fresh image.
+ const controller=new AbortController();
+ w.addEventListener('pagehide',()=>controller.abort(),{once:true});
+ const prepare=async()=>{
+  const status=[...w.document.querySelectorAll('.print-brand-status')],buttons=[...w.document.querySelectorAll('button')];
+  buttons.forEach(b=>b.disabled=true);
+  status.forEach(s=>{s.hidden=false;s.classList.remove('print-brand-error');s.textContent='جاري تجهيز هوية الشركة للطباعة…';});
+  try{
+   await prepareRecordPrintImages(w.document.body,controller.signal);
+   if(controller.signal.aborted||w.closed)return;
+   if(current.length===1)installSinglePagePrint(w,{record:w.document.querySelector('.voucher'),suppressBrowserHeaders:true});
+   buttons.forEach(b=>{b.onclick=()=>w.print();b.disabled=false;});
+   status.forEach(s=>{s.hidden=true;});
+  }catch(error){
+   if(controller.signal.aborted||w.closed)return;
+   status.forEach(s=>{s.classList.add('print-brand-error');s.textContent='تعذر تجهيز شعار الشركة. أعد المحاولة قبل الطباعة.';});
+   buttons.forEach(b=>{b.textContent='إعادة تحميل الهوية / الطباعة';b.onclick=()=>{b.textContent='طباعة سندات الصرف / حفظ PDF';void prepare();};b.disabled=false;});
+  }
+ };
+ void prepare();
 }
 async function adjustFinanceSplit(row,bankCents,note){
  if(!financeWorkspaceAllowed()||saving||!canRecordSalaryPayment(row)||cycleIndividualFinanceApproved(row)||row.data.individual_finance_approved_at)return false;

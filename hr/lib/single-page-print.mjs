@@ -144,27 +144,35 @@ export function installSinglePagePrint(target, {record, landscape = false, margi
 export async function prepareRecordPrintImages(paper, signal) {
   if (!paper) throw Error('تعذر فتح نموذج الطباعة');
   const labels = {logo:'شعار الشركة', stamp:'ختم الشركة', signature:'توقيع الاعتماد'};
+  // A company may occupy many pages in a batch of vouchers. Fetch and decode
+  // the same authorized brand once per source/fallback, not once per employee.
+  const sources = new Map();
+  const load = async (source, fallback) => {
+    let response = await fetch(source, {cache:'no-store', signal});
+    if ((!response.ok || response.status === 204) && fallback && fallback !== source) {
+      response = await fetch(fallback, {cache:'no-store', signal});
+    }
+    if (signal.aborted || response.status === 204) return null;
+    if (!response.ok) throw Error();
+    const blob = await response.blob();
+    const reader = new FileReader();
+    return await new Promise((resolve,reject) => {
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+  };
   await Promise.all(Array.from(paper.querySelectorAll('img[data-print-brand]'), async img => {
     if (img.src.startsWith('data:') && img.complete && img.naturalWidth) return;
     const source = img.dataset.brandSource || img.getAttribute('src');
     if (!source) return;
     img.dataset.brandSource = source;
     try {
-      let response = await fetch(source, {cache:'no-store', signal});
-      if (response.status === 204 && img.dataset.fallback) {
-        response = await fetch(img.dataset.fallback, {signal});
-      }
+      const key=JSON.stringify([source,img.dataset.fallback||'']);
+      if (!sources.has(key)) sources.set(key,load(source,img.dataset.fallback));
+      const url=await sources.get(key);
       if (signal.aborted) return;
-      if (response.status === 204) { img.style.display = 'none'; return; }
-      if (!response.ok) throw Error();
-      const blob = await response.blob();
-      const reader = new FileReader();
-      const url = await new Promise((resolve,reject) => {
-        reader.onload = () => resolve(reader.result);
-        reader.onerror = reject;
-        reader.readAsDataURL(blob);
-      });
-      if (signal.aborted) return;
+      if (!url) { img.style.display = 'none'; return; }
       img.src = url;
       await img.decode();
       img.style.removeProperty('display');

@@ -623,7 +623,7 @@ test('approved execution enables pay and voucher buttons based only on current e
  assert.match(parent,/onVoucher=\{printFinancePaymentVoucher\}/);
 });
 
-import {companyLogoPath,companyOfficialName} from '../lib/company-brand.mjs';
+import {companyLogoPath,companyOfficialName,companyPrintIdentity} from '../lib/company-brand.mjs';
 import {financePayerGroups,combineFinancePrintHtml} from '../lib/finance-disbursement.mjs';
 test('company-branded cash receipt list and bank list preserve only the respective approved amounts',()=>{
  const logoA='11111111-1111-1111-1111-111111111111',logoB='22222222-2222-2222-2222-222222222222';
@@ -647,4 +647,34 @@ test('company-branded cash receipt list and bank list preserve only the respecti
  const parent=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.match(ui,/طباعة سند نقدي/);assert.match(ui,/onPrint\(mode==='bank'\?bank:cash,mode,true\)/);
  assert.match(parent,/logoUrl:path\?window.location.origin\+path:''/);assert.match(parent,/groups\.map|\[\.\.\.groups\]\.map\(\(\[company,items\]\)=>renderCompany/);
+});
+
+test('salary vouchers carry only their paying company identity and print-ready logo markup',()=>{
+ const profiles=[{module:'company_profiles',company:'مسكن الكيان',data:{name:'مسكن الرسمية',english_name:'MASKAN',commercial_registration:'1234567890',vat_registration:'300111111111113',logo_file_id:'11111111-1111-1111-1111-111111111111'}},{module:'company_profiles',company:'رياح الاعمار',data:{name:'رياح الرسمية',commercial_registration:'9876543210',logo_file_id:'22222222-2222-2222-2222-222222222222'}}];
+ const row={...mk('voucher-brand','مسكن الكيان',4000,1000,{month:'2026-12',split_confirmed:true,individual_finance_revision:2,individual_finance_approved_at:'now',individual_finance_approved_revision:2}),module:'payroll'};
+ const identity=companyPrintIdentity(row.company,profiles);
+ const html=financePaymentVoucherHtml([{row,name:'موظف',number:'10'}],'2026-12',{...identity,logoUrl:'/api/files?brand=logo&document=voucher-brand',fallbackLogoUrl:identity.logoPath});
+ assert.ok(html);assert.match(html,/voucher-letterhead/);assert.match(html,/مسكن الرسمية/);assert.match(html,/MASKAN/);assert.match(html,/1234567890/);assert.match(html,/300111111111113/);
+ assert.match(html,/data-print-brand="logo"/);assert.match(html,/data-fallback="\/api\/files\?id=11111111/);assert.match(html,/button disabled/);assert.doesNotMatch(html,/رياح الرسمية|9876543210|22222222/);
+ assert.equal(companyPrintIdentity('شركة أخرى',profiles).logoPath,'');
+ const parent=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const code=parent.slice(parent.indexOf('function printFinancePaymentVoucher('),parent.indexOf('async function adjustFinanceSplit('));
+ assert.match(code,/brand=logo&document=/);
+ assert.ok(code.indexOf('await prepareRecordPrintImages')<code.indexOf('installSinglePagePrint'));
+ assert.match(code,/record:w\.document\.querySelector\('\.voucher'\),suppressBrowserHeaders:true/);
+ assert.match(code,/buttons\.forEach\(b=>\{b\.onclick=\(\)=>w\.print\(\);b\.disabled=false/);
+});
+
+test('voucher brand preparation fetches once per company and decodes every copy before printing',async()=>{
+ const {prepareRecordPrintImages}=await import('../lib/single-page-print.mjs');
+ const previousFetch=globalThis.fetch,previousReader=globalThis.FileReader,calls=[];
+ const img=(source,fallback='')=>({src:source,dataset:{printBrand:'logo',fallback},getAttribute:()=>source,style:{removeProperty(){}},complete:false,naturalWidth:0,async decode(){this.complete=true;this.naturalWidth=80;}});
+ const images=[img('/brand/a'),img('/brand/a'),img('/brand/b','/same-company-fallback')];
+ try{
+  globalThis.fetch=async url=>{calls.push(url);return url==='/brand/b'?new Response(null,{status:204}):new Response(new Uint8Array([1,2,3]),{headers:{'content-type':'image/png'}});};
+  globalThis.FileReader=class {readAsDataURL(){this.result='data:image/png;base64,AQID';this.onload();}};
+  await prepareRecordPrintImages({querySelectorAll:()=>images},new AbortController().signal);
+  assert.deepEqual(calls.sort(),['/brand/a','/brand/b','/same-company-fallback'].sort());
+  assert.ok(images.every(i=>i.complete&&i.src.startsWith('data:image/png')));
+ }finally{globalThis.fetch=previousFetch;globalThis.FileReader=previousReader;}
 });
