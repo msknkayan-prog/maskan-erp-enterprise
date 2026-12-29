@@ -211,7 +211,7 @@ function UnifiedProjectList({rows,members=[],company,user,onSave,onDelete,onOpen
  const [query,setQuery]=useState(''),[selected,setSelected]=useState([]),[newName,setNewName]=useState(''),[customer,setCustomer]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
  const canEdit=permittedWrite(user||{},'projects');
  const canRename=canEdit&&user?.role==='admin'&&permission(user,'projects','edit');
- const [renameOpen,setRenameOpen]=useState(false),[renameTarget,setRenameTarget]=useState(null),[renameName,setRenameName]=useState(''),[renameError,setRenameError]=useState('');
+ const [renameOpen,setRenameOpen]=useState(false),[renameTarget,setRenameTarget]=useState(null),[renameName,setRenameName]=useState(''),[renameError,setRenameError]=useState(''),[renameQuery,setRenameQuery]=useState('');
  const canViewCosts=canExportProjectCosts(user);
  const [costMonth,setCostMonth]=useState(()=>new Date(Date.now()+3*3600000).toISOString().slice(0,7)),[costSort,setCostSort]=useState('name'),[costDetail,setCostDetail]=useState(null);
  const costRegister=useMemo(()=>canViewCosts?projectCostRegister(rows,costMonth,{assignedOnly:user.role==='project_manager'||restrictedDirectorPayroll(user)}):null,[rows,costMonth,canViewCosts,user]);
@@ -233,14 +233,20 @@ function UnifiedProjectList({rows,members=[],company,user,onSave,onDelete,onOpen
  const names=[...new Set(projects.map(p=>String(p.data?.name||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ar'));
  const clients=customerOptions(projects.map(p=>p.data?.main_customer));
  const toggle=(id,on)=>setSelected(old=>on?[...new Set([...old,id])]:old.filter(x=>x!==id));
- const renameChoices=shown.filter(p=>p.status==='draft');
+ const renameChoices=projects.filter(p=>p.status==='draft').sort((a,b)=>String(a.data?.name||'').localeCompare(String(b.data?.name||''),'ar'));
+ const renameMatches=(p,term)=>{const needle=payrollSearchNormalize(term);if(!needle)return true;const haystack=payrollSearchNormalize([p.data?.name,unifiedProjectCode(p),p.data?.code,p.code,p.company].filter(Boolean).join(' '));return needle.split(/\s+/).every(word=>haystack.includes(word));};
+ const filteredRenameChoices=renameChoices.filter(p=>renameMatches(p,renameQuery));
+ function changeRenameQuery(term){
+  setRenameQuery(term);if(renameTarget&&!renameMatches(renameTarget,term)){setRenameTarget(null);setRenameName('');setRenameError('');}
+ }
  function openRename(p=null){
   if(!canRename||busy)return;
-  const target=p?.status==='draft'?p:renameChoices.length===1?renameChoices[0]:null;
-  setRenameTarget(target);setRenameName(target?.data?.name||'');setRenameError('');setRenameOpen(true);
+  const visibleChoices=shown.filter(p=>p.status==='draft');
+  const target=p?.status==='draft'?p:visibleChoices.length===1?visibleChoices[0]:null;
+  setRenameQuery('');setRenameTarget(target);setRenameName(target?.data?.name||'');setRenameError('');setRenameOpen(true);
  }
  function selectRenameProject(id){
-  const target=renameChoices.find(p=>p.id===id)||null;
+  const target=filteredRenameChoices.find(p=>p.id===id)||null;
   setRenameTarget(target);setRenameName(target?.data?.name||'');setRenameError('');
  }
  async function saveProjectName(event){
@@ -279,7 +285,8 @@ function UnifiedProjectList({rows,members=[],company,user,onSave,onDelete,onOpen
  {renameOpen&&canRename&&<div className="modal-backdrop" role="presentation"><section className="modal" role="dialog" aria-modal="true" aria-label="تعديل اسم المشروع" dir="rtl" style={{width:'min(95vw,560px)',maxHeight:'85vh',overflow:'auto',padding:18}}>
  <div className="modal-head"><h2>تعديل اسم المشروع</h2><button type="button" disabled={busy} onClick={()=>setRenameOpen(false)}>إغلاق</button></div>
  <form onSubmit={saveProjectName} style={{display:'grid',gap:12}}>
- <label>المشروع<select value={renameTarget?.id||''} disabled={busy} required onChange={e=>selectRenameProject(e.target.value)}><option value="">اختر المشروع من نتائج البحث</option>{renameChoices.map(p=><option key={p.id} value={p.id}>{p.data?.name||'مشروع بدون اسم'} — {unifiedProjectCode(p)||p.data?.code||p.code} — {p.company}</option>)}</select></label>
+ <label>البحث باسم المشروع أو رقم مركز التكلفة<input type="search" aria-label="البحث عن مشروع لتعديل اسمه" placeholder="اكتب جزءًا من اسم المشروع أو رقمه…" value={renameQuery} autoFocus={!renameTarget} disabled={busy} onChange={e=>changeRenameQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')e.preventDefault()}} autoComplete="off"/></label>
+ <label>المشروع<select aria-label="المشروع المراد تعديل اسمه" value={renameTarget?.id||''} disabled={busy||!filteredRenameChoices.length} required onChange={e=>selectRenameProject(e.target.value)}><option value="">{filteredRenameChoices.length?'اختر المشروع من نتائج البحث':'لا توجد مشاريع مطابقة'}</option>{filteredRenameChoices.map(p=><option key={p.id} value={p.id}>{p.data?.name||'مشروع بدون اسم'} — {unifiedProjectCode(p)||p.data?.code||p.code} — {p.company}</option>)}</select><small role="status" aria-live="polite">{filteredRenameChoices.length?filteredRenameChoices.length+' مشروع مطابق':'لا توجد نتائج — جرّب اسمًا أو رقمًا آخر'}</small></label>
  {renameTarget&&<><label>الاسم الحالي<input readOnly value={renameTarget.data?.name||''}/></label><label>اسم المشروع الجديد<input autoFocus required disabled={busy} value={renameName} onChange={e=>setRenameName(e.target.value)} placeholder="اكتب الاسم الجديد"/></label><small>يبقى رقم مركز التكلفة والعقد والموظفون المرتبطون دون تغيير.</small></>}
  {renameError&&<p role="alert" style={{color:'#a12724'}}>{renameError}</p>}
  <div className="toolbar"><button type="submit" className="primary" disabled={busy||!renameTarget||!renameName.trim()||renameName.trim()===String(renameTarget?.data?.name||'').trim()}>{busy?'جارٍ الحفظ…':'حفظ اسم المشروع'}</button><button type="button" disabled={busy} onClick={()=>setRenameOpen(false)}>إلغاء</button></div>
