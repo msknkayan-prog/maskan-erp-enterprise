@@ -276,7 +276,7 @@ test('every configured company retains a distinct legible summary color across s
  assert.match(ui,/\.finance-deduction-layout>\.finance-company-statement\{margin:0\}/);
 });
 
-test('finance execution tab clearly names its approved payout basket',()=>{const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');assert.ok(ui.includes("['execution','سلة المعتمد للصرف',approvedRows.length]"));});
+test('finance execution tab clearly names its approved payout basket',()=>{const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');assert.ok(ui.includes("flowButton('execution','سلة المعتمد للصرف',approvedRows.length"));});
 
 test('schedule verification requires the actual refreshed payroll and exact linked loan revision',async()=>{
  const {financeScheduleSaveVerified}=await import('../lib/finance-review.mjs');
@@ -371,7 +371,7 @@ test('received company statements have one compact searchable disclosure and no 
  assert.match(ui.slice(ui.indexOf('className="finance-notice-toolbar"'),start),/إشعار الرواتب ومستلموه/);
  assert.match(ui.slice(0,start),/className="modal finance-notice-workspace"/);
  assert.match(ui,/aria-pressed=\{mode===key\}/);
- assert.match(ui,/background:mode===key\?'#edf3ee':'#fff'/);
+ assert.match(ui,/\.finance-flow-step \.finance-flow-button\[aria-pressed="true"\]\{[^}]*background:#e8d6ac;color:#493920/);
  assert.match(ui,/\.finance-statement-list\[open\]>.finance-statements-heading/);
  assert.match(ui,/\.finance-company-statement\[open\]>.finance-company-heading/);
 });
@@ -427,8 +427,8 @@ test('company-local payroll filters combine employee identity and deduction kind
 
 test('finance primary tabs use light surfaces and distinct selected and company states',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
- assert.match(ui,/background:mode===key\?'#edf3ee':'#fff'/);
- assert.match(ui,/minHeight:39/);
+ assert.match(ui,/\.finance-flow-step \.finance-flow-button\[aria-pressed="true"\]\{[^}]*background:#e8d6ac;color:#493920/);
+ assert.match(ui,/\.finance-flow-step \.finance-flow-button\{[^}]*min-height:46px/);
  assert.match(ui,/\.finance-statements-heading\{[^}]*background:#f5f7f6[^}]*min-height:30px/);
  assert.match(ui,/\.finance-statement-list\[open\]>.finance-statements-heading\{background:#f5f7f6/);
  assert.match(ui,/\.finance-company-statement>\.finance-company-heading\{[^}]*min-height:30px[^}]*background:#fff/);
@@ -473,14 +473,15 @@ test('unsaved or invalid recipient edits cannot be used for notification sending
  assert.equal(noticeRecipientDraftMatches(null,draft),false);
 });
 
-test('all six finance phase tabs use neutral surfaces, including a muted unavailable state with the payout gate preserved',()=>{
+test('finance flow separates the five navigation stages and the unpaid follow-up, with unavailable channels gated',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
  const nav=ui.slice(ui.indexOf('<nav className="payroll-workspace-tabs finance-phase-tabs"'),ui.indexOf('</nav>',ui.indexOf('<nav className="payroll-workspace-tabs finance-phase-tabs"')));
- for(const key of ['review','execution','bank','cash','unpaid','paid'])assert.ok(nav.includes("['"+key+"',"));
- assert.match(nav,/background:mode===key\?'#edf3ee':'#fff',color:'#263b32'/);
- assert.match(nav,/aria-pressed=\{mode===key\}/);
+ for(const key of ['review','execution','bank','cash','paid'])assert.ok(nav.includes("flowButton('"+key+"',"));
+ assert.match(ui,/setMode\('unpaid'\)/);assert.doesNotMatch(nav,/setMode\('unpaid'\)/);
+ assert.match(ui,/\.finance-flow-step \.finance-flow-button\[aria-pressed="true"\]\{[^}]*background:#e8d6ac;color:#493920/);
+ assert.match(ui,/aria-pressed=\{mode===key\}/);
  assert.match(ui,/\.finance-phase-tabs button:disabled\{background:#f1f3f2!important[^}]*cursor:not-allowed/);
- assert.match(nav,/\(key==='bank'\|\|key==='cash'\)&&count===0/);
+ assert.match(ui,/\(key==='bank'\|\|key==='cash'\)&&count===0/);
  assert.match(ui,/\.finance-company-statement>\.finance-company-heading\{[^}]*background:#fff/);
 });
 

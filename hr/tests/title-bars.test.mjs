@@ -14,7 +14,7 @@ test('finance tabs use neutral surfaces while distinct disclosure accents and co
  assert.match(ui,/\.finance-statements-heading\{[^}]*background:#f5f7f6/);
  assert.match(ui,/\.finance-company-statement>\.finance-company-heading\{[^}]*background:#fff/);
  assert.match(ui,/\.finance-company-statement\[open\]>\.finance-company-heading\{background:#edf3ee/);
- assert.match(ui,/background:mode===key\?'#edf3ee':'#fff'/);
+ assert.match(ui,/\.finance-flow-step \.finance-flow-button\[aria-pressed="true"\]\{[^}]*background:#e8d6ac;color:#493920/);
  assert.match(ui,/filterFinanceCompanyReview\(reviewGroup,companyQuery,companyKind\)/);
 });
 
@@ -79,7 +79,7 @@ test('payroll manager headings use charcoal strips while navigation stays light 
  assert.match(style,/\.app \.platform-sidebar \{background:#fff!important;color:#263b32!important/);
  assert.match(payroll,/color:var\(--pw-ink\); background:#fff;/);
  assert.match(payroll,/button\[aria-pressed="true"\] \{background:var\(--pw-tab\); color:var\(--pw-ink\)/);
- assert.match(finance,/background:mode===key\?'#edf3ee':'#fff',color:'#263b32'/);
+ assert.match(finance,/\.finance-flow-step \.finance-flow-button\[aria-pressed="true"\]\{[^}]*background:#e8d6ac;color:#493920/);
  assert.doesNotMatch(style,/--maskan-title-bg:#586744/);
 });
 

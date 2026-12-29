@@ -2,6 +2,7 @@
 'use client';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {financeCompanyColor,financePayrollCompany,financeNoticeSponsorCompany,financeCompanyMatches,financeWorkflowGroups,financeChannelHistoryGroups,filterFinanceReviewGroups,filterFinanceCompanyReview,filterFinanceEmployeeItems,financeDeductionTotals,financeVoucherEligible,payrollDeductionBreakdown,financeReviewSelectionKey,updateFinanceReviewSelection,selectedFinanceReviewItems} from '../lib/finance-disbursement.mjs';
+import {financeFlowNavigation} from '../lib/finance-flow-navigation.mjs';
 import {financeChannelProof,hasFinanceChannelEvidence,financePendingChannelAmount} from '../lib/finance-payment-channels.mjs';
 import {deductionTypeLabel} from '../lib/deduction-types.mjs';
 import {canonicalCompany,companyDisplayName} from '../lib/modules.mjs';
@@ -128,12 +129,52 @@ const CompactStatementStyles=()=> <style>{`
 .finance-disbursement-workspace .finance-review-heading{font-size:14px;line-height:1.3;margin:0 0 5px;color:#6b5126}
 .finance-disbursement-workspace .finance-review-pane>.finance-statement-list{margin:0 0 3px}
 .finance-disbursement-workspace .finance-phase-tabs button .payroll-tab-count{background:#e9eeeb;color:#40564a}
-.finance-disbursement-workspace .finance-phase-tabs button{padding:5px 8px;line-height:1.3;font-size:12px}
+.finance-disbursement-workspace .finance-phase-tabs button{padding:6px 9px;line-height:1.4;font-size:13px}
+.finance-flow-shell{container-type:inline-size;min-width:0;background:#fff;border:1px solid #e0dcd2;border-radius:11px;padding:12px 14px;margin:8px 0 10px;box-shadow:0 2px 8px #282a2410}
+.finance-flow-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.finance-flow-heading h3{font-size:16px!important;margin:0;color:#363329!important;font-weight:800;line-height:1.5}
+.finance-flow-start{display:flex;align-items:center;gap:7px;max-width:100%;padding:5px 9px;border-radius:6px;background:#faf5e9;border:1px solid #dbc79a;color:#684d20;font-size:12px;font-weight:750}
+.finance-flow-start::before{content:"";width:7px;height:7px;border-radius:50%;background:#987538;flex:none}
+.finance-disbursement-workspace .finance-phase-tabs{display:grid!important;grid-template-columns:minmax(0,1fr) 24px minmax(0,1.05fr) 24px minmax(0,1.42fr) 24px minmax(0,1.05fr)!important;align-items:stretch;gap:7px!important;margin:0!important;direction:rtl}
+.finance-flow-step{display:flex;flex-direction:column;gap:7px;padding:9px;border:1px solid #e4dfd5;border-radius:9px;background:#fcfbf8;min-width:0}
+.finance-flow-step[data-active="true"]{border-color:#b99a5c;box-shadow:inset 0 0 0 1px #b99a5c;background:#fbf7ee}
+.finance-flow-step-title{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:750;color:#4d504d;line-height:1.35}
+.finance-step-index{display:grid;place-items:center;width:24px;height:24px;flex:none;border-radius:6px;background:#505255;color:#fff;font-size:12px;font-weight:800;font-variant-numeric:tabular-nums}
+.finance-flow-step[data-active="true"] .finance-step-index{background:#987538}
+.finance-flow-step .finance-flow-button{display:flex!important;justify-content:space-between!important;align-items:center;gap:6px;flex:1 1 auto!important;min-width:0;width:100%;min-height:46px!important;padding:7px 9px!important;border:1px solid #e0d6c2;border-radius:7px;background:#fff;color:#363329;box-shadow:none;text-align:right;white-space:normal;line-height:1.35!important}
+.finance-flow-step .finance-flow-button[aria-pressed="true"]{border-color:#c9ae73;background:#e8d6ac;color:#493920;box-shadow:inset 0 -2px #987538}
+.finance-flow-button .finance-flow-label{font-weight:750;min-width:0;overflow-wrap:anywhere}
+.finance-flow-button .finance-flow-label small{display:block;margin-top:3px;font-size:11px;color:#625c50;font-weight:500;line-height:1.4}
+.finance-flow-button .payroll-tab-count{min-width:24px;text-align:center;padding:3px 6px;border-radius:5px;font-size:11px;flex:none;font-weight:750;font-variant-numeric:tabular-nums}
+.finance-flow-channels{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;flex:1}
+.finance-flow-channels .finance-flow-button{min-height:38px!important}
+.finance-flow-arrow{display:grid;place-items:center;min-width:0;color:#8e774d;font-weight:700;font-size:22px;line-height:1}
+.finance-flow-bottom{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px;padding:9px 10px;border:1px solid #e8e3d8;border-inline-start:3px solid #b2975e;border-radius:6px;background:#faf9f6}
+.finance-flow-current{min-width:0;flex:1}
+.finance-flow-current strong{display:block;font-size:13px;font-weight:750;color:#363329}
+.finance-flow-current p{font-size:12px;color:#635e54;margin:3px 0 0;line-height:1.65}
+.finance-flow-followup{flex:none;display:flex!important;align-items:center;justify-content:center;gap:8px;border:1px solid #d9d5cb!important;background:#fff!important;color:#363329!important;padding:7px 10px!important;font-size:12px!important;border-radius:7px;min-height:37px!important}
+.finance-flow-followup[aria-pressed="true"]{background:#e8d6ac!important;border-color:#c9ae73!important;color:#493920!important;box-shadow:inset 0 -2px #987538!important}
+.finance-flow-followup .payroll-tab-count{padding:2px 6px;border-radius:4px;background:#f0eee8;color:#493920;font-weight:750}
+.finance-flow-followup:focus-visible{outline:2px solid #987538!important;outline-offset:2px}
+.finance-flow-prepare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:9px 0}
+.finance-flow-prepare-card{border:1px solid #e0dcd2;border-radius:8px;padding:10px;background:#fff;min-width:0;display:flex;flex-direction:column;gap:8px}
+.finance-flow-prepare-card>div:first-child{display:flex;justify-content:space-between;align-items:center;gap:7px;flex-wrap:wrap}
+.finance-flow-prepare-card strong{color:#363329;font-size:13px}
+.finance-flow-prepare-card small{color:#6b6255;font-size:12px}
+.finance-flow-prepare-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.finance-flow-prepare-actions button{flex:1 1 auto;min-height:38px;font-size:12px}
+@media(max-width:1140px){.finance-disbursement-workspace .finance-phase-tabs{grid-template-columns:minmax(0,1fr) 18px minmax(0,1fr) 18px minmax(0,1.28fr) 18px minmax(0,1fr)!important;gap:5px!important}.finance-flow-step{padding:6px}.finance-flow-step-title{font-size:11px}.finance-flow-button .finance-flow-label small{font-size:10px}.finance-flow-step .finance-flow-button{padding:6px!important}}
+@media(max-width:850px){.finance-disbursement-workspace .finance-phase-tabs{grid-template-columns:1fr!important;gap:5px!important}.finance-flow-step{padding:8px}.finance-flow-arrow{transform:rotate(-90deg);font-size:20px;height:19px}.finance-flow-channels{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.finance-flow-bottom{align-items:stretch;flex-direction:column;gap:8px}.finance-flow-followup{align-self:flex-start}.finance-flow-prepare{grid-template-columns:1fr}.finance-flow-shell{padding:10px}}
+@container (max-width:820px){.finance-disbursement-workspace .finance-phase-tabs{grid-template-columns:1fr!important;gap:5px!important}.finance-flow-arrow{transform:rotate(-90deg);height:19px}.finance-flow-channels{grid-template-columns:repeat(2,minmax(0,1fr))}.finance-flow-bottom{align-items:stretch;flex-direction:column}.finance-flow-followup{align-self:flex-start}}
+@container (max-width:410px){.finance-flow-channels{grid-template-columns:1fr}}
+@media(max-width:480px){.finance-flow-channels{grid-template-columns:1fr}.finance-flow-heading h3{font-size:15px!important}.finance-flow-start{font-size:11px}.finance-flow-step .finance-flow-button{min-height:41px!important}}
 .finance-disbursement-workspace .finance-phase-tabs button:disabled{background:#f1f3f2!important;border-color:#dce4df!important;color:#68796f!important;opacity:1;box-shadow:none!important;cursor:not-allowed}
  .finance-disbursement-workspace .finance-phase-tabs button:disabled .payroll-tab-count{background:#e9eeeb;color:#68796f}
 .finance-disbursement-workspace .finance-phase-tabs button:focus-visible{outline:2px solid #50765b;outline-offset:2px}
 .finance-disbursement-workspace>.payroll-own-summary{gap:6px;margin:5px 0}
-.finance-disbursement-workspace>.payroll-own-summary>div{padding:6px 9px;min-height:0;gap:3px;background:#eaf3ec;border-color:#cfddd0}
+.finance-disbursement-workspace>.payroll-own-summary>div{padding:6px 9px;min-height:0;gap:3px;background:#fff;border-color:#e0dcd2}
+.finance-disbursement-workspace>.payroll-own-summary>div:nth-child(3){background:#f8f5ee;border-color:#d7c9a6;border-inline-start:3px solid #b2975e}
 .finance-disbursement-workspace>.payroll-own-summary>div small{font-size:12px}
 .finance-disbursement-workspace>.payroll-own-summary>div strong{font-size:14px}
 .finance-disbursement-workspace .finance-notice-workspace{padding:15px;border-radius:10px}
@@ -278,6 +319,7 @@ function FinanceAdvanceDetails({row,onLoad,saving,enabled=true,showAmount=false,
 
 export default function FinanceDisbursementWorkspace({rows,noticeRows=rows,paidRows=[],company='',companyFor=financePayrollCompany,companyLogoFor=()=>'',deductionOnly=false,renderExistingActions,identity,managerFor,employeeFor,approved,eligible,saving,progress,canPrint,onApprove,onApproveGroup,onConfirmNotice,onPrint,onRecord,onRecordChannel,onReturn,onEdit,onSchedule,notice,onDismissNotice,onReceipt,onVoucher,onRegenerateNotice,onDownloadNotice,onFinancialDetails}){
  const [mode,setMode]=useState('review');
+ const flowPreviousCounts=useRef({company:null,review:null,approved:0});
  const [edit,setEdit]=useState(null),[recipients,setRecipients]=useState({executive:'',projects:''});
  const [opened,setOpened]=useState({executive:false,projects:false,additional:false});
  const [downloadedNotice,setDownloadedNotice]=useState(false);
@@ -346,7 +388,12 @@ export default function FinanceDisbursementWorkspace({rows,noticeRows=rows,paidR
  const pendingRows=(deductionOnly?review:reviewRegister).flatMap(g=>g.items.filter(i=>i.canApprove).map(i=>i.row));
  const reviewCount=review.reduce((n,g)=>n+g.items.length,0);
  const approvedRows=execution.flatMap(g=>g.items.map(i=>i.row));
- useEffect(()=>{if(mode==='review'&&!reviewCount&&approvedRows.length)setMode('execution');},[mode,reviewCount,approvedRows.length]);
+ useEffect(()=>{
+  const previous=flowPreviousCounts.current;
+  const next=previous.company!==company||previous.review===null||previous.review>0||!previous.approved;
+  flowPreviousCounts.current={company,review:reviewCount,approved:approvedRows.length};
+  if(mode==='review'&&!reviewCount&&approvedRows.length&&next)setMode('execution');
+ },[mode,company,reviewCount,approvedRows.length]);
  const selectedKeys=new Set(selection);
  const previewKeys=new Set(reviewDraft?.keys||[]);
  const reviewItems=reviewDraft?pendingRows.filter(row=>previewKeys.has(keyFor(row))):[];
@@ -457,11 +504,28 @@ export default function FinanceDisbursementWorkspace({rows,noticeRows=rows,paidR
    <label>بحث الموظف<input type="search" value={deductionSearch} onChange={e=>setDeductionSearch(e.target.value)} placeholder="الاسم أو الرقم الوظيفي"/></label>
    <div className="table-wrap"><table><thead><tr><th>الموظف / الرقم</th><th>الشركة</th><th>قسط السلفة</th><th>صافي الراتب</th><th>الإجراء</th></tr></thead><tbody>{shown.map(row=>{const i=identity(row),canEdit=pendingRows.some(r=>r.id===row.id&&r.revision===row.revision);return <tr key={row.id}><td>{i.name}<small style={{display:'block'}}>{i.number}</small></td><td>{row.company}</td><td>{deductionMoney(payrollDeductionBreakdown(row).advance)} ر.س <FinanceAdvanceDetails key={row.id+'@'+row.revision} row={row} onLoad={onSchedule} saving={saving} enabled={eligible(row)} includeScheduled/></td><td>{financeMoney(amount(row,'net'))} ر.س</td><td>{canEdit&&<button type="button" disabled={saving||Boolean(schedule)} onClick={()=>openSchedule(row)}>تعديل الجدولة / خصم إضافي</button>}{!canEdit&&<small>عرض فقط</small>}{renderExistingActions?.(row)}</td></tr>})}</tbody></table></div>{!shown.length&&<p>لا توجد رواتب مطابقة.</p>}{scheduleDialog}</section>;
  }
+  const bankCount=bank.reduce((n,g)=>n+g.items.length,0),cashCount=cash.reduce((n,g)=>n+g.items.length,0);
+  const flow=financeFlowNavigation({review:reviewCount,approved:approvedRows.length,bank:bankCount,cash:cashCount,paid:scopePaid.length},mode);
+  const navigationLocked=saving||noticeWorkspaceOpen||Boolean(edit||schedule||reviewDraft);
+  const flowButton=(key,label,count,subtitle='')=>{
+   const channelEmpty=(key==='bank'||key==='cash')&&count===0&&!(key==='bank'?bankHistory:cashHistory).length;
+   return <button type="button" className="finance-flow-button" aria-pressed={mode===key} aria-current={mode===key?'step':undefined} disabled={navigationLocked||channelEmpty} title={channelEmpty?'لا توجد رواتب لهذه القناة':undefined} onClick={()=>setMode(key)}><span className="finance-flow-label">{label}{subtitle&&<small>{subtitle}</small>}</span><span className="payroll-tab-count">{count}</span></button>;
+  };
   return <div dir="rtl" className="finance-disbursement-workspace"><CompactStatementStyles/>
  <div className="payroll-own-summary" aria-label="إجماليات الرواتب المحالة للمالية وغير المصروفة"><div><small>إجمالي التحويل البنكي</small><strong>{financeMoney(receivedBank)} ر.س</strong></div><div><small>إجمالي الكاش</small><strong>{financeMoney(receivedCash)} ر.س</strong></div><div><small>إجمالي المبالغ غير المصروفة</small><strong>{financeMoney(receivedTotal)} ر.س</strong></div><div><small>الشركات</small><strong>{receivedCompanyCount}</strong></div></div>
- <nav className="payroll-workspace-tabs finance-phase-tabs" aria-label="مراحل المراجعة المالية" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,165px),1fr))',gap:5,margin:'7px 0'}}>
- { [['review','سلة المراجعة',reviewCount],['execution','سلة المعتمد للصرف',approvedRows.length],['bank','كشوف التحويل البنكي',bank.reduce((n,g)=>n+g.items.length,0)],['cash','كشوف تسليم الكاش',cash.reduce((n,g)=>n+g.items.length,0)],['unpaid','لم يستلموا رواتبهم',scopedUnpaid.length],['paid','سجل الصرف والمستندات',scopePaid.length]].map(([key,label,count])=><button key={key} type="button" aria-pressed={mode===key} style={{background:mode===key?'#edf3ee':'#fff',color:'#263b32',border:mode===key?'1px solid #b8cbbd':'1px solid #dce4df',borderRadius:7,minHeight:39,fontWeight:700,boxShadow:mode===key?'inset 0 -2px #b2975e':'none'}} disabled={saving||noticeWorkspaceOpen||Boolean(edit||schedule||reviewDraft)||(key==='bank'||key==='cash')&&count===0&&!(key==='bank'?bankHistory:cashHistory).length} title={(key==='bank'||key==='cash')&&count===0&&!(key==='bank'?bankHistory:cashHistory).length?'لا توجد رواتب لهذه القناة':undefined} onClick={()=>setMode(key)}><span>{label}</span><span className="payroll-tab-count">{count}</span></button>)}
- </nav>
+ <section className="finance-flow-shell" aria-label="مسار المراجعة والصرف">
+  <div className="finance-flow-heading"><h3>مسار اعتماد وصرف الرواتب</h3><span className="finance-flow-start">{flow.startLabel}</span></div>
+  <nav className="payroll-workspace-tabs finance-phase-tabs" aria-label="مراحل المراجعة المالية" dir="rtl">
+   <div className="finance-flow-step" data-active={mode==='review'}><div className="finance-flow-step-title"><span className="finance-step-index">١</span><span>المراجعة والاعتماد</span></div>{flowButton('review','سلة المراجعة',reviewCount,'مراجعة الراتب والخصومات')}</div>
+   <span className="finance-flow-arrow" aria-hidden="true">←</span>
+   <div className="finance-flow-step" data-active={mode==='execution'}><div className="finance-flow-step-title"><span className="finance-step-index">٢</span><span>تجهيز الصرف والطباعة</span></div>{flowButton('execution','سلة المعتمد للصرف',approvedRows.length,'طباعة كشوف الشركات')}</div>
+   <span className="finance-flow-arrow" aria-hidden="true">←</span>
+   <div className="finance-flow-step" data-active={mode==='bank'||mode==='cash'}><div className="finance-flow-step-title"><span className="finance-step-index">٣</span><span>تنفيذ الصرف وتوثيقه</span></div><div className="finance-flow-channels">{flowButton('bank','كشوف التحويل البنكي',bankCount,'تأكيد الحوالات')}{flowButton('cash','كشوف تسليم الكاش',cashCount,'تأكيد الاستلام')}</div></div>
+   <span className="finance-flow-arrow" aria-hidden="true">←</span>
+   <div className="finance-flow-step" data-active={mode==='paid'}><div className="finance-flow-step-title"><span className="finance-step-index">٤</span><span>نهاية المسار</span></div>{flowButton('paid','سجل الصرف والمستندات',scopePaid.length,'طباعة سندات الصرف النهائية')}</div>
+  </nav>
+  <div className="finance-flow-bottom"><div className="finance-flow-current" aria-live="polite"><strong>{flow.current.title}</strong><p>{flow.current.description}</p></div><button type="button" className="finance-flow-followup" aria-pressed={mode==='unpaid'} disabled={navigationLocked} onClick={()=>setMode('unpaid')}>متابعة من لم يستلموا رواتبهم <span className="payroll-tab-count">{scopedUnpaid.length}</span></button></div>
+ </section>
 
  <div className="finance-notice-toolbar" role="group" aria-label="إشعارات اعتماد الرواتب"><button type="button" className="finance-whatsapp-action" data-notice-state={needsNotice.length?"pending":noticeRows.length?"confirmed":"empty"} aria-haspopup="dialog" aria-expanded={noticeWorkspaceOpen} disabled={saving||recipientSaving||Boolean(edit||schedule||reviewDraft)} onClick={openNoticeWorkspace}>إشعار الرواتب ومستلموه {needsNotice.length?'· لم يرسل ('+needsNotice.length+' راتب)':noticeRows.length?'· تم تأكيد الإرسال':'· لا توجد رواتب معتمدة'}</button></div>
  {noticeWorkspaceOpen&&<div className="modal-backdrop"><section className="modal finance-notice-workspace" role="dialog" aria-modal="true" aria-label="إشعار الرواتب ومستلموه" dir="rtl" style={{width:'min(94vw,850px)',maxHeight:'88vh',overflowY:'auto'}}>
@@ -500,7 +564,9 @@ export default function FinanceDisbursementWorkspace({rows,noticeRows=rows,paidR
  {edit&&<div className="modal-backdrop"><section className="modal" role="dialog" aria-modal="true" dir="rtl"><h3>تعديل توزيع مبلغ الصرف</h3>{candidate?<><p>{identity(candidate).name} · صافي الراتب {financeMoney(Math.round(Number(candidate.data.net)*100))} ر.س</p><label>مبلغ التحويل البنكي (ريال)<input type="number" min={0} max={candidate.data.net} step={Number.isInteger(Number(candidate.data.net))?1:0.01} value={edit.bank} disabled={saving} onChange={e=>setEdit(x=>({...x,bank:e.target.value}))}/></label><p>الكاش المتبقي: {preview?financeMoney(Math.round(preview.cash_amount*100)):'مبلغ غير صالح'}</p><label>سبب التعديل<textarea value={edit.note} maxLength={300} onChange={e=>setEdit(x=>({...x,note:e.target.value}))}/></label><button type="button" className="primary" disabled={saving||!preview||!edit.note.trim()} onClick={async()=>{if(await onEdit(candidate,Math.round(Number(edit.bank)*100),edit.note.trim()))setEdit(null)}}>حفظ التوزيع في السلة</button></>:<p>تغيرت نسخة الراتب؛ أعد فتح التعديل.</p>}<button type="button" disabled={saving} onClick={()=>setEdit(null)}>إلغاء</button></section></div>}
  </section>}
 
- {mode==='execution'&&<><h3>سلة المعتمد للصرف</h3><div className="finance-company-actions" aria-label="قوائم الصرف المستقلة" style={{display:'flex',gap:8,flexWrap:'wrap',margin:'10px 0'}}><button type="button" disabled={saving||!cash.length} onClick={()=>setMode('cash')}>قائمة تسليم الكاش · {financeMoney(sum(cash))} ر.س</button><button type="button" disabled={saving||!bank.length} onClick={()=>setMode('bank')}>قائمة التحويل البنكي · {financeMoney(sum(bank))} ر.س</button></div>
+ {mode==='execution'&&<><h3>سلة المعتمد للصرف</h3><div className="finance-flow-prepare" aria-label="طباعة كشوف الصرف والانتقال للتوثيق">
+ {[[ 'bank','التحويل البنكي',bank],[ 'cash','تسليم الكاش',cash]].map(([channel,label,groups])=><div className="finance-flow-prepare-card" key={channel}><div><strong>{label}</strong><small>{financeMoney(sum(groups))} ر.س</small></div><div className="finance-flow-prepare-actions">{canPrint&&<button type="button" disabled={saving||!groups.length||!groups.every(g=>g.items.every(i=>executionReady(i.row)))} onClick={()=>onPrint(groups,channel,true)}>طباعة كشف {channel==='bank'?'التحويل':'تسليم الكاش'}</button>}<button type="button" className="primary" disabled={saving||!groups.length} onClick={()=>setMode(channel)}>الانتقال إلى {channel==='bank'?'تأكيد التحويل':'تأكيد الاستلام'} ←</button></div></div>)}
+ </div>
 
 
 <p>توثّق كل طريقة صرف من كشفها المستقل. لا يكتمل صرف راتب الموظف المختلط إلا بعد تسجيل التحويل وتسليم الكاش فعليًا.</p>{needsNotice.length>0&&<div role="status" style={{...cardStyle,background:'#eef5ee',color:'#285443',borderColor:'#b8d1c0'}}><strong>الصرف متاح للرواتب المعتمدة</strong><p>إرسال إشعار واتساب اختياري ({needsNotice.length} راتبًا لم يوثق إشعارها).</p></div>}
