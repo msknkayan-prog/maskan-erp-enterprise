@@ -69,6 +69,7 @@ test('wide title surfaces are unfilled across roles while compact table and side
  assert.match(style,/--maskan-title-bg:#505255; --maskan-title-text:#ffffff; --maskan-title-border:#717478/);
  assert.match(style,/--maskan-main-title-bg:transparent; --maskan-main-title-border:#e1e3e1; --maskan-heading-ink:#2e3032/);
  assert.match(style,/background:var\(--maskan-main-title-bg\)!important;\s*color:var\(--maskan-heading-ink\)!important;\s*border:0!important;\s*border-bottom:1px solid var\(--maskan-main-title-border\)!important/);
+ assert.match(style,/\.project-register-caption \{background:transparent!important;color:var\(--maskan-heading-ink\)!important/);
  assert.match(style,/background:transparent!important;box-shadow:none!important;[\s\S]*?border-radius:0!important;border:0!important;border-bottom:1px solid var\(--maskan-main-title-border\)!important/);
  assert.ok(style.includes('.pc-paper *'));assert.ok(style.includes('.maskan-standard-paper *'));
  assert.doesNotMatch(style,/@media print|> tbody|data-role|user\.role/);
@@ -78,8 +79,8 @@ test('wide title surfaces are unfilled across roles while compact table and side
 test('payroll manager disclosures stay light while main headings remain unfilled and selection stays visible',()=>{
  const style=read('../app/olive-heading-theme.css'),payroll=read('../app/payroll-workspace.css'),finance=read('../app/finance-disbursement.tsx');
  assert.match(style,/details\.payroll-manager-card > summary \{background:#fff!important;border:1px solid #dedfdd!important/);
- assert.match(style,/\.finance-statements-heading,\.payroll-companies-summary\) \{\s*background:#f5f6f5!important/);
- assert.match(style,/details\[open\]:is\(\.finance-company-statement,\.finance-statement-list,\.payroll-companies-disclosure\) > :is\(\.finance-company-heading,\.finance-statements-heading,\.payroll-companies-summary\) \{\s*background:#faf7ef!important/);
+ assert.match(style,/\.finance-statements-heading,\.payroll-companies-summary\) \{\s*background:#fff!important/);
+ assert.match(style,/details\[open\]:is\(\.finance-company-statement,\.finance-statement-list,\.payroll-companies-disclosure\) > :is\(\.finance-company-heading,\.finance-statements-heading,\.payroll-companies-summary\) \{\s*background:#fff!important;border-inline-start-color:var\(--maskan-accent\)!important/);
  assert.match(style,/\.finance-company-heading \.finance-company-title > span \{\s*color:var\(--maskan-control-ink\)!important/);
  assert.doesNotMatch(style,/details\.payroll-manager-card > summary \{background:var\(--maskan-title-bg\)/);
  assert.match(style,/\.app \.platform-sidebar \{background:#fff!important;color:#263b32!important/);

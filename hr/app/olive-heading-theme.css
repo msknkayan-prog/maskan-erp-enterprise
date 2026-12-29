@@ -47,13 +47,13 @@
   }
   /* Disclosure rows are interactive secondary surfaces, not title bars. */
   :is(.app .workspace,.app .modal,.modal-backdrop) :is(details.finance-statement-list,details.payroll-companies-disclosure) > :is(.finance-statements-heading,.payroll-companies-summary) {
-    background:#f5f6f5!important;font-weight:750;
+    background:#fff!important;font-weight:750;
   }
   :is(.finance-statements-heading,.finance-company-heading,.payroll-companies-summary) :is(strong,small,b,.finance-company-title,.finance-heading-text,.finance-heading-total):not(.badge *,button *) {color:var(--maskan-control-ink)!important;}
   :is(.app .workspace,.app .modal,.modal-backdrop) details[open]:is(.finance-company-statement,.finance-statement-list,.payroll-companies-disclosure) > :is(.finance-company-heading,.finance-statements-heading,.payroll-companies-summary) {
-    background:#faf7ef!important;border-inline-start-color:var(--maskan-accent)!important;box-shadow:none!important;
+    background:#fff!important;border-inline-start-color:var(--maskan-accent)!important;box-shadow:none!important;
   }
-  :is(.app .workspace,.app .modal,.modal-backdrop) :is(.finance-company-statement,.finance-statement-list,.payroll-companies-disclosure) > :is(.finance-company-heading,.finance-statements-heading,.payroll-companies-summary):hover {background:#f8f5ee!important;}
+  :is(.app .workspace,.app .modal,.modal-backdrop) :is(.finance-company-statement,.finance-statement-list,.payroll-companies-disclosure) > :is(.finance-company-heading,.finance-statements-heading,.payroll-companies-summary):hover {background:#f6f6f6!important;}
   :is(.finance-company-heading,.finance-statements-heading,.payroll-companies-summary):focus-visible {outline:2px solid var(--maskan-accent)!important;outline-offset:1px!important;}
   /* Tables that are not housed in a standard register scroller. */
   :is(.app .workspace,.app .modal,.modal-backdrop,.client-finance,.cf-overlay)
@@ -109,8 +109,8 @@
   .app .workspace :is(.page-heading,.panel-head,.modal-head,.payroll-workspace-head,.payroll-pane-heading,.payroll-main-heading,.payroll-all-header,.cf-title,.cf-head,.cf-register-head):not(.record-paper *,.maskan-standard-paper *,.cf-certificate *,.pc-paper *,.record-print-preview *,.cf-certificate-window *,.performance-paper *,.review-paper *) {background:var(--maskan-main-title-bg)!important;}
   .app .workspace details.payroll-manager-card {background:#fff!important;border:1px solid var(--maskan-control-border)!important;box-shadow:none!important;padding:8px 12px!important;}
   .app .workspace details.payroll-manager-card > summary {background:#fff!important;border:1px solid #dedfdd!important;border-inline-start:3px solid #d3c19b!important;color:var(--maskan-control-ink)!important;border-radius:7px!important;box-shadow:none!important;padding:5px 8px!important;}
-  .app .workspace details.payroll-manager-card[open] > summary {background:#faf7ef!important;border-inline-start-color:var(--maskan-accent)!important;padding-bottom:9px!important;}
-  .app .workspace details.payroll-manager-card > summary:hover {background:#f8f5ee!important;}
+  .app .workspace details.payroll-manager-card[open] > summary {background:#fff!important;border-inline-start-color:var(--maskan-accent)!important;padding-bottom:9px!important;}
+  .app .workspace details.payroll-manager-card > summary:hover {background:#f6f6f6!important;}
   .app .platform-sidebar {background:#fff!important;color:#263b32!important;border-inline-end:1px solid var(--maskan-control-border)!important;box-shadow:none!important;}
   .app .platform-sidebar :is(.brand b,.brand small,.nav-label,.sidebar-bottom,.sidebar-bottom small) {color:#52675c!important;border-color:#dce4df!important;}
   .app .platform-sidebar .brand b {color:#263b32!important;}
@@ -207,4 +207,10 @@
     border-radius:0!important;border:0!important;border-bottom:1px solid var(--maskan-main-title-border)!important;
     color:var(--maskan-heading-ink)!important;
   }
+}
+
+/* Project/cost register captions are wide section titles as well. */
+@media screen {
+ .app .workspace .project-register-caption {background:transparent!important;color:var(--maskan-heading-ink)!important;border-bottom:1px solid var(--maskan-main-title-border)!important;border-radius:0!important;box-shadow:none!important;}
+ .app .workspace .project-register-caption > :is(strong,span) {color:var(--maskan-heading-ink)!important;}
 }
