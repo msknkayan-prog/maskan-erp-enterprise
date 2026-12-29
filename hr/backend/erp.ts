@@ -477,11 +477,11 @@ if(body.action==='set_first_year_leave_policy'){
   if(!visible(u,employee,directory)||!canSetFirstYearLeavePolicy(u,employee,directory))throw Error('403');
   const prior=firstYearLeaveStatus(employee.data);
   if(!prior.firstYear)throw Error('هذا الخيار مخصص لمن لم يكمل السنة الأولى من الخدمة');
-  if(prior.policy===body.policy&&employee.data.first_year_leave_policy===body.policy)return json({ok:true,unchanged:true});
+  if(prior.policy===body.policy&&employee.data.first_year_leave_policy===body.policy)return json({ok:true,unchanged:true,revision:raw.revision});
   const next={...employee.data,first_year_leave_policy:body.policy};
   const result=await db.batch([db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='employees' AND revision=?").bind(JSON.stringify(next),now,mutation,raw.id,raw.revision),db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,raw.id,'first_year_leave_policy_changed',now,JSON.stringify({previous:prior.policy,policy:body.policy,first_anniversary:prior.anniversary,balance_unchanged:true}),raw.id,mutation)]);
   if(result.some(x=>x.meta?.changes!==1))throw Error('تغير سجل الموظف؛ حدّث الصفحة');
-  return json({ok:true,policy:body.policy});
+  return json({ok:true,policy:body.policy,revision:raw.revision+1});
  });
 }
 // Explicit action: payroll suspension never changes employment or salary amounts.

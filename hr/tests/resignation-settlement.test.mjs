@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {resignationSettlementSnapshot,reviewedResignationSettlement,validResignationSettlement,pendingInboxOpen} from '../lib/resignation-settlement.mjs';
 import {createResignationSettlement,resignationSettlementWorkflow} from '../backend/resignation-settlement.mjs';
+import {leaveEntitlement} from '../lib/modules.mjs';
 import {employeeRegisterValue} from '../lib/employee-register.mjs';
 const company='مسكن الكيان',cutoff='2026-12-24',now='2026-12-24T09:00:00Z',actor='finance@example.invalid';
 const employee=(hire='2021-12-25',data={})=>({id:'employee-res',module:'employees',company,status:'inactive',revision:2,code:'TEST-1',data:{name:'Test employee',salary:6000,employment_status:'inactive',hire_date:hire,resignation_final:{id:'res-test',date:cutoff,at:now,by:'hr@example.invalid',previous_status:'active'},...data}});
@@ -17,7 +18,7 @@ test('regular resignation award respects the inclusive two, five, and ten year t
 test('final leave balance includes first-year accrual and only used annual leave before cutoff',()=>{
  const e=employee('2026-07-01');
  const d=resignationSettlementSnapshot(e,[leave('used','2026-08-01','2026-08-03',3),leave('future','2026-12-26','2026-12-30',5),leave('sick','2026-09-01','2026-09-05',5,{leave_type:'sick'})],cutoff);
- assert.ok(d.leave_entitlement>10&&d.leave_entitlement<11);assert.equal(d.leave_used,3);
+ assert.ok(d.leave_entitlement>10&&d.leave_entitlement<11);assert.equal(d.leave_entitlement,leaveEntitlement(e.data,'2026-12-25'),'first-year accrual must not be added twice');assert.equal(d.leave_used,3);
  assert.equal(d.leave_amount,Math.round(d.leave_days*6000/30*100)/100);assert.equal(d.wages_amount,0);assert.equal(d.service_amount,0);
  const crossing=resignationSettlementSnapshot(e,[leave('cross','2026-12-23','2026-12-28',6)],cutoff);
  assert.equal(crossing.leave_used,2);assert.ok(crossing.review_flags.some(x=>x.includes('ممتدة')));

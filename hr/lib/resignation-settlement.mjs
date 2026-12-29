@@ -14,12 +14,6 @@ function tenure(hire,end){
  const exact=years+(stop-anniversary(years))/(anniversary(years+1)-anniversary(years));
  return {years,exact,days:(stop-Date.parse(hire))/DAY};
 }
-function firstYearAccrual(hire,at){
- if(!validDay(hire)||!validDay(at)||at<=hire)return 0;
- const [y,m,d]=hire.split('-').map(Number),ann=Date.UTC(y+1,m-1,Math.min(d,new Date(Date.UTC(y+1,m,0)).getUTCDate()));
- const ms=Date.parse(at);
- return ms<ann?21*(ms-Date.parse(hire))/(ann-Date.parse(hire)):0;
-}
 // Regular voluntary resignation estimate (Saudi Labour Law arts. 84, 85, 111).
 // Exception cases and incomplete employment records require an explicit finance review.
 export function resignationSettlementSnapshot(employee,leaves,cutoff){
@@ -36,11 +30,8 @@ export function resignationSettlementSnapshot(employee,leaves,cutoff){
  const asOf=nextDay(cutoff);
  let entitlement=leaveEntitlement(d,asOf);
  const manual=d.contract_expiry_mode!=='manual'&&d.leave_balance_mode==='manual'&&!d.leave_restart_date;
- if(!manual&&entitlement!==null&&validDay(d.hire_date)){
-  // Existing roster policy is retained, but a departing employee earns a prorated
-  // first-year balance as required at final settlement.
-  entitlement=round(entitlement+firstYearAccrual(d.hire_date,asOf)-(d.leave_restart_date?firstYearAccrual(d.hire_date,d.leave_restart_date):0));
- }
+ // The common leave entitlement now includes the first service year; never add it again at settlement.
+ if(!manual&&entitlement!==null)entitlement=round(entitlement);
  if(entitlement===null||!Number.isFinite(entitlement)||d.leave_restart_date&&d.leave_restart_date>cutoff){entitlement=null;flags.push('رصيد الإجازة يحتاج التحقق');}
  if(manual)flags.push('رصيد الإجازة مسجل يدويًا؛ تحقق من الرصيد الفعلي');
  let used=0;
