@@ -1083,7 +1083,7 @@ async function deleteSuspensionRequest(row){
  }catch(error){notify(error.message||'تعذر حذف طلب الإيقاف')}finally{setSaving(false)}
 }
 async function saveApprovedLeaveAmendment(event){
- event.preventDefault();if(saving)return;
+ event.preventDefault();if(saving||edit.medicalUploadBusy)return;
  const reason=String(edit.amendReason||'').trim();
  if(!reason){setEdit(p=>({...p,amendError:'اكتب سبب التعديل أولًا ثم اضغط حفظ.'}));document.getElementById('approved-leave-amend-reason')?.focus();return;}
  setEdit(p=>({...p,amendError:''}));setSaving(true);try{
@@ -3976,10 +3976,10 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
  {edit.data.ticket==='yes'&&<label>تاريخ استحقاق التذكرة<input type="date" value={edit.data.ticket_due_date||''} onChange={e=>applyLeaveField('ticket_due_date',e.target.value)}/></label>}
  {[['contact_phone','هاتف التواصل'],['replacement','الموظف البديل'],['conduct','تقييم السلوك'],['other_reason','توضيح الأسباب الأخرى']].map(([key,label])=><label key={key}>{label}<input value={edit.data[key]||''} onChange={e=>setEdit(p=>({...p,data:{...p.data,[key]:e.target.value}}))}/></label>)}
  </div>
- {edit.data.leave_type==='sick'&&<label><input type="checkbox" checked={!!edit.medicalVerified} onChange={e=>setEdit(p=>({...p,medicalVerified:e.target.checked}))}/>أؤكد مراجعة المرفق الطبي</label>}
+ {edit.data.leave_type==='sick'&&<><Attachments key={edit.id} record={edit.id} notify={notify} medicalOnly readOnly={saving||!permittedWrite(user||{},'leave')} onBusy={busy=>setEdit(p=>p?.id===edit.id?{...p,medicalUploadBusy:busy,medicalVerified:busy?false:p.medicalVerified}:p)}/><label><input type="checkbox" disabled={saving||edit.medicalUploadBusy} checked={!!edit.medicalVerified} onChange={e=>setEdit(p=>({...p,medicalVerified:e.target.checked}))}/>أؤكد مراجعة المرفق الطبي</label></>}
  <label>الملاحظات<textarea rows={3} value={edit.data.notes||''} onChange={e=>setEdit(p=>({...p,data:{...p.data,notes:e.target.value}}))}/></label>
  <label htmlFor="approved-leave-amend-reason">سبب التعديل (إلزامي)<textarea id="approved-leave-amend-reason" rows={3} required maxLength={1000} placeholder="مثال: تصحيح نوع الإجازة إلى عمرة مدفوعة" value={edit.amendReason||''} onChange={e=>setEdit(p=>({...p,amendReason:e.target.value,amendError:''}))}/><small>يُسجل السبب في سجل التدقيق دون تغيير الاعتمادات السابقة.</small></label>
- <div style={{position:'sticky',bottom:0,background:'white',padding:'12px 0',borderTop:'1px solid #e4dfd3'}}>{edit.amendError&&<div role="alert" className="review-warning-box" style={{color:'#9a3412',marginBottom:8}}>{edit.amendError}</div>}<button type="submit" className="primary" disabled={saving}>{saving?'جارٍ الحفظ…':'حفظ تعديل الإجازة'}</button></div></form></div>}
+ <div style={{position:'sticky',bottom:0,background:'white',padding:'12px 0',borderTop:'1px solid #e4dfd3'}}>{edit.amendError&&<div role="alert" className="review-warning-box" style={{color:'#9a3412',marginBottom:8}}>{edit.amendError}</div>}<button type="submit" className="primary" disabled={saving||edit.medicalUploadBusy}>{saving?'جارٍ الحفظ…':edit.medicalUploadBusy?'جارٍ رفع المستند…':'حفظ تعديل الإجازة'}</button></div></form></div>}
 {edit?.amendingSuspension&&<div className="modal-backdrop"><form className="modal" onSubmit={saveSuspensionAmendment}><div className="modal-head"><h2>تعديل قرار الإيقاف المعتمد</h2><button type="button" disabled={saving} onClick={()=>setEdit(null)}>إغلاق</button></div>
  <p>{edit.data.document_no||edit.code} · {rows.find(r=>r.id===edit.data.employee_id)?.data.name||edit.data.employee_name}</p>
  <div className="form-grid">{[['date','تاريخ القرار'],['last_work_day','تاريخ آخر يوم عمل'],['start_date','بداية الإيقاف']].map(([key,label])=><label key={key}>{label}<input type="date" required value={edit.data[key]||''} onChange={e=>setEdit({...edit,data:{...edit.data,[key]:e.target.value}})}/></label>)}
