@@ -79,7 +79,9 @@ test('detailed finance payment lists restricted to named finance account, split 
  const bank=financeDisbursementGroups([a,b,c,a],'bank',options),cash=financeDisbursementGroups([a,b,c],'cash',options);
  assert.equal(bank.reduce((sum,g)=>sum+g.total,0),600000);assert.equal(cash.reduce((sum,g)=>sum+g.total,0),500000);
  const company=bank.find(g=>g.company==='مسكن الكيان');
- assert.equal(company.executableTotal,300000);assert.equal(company.items.filter(i=>i.executable).length,1);
+ assert.equal(company.executableTotal,500000);assert.equal(company.items.filter(i=>i.executable).length,2);
+ assert.equal(company.items.find(i=>i.row.id==='c').iban,'');assert.equal(company.items.find(i=>i.row.id==='c').executable,true);
+ assert.equal(bank.find(g=>g.company==='رياح الاعمار').items[0].executable,false);
  const print=financeDisbursementPrintHtml(company,'bank','2026-12',{execution:true});
  assert.match(print,/3,000.00/);assert.match(print,/2,000.00/);assert.match(print,/5,000.00/);assert.match(print,/يستكمل الحساب قبل التحويل/);assert.match(print,/يتطلب استكمال بيانات الحساب/);assert.doesNotMatch(print,/invalid/);
  assert.match(financeDisbursementPrintHtml(cash[0],'cash','2026-12',{execution:true}),/توقيع المستلم بعد الدفع/);
