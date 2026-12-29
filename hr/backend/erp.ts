@@ -2239,7 +2239,7 @@ if(mod==='leave'&&current==='hr'&&JSON.parse(old.data).leave_type==='sick'&&next
  balanceCondition=` AND (COALESCE((SELECT SUM(GREATEST(0,COALESCE(CAST(json_extract(data,'$.paid_days') AS NUMERIC),COALESCE(CAST(json_extract(data,'$.days') AS NUMERIC),0)-COALESCE(CAST(json_extract(data,'$.unpaid_days') AS NUMERIC),0)))) FROM records WHERE module='leave' AND status='approved' AND company=? AND json_extract(data,'$.employee_id')=? AND COALESCE(json_extract(data,'$._deleted'),'false') NOT IN ('true','1') AND COALESCE(json_extract(data,'$.leave_type'),'annual') NOT IN ('sick','annual_personal_day','umrah') AND COALESCE(json_extract(data,'$.balance_deducted'),CASE WHEN COALESCE(json_extract(data,'$.leave_type'),'annual')='annual' THEN 1 ELSE 0 END)=1 AND COALESCE(NULLIF(json_extract(data,'$.end'),''),?)>=?),0)+?<=?)`;
  balanceArgs=[old.company,details.employee_id,restart,restart,charge,available];
  const firstYear=firstYearLeaveStatus(e);
- if(firstYear.firstYear&&String(details.start||saudiDate())<firstYear.anniversary){balanceCondition+=` AND EXISTS (SELECT 1 FROM records emp WHERE emp.id=? AND emp.module='employees' AND json_extract(emp.data,'$.first_year_leave_policy')='allow_early')`;balanceArgs.push(details.employee_id);}
+ if(firstYear.firstYear&&String(details.start||saudiDate())<firstYear.anniversary){balanceCondition+=` AND EXISTS (SELECT 1 FROM records emp WHERE emp.id=? AND emp.module='employees' AND emp.data::jsonb->>'first_year_leave_policy'='allow_early')`;balanceArgs.push(details.employee_id);}
 }}
 const coveredApproval=mod==='leave'&&next==='approved'&&isFullyPaidLeave(details.leave_type);
 const resignationApproval=mod==='resignations'&&next==='approved'&&decision==='approve';
