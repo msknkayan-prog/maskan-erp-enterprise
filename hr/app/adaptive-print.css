@@ -41,3 +41,28 @@
  .record-print-preview .maskan-standard-paper .paper-identity :is(img,canvas),
  .record-print-preview .maskan-standard-paper .paper-identity .paper-logo-placeholder {width:100px!important;height:79px!important;flex-basis:100px!important;}
 }
+
+/* Company identity: logo always at the physical left of the RTL paper,
+   next to its company name, never expanded across the data table. */
+.maskan-standard-paper .paper-identity :is(img,canvas)[data-print-brand="logo"],
+.maskan-standard-paper .paper-identity .paper-logo-placeholder {
+ order:2!important;margin-inline-start:auto!important;
+ width:34mm!important;height:25mm!important;flex:0 0 34mm!important;
+ object-fit:contain!important;
+}
+.maskan-standard-paper .paper-identity .paper-brand {
+ order:1!important;flex:1 1 auto!important;min-width:0!important;text-align:right!important;
+}
+@media print {
+ .maskan-standard-paper .paper-letterhead {min-height:25mm!important;gap:9px!important;}
+ .maskan-standard-paper .paper-identity :is(img,canvas)[data-print-brand="logo"],
+ .maskan-standard-paper .paper-identity .paper-logo-placeholder {
+   width:32mm!important;height:24mm!important;flex-basis:32mm!important;
+ }
+}
+@media screen and (max-width:600px){
+ .record-print-preview .paper-identity :is(img,canvas)[data-print-brand="logo"],
+ .record-print-preview .paper-identity .paper-logo-placeholder {
+  width:25mm!important;height:20mm!important;flex-basis:25mm!important;
+ }
+}

@@ -83,7 +83,7 @@ test('payroll manager disclosures stay light while main headings remain unfilled
  assert.match(style,/details\[open\]:is\(\.finance-company-statement,\.finance-statement-list,\.payroll-companies-disclosure\) > :is\(\.finance-company-heading,\.finance-statements-heading,\.payroll-companies-summary\) \{\s*background:#fff!important;border-inline-start-color:var\(--maskan-accent\)!important/);
  assert.match(style,/\.finance-company-heading \.finance-company-title > span \{\s*color:var\(--maskan-control-ink\)!important/);
  assert.doesNotMatch(style,/details\.payroll-manager-card > summary \{background:var\(--maskan-title-bg\)/);
- assert.match(style,/\.app \.platform-sidebar \{background:#fff!important;color:#263b32!important/);
+ assert.match(style,/\.app \.platform-sidebar \{background:linear-gradient\(180deg,#f9f7f0 0%,#eee9dd 100%\)!important;color:#263b32!important/);
  assert.match(payroll,/color:var\(--pw-ink\); background:#fff;/);
  assert.match(payroll,/button\[aria-pressed="true"\] \{background:var\(--pw-tab\); color:var\(--pw-ink\)/);
  assert.match(finance,/\.finance-flow-step \.finance-flow-button\[aria-pressed="true"\]\{[^}]*background:#e8d6ac;color:#493920/);

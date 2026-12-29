@@ -111,19 +111,19 @@
   .app .workspace details.payroll-manager-card > summary {background:#fff!important;border:1px solid #dedfdd!important;border-inline-start:3px solid #d3c19b!important;color:var(--maskan-control-ink)!important;border-radius:7px!important;box-shadow:none!important;padding:5px 8px!important;}
   .app .workspace details.payroll-manager-card[open] > summary {background:#fff!important;border-inline-start-color:var(--maskan-accent)!important;padding-bottom:9px!important;}
   .app .workspace details.payroll-manager-card > summary:hover {background:#f6f6f6!important;}
-  .app .platform-sidebar {background:#fff!important;color:#263b32!important;border-inline-end:1px solid var(--maskan-control-border)!important;box-shadow:none!important;}
+  .app .platform-sidebar {background:linear-gradient(180deg,#f9f7f0 0%,#eee9dd 100%)!important;color:#263b32!important;border-inline-end:1px solid var(--maskan-control-border)!important;box-shadow:inset 2px 0 0 #ffffff80!important;}
   .app .platform-sidebar :is(.brand b,.brand small,.nav-label,.sidebar-bottom,.sidebar-bottom small) {color:#52675c!important;border-color:#dce4df!important;}
   .app .platform-sidebar .brand b {color:#263b32!important;}
-  .app .platform-sidebar .platform-nav-search {background:#f5f7f6!important;border-color:#dce4df!important;color:#52675c!important;}
+  .app .platform-sidebar .platform-nav-search {background:#fffdf7!important;border-color:#ded5c4!important;color:#52675c!important;}
   .app .platform-sidebar .platform-nav-search input {color:#263b32!important;}
   .app .platform-sidebar .platform-nav-search input::placeholder {color:#68796f!important;}
   .app .platform-sidebar .platform-nav-search button {color:#52675c!important;}
   .app .platform-sidebar .platform-nav-items .nav {color:#263b32!important;}
   .app .platform-sidebar .platform-nav-items .nav svg {color:#65786b!important;}
-  .app .platform-sidebar .platform-nav-items .nav:hover {background:#f2f5f3!important;}
+  .app .platform-sidebar .platform-nav-items .nav:hover {background:#e8deca!important;}
   .app .platform-sidebar .platform-nav-items .nav.active {background:var(--maskan-tab-active)!important;border-color:var(--maskan-tab-border)!important;color:var(--maskan-tab-ink)!important;box-shadow:inset -3px 0 var(--maskan-accent)!important;}
   .app .platform-sidebar .platform-nav-items .nav.active svg {color:#80652f!important;}
-  .app .platform-sidebar .platform-nav-count {background:#e9eeeb!important;color:#40564a!important;}
+  .app .platform-sidebar .platform-nav-count {background:#e7dfcb!important;color:#4b432f!important;}
   .app .platform-sidebar .platform-mobile-toggle {background:#fff!important;color:#263b32!important;border-color:#dce4df!important;}
   .app .workspace nav[aria-label]:is([aria-label="التبويبات المتاحة"],[aria-label="تبويبات الأصول والخدمات الإدارية"],[aria-label="تبويبات التعيين والمباشرة والإجازات"],[aria-label="تبويبات المشاريع"],[aria-label="نوافذ الطلبات"],[aria-label="أقسام الرواتب"]) button {
     background:#fff!important;color:#263b32!important;border-color:#dce4df!important;box-shadow:none!important;
@@ -213,4 +213,14 @@
 @media screen {
  .app .workspace .project-register-caption {background:transparent!important;color:var(--maskan-heading-ink)!important;border-bottom:1px solid var(--maskan-main-title-border)!important;border-radius:0!important;box-shadow:none!important;}
  .app .workspace .project-register-caption > :is(strong,span) {color:var(--maskan-heading-ink)!important;}
+}
+
+/* Quiet warm navigation surface; the charcoal group headings and gold active
+   item remain recognizable and the content workspace stays white. */
+@media screen {
+ .app .platform-sidebar .brand {border-bottom:1px solid #cfc2a6!important;}
+ .app .platform-sidebar .platform-nav-items .nav {border-radius:7px!important;}
+ .app .platform-sidebar .platform-nav-items .nav:not(.active) {background:transparent!important;}
+ .app .platform-sidebar .platform-nav-items .nav:not(.active):hover {background:#e8deca!important;}
+ .app .platform-sidebar .platform-nav-items .nav:focus-visible {outline:2px solid var(--maskan-accent)!important;outline-offset:1px;}
 }

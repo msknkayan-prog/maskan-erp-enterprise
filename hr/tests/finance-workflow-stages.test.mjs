@@ -726,3 +726,27 @@ test('monthly salary, payroll register, receipts and finance statements use the 
  assert.match(ui,/createPrintLogoCache\(\{origin:/);
  assert.match(ui,/module!=='payroll'\|\|!user\|\|!canPrintPayroll\(\)/);
 });
+
+test('print-only logo bounds retain colored and white artwork but remove excessive blank padding',async()=>{
+ const {logoContentBounds}=await import('../lib/single-page-print.mjs');
+ const w=100,h=60;
+ const white=new Uint8ClampedArray(w*h*4).fill(255);
+ assert.equal(logoContentBounds(white,w,h),null);
+ for(let y=22;y<38;y++)for(let x=40;x<60;x++)white.set([130,90,25,255],(y*w+x)*4);
+ const b=logoContentBounds(white,w,h);
+ assert.ok(b&&b.x<=40&&b.y<=22&&b.x+b.width>=60&&b.y+b.height>=38&&b.width<55);
+ const transparent=new Uint8ClampedArray(w*h*4);
+ for(let y=22;y<38;y++)for(let x=40;x<60;x++)transparent.set([255,255,255,255],(y*w+x)*4);
+ assert.deepEqual(logoContentBounds(transparent,w,h),b);
+ const full=new Uint8ClampedArray(w*h*4);
+ for(let i=0;i<full.length;i+=4)full.set([130,90,25,255],i);
+ assert.equal(logoContentBounds(full,w,h),null);
+});
+test('RTL print letterheads explicitly position the company logo on the physical left',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const finance=readFileSync(new URL('../lib/finance-disbursement.mjs',import.meta.url),'utf8');
+ const style=readFileSync(new URL('../app/adaptive-print.css',import.meta.url),'utf8');
+ assert.match(ui,/header :is\(img,canvas\)\[data-print-brand="logo"\]\{grid-column:3;grid-row:1/);
+ assert.match(finance,/header :is\(img,canvas\)\[data-print-brand="logo"\]\{order:2;margin-inline-start:auto/);
+ assert.match(style,/order:2!important;margin-inline-start:auto!important/);
+});

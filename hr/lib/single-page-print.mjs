@@ -202,6 +202,49 @@ export function createPrintLogoCache({origin='',sourceDocument=null,limit=12,ttl
  return {get,clear(){controller.abort();entries.clear();controller=new AbortController();}};
 }
 
+// Keep the actual brand artwork intact while removing only excessive blank
+// transparent or uniformly white outer margins from the print copy.
+export function logoContentBounds(data,width,height){
+ if(!Number.isInteger(width)||!Number.isInteger(height)||width<2||height<2||data.length!==width*height*4)return null;
+ const blankWhite=i=>data[i+3]>=245&&data[i]>=246&&data[i+1]>=246&&data[i+2]>=246;
+ const transparent=i=>data[i+3]<=12;
+ // White is considered blank only if every outer corner is white. For a
+ // transparent logo, preserve even white artwork by trimming alpha alone.
+ const corners=[0,(width-1)*4,(height-1)*width*4,(width*height-1)*4];
+ const whiteBackground=corners.every(blankWhite);
+ let left=width,right=-1,top=height,bottom=-1;
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+  const i=(y*width+x)*4;
+  if(transparent(i)||(whiteBackground&&blankWhite(i)))continue;
+  if(x<left)left=x;if(x>right)right=x;if(y<top)top=y;if(y>bottom)bottom=y;
+ }
+ if(right<left||bottom<top)return null;
+ const padding=Math.max(2,Math.ceil(Math.max(right-left+1,bottom-top+1)*.06));
+ left=Math.max(0,left-padding);top=Math.max(0,top-padding);
+ right=Math.min(width-1,right+padding);bottom=Math.min(height-1,bottom+padding);
+ const w=right-left+1,h=bottom-top+1;
+ if(w<3||h<3||w*h>=width*height*.88)return null;
+ return {x:left,y:top,width:w,height:h};
+}
+
+function compactPrintLogo(img){
+ try{
+  const doc=img.ownerDocument;if(!doc||!img.naturalWidth||!img.naturalHeight)return null;
+  const source=doc.createElement('canvas'),scale=Math.min(1,1200/Math.max(img.naturalWidth,img.naturalHeight));
+  source.width=Math.max(1,Math.round(img.naturalWidth*scale));source.height=Math.max(1,Math.round(img.naturalHeight*scale));
+  const ctx=source.getContext('2d');if(!ctx)return null;
+  ctx.drawImage(img,0,0,source.width,source.height);
+  const bounds=logoContentBounds(ctx.getImageData(0,0,source.width,source.height).data,source.width,source.height);
+  if(!bounds)return null;
+  const cropped=doc.createElement('canvas');cropped.width=bounds.width;cropped.height=bounds.height;
+  const croppedCtx=cropped.getContext('2d');if(!croppedCtx)return null;
+  // Copy the complete content rectangle; no recolouring, stretching or
+  // rewriting of the company logo file.
+  croppedCtx.drawImage(source,bounds.x,bounds.y,bounds.width,bounds.height,0,0,bounds.width,bounds.height);
+  return cropped.toDataURL('image/png');
+ }catch{return null;}
+}
+
 export async function prepareRecordPrintImages(paper, signal,{logoCache}={}) {
   if (!paper) throw Error('تعذر فتح نموذج الطباعة');
   const labels = {logo:'شعار الشركة', stamp:'ختم الشركة', signature:'توقيع الاعتماد'};
@@ -227,6 +270,10 @@ export async function prepareRecordPrintImages(paper, signal,{logoCache}={}) {
       if (!url) { img.style.display = 'none'; return; }
       img.src = url;
       await img.decode();
+      if(img.dataset.printBrand==='logo'){
+        const compact=compactPrintLogo(img);
+        if(compact&&!signal.aborted){img.src=compact;await img.decode();}
+      }
       img.style.removeProperty('display');
     } catch {
       throw Error('تعذر تحميل '+labels[img.dataset.printBrand]+' للطباعة');
