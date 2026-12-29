@@ -4,6 +4,8 @@ import {readFileSync} from 'node:fs';
 import {stripTypeScriptTypes} from 'node:module';
 import {webcrypto} from 'node:crypto';
 import * as modules from '../backend/modules.mjs';
+import {buildActualLeaveAccounts} from '../lib/leave-actual-account.mjs';
+import {leaveDuesEligibility} from '../lib/modules.mjs';
 import {hrProfileKeys,validateHrProfilePatch,employeeHireDateReviewFlags,groupedEmployeeEditorFields,hrEmployeeFinanceViewGranted,hrEmployeeFinanceProjection,hrEmployeeFinanceFields,hrEmployeeFinanceDisplay} from '../lib/hr-profile-fields.mjs';
 import * as roster from '../backend/project-manager-roster.mjs';
 import * as handoff from '../lib/manager-payroll-handoff.mjs';
@@ -35,7 +37,7 @@ import {financeDetailedNoticePdf,financePdfBase64} from '../lib/finance-detailed
 const source=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
 const erpSource=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
 const executable=stripTypeScriptTypes(source.replace(/^import\b[^;\n]*;\r?\n/gm,'').replace(/^export /gm,''),{mode:'strip'});
-const dependencies={wholeRiyalPayout,financeDetailedNoticePdf,financePdfBase64,...financeWhatsApp,...modules,...roster,...handoff,...monthlyInputs,...scope,...employeeAssignment,...paidLeave,...returnToWork,...monthBridges,operationalActor,calculateScheduledAdvances,calculatePayrollAdvances,bankAfterAdvance,payrollMonthDays,salaryAbsenceDeduction,scheduledDeductionContext,scheduledDeductionSnapshot,scheduledDeductionCalculator,financeSchedulePlans,financeAdvanceReviewDetails,financeScheduledReviewDetails,financeNewPlanData,financeScheduleRecalculation,financeAdditionalDeduction,validatedProjectAllocation,calendarPatch,financeWorkspaceAccess,financeDeductionAccess,financeNoticeSponsorCompany,financeNoticeConfirmed,financeSplitAmounts,financeNoticePending,financeNoticeCoversAll,crypto:webcrypto};
+const dependencies={buildActualLeaveAccounts,leaveDuesEligibility,wholeRiyalPayout,financeDetailedNoticePdf,financePdfBase64,...financeWhatsApp,...modules,...roster,...handoff,...monthlyInputs,...scope,...employeeAssignment,...paidLeave,...returnToWork,...monthBridges,operationalActor,calculateScheduledAdvances,calculatePayrollAdvances,bankAfterAdvance,payrollMonthDays,salaryAbsenceDeduction,scheduledDeductionContext,scheduledDeductionSnapshot,scheduledDeductionCalculator,financeSchedulePlans,financeAdvanceReviewDetails,financeScheduledReviewDetails,financeNewPlanData,financeScheduleRecalculation,financeAdditionalDeduction,validatedProjectAllocation,calendarPatch,financeWorkspaceAccess,financeDeductionAccess,financeNoticeSponsorCompany,financeNoticeConfirmed,financeSplitAmounts,financeNoticePending,financeNoticeCoversAll,crypto:webcrypto};
 const handlerFactory=new Function(...Object.keys(dependencies),'env','identity',executable+'\nreturn POST;');
 const clone=value=>structuredClone(value);
 const company='مسكن الكيان',otherCompany='بيت الكيان',month='2026-12';
