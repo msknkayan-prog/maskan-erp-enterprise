@@ -1,0 +1,160 @@
+/* Compact payroll and financial review: screen presentation only. */
+@media screen {
+  .app #workspace-content .payroll-workspace-v172 {
+    padding:clamp(10px,1.3vw,16px)!important;background:#fff!important;
+    --finance-compact-gold:#efd8a8;--finance-compact-edge:#ba965d;--finance-compact-dark:#343236;
+  }
+  .app #workspace-content .payroll-workspace-v172 > .payroll-workspace-head {
+    gap:5px 10px;padding-block:0 7px;margin-block:0;border-bottom:1px solid #ded3be;
+  }
+  .app #workspace-content .payroll-workspace-v172 > .payroll-filterbar {
+    display:flex;flex-wrap:wrap;gap:5px 7px;padding-block:8px;
+    align-items:flex-end;border-bottom:1px solid #e7ded0;
+  }
+  .app #workspace-content .payroll-workspace-v172 > .payroll-filterbar > label {
+    flex:1 1 135px;min-width:0;max-width:none;gap:2px;font-weight:700;
+  }
+  .app #workspace-content .payroll-workspace-v172 > .payroll-filterbar > label :is(input,select) {
+    min-height:36px;padding-block:4px;
+  }
+  .app #workspace-content .payroll-workspace-v172 > .payroll-filterbar > button {
+    flex:1 1 115px;min-height:36px;padding:5px 8px!important;
+    white-space:normal;line-height:1.25;font-weight:700;
+  }
+  .app #workspace-content .payroll-workspace-v172 > .payroll-filterbar > button svg {flex:none;}
+  .app #workspace-content .payroll-workspace-v172 > .payroll-kpi-caption {
+    gap:3px 8px;padding-block:7px 5px;font-weight:800;color:#634719;
+  }
+  .app #workspace-content .payroll-workspace-v172 > .payroll-kpi-grid {
+    display:grid;grid-template-columns:repeat(5,minmax(0,1fr));
+    gap:1px;background:#e5d8c1;border:1px solid #e5d8c1;border-radius:8px;overflow:hidden;
+  }
+  .app #workspace-content .payroll-kpi-grid > .payroll-kpi {
+    min-width:0;min-height:0;justify-content:flex-start;gap:3px;
+    background:#fff!important;border:0!important;border-radius:0!important;
+    padding:8px 9px!important;text-align:start;
+  }
+  .app #workspace-content .payroll-kpi-grid > .payroll-kpi > small {
+    color:#66522f;font-size:12px!important;font-weight:750;line-height:1.35;
+  }
+  .app #workspace-content .payroll-kpi-grid > .payroll-kpi > strong {
+    color:#343236;font-size:clamp(17px,1.55vw,23px)!important;
+    line-height:1.2;font-weight:800;overflow-wrap:anywhere;
+  }
+  .app #workspace-content .payroll-kpi-grid > .payroll-kpi > span {
+    font-size:11.5px!important;line-height:1.4;overflow-wrap:anywhere;
+  }
+  .app #workspace-content .payroll-kpi-grid > .payroll-kpi:is(.payroll-kpi-net,.payroll-kpi-remaining) {
+    box-shadow:inset 0 3px #bd9657;background:#fffaf0!important;
+  }
+  .app #workspace-content .payroll-workspace-v172 > nav.payroll-workspace-tabs {
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));
+    gap:5px;margin-block:8px 0;padding-block-end:6px;border-bottom:1px solid #d9c5a1;
+  }
+  .app #workspace-content .payroll-workspace-v172 > nav.payroll-workspace-tabs > button {
+    width:100%;min-width:0;min-height:36px;padding:5px 7px!important;
+    white-space:normal;line-height:1.3;justify-content:space-between;gap:5px;
+  }
+  .app #workspace-content .payroll-workspace-v172 > nav.payroll-workspace-tabs > button > span:first-child {
+    min-width:0;overflow-wrap:anywhere;text-align:start;
+  }
+  .app #workspace-content .payroll-workspace-v172 .payroll-tab-count {flex:none;}
+  .app #workspace-content .payroll-workspace-v172 > .payroll-modal-disclosure {
+    margin-block:7px!important;padding:3px!important;
+  }
+  .app #workspace-content .payroll-workspace-v172 > .payroll-pane-body {padding-block-start:7px;}
+  .app #workspace-content .payroll-workspace-v172 .payroll-pane-heading {margin-block:0 6px;padding-block:4px;}
+  .app #workspace-content .finance-disbursement-workspace > .payroll-own-summary,
+  .app #workspace-content .finance-channel-register > .finance-channel-summary {
+    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
+    gap:1px;margin-block:5px;background:#e5d8c1;border:1px solid #e5d8c1;
+    border-radius:8px;overflow:hidden;
+  }
+  .app #workspace-content .finance-disbursement-workspace > .payroll-own-summary > div,
+  .app #workspace-content .finance-channel-register > .finance-channel-summary > div {
+    min-width:0;min-height:0;padding:7px 9px!important;border:0!important;border-radius:0!important;
+    gap:2px!important;background:#fff!important;
+  }
+  .app #workspace-content .finance-disbursement-workspace > .payroll-own-summary > div:nth-child(3) {
+    background:#fffaf0!important;box-shadow:inset 0 3px #bd9657;
+  }
+  .app #workspace-content .finance-disbursement-workspace > .payroll-own-summary > div > strong,
+  .app #workspace-content .finance-channel-register > .finance-channel-summary > div > strong {
+    font-size:clamp(15px,1.4vw,19px)!important;font-weight:800;color:#343236;overflow-wrap:anywhere;
+  }
+  .app #workspace-content .finance-disbursement-workspace .finance-flow-shell {
+    padding:8px;margin-block:6px;box-shadow:none;border-color:#d9c5a1;
+  }
+  .app #workspace-content .finance-disbursement-workspace .finance-flow-heading {
+    background:#343236;border-inline-start:4px solid #c49b5e;border-radius:6px;
+    margin-block-end:6px;padding:5px 8px;gap:4px;
+  }
+  .app #workspace-content .finance-disbursement-workspace .finance-flow-heading h3 {
+    color:#fff!important;background:transparent!important;padding:0!important;border:0!important;font-size:15px!important;
+  }
+  .app #workspace-content .finance-disbursement-workspace .finance-flow-start {
+    padding:3px 6px;background:#fff2d7;color:#563c15;font-weight:700;
+  }
+  .app #workspace-content .finance-disbursement-workspace .finance-phase-tabs {
+    grid-template-columns:minmax(0,1fr) 14px minmax(0,1fr) 14px minmax(0,1.35fr) 14px minmax(0,1fr)!important;
+    gap:4px!important;
+  }
+  .app #workspace-content .finance-disbursement-workspace .finance-flow-step {
+    padding:5px;gap:4px;background:#fff;border-color:#e2d3b8;border-radius:6px;
+  }
+  .app #workspace-content .finance-disbursement-workspace .finance-flow-step[data-active="true"] {
+    border-color:#b79052;box-shadow:inset 0 0 0 1px #b79052;
+  }
+  .app #workspace-content .finance-disbursement-workspace .finance-flow-step-title {
+    font-size:12px;gap:4px;color:#343236;font-weight:800;
+  }
+  .app #workspace-content .finance-disbursement-workspace .finance-step-index {
+    width:19px;height:19px;font-size:11px;
+  }
+  .app #workspace-content .finance-disbursement-workspace .finance-flow-step .finance-flow-button {
+    min-height:36px!important;padding:5px 6px!important;line-height:1.3!important;
+  }
+  .app #workspace-content .finance-disbursement-workspace .finance-flow-label small {margin-top:1px;}
+  .app #workspace-content .finance-disbursement-workspace .finance-flow-arrow {
+    font-size:17px;height:auto;transform:none;
+  }
+  .app #workspace-content .finance-disbursement-workspace .finance-flow-bottom {
+    padding:5px 7px;margin-block-start:6px;gap:6px;background:#fff;
+  }
+  .app #workspace-content .finance-disbursement-workspace .finance-flow-current p {margin:1px 0;line-height:1.4;}
+  .app #workspace-content .finance-disbursement-workspace .finance-flow-followup {
+    background:#efd8a8!important;border-color:#ba965d!important;color:#493920!important;
+    min-height:36px!important;padding:5px 7px!important;font-weight:750;
+  }
+  .app #workspace-content .finance-disbursement-workspace .finance-flow-followup[aria-pressed="true"] {
+    background:#c49b5e!important;color:#2b2520!important;
+  }
+  .app #workspace-content .finance-disbursement-workspace .finance-flow-prepare {gap:5px;margin-block:6px;}
+  .app #workspace-content .finance-disbursement-workspace .finance-flow-prepare-card {padding:7px;gap:5px;}
+  @media (max-width:1200px) {
+    .app #workspace-content .payroll-workspace-v172 > .payroll-kpi-grid {grid-template-columns:repeat(3,minmax(0,1fr));}
+    .app #workspace-content .payroll-kpi-grid > .payroll-kpi-remaining {grid-column:span 2;}
+  }
+  @media (max-width:560px) {
+    .app #workspace-content .payroll-workspace-v172 > .payroll-kpi-grid {grid-template-columns:repeat(2,minmax(0,1fr));}
+    .app #workspace-content .payroll-workspace-v172 > nav.payroll-workspace-tabs {grid-template-columns:repeat(2,minmax(0,1fr));}
+    .app #workspace-content .finance-disbursement-workspace > .payroll-own-summary,
+    .app #workspace-content .finance-channel-register > .finance-channel-summary {grid-template-columns:repeat(2,minmax(0,1fr));}
+  }
+  @container (max-width:820px) {
+    .app #workspace-content .finance-disbursement-workspace .finance-phase-tabs {
+      grid-template-columns:minmax(0,1fr) 16px minmax(0,1fr)!important;
+    }
+    .app #workspace-content .finance-phase-tabs > .finance-flow-arrow:nth-child(4) {
+      grid-column:1 / -1;height:13px;transform:rotate(-90deg);justify-self:center;
+    }
+    .app #workspace-content .finance-disbursement-workspace .finance-flow-channels {grid-template-columns:1fr;}
+  }
+  @container (max-width:420px) {
+    .app #workspace-content .finance-disbursement-workspace .finance-phase-tabs {grid-template-columns:1fr!important;}
+    .app #workspace-content .finance-disbursement-workspace .finance-flow-arrow {
+      grid-column:auto;height:12px;transform:rotate(-90deg);
+    }
+    .app #workspace-content .finance-phase-tabs > .finance-flow-arrow:nth-child(4) {grid-column:auto;}
+  }
+}

@@ -196,3 +196,16 @@ test('main titles use a compact charcoal white-text ribbon, secondary windows us
  for(const name of ['.record-paper *','.maskan-standard-paper *','table *','[role="alert"] *','[role="status"] *'])assert.ok(part.includes(name));
  assert.doesNotMatch(part,/@media print|> tbody|thead|\.page-heading \{background:/);
 });
+
+test('compact financial workspace keeps the review and payment controls and print layouts intact',()=>{
+ const style=read('../app/finance-compact.css'),layout=read('../app/layout.tsx');
+ assert.ok(layout.includes("import './finance-compact.css'"));
+ assert.match(style,/^\/\*[^]*?@media screen \{/);
+ assert.doesNotMatch(style,/@media print|display\s*:\s*none|visibility\s*:\s*hidden|position\s*:\s*fixed/);
+ for(const name of ['payroll-filterbar','payroll-kpi-grid','payroll-workspace-tabs','finance-phase-tabs','finance-flow-followup','finance-channel-summary'])assert.ok(style.includes(name));
+ assert.match(style,/grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/);
+ assert.match(style,/@media \(max-width:560px\)[^]*?grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+ assert.match(style,/@container \(max-width:420px\)[^]*?grid-template-columns:1fr!important/);
+ assert.match(style,/\.finance-flow-heading \{[^}]*background:#343236/);
+ assert.match(style,/\.finance-flow-followup\s*\{[^}]*background:#efd8a8!important/);
+});
