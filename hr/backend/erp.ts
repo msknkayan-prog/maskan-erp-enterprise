@@ -1929,7 +1929,7 @@ if(body.action==='amend_approved_leave'||body.action==='amend_pending_leave'){
    if(linkedReturn&&datesChanged)throw Error('توجد مباشرة مسجلة؛ لا يمكن تغيير تاريخ بداية أو نهاية الإجازة قبل تصحيح المباشرة. يمكن تعديل نوع الإجازة مع إبقاء التاريخين.');
 
    next.holiday_policy=next.holiday_policy||'include';
-   if(next.leave_type==='annual'&&!(['paid','unpaid','mixed']).includes(next.leave_payment))throw Error('اختر تصنيف الإجازة السنوية المدفوعة أو غير المدفوعة'+(pending?'':' أو المدفوعة جزئيًا'));
+   if(next.leave_type==='annual'&&!(pending?['paid','unpaid']:['paid','unpaid','mixed']).includes(next.leave_payment))throw Error('اختر تصنيف الإجازة السنوية المدفوعة أو غير المدفوعة'+(pending?'':' أو المدفوعة جزئيًا'));
    const charged=leaveChargedDays(next.start,next.end,next.holiday_dates||'',next.holiday_policy);
    if(charged===null||charged<1)throw Error('راجع فترة الإجازة والعطلات');
    const normalized=normalize('leave',{company:fresh.company,data:{...next,days:charged}});
