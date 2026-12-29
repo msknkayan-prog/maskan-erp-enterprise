@@ -4,6 +4,7 @@ import {createPortal} from 'react-dom';
 import {RecordPrintControls,CompanyLetterhead} from './operations';
 import {installSinglePagePrint} from '../lib/single-page-print.mjs';
 import {companyOfficialName,companyLogoPath} from '../lib/company-brand.mjs';
+import {claimCompanyStyle} from '../lib/company-claim-theme.mjs';
 
 const amount=(value:number)=>value.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const percent=(value:number)=>amount(value)+'%';
@@ -29,7 +30,7 @@ export default function PaymentCertificate({claim,profiles,onClose}){
  return createPortal(<div className="modal-backdrop cf-certificate-backdrop" dir="rtl">
   <section role="dialog" aria-modal="true" aria-label="مستخلص الدفعة المعتمدة" className="modal record-print-preview cf-certificate-window">
    <RecordPrintControls onClose={onClose}/>
-   <article className="record-paper maskan-standard-paper cf-certificate" dir="rtl" ref={paper}>
+   <article className="record-paper maskan-standard-paper cf-certificate" dir="rtl" ref={paper} style={claimCompanyStyle(d.company)}>
     <CompanyLetterhead company={d.company} brand={brand} profile={profile} companyLogo={companyLogoPath(d.company,profiles)}/>
     <div className="paper-party-line"><span>السادة / <b>{d.customer}</b> المحترمون</span></div>
     <table className="paper-metadata"><tbody>

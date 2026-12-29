@@ -4,6 +4,7 @@ import {useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {installSinglePagePrint} from '../lib/single-page-print.mjs';
 import {companyOfficialName,companyLogoPath} from '../lib/company-brand.mjs';
+import {claimCompanyStyle} from '../lib/company-claim-theme.mjs';
 
 const num=v=>Number.isFinite(Number(v))?Number(v):0;
 const money=v=>num(v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -49,6 +50,8 @@ const css=`
 .pc-paper .pc-description{text-align:right;padding:2mm 2.1mm}
 .pc-paper .pc-description small{display:block;font-size:9pt!important;line-height:1.45;margin-top:.7mm}
 .pc-paper .pc-total th,.pc-paper .pc-total td{background:#dce9db;color:var(--pc-green);font-weight:800;font-size:11.5pt!important;border-top:1.5px solid var(--pc-green)!important}
+.pc-paper[style] .pc-total th,.pc-paper[style] .pc-total td{background:var(--pc-soft)}
+.pc-paper[style] .pc-note,.pc-paper[style] .pc-vat{background:var(--pc-soft);color:var(--pc-green)}.pc-paper[style] small.en,.pc-paper[style] .pc-reg{color:var(--pc-green)}
 .pc-vat{text-align:center;margin:0 auto 2.5mm;width:max-content;max-width:100%;border:1px solid var(--pc-line);background:#f5f8f3;border-radius:15px;padding:.8mm 3mm;color:var(--pc-green);font-weight:700;font-size:9pt}
 .pc-paper .pc-approval{margin-top:0}
 .pc-paper .pc-approval th{background:var(--pc-soft);color:var(--pc-green)}
@@ -119,7 +122,7 @@ export default function PaymentClaim({claim,contract,installment,profiles,claims
  {deliveryNote&&<small role="status" aria-live="polite">{deliveryNote}</small>}
  </div>
  {issued&&sealState==='missing'&&<div className="pc-warning no-print">لا يوجد ختم محفوظ للمطالبة من هوية هذه الشركة وقت الإصدار، أو تعذر تحميله. لن يُستخدم ختم شركة أخرى.</div>}
- <article ref={paper} className="pc-paper">
+ <article ref={paper} className="pc-paper" style={claimCompanyStyle(company)}>
  <header className="pc-letterhead"><div className="pc-brand"><b>{brand}</b><small>{corporate.english_name||(company==='مسكن الكيان'?'MASKAN ALKAYAN CONTRACTING CO.':'')}</small></div><div className="pc-logo">{logo&&logoState!=='missing'?<img src={logo} alt="شعار الشركة" data-print-brand="logo" onLoad={()=>setLogoState('ready')} onError={()=>setLogoState('missing')}/>:<strong>{company}</strong>}</div><div className="pc-reg">سجل تجاري: <b dir="ltr">{corporate.commercial_registration||'—'}</b></div></header>
  <div className="pc-title">مطالبة مالية<small className="en">Payment Claim</small></div>
  {!issued&&<div className="pc-draft">{preview?'مسودة تعاقدية — لا تثبت الاستحقاق ولا تصلح للإرسال':'مسودة للمراجعة — غير صادرة وغير مختومة'}</div>}

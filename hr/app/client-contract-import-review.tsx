@@ -1,6 +1,9 @@
 // @ts-nocheck
 'use client';
-import {canonicalFinancialCustomerSave} from '../lib/customer-names.mjs';
+import {canonicalFinancialCustomerSave,customerMatchesQuery} from '../lib/customer-names.mjs';
+import {customerStatementOptions,customerStatementData,buildCustomerStatementHtml} from '../lib/customer-account-statement.mjs';
+import {companyOfficialName,companyLogoPath} from '../lib/company-brand.mjs';
+import {installSinglePagePrint} from '../lib/single-page-print.mjs';
 import {filterImportedContractGroups} from '../lib/contract-search.mjs';
 import {uploadContractAttachment,handleAttachmentDownload} from '../lib/contract-attachment-upload.mjs';
 import {useEffect,useMemo,useRef,useState} from 'react';
@@ -181,13 +184,14 @@ function ReviewEditor({row,projects,contracts,permission,user,companyOptions,onC
   <details><summary>عرض بيانات المصدر الأصلية الـ46 (للمقارنة)</summary><ImportedDetails row={row}/></details>
  </div></div>;
 }
-export default function ContractImportReview({rows,loading=false,error='',onReload,onRefresh=onReload,ledgerLoading=false,ledgerError='',onLedgerReload=onReload,company,profiles=[],user,contracts=[],documents=[],summary=()=>({}),ledgerActions=()=>null,ledgerEditable=false,ledgerBusy=false,canExport=false,canPrint=false,onPrintProject=()=>{},executingCompanies=[],onApproved=()=>{},onOpenContract=()=>{}}){
+export default function ContractImportReview({rows,loading=false,error='',onReload,onRefresh=onReload,ledgerLoading=false,ledgerError='',onLedgerReload=onReload,company,profiles=[],user,contracts=[],documents=[],receipts=[],claims=[],summary=()=>({}),ledgerActions=()=>null,ledgerEditable=false,ledgerBusy=false,canExport=false,canPrint=false,onPrintProject=()=>{},executingCompanies=[],onApproved=()=>{},onOpenContract=()=>{}}){
  const permission=importedReviewPermissions(user),canArchive=importedReviewCanArchive(user);
  const [open,setOpen]=useState(true),[query,setQuery]=useState(''),[filter,setFilter]=useState(''),[companyFilter,setCompanyFilter]=useState(''),[stateFilter,setStateFilter]=useState('all'),[managerFilter,setManagerFilter]=useState(''),[projectStatusFilter,setProjectStatusFilter]=useState(''),[limit,setLimit]=useState(50),[pageSize,setPageSize]=useState(50),[selected,setSelected]=useState(''),[editing,setEditing]=useState(null);
  const [expanded,setExpanded]=useState(false),[filtersOpen,setFiltersOpen]=useState(false),[bulkOpen,setBulkOpen]=useState(false),[datesVisible,setDatesVisible]=useState(false);
  const visibleExtraColumns=extraColumns.filter(([key])=>datesVisible||!hiddenDateColumns.has(key));
  const totalColumns=17+visibleExtraColumns.length;
  const [notice,setNotice]=useState('');
+ const [statementQuery,setStatementQuery]=useState(''),[statementKey,setStatementKey]=useState(''),[statementDetails,setStatementDetails]=useState(false);
  const [checked,setChecked]=useState([]),[batchNote,setBatchNote]=useState(''),[batchBusy,setBatchBusy]=useState(false),[batchResults,setBatchResults]=useState([]);
  const [archiveBusy,setArchiveBusy]=useState(''),[archiveError,setArchiveError]=useState('');
  const tableRef=useRef(null),selectAllRef=useRef(null),batchLock=useRef(false);
@@ -198,6 +202,17 @@ export default function ContractImportReview({rows,loading=false,error='',onRelo
  const scopeRows=useMemo(()=>unified.filter(row=>!company||displayCompany(row)===company),[unified,company]);
  const companyOptions=[...new Set(scopeRows.map(displayCompany))].sort((a,b)=>a.localeCompare(b,'ar'));
  const scoped=useMemo(()=>scopeRows.filter(row=>!companyFilter||displayCompany(row)===companyFilter),[scopeRows,companyFilter]);
+ const statementOptions=useMemo(()=>canPrint?customerStatementOptions(scoped):[],[scoped,canPrint]);
+ const statementMatches=statementOptions.filter(x=>customerMatchesQuery(x.customer,statementQuery)||customerMatchesQuery(x.company,statementQuery));
+ const selectedStatement=statementMatches.find(x=>x.key===statementKey);
+ const printCustomerStatement=()=>{
+  if(!canPrint||loading||ledgerLoading||error||ledgerError||!selectedStatement)return;
+  const d=customerStatementData(scoped,selectedStatement,receipts,claims);if(!d)return;
+  const corporate=profiles.find(x=>x.module==='company_profiles'&&x.company===d.company)?.data||{},logo=companyLogoPath(d.company,profiles);
+  const html=buildCustomerStatementHtml(d,{brand:companyOfficialName(d.company,profiles),logo:logo?new URL(logo,location.origin).href:'',corporate,printedAt:new Date(Date.now()+3*3600000).toISOString().slice(0,10),showTransactions:statementDetails});
+  const win=window.open('','_blank');if(!win){setNotice('يرجى السماح بفتح نافذة كشف الحساب والطباعة');return;}
+  win.opener=null;win.document.write(html);win.document.close();installSinglePagePrint(win,{landscape:true});
+ };
  const projects=useMemo(()=>new Map(profiles.filter(p=>p.module==='projects'&&!p.data?._deleted&&!p.data?._archived).map(p=>[String(p.id),p])),[profiles]);
  const groups=useMemo(()=>groupUnifiedContracts(scoped).map(g=>({...g,name:g.project_record_ids.map(id=>projects.get(String(id))?.data?.name).find(Boolean)||g.project_name,codes:g.project_record_ids.map(id=>projects.get(String(id))?.code||projects.get(String(id))?.data?.code).filter(Boolean)})),[scoped,projects]);
  const today=new Date(Date.now()+3*3600000).toISOString().slice(0,10);
@@ -316,6 +331,12 @@ export default function ContractImportReview({rows,loading=false,error='',onRelo
    <select aria-label="عدد الصفوف" title="عدد الصفوف" className="cf-contract-page-size" value={pageSize} onChange={e=>setPageSize(Number(e.target.value))}><option value={50}>50 صفًا</option><option value={100}>100 صف</option><option value={5000}>عرض الكل</option></select>
    <strong className="cf-contract-match" role="status" aria-live="polite">{filteredProjects.length} مشروع · {matchedRows} عقد مطابق</strong>
   </div>
+  {canPrint&&<div className="cf-controls cf-contract-toolbar cf-customer-statement-toolbar" role="group" aria-label="كشف حساب العميل">
+   <strong>كشف حساب العميل</strong><input type="search" className="cf-contract-query" aria-label="بحث عن عميل لكشف الحساب" placeholder="ابحث باسم العميل…" value={statementQuery} onChange={e=>{setStatementQuery(e.target.value);setStatementKey('')}} autoComplete="off"/>
+   <select aria-label="العميل والشركة لكشف الحساب" className="cf-contract-filter" value={selectedStatement?.key||''} onChange={e=>setStatementKey(e.target.value)}><option value="">{statementMatches.length?'اختر العميل والشركة المنفذة':'لا توجد عقود معتمدة مطابقة'}</option>{statementMatches.map(x=><option value={x.key} key={x.key}>{x.customer} — {x.company} ({x.count} عقد)</option>)}</select>
+   <label style={{display:'inline-flex',gap:5,alignItems:'center',whiteSpace:'nowrap'}}><input type="checkbox" checked={statementDetails} onChange={e=>setStatementDetails(e.target.checked)}/> تفاصيل التحصيلات</label>
+   <button type="button" className="cf-primary" disabled={loading||ledgerLoading||!!error||!!ledgerError||!selectedStatement} onClick={printCustomerStatement}>معاينة وطباعة كشف الحساب</button>
+  </div>}
   <div className="cf-controls cf-contract-toolbar cf-advanced-filters" hidden={!filtersOpen}>
    <select aria-label="مدير المشروع" title="مدير المشروع" className="cf-contract-filter" value={managerFilter} onChange={e=>setManagerFilter(e.target.value)}><option value="">جميع المدراء</option>{managerOptions.map(m=><option key={m}>{m}</option>)}</select>
    <select aria-label="حالة المشروع" title="حالة المشروع" className="cf-contract-filter" value={projectStatusFilter} onChange={e=>setProjectStatusFilter(e.target.value)}><option value="">كل حالات المشاريع</option>{[...new Set(scoped.map(r=>unifiedContractValues(r).contract_status).filter(Boolean))].map(v=><option key={v}>{v}</option>)}</select><select aria-label="سبب المراجعة" title="سبب المراجعة" className="cf-contract-filter" value={filter} onChange={e=>setFilter(e.target.value)}><option value="">جميع السجلات</option><option value="__notes">عقود عليها ملاحظات</option><option value="رقم العقد غير مسجل">رقم العقد مفقود</option><option value="رقم العقد مكرر">رقم مكرر في الملف</option><option value="رقم العقد في الملف يختلف">اختلاف الرقم عن المشروع</option><option value="الرصيد الافتتاحي">الرصيد الافتتاحي</option><option value="يتجاوز">تسوية المبلغ</option><option value="عقد مؤرشف">عقد قائم مؤرشف</option><option value="عدة رموز">تعدد رموز التخصيص</option></select>

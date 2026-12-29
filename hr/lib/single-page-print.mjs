@@ -24,8 +24,22 @@ function copyRecordForPrint(node) {
   return copy;
 }
 
+// Keep ordinary documents on a single A4 page without forcing long reports
+// into tiny type. Width must fit; height is allowed to paginate if needed.
+export function adaptivePrintPlan(pageWidth,pageHeight,contentWidth,contentHeight,minScale=.82){
+ const pw=Math.max(1,Number(pageWidth)||1),ph=Math.max(1,Number(pageHeight)||1);
+ const cw=Math.max(1,Number(contentWidth)||1),ch=Math.max(1,Number(contentHeight)||1);
+ const widthScale=Math.min(1,pw/cw),singleScale=Math.min(widthScale,ph/ch);
+ const threshold=Math.max(.65,Math.min(1,Number(minScale)||.82));
+ if(singleScale>=threshold||ch*widthScale<=ph)return {mode:'single',scale:singleScale,estimatedPages:1};
+ const target=Math.max(2,Math.floor(ch*widthScale/ph));
+ const compact=Math.min(widthScale,(target*ph-2)/ch);
+ const scale=target<=3&&compact>=threshold?compact:widthScale;
+ return {mode:'flow',scale,estimatedPages:Math.ceil(ch*scale/ph)};
+}
+
 // Measure at the final paper width before the browser paginates the document.
-export function installSinglePagePrint(target, {record, landscape = false, marginMm = 10, centerHorizontally = false, suppressBrowserHeaders = false} = {}) {
+export function installSinglePagePrint(target, {record, landscape = false, marginMm = 10, centerHorizontally = false, suppressBrowserHeaders = false, minScale = .82} = {}) {
   const doc = target.document;
   let sheet, styles;
   function reset() {
@@ -77,7 +91,7 @@ export function installSinglePagePrint(target, {record, landscape = false, margi
       html.printing-one-form, html.printing-one-form body {display:block!important; margin:0!important; padding:0!important; min-height:0!important; height:auto!important; max-width:none!important; overflow:visible!important; background:white!important}
       html.printing-one-form body {padding-top:${internalTop}mm!important; box-sizing:border-box!important}
       .printing-one-form body > :not(.single-print-sheet) {display:none!important}
-      .single-print-sheet {display:block!important; position:relative; width:${width}mm; height:${height}mm; margin:0 auto; overflow:hidden; break-inside:avoid}
+      .single-print-sheet {display:block!important; position:relative; width:${width}mm; height:${height}mm; margin:0 auto; overflow:visible; break-inside:avoid}
       .single-print-content {position:absolute; top:0; right:0; width:100%; display:flow-root; transform-origin:top right; overflow-wrap:anywhere}
       .single-print-content button {display:none!important}
       .single-print-content .record-paper {display:flow-root!important; margin:0!important; padding:0!important; min-height:0!important; height:auto!important}
@@ -85,13 +99,32 @@ export function installSinglePagePrint(target, {record, landscape = false, margi
       .single-print-content .paper-signatures>div {min-height:0!important}
       .single-print-content .paper-approval-line {min-height:20px!important;padding:3px!important}
       .single-print-content .paper-footer {margin-top:5px!important;padding:4px!important}
+      .single-print-content {print-color-adjust:exact;-webkit-print-color-adjust:exact;}
+      .single-print-content table {max-width:100%;page-break-inside:auto;}
+      .single-print-content thead {display:table-header-group;}
+      .single-print-content tfoot {display:table-row-group;}
+      .single-print-content tr {break-inside:avoid;page-break-inside:avoid;}
+      .single-print-content :is(h1,h2,h3,.heading,.paper-approval-heading,.pc-section-title,.approval-title) {break-after:avoid;page-break-after:avoid;}
+      .single-print-content :is(.sign,.approvals,.approval,.paper-signatures,.paper-footer,.pc-note) {break-inside:avoid;}
+      .single-print-content :is(.table-wrap,.cf-table,.project-register-table,.members-table-scroll,.loan-register-scroll) {max-height:none!important;height:auto!important;overflow:visible!important;}
+      .single-print-content .pc-paper table:not(.pc-approval) {break-inside:auto!important;overflow:visible!important;}
+      .single-print-sheet[data-pagination="flow"] {height:auto!important;overflow:visible!important;break-inside:auto!important;page-break-inside:auto!important;}
+      .single-print-sheet[data-pagination="flow"] > .single-print-content {position:static!important;right:auto;left:auto;top:auto;display:block!important;margin-inline:auto;transform:none!important;}
+      ${record ? '' : '.single-print-content th,.single-print-content td {padding:4px 6px;line-height:1.4;overflow-wrap:anywhere}.single-print-content h1 {margin:7px 0}.single-print-content header {padding-block:7px;margin-block-end:6px}.single-print-content .sign>div {min-height:65px;padding:7px}.single-print-content .sign p {margin-top:12px}.single-print-content footer {margin-top:8px;padding:6px}'}
     `;
     doc.head.append(styles);
     doc.body.append(sheet);
     doc.documentElement.classList.add('printing-one-form');
-    const scale = Math.min(1, sheet.clientHeight / Math.max(content.scrollHeight,1), sheet.clientWidth / Math.max(content.scrollWidth,1));
+    // Do not lock large tables into an absolutely positioned/clipped sheet.
+    const plan=adaptivePrintPlan(sheet.clientWidth,sheet.clientHeight,content.scrollWidth,content.scrollHeight,minScale);
+    const scale=plan.scale;
+    sheet.dataset.pagination=plan.mode;
     content.style.width = width + 'mm';
-    if (centerHorizontally) {
+    if(plan.mode==='flow'){
+      content.style.zoom=String(scale);
+      // Multi-page output needs real margins on every page, not only the first.
+      if(suppressBrowserHeaders)styles.textContent += '\n@page { size: A4 '+(landscape?'landscape':'portrait')+'; margin: '+margin+'mm; } html.printing-one-form body {padding-top:0!important;}';
+    } else if (centerHorizontally) {
       // Absolute positioning with a centered transform keeps equal side margins even when scaled.
       content.style.left = '50%';
       content.style.right = 'auto';
@@ -139,4 +172,13 @@ export async function prepareRecordPrintImages(paper, signal) {
       throw Error('تعذر تحميل '+labels[img.dataset.printBrand]+' للطباعة');
     }
   }));
+}
+
+/** Print only the currently displayed report, and remove the temporary clone afterwards. */
+export function printScopedRecord(target,record,options={}){
+ if(!record){target.print();return;}
+ const dispose=installSinglePagePrint(target,{...options,record});
+ const cleanup=()=>{target.removeEventListener('afterprint',cleanup);dispose();};
+ target.addEventListener('afterprint',cleanup,{once:true});
+ try{target.print();}catch(error){cleanup();throw error;}
 }
