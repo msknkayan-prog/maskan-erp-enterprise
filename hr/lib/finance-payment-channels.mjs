@@ -1,6 +1,23 @@
 // Independent evidence for each approved payment channel; amounts are integer cents.
 const methods=['bank','cash'];
-export const channelAmount=(row,method)=>methods.includes(method)&&row?.data?.[method+'_amount']!==null&&row?.data?.[method+'_amount']!==undefined&&row?.data?.[method+'_amount']!==''&&Number.isFinite(Number(row.data[method+'_amount']))&&Number(row.data[method+'_amount'])>=0?Math.round(Number(row.data[method+'_amount'])*100):null;
+const plannedChannelAmount=(row,method)=>methods.includes(method)&&row?.data?.[method+'_amount']!==null&&row?.data?.[method+'_amount']!==undefined&&row?.data?.[method+'_amount']!==''&&Number.isFinite(Number(row.data[method+'_amount']))&&Number(row.data[method+'_amount'])>=0?Math.round(Number(row.data[method+'_amount'])*100):null;
+// Execution-only routing never changes the approved payroll amounts or net.
+export function financeExecutionSplit(row){
+ const d=row?.data||{},s=d.finance_execution_split;
+ if(s==null)return null;
+ if(!Number.isSafeInteger(s.bank_cents)||!Number.isSafeInteger(s.cash_cents)||s.bank_cents<0||s.cash_cents<0||s.net_cents!==s.bank_cents+s.cash_cents||s.net_cents!==Math.round(Number(d.net)*100)||s.net_cents<=0)return false;
+ return s;
+}
+export function channelAmount(row,method){
+ if(!methods.includes(method))return null;
+ const split=financeExecutionSplit(row);
+ return split===false?null:split?split[method+'_cents']:plannedChannelAmount(row,method);
+}
+export function financeExecutionSplitPlan(row,bankCents,note,actor,now){
+ const d=row?.data||{},net=Math.round(Number(d.net)*100);
+ if(row?.status==='paid'||d.paid_at||hasFinanceChannelEvidence(row)||!Number.isSafeInteger(net)||net<=0||!Number.isSafeInteger(bankCents)||bankCents<0||bankCents>net||net%100===0&&bankCents%100!==0||typeof note!=='string'||!note.trim()||note.trim().length>300||!actor||!Number.isFinite(Date.parse(now)))throw Error('توزيع الصرف غير صالح أو سبق توثيق الصرف');
+ return {bank_cents:bankCents,cash_cents:net-bankCents,net_cents:net,note:note.trim(),by:actor,at:now};
+}
 export function hasFinanceChannelEvidence(row){const evidence=row?.data?.finance_payment_channels;return evidence!=null&&(!evidence||typeof evidence!=='object'||Array.isArray(evidence)||Object.keys(evidence).length>0);}
 export function financeChannelProof(row,method){
  const amount=channelAmount(row,method),proof=row?.data?.finance_payment_channels?.[method];

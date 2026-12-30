@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {financeChannelPaymentPlan,financeChannelProof,financePendingChannelAmount,hasFinanceChannelEvidence} from '../lib/finance-payment-channels.mjs';
+import {financeChannelPaymentPlan,financeChannelProof,financePendingChannelAmount,hasFinanceChannelEvidence,financeExecutionSplitPlan,channelAmount} from '../lib/finance-payment-channels.mjs';
 import {financeWorkflowGroups,financeChannelHistoryGroups,financePaidRegisterGroups,financeDisbursementPrintHtml,filterFinanceEmployeeItems} from '../lib/finance-disbursement.mjs';
 import {payrollRegisterAmounts} from '../lib/payroll-register.mjs';
 const now='2026-12-29T16:00:00Z',actor='finance@example.test';
@@ -148,3 +148,10 @@ test('bulk payment reuses one locked context and invalidates only changed financ
  assert.equal(maskan.items.find(i=>i.row.id==='partial').remaining,150000);assert.equal(maskan.items.find(i=>i.row.id==='partial').full,false);
  assert.equal(maskan.items.find(i=>i.row.id==='full').full,true);
  });
+
+test('execution routing moves a payroll from bank list to cash list without changing payroll amounts',()=>{
+ const row=mk(4000,0),execution=financeExecutionSplitPlan(row,0,'cash delivery',actor,now),adjusted={...row,data:{...row.data,finance_execution_split:execution}};
+ const options={identity:r=>({name:r.id,number:r.id}),employeeFor:()=>null,approved:()=>true,eligible:()=>true};
+ const groups=financeWorkflowGroups([adjusted],options);assert.equal(groups.execution.bank.length,0);assert.equal(groups.execution.cash[0].total,400000);assert.equal(adjusted.data.bank_amount,4000);assert.equal(adjusted.data.cash_amount,0);
+ const plan=financeChannelPaymentPlan(adjusted,'cash',400000,'cash',actor,now);assert.equal(plan.fullyPaid,true);const paid=saved(adjusted,plan);assert.equal(financeChannelProof(paid,'cash').amount_cents,400000);assert.throws(()=>financeExecutionSplitPlan(paid,400000,'retry',actor,now));assert.equal(channelAmount(adjusted,'bank'),0);
+});
