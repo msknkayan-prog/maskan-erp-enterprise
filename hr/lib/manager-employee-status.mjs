@@ -1,4 +1,5 @@
 import {activeSuspension,suspensionPayrollInfo,resignationPayrollInfo} from './paid-leave.mjs';
+import {deferredInactivePatch,deferredEmployeeInactive} from './employee-inactive-cutoff.mjs';
 import {isReturnEligibleLeave,employeeOnLeave} from './return-to-work.mjs';
 
 export const manualEmployeeStatuses=['active','inactive','needs_review'];
@@ -19,11 +20,13 @@ export function managerEmployeeStatusPatch(employee,next,records,today,actor,now
  if(reason)throw Error(reason);
  if(!manualEmployeeStatuses.includes(next))throw Error('اختر نشط أو غير نشط أو بحاجة مراجعة. حالة الإجازة تُسجل من طلب الإجازة المعتمد.');
  const from=currentStatus(employee);
- return {employment_status:next,employee_status:next,manager_employment_status_change:{from,to:next,effective_date:today,at:now,by:actor}};
+ const patch=deferredInactivePatch(employee,next,today);
+ return {...patch,manager_employment_status_change:{from,to:next,effective_date:patch.deferred_inactive?.effective_date||today,at:now,by:actor}};
 }
 // Existing unpaid payroll rows remain visible for review; no amount is calculated or changed by a profile edit.
 export function manualEmployeeStatusPayrollReview(employee,records,month){
  const change=employee?.data?.manager_employment_status_change;
+ if(deferredEmployeeInactive(employee))return false;
  if(!change||!/^\d{4}-\d{2}$/.test(month)||!/^\d{4}-\d{2}-\d{2}$/.test(String(change.effective_date||'')))return false;
  if(!['inactive','needs_review'].includes(change.to)||change.to!==currentStatus(employee)||month>change.effective_date.slice(0,7))return false;
  return !suspensionPayrollInfo(employee,records,month).affected;

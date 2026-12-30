@@ -1,3 +1,4 @@
+import {employeeStatusAt} from './employee-inactive-cutoff.mjs';
 import {employeeOnLeave,isReturnEligibleLeave,payrollReturnHold,payrollReturnHoldForMonth,manualSalaryHold} from './return-to-work.mjs';
 
 export const isFullyPaidLeave=type=>type==='sick'||type==='annual_personal_day'||type==='umrah';
@@ -68,7 +69,7 @@ export function eligibleForPayroll(employee,paidEmployeeIds,records=[],month='')
  if(resignation.ended)return false;
  // Only the approved resignation month remains eligible after the master becomes inactive.
  if(resignation.due)return true;
- const status=String(resignation.date&&month<resignation.date.slice(0,7)?resignation.previous_status:data.employment_status||data.employee_status||'').trim();
+ const status=String(resignation.date&&month<resignation.date.slice(0,7)?resignation.previous_status:employeeStatusAt(employee,month)).trim();
  if(['terminated','منتهي الخدمة'].includes(status))return false;
  const period=suspensionPayrollInfo(employee,records,month);
  if(period.affected)return period.eligible;
@@ -111,6 +112,6 @@ export function financeHandoffActive(row,employee,paidEmployeeIds,records=[],mon
  if(row.payroll_suspension_due)return false;
  if(!employee?.data)return row.payroll_employee_eligible===true;
  if(employee.data._deleted||employee.data._archived||manualSalaryHold(employee)||activeSuspension(records,employee.id)||employee.data.suspension_status_id)return false;
- const status=String(resignation.date&&month<resignation.date.slice(0,7)?resignation.previous_status:employee.data.employment_status||employee.data.employee_status||employee.status||'').trim();
+ const status=String(resignation.date&&month<resignation.date.slice(0,7)?resignation.previous_status:employeeStatusAt(employee,month)||employee.status||'').trim();
  return (activeStatus(status)||(employeeOnLeave(employee)&&paidEmployeeIds.has(employee.id)))&&eligibleForPayroll(employee,paidEmployeeIds,records,month);
 }

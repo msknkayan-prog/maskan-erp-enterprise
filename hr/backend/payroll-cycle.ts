@@ -1,3 +1,4 @@
+import {employeeStatusAt,projectEmployeeInactive} from '../lib/employee-inactive-cutoff.mjs';
 import {wholeRiyalPayout} from '../lib/financial-entitlement-rounding.mjs';
 import {employeeOnLeave,payrollReturnHold,payrollReturnHoldIndex,payrollReturnHoldForMonth,payrollHoldReason,manualSalaryHold} from '../lib/return-to-work.mjs';
 import {approvedPaidLeaves,eligibleForPayroll,effectiveSuspensionEmployee,suspensionPayrollInfo,financeHandoffActive,earnedSuspensionAuthorization} from '../lib/paid-leave.mjs';
@@ -60,7 +61,7 @@ function payrollPaymentDefaults(employee,netValue,advanceDeduction=0){
 }
 const monthKsa=()=>new Date(Date.now()+3*3600000).toISOString().slice(0,7);
 const allowed=payrollCompanyScopeAllows;
-const parse=r=>({...r,data:JSON.parse(r.data)});
+const parse=r=>projectEmployeeInactive({...r,data:JSON.parse(r.data)},new Date(Date.now()+3*3600000).toISOString().slice(0,10));
 const db=env.DB;
 async function batchOf(id){const b=await db.prepare("SELECT * FROM records WHERE id=? AND module='payroll_batches'").bind(id).first();if(!b)throw Error('المسير غير موجود');return parse(b);}
 const isPrep=u=>['admin','administrative_assistant','projects_director'].includes(u.role);
@@ -351,7 +352,7 @@ function missingPayrollEnrollmentCandidates(staff,batches,periodRows,month,curre
   // An explicit same-company exclusion requires the separate restore workflow.
   // A paid or non-excluded record at another company also prevents duplicate pay.
   if(history.some(r=>r.company===company||!r.data.excluded||r.status==='paid'||r.data.paid_at||individualFinanceReserved(r)))continue;
-  const status=String(d.employment_status||d.employee_status||'').trim();
+  const status=String(employeeStatusAt(employee,month)||'').trim();
   const hold=payrollReturnHoldForMonth(holds.get(employee.id),month);
   const eligible=eligibleForPayroll({...employee,payroll_return_hold:hold},paid,staff,month);
   const active=['active','نشط','على رأس العمل','علي راس العمل'].includes(status);
@@ -1349,7 +1350,7 @@ export async function POST(req){
    if(!employee)throw Error('الموظف غير موجود في سجل الموظفين');
    const original=parse(employee),d=original.data;
    if(canonicalCompany(d.working_company||original.company)!==batch.company)throw Error('الموظف يتبع شركة عمل مختلفة عن شركة المسير؛ عدّل الشركة التي يعمل بها في سجل الموظفين أولًا');
-   const status=String(d.employment_status||d.employee_status||'').trim();
+   const status=String(employeeStatusAt(original,batch.data.month)||'').trim();
    if(payrollReturnHold(attendanceRecords,employeeId,batch.data.month))throw Error(payrollHoldReason(payrollReturnHold(attendanceRecords,employeeId,batch.data.month)));
    if(!eligibleForPayroll(original,paidEmployeeIds,attendanceRecords,batch.data.month))throw Error('لا يمكن إدراج موظف غير نشط في المسير دون مراجعة حالته بسجل الموظفين');
    if(monthly.some(r=>r.data.employee_id===employeeId))throw Error('الموظف مدرج بالفعل في هذا المسير، يمكنك إعادته إذا كان مستبعدًا');
@@ -1667,7 +1668,7 @@ function initialPayrollRow(e,id,co,month,attendanceRecords,advanceContext,calcul
  const housing=rounded(d.housing??d.housing_allowance??0);
  const transport=rounded(d.transport??d.transport_allowance??0);
  const salary=rounded(d.salary??d.total_monthly_salary??basic+housing+transport);
- const status=d.employment_status||d.employee_status||'';
+ const status=employeeStatusAt(e,month);
  const salaryMismatch=Math.abs(cents(salary)-cents(basic+housing+transport))>1;
  const attendance=payrollAttendanceForSalary(attendanceRecords,e.id,month,salary);
  const advanceAllocations=autoAdvanceAllocations(advanceContext,e.id,month,Math.max(0,cents(salary)-cents(attendance.absence_deduction)));

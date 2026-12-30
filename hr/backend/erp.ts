@@ -1,3 +1,4 @@
+import {employeeStatusAt,projectEmployeeInactive,deferredEmployeeInactive,deferredInactivePatch} from '../lib/employee-inactive-cutoff.mjs';
 import {hrProfileKeys,validateHrProfilePatch,employeeHireDateReviewFlags,hrEmployeeFinanceViewGranted,hrEmployeeFinanceProjection} from '../lib/hr-profile-fields.mjs';
 import {entitlementRounding,validateEntitlementRounding} from '../lib/financial-entitlement-rounding.mjs';
 import {createResignationSettlement,resignationSettlementWorkflow} from './resignation-settlement.mjs';
@@ -147,7 +148,7 @@ function setEmployeeDirectManager(data:any,manager:any,manual:boolean){
  delete data._selected_project_manager;
 }
 export async function identity(){const u=currentUser();if(!u)throw Error('401');const {verifiedMember,...actor}=u;const row=verifiedMember?.email===u.email.toLowerCase()?verifiedMember:await env.DB.prepare('SELECT * FROM members WHERE email=?').bind(u.email.toLowerCase()).readFirst();if(!row||row.is_active===false)throw Error('403');return {...actor,...row};}
-const parse=(r:any)=>({...r,data:JSON.parse(r.data)});
+const parse=(r:any)=>projectEmployeeInactive({...r,data:JSON.parse(r.data)},saudiDate());
 // Move only open, unsubmitted salary drafts when the employee's actual working company changes.
 // All writes are in the employee-save transaction. Paid/archived history is immutable.
 export async function syncWorkingCompanyDrafts(db:any,old:any,previous:any,data:any,owner:string,actor:string,now:string,mutation:string,salaryFieldsChanged=false){
@@ -342,7 +343,7 @@ if(r.module==='company_profiles'&&basicManagerCompanyProfile(u)){const safe=['na
 if(!permission(u,'salary_data','view')){if(r.module==='scheduled_deductions'){
  const allowed=['employee_id','deduction_type','amount','date','installments','monthly_deduction','final_installment','first_month','notes','document_no','projects_approval_at','projects_approval_decision','finance_approval_at','remaining_installments','_archived'];
  return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.includes(k)))};
-}if(r.module==='employees'){const allowed=['name','code','_archived',...(assignedPayrollOnly&&r.assigned_payroll_visible?['basic','housing','transport','salary','bank_amount','cash_amount','payment_method']:[]),...(r.can_edit_employee_profile?[...managerProfileFields,...((hrEmployeeProfileAllGranted(u)||scopedManagerEmployeeProfileAllGranted(u))?[...hrProfileKeys,'employee_status','last_return_date']:[]),'document_no','probation','probation_start','probation_end','contract_expiry_mode']:[]),...(r.can_assign_projects?['cost_allocations','delegated_manager_email']:[]),'job','department','project_id','manager','direct_manager_id','working_company','employment_status','nationality','gender','hire_date','contract_start','contract_expiry','iqama_expiry','health_insurance_expiry','sponsorship','sponsor_company'];return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.includes(k)))};}if(u.role==='hr'&&isRequestStageActor(u,'hr')&&['advances','repayments'].includes(r.module)&&permission(u,r.module,'view')){
+}if(r.module==='employees'){const allowed=['name','code','_archived','deferred_inactive',...(assignedPayrollOnly&&r.assigned_payroll_visible?['basic','housing','transport','salary','bank_amount','cash_amount','payment_method']:[]),...(r.can_edit_employee_profile?[...managerProfileFields,...((hrEmployeeProfileAllGranted(u)||scopedManagerEmployeeProfileAllGranted(u))?[...hrProfileKeys,'employee_status','last_return_date']:[]),'document_no','probation','probation_start','probation_end','contract_expiry_mode']:[]),...(r.can_assign_projects?['cost_allocations','delegated_manager_email']:[]),'job','department','project_id','manager','direct_manager_id','working_company','employment_status','nationality','gender','hire_date','contract_start','contract_expiry','iqama_expiry','health_insurance_expiry','sponsorship','sponsor_company'];return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.includes(k)))};}if(u.role==='hr'&&isRequestStageActor(u,'hr')&&['advances','repayments'].includes(r.module)&&permission(u,r.module,'view')){
  const allowed=r.module==='advances'?['employee_id','amount','date','installments','monthly_deduction','installment_amount','first_month','schedule_mode','notes','document_no','paid_at','remaining_installments','deferred_months']:['advance_id','amount','date','code','payroll_month','payroll_reference','method','notes','_opening_balance'];
  return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.includes(k)))};
 } if(r.module==='leave_dues'&&permittedWrite(u,'leave_dues')){
@@ -355,7 +356,7 @@ if(!permission(u,'salary_data','view')){if(r.module==='scheduled_deductions'){
  if(safe.direct_manager&&typeof safe.direct_manager==='object'){const d:any=safe.direct_manager;safe.direct_manager={name:d.name,email:d.email};}
  return {...r,data:safe};
 } if(!['projects','project_managers','company_profiles'].includes(r.module))return {...r,data:{}};}
-if(!['project_manager','projects_director'].includes(u.role))return r;if(r.module==='employees')return {...r,data:{...(r.can_edit_employee_profile?Object.fromEntries(Object.entries(r.data||{}).filter(([key])=>managerProfileFields.includes(key)||(scopedManagerEmployeeProfileAllGranted(u)&&hrProfileKeys.includes(key))||['document_no','hire_date','contract_start','probation','probation_start','probation_end','contract_expiry_mode'].includes(key))):{}),name:r.data.name,code:r.data.code,job:r.data.job,project_id:r.data.project_id,cost_allocations:r.data.cost_allocations||[],delegated_manager_email:r.data.delegated_manager_email||'',manager:r.data.manager||'',employment_status:r.data.employment_status,employee_status:r.data.employee_status,_archived:r.data._archived,sponsorship:r.data.sponsorship,sponsor_company:r.data.sponsor_company,working_company:r.data.working_company,department:r.data.department,nationality:r.data.nationality,gender:r.data.gender,iqama_expiry:r.data.iqama_expiry,health_insurance_expiry:r.data.health_insurance_expiry,contract_expiry:r.data.contract_expiry}};if(r.data?.employee_snapshot){const {employee_snapshot,...safeData}=r.data;return {...r,data:safeData};}return r;});
+if(!['project_manager','projects_director'].includes(u.role))return r;if(r.module==='employees')return {...r,data:{...(r.can_edit_employee_profile?Object.fromEntries(Object.entries(r.data||{}).filter(([key])=>managerProfileFields.includes(key)||(scopedManagerEmployeeProfileAllGranted(u)&&hrProfileKeys.includes(key))||['document_no','hire_date','contract_start','probation','probation_start','probation_end','contract_expiry_mode'].includes(key))):{}),name:r.data.name,code:r.data.code,job:r.data.job,project_id:r.data.project_id,cost_allocations:r.data.cost_allocations||[],delegated_manager_email:r.data.delegated_manager_email||'',manager:r.data.manager||'',employment_status:r.data.employment_status,employee_status:r.data.employee_status,deferred_inactive:r.data.deferred_inactive,_archived:r.data._archived,sponsorship:r.data.sponsorship,sponsor_company:r.data.sponsor_company,working_company:r.data.working_company,department:r.data.department,nationality:r.data.nationality,gender:r.data.gender,iqama_expiry:r.data.iqama_expiry,health_insurance_expiry:r.data.health_insurance_expiry,contract_expiry:r.data.contract_expiry}};if(r.data?.employee_snapshot){const {employee_snapshot,...safeData}=r.data;return {...r,data:safeData};}return r;});
 const rawById=new Map(all.map((r:any)=>[r.id,r]));
  const mgrAccounts=snapshot.managerRead.results;
  const canonicalManagerNames=new Map(mgrAccounts.map((m:any)=>{const employee:any=rawById.get(m.employee_id);return [String(m.email||'').trim().toLowerCase(),employee?.module==='employees'&&!employee.data?._deleted&&!employee.data?._archived?String(employee.data.name||''):'' ]}).filter((pair:any)=>pair[1]));
@@ -2452,6 +2453,18 @@ const allowRetroAdvance=mod==='advances'&&await validateAdvanceRetroMonth(db,Str
 if(mod==='leave'&&body.data?.leave_type==='annual'&&!['paid','unpaid'].includes(body.data.leave_payment))throw Error('اختر إجازة مدفوعة الأجر أو مخصومة من الراتب');
  if(mod==='scheduled_deductions'&&old&&!body.data?.deduction_type)body.data={...(body.data||{}),deduction_type:previous?.deduction_type||'unclassified'};
  const data={...(previous||{}),...normalize(mod,body,allowRetroAdvance)};
+ if(mod==='employees'&&old&&previous&&!previous.resignation_final){
+  const existing={...old,data:previous},today=saudiDate(),current=employeeStatusAt(existing,today),requested=data.employment_status||data.employee_status;
+  if(String(requested||'')!==String(current||'')){
+   if(!permission(u,'employee_status','edit'))throw Error('403');
+   const patch=deferredInactivePatch(existing,requested,today);
+   // Only manual inactivation is deferred; other lifecycle actions remain independent.
+   Object.assign(data,patch);
+  }else if(deferredEmployeeInactive(existing)){
+   data.deferred_inactive=previous.deferred_inactive;
+   data.employment_status=current;data.employee_status=current;
+  }
+ }
  if(mod==='employees'){if(previous?.resignation_final){if(data.employment_status!=='inactive')throw Error('حالة الموظف محكومة باستقالة معتمدة؛ يلزم إجراء إعادة تعيين مستقل');data.employee_status='inactive';data.resignation_final=previous.resignation_final;}else delete data.resignation_final;}
  if(mod==='employees'&&previous?.manager_profile_pending_finance===true){
   if(!['admin','hr'].includes(u.role)||!permission(u,'salary_data','edit'))throw Error('استكمال البيانات المالية من شؤون الموظفين أو مدير النظام');
@@ -2904,7 +2917,7 @@ if(mod==='employees'&&old&&!changingWorkingCompany){
    if(!salaryFieldsChanged&&!['draft','manager_review'].includes(batch.status))continue;
    if(!['draft','manager_review'].includes(batch.status))throw Error('تغيير الراتب يتطلب إعادة مسير '+(JSON.parse(batch.data||'{}').month||'')+' إلى مرحلة التجهيز أو مراجعة مدراء المشاريع قبل حفظه');
   }
-  const identityPatch={employee_name:data.name||d.employee_name,employee_number:data.code||d.employee_number,job:data.job||data.job_title||'',job_title:data.job||data.job_title||'',employment_status:data.employment_status||data.employee_status||d.employment_status};
+  const identityPatch={employee_name:data.name||d.employee_name,employee_number:data.code||d.employee_number,job:data.job||data.job_title||'',job_title:data.job||data.job_title||'',employment_status:deferredEmployeeInactive({data})&&d.month< data.deferred_inactive.effective_date.slice(0,7)?d.employment_status:employeeStatusAt({data},d.month)||d.employment_status};
   const identityChanged=Object.entries(identityPatch).some(([key,value])=>String(d[key]??'')!==String(value??''));
   const masterProject=String(data.project_id||'');
   const oldProject=String(d.project_id||'');
