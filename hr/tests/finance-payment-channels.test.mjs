@@ -111,3 +111,28 @@ test('finance channel archive is independent of active queue and batch status',(
  assert.equal(archive[0].items.filter(i=>i.row.status==='paid').length,2);
  assert.equal(financeChannelHistoryGroups(records,'cash',options).length,0);
 });
+
+test('bulk payment reuses one locked context and invalidates only changed financial snapshots',async()=>{
+ const api=readFileSync(new URL('../backend/payroll-cycle.ts',import.meta.url),'utf8');
+ const branch=api.slice(api.indexOf("if(action==='finance_pay_channels')"),api.indexOf('const approvedRow='));
+ assert.match(branch,/const shared=\{batches,itemsByBatch,activeByEmployee,history,directory/);
+ assert.match(branch,/confirm_payment:true\},shared\)/);
+ assert.match(branch,/shared\.batches\.set\(item\.batch_id,await batchOf\(item\.batch_id\)\)/);
+ assert.match(branch,/shared\.itemsByBatch\.delete\(item\.batch_id\)/);
+ assert.match(branch,/advance_allocations\|\|\[\]\)\.length\)shared\.loans=null/);
+ assert.match(branch,/scheduled_deduction_allocations\|\|\[\]\)\.length\)shared\.calculateScheduled=null/);
+ // Execute the actual packet branch with a fake transaction and fake individual
+ // payment writer; no real payroll rows, bank transfers or database writes.
+ const four=Array.from({length:4},(_,i)=>({id:'r'+i,module:'payroll',status:'draft',company:'مسكن الكيان',revision:2,data:{batch_id:'batch',employee_id:'e'+i,month:'2026-12',bank_amount:3500,cash_amount:i===1?0:1500,net:i===1?3500:5000,advance_allocations:i===1?[{advance_id:'loan',amount:10}]:[],scheduled_deduction_allocations:i===1?[{deduction_id:'ded',amount:10}]:[]}}));
+ let batch={id:'batch',module:'payroll_batches',company:'مسكن الكيان',status:'draft',revision:2,data:{month:'2026-12',employee_count:4}};
+ const items=four.map(row=>({batch_id:batch.id,batch_revision:2,row_id:row.id,revision:2,confirmed_net_cents:row.data.net*100,confirmed_channel_cents:350000}));
+ const body={items,month:'2026-12',payment_channel:'bank',reference:'TEST',confirm_payment:true};
+ let loans=0,scheduled=0,historyReads=0,writes=0;
+ const db={transaction:fn=>fn(),prepare:sql=>({bind:()=>({all:()=>query(sql)}),all:()=>query(sql)})};
+ function query(sql){let found;if(sql.includes("module='payroll_batches'"))found=[batch];else if(sql.includes("batch_id"))found=four;else if(sql.includes("month"))found=four;else if(sql.includes("'leave','returns'")){historyReads++;found=[];}else found=[];return {results:found};}
+ const execute=async(payload,shared)=>{assert.equal(payload.batch_revision,batch.revision);assert.ok(shared.history);assert.ok(shared.loans);assert.ok(shared.calculateScheduled);writes++;if(payload.row_id==='r1'){batch={...batch,revision:3,data:{...batch.data,employee_count:3}};return {ok:true,json:async()=>({status:'paid'})};}if(payload.row_id==='r2')assert.equal(shared.itemsByBatch.has('batch'),false);return {ok:true,json:async()=>({status:'finance_channel_confirmed'})};};
+ const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
+ const run=new AsyncFunction('action','body','u','db','permission','financeWorkspaceAccess','isFinance','validMonth','allowed','parse','financeChannelPaymentPlan','approvedPaidLeaves','scheduledDeductionContext','paidLoanContext','batchOf','execute','response','err','now',branch);
+ const result=await run('finance_pay_channels',body,{email:actor},db,()=>true,()=>true,()=>true,()=>true,()=>true,r=>r,financeChannelPaymentPlan,()=>[],async()=>{scheduled++;return ()=>{};},async()=>{loans++;return {};},async()=>batch,execute,x=>x,(msg)=>{throw Error(msg);},now);
+ assert.equal(result.status,'finance_channels_confirmed');assert.equal(result.confirmed.length,4);assert.equal(writes,4);assert.equal(historyReads,1);assert.equal(loans,2);assert.equal(scheduled,2);
+});
