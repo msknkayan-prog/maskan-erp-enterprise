@@ -226,7 +226,8 @@
 }
 
 /* Payroll main navigation is black with white labels; secondary expandable
-   windows keep the champagne gold identity. Do not recolour data or print. */
+   windows keep the champagne gold identity except Finance company registers.
+   Do not recolour data or print. */
 @media screen {
   .app .workspace :is(.payroll-workspace-v172,.finance-disbursement-workspace) {
     --maskan-payroll-window:#efd8a8;--maskan-payroll-window-hover:#e1bd81;--maskan-payroll-window-active:#c49b5e;--maskan-payroll-window-ink:#493920;--maskan-payroll-window-edge:#b58c4f;
@@ -248,13 +249,13 @@
   .app .workspace :is(.payroll-workspace-v172,.finance-disbursement-workspace) .payroll-companies-summary .payroll-tab-count {
     background:#fffaf0!important;color:var(--maskan-payroll-window-ink)!important;border:1px solid var(--maskan-payroll-window-edge)!important;
   }
-  .app .workspace :is(.payroll-workspace-v172,.finance-disbursement-workspace) :is(details.payroll-modal-disclosure,details.payroll-companies-disclosure,details.payroll-manager-card,details.payroll-cost-centers,details.finance-company-statement,details.finance-statement-list) > summary {
+  .app .workspace :is(.payroll-workspace-v172,.finance-disbursement-workspace) :is(details.payroll-modal-disclosure,details.payroll-companies-disclosure,details.payroll-manager-card,details.payroll-cost-centers) > summary {
     background:var(--maskan-payroll-window)!important;color:var(--maskan-payroll-window-ink)!important;border-color:var(--maskan-payroll-window-edge)!important;font-weight:750;
   }
-  .app .workspace :is(.payroll-workspace-v172,.finance-disbursement-workspace) :is(details.payroll-modal-disclosure,details.payroll-companies-disclosure,details.payroll-manager-card,details.payroll-cost-centers,details.finance-company-statement,details.finance-statement-list) > summary:hover {
+  .app .workspace :is(.payroll-workspace-v172,.finance-disbursement-workspace) :is(details.payroll-modal-disclosure,details.payroll-companies-disclosure,details.payroll-manager-card,details.payroll-cost-centers) > summary:hover {
     background:var(--maskan-payroll-window-hover)!important;
   }
-  .app .workspace :is(.payroll-workspace-v172,.finance-disbursement-workspace) :is(details.payroll-modal-disclosure,details.payroll-companies-disclosure,details.payroll-manager-card,details.payroll-cost-centers,details.finance-company-statement,details.finance-statement-list)[open] > summary {
+  .app .workspace :is(.payroll-workspace-v172,.finance-disbursement-workspace) :is(details.payroll-modal-disclosure,details.payroll-companies-disclosure,details.payroll-manager-card,details.payroll-cost-centers)[open] > summary {
     background:var(--maskan-payroll-window-active)!important;color:#2b2520!important;border-color:#987538!important;border-inline-start-color:#987538!important;
   }
   .app .workspace :is(.payroll-workspace-v172,.finance-disbursement-workspace) .finance-company-heading .finance-company-title > span,
@@ -418,5 +419,31 @@
   @media (max-width:720px) {
     .app .platform-sidebar .platform-nav-items .nav[data-nav-key] {gap:6px;}
     .app .platform-sidebar .platform-nav-items .nav[data-nav-key] > .platform-nav-chevron {display:none;}
+  }
+}
+
+/* Finance register headings: neutral full-width disclosure rows in every state.
+   The gold accent is a narrow edge/expand indicator, never a painted bar. */
+@media screen {
+  .app #workspace-content :is(details.finance-statement-list,details.finance-company-statement) > summary {
+    background:#fff!important;color:#222!important;border:1px solid #dedfdd!important;
+    border-inline-start:3px solid #d3c19b!important;border-radius:6px!important;
+    box-shadow:none!important;
+  }
+  .app #workspace-content :is(details.finance-statement-list,details.finance-company-statement) > summary:hover {
+    background:#f6f6f6!important;
+  }
+  .app #workspace-content :is(details.finance-statement-list,details.finance-company-statement)[open] > summary {
+    background:#fff!important;color:#222!important;border-color:#dedfdd!important;
+    border-inline-start-color:var(--maskan-accent)!important;box-shadow:none!important;
+  }
+  .app #workspace-content .finance-company-heading .finance-company-title > span {
+    color:#222!important;font-weight:800!important;
+  }
+  .app #workspace-content .finance-statements-heading .finance-heading-text > strong {
+    color:var(--maskan-heading-accent)!important;font-weight:800!important;
+  }
+  .app #workspace-content .finance-company-metrics > div {
+    background:#fff!important;border-color:#dedfdd!important;
   }
 }

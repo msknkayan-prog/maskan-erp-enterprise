@@ -171,14 +171,14 @@ test('screen fonts are larger on the workspace and mobile menu, but print previe
 });
 
 
-test('payroll main navigation is black with white text and gold active marker; secondary disclosures remain gold',()=>{
+test('payroll main navigation stays charcoal and non-finance secondary disclosures stay gold',()=>{
  const css=read('../app/olive-heading-theme.css'),part=css.slice(css.indexOf('/* Payroll main navigation'),css.indexOf('/* Corporate palette:'));
  assert.match(part,/--maskan-payroll-window:#efd8a8;--maskan-payroll-window-hover:#e1bd81;--maskan-payroll-window-active:#c49b5e/);
  assert.match(part,/--maskan-payroll-nav-bg:#1b1b1c;--maskan-payroll-nav-hover:#343236;--maskan-payroll-nav-active:#080808;--maskan-payroll-nav-ink:#ffffff/);
  assert.match(part,/nav\.payroll-workspace-tabs button:not\(:disabled,\.danger-action\) \{\s*background:var\(--maskan-payroll-nav-bg\)!important;color:var\(--maskan-payroll-nav-ink\)!important/);
  assert.match(part,/button\[aria-pressed="true"\][^}]*background:var\(--maskan-payroll-nav-active\)!important;color:var\(--maskan-payroll-nav-ink\)!important;[^}]*box-shadow:inset 0 -3px var\(--maskan-brand-gold/);
  assert.match(part,/button\[aria-pressed="true"\] \.payroll-tab-count \{\s*background:#ffffff!important;color:#1b1b1c!important/);
- for(const name of ['payroll-modal-disclosure','payroll-companies-disclosure','payroll-manager-card','finance-company-statement','finance-statement-list'])assert.ok(part.includes('details.'+name));
+ for(const name of ['payroll-modal-disclosure','payroll-companies-disclosure','payroll-manager-card'])assert.ok(part.includes('details.'+name));
  assert.match(part,/\[open\] > summary \{\s*background:var\(--maskan-payroll-window-active\)!important/);
  assert.doesNotMatch(part,/@media print|> tbody|thead|status-chip|finance-company-metrics/);
  const lum=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4).reduce((s,c,i)=>s+c*[.2126,.7152,.0722][i],0);
@@ -226,4 +226,17 @@ test('sidebar module labels are black and bold with a right-leading coloured ico
  const lum=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4).reduce((n,c,i)=>n+c*[.2126,.7152,.0722][i],0);
  for(const [ink,bg] of [['#245d88','#e9f2fc'],['#704e9b','#f2ebfa'],['#146b63','#e6f4f1'],['#906018','#fff1d9'],['#a13f43','#fcecee'],['#2c7050','#e7f4eb'],['#171717','#ffffff'],['#171717','#e5c68e']])assert.ok((lum(bg)+.05)/(lum(ink)+.05)>=4.5);
  assert.doesNotMatch(part,/@media print|table|payroll-workspace|data-role/);
+});
+
+test('finance statement and company disclosure bars stay white, including expanded rows, with neutral hover and gold edge only',()=>{
+ const css=read('../app/olive-heading-theme.css');
+ const gold=css.slice(css.indexOf('/* Payroll main navigation'),css.indexOf('/* Corporate palette:'));
+ assert.doesNotMatch(gold,/details\.finance-company-statement|details\.finance-statement-list/);
+ const section=css.slice(css.indexOf('/* Finance register headings:'));
+ assert.match(section,/@media screen/);
+ assert.match(section,/\.app #workspace-content :is\(details\.finance-statement-list,details\.finance-company-statement\) > summary \{\s*background:#fff!important/);
+ assert.match(section,/> summary:hover \{\s*background:#f6f6f6!important/);
+ assert.match(section,/\[open\] > summary \{\s*background:#fff!important[^}]*border-inline-start-color:var\(--maskan-accent\)!important/);
+ assert.match(section,/\.finance-company-heading \.finance-company-title > span \{\s*color:#222!important;font-weight:800!important/);
+ assert.doesNotMatch(section,/@media print|thead|tbody|status-chip|\.finance-channel-status/);
 });
