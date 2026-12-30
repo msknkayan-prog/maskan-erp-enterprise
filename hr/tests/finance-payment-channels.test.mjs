@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {financeChannelPaymentPlan,financeChannelProof,financePendingChannelAmount,hasFinanceChannelEvidence} from '../lib/finance-payment-channels.mjs';
-import {financeWorkflowGroups,financeChannelHistoryGroups,financeDisbursementPrintHtml,filterFinanceEmployeeItems} from '../lib/finance-disbursement.mjs';
+import {financeWorkflowGroups,financeChannelHistoryGroups,financePaidRegisterGroups,financeDisbursementPrintHtml,filterFinanceEmployeeItems} from '../lib/finance-disbursement.mjs';
 import {payrollRegisterAmounts} from '../lib/payroll-register.mjs';
 const now='2026-12-29T16:00:00Z',actor='finance@example.test';
 const mk=(bank,cash)=>({id:'r',module:'payroll',revision:2,status:'draft',company:'مسكن الكيان',data:{bank_amount:bank,cash_amount:cash,net:bank+cash,month:'2026-12',individual_finance_sent_at:now}});
@@ -136,3 +136,15 @@ test('bulk payment reuses one locked context and invalidates only changed financ
  const result=await run('finance_pay_channels',body,{email:actor},db,()=>true,()=>true,()=>true,()=>true,()=>true,r=>r,financeChannelPaymentPlan,()=>[],async()=>{scheduled++;return ()=>{};},async()=>{loans++;return {};},async()=>batch,execute,x=>x,(msg)=>{throw Error(msg);},now);
  assert.equal(result.status,'finance_channels_confirmed');assert.equal(result.confirmed.length,4);assert.equal(writes,4);assert.equal(historyReads,1);assert.equal(loans,2);assert.equal(scheduled,2);
 });
+
+ test('paid register groups complete and partial records by company without double counting',()=>{
+ const a={...mk(3500,1500),id:'partial'},b={...mk(5000,0),id:'full'},c={...mk(0,2000),id:'cash',company:'رياح الاعمار'};
+ const one=saved(a,financeChannelPaymentPlan(a,'bank',350000,'ref-a',actor,now));
+ const two={...saved(b,financeChannelPaymentPlan(b,'bank',500000,'ref-b',actor,now)),status:'paid'};
+ const three={...saved(c,financeChannelPaymentPlan(c,'cash',200000,'ref-c',actor,now)),status:'paid'};
+ const groups=financePaidRegisterGroups([two,three],[one,two,three,one],{identity:r=>({name:r.id,number:r.id}),companyFor:r=>r.company});
+ assert.equal(groups.length,2);assert.equal(groups.reduce((n,g)=>n+g.total,0),1050000);
+ const maskan=groups.find(g=>g.company==='مسكن الكيان');assert.equal(maskan.items.length,2);assert.equal(maskan.bank,850000);assert.equal(maskan.cash,0);
+ assert.equal(maskan.items.find(i=>i.row.id==='partial').remaining,150000);assert.equal(maskan.items.find(i=>i.row.id==='partial').full,false);
+ assert.equal(maskan.items.find(i=>i.row.id==='full').full,true);
+ });

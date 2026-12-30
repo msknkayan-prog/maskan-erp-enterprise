@@ -117,6 +117,31 @@ export function financeChannelHistoryGroups(rows,method,{identity,companyFor=fin
  }
  return [...groups.values()].map(g=>({...g,items:g.items.sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'ar'))})).sort((a,b)=>a.name.localeCompare(b.name,'ar'));
 }
+// Unified actual-payment archive: one row per payroll, never count a confirmed channel twice.
+export function financePaidRegisterGroups(paidRows,historyRows,{identity,companyFor=financePayrollCompany}){
+ const entries=new Map(),groups=new Map();
+ const put=(row,full)=>{
+  const d=row?.data||{};
+  if(!row?.id||d.excluded||d._deleted||d._archived)return;
+  const bankProof=financeChannelProof(row,'bank'),cashProof=financeChannelProof(row,'cash');
+  if(!full&&!bankProof&&!cashProof)return;
+  if(entries.get(row.id)?.full)return;
+  const bank=full?(channelAmount(row,'bank')||0):(bankProof?.amount_cents||0);
+  const cash=full?(channelAmount(row,'cash')||0):(cashProof?.amount_cents||0);
+  const total=bank+cash,net=cents(d.net);
+  if(!total)return;
+  const company=companyFor(row),person=identity(row);
+  entries.set(row.id,{row,company,payerCompany:financePayrollCompany(row),name:person.name,number:person.number,bank,cash,total,remaining:Number.isSafeInteger(net)?Math.max(0,net-total):null,bankProof,cashProof,full});
+ };
+ for(const row of paidRows||[])put(row,true);
+ for(const row of historyRows||[])put(row,false);
+ for(const item of entries.values()){
+  const company=item.company;
+  if(!groups.has(company))groups.set(company,{company,name:companyDisplayName(company),items:[],total:0,bank:0,cash:0});
+  const g=groups.get(company);g.items.push(item);g.total+=item.total;g.bank+=item.bank;g.cash+=item.cash;
+ }
+ return [...groups.values()].map(g=>({...g,items:g.items.sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'ar'))})).sort((a,b)=>a.name.localeCompare(b.name,'ar'));
+}
 const safe=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 export function financeDisbursementPrintHtml(group,mode,month,{execution=false,confirmed=false,date='',officialName=group?.name,logoUrl='',fallbackLogoUrl=''}={}){
  if(!group||!['bank','cash'].includes(mode)||!/^\d{4}-\d{2}$/.test(month))return '';
