@@ -1,7 +1,8 @@
 import {deductionTypes} from './deduction-types.mjs';
 import {advanceCents as cents,bankAfterAdvance} from './payroll-advance-schedule.mjs';
 import {scheduledPayrollDeductions} from './payroll-scheduled-deductions.mjs';
-import {individualFinanceReserved} from './manager-payroll-handoff.mjs';
+import {individualFinanceReserved,financeAdvanceReviewRefresh} from './manager-payroll-handoff.mjs';
+import {isRequestFinanceActor} from './modules.mjs';
 import {hasFinanceChannelEvidence} from './finance-payment-channels.mjs';
 
 const monthPattern=/^\d{4}-(0[1-9]|1[0-2])$/;
@@ -9,7 +10,8 @@ const excluded=r=>Boolean(r.data?.excluded||r.data?._archived||r.data?._deleted)
 const paidRow=r=>r.status==='paid'||r.batch_status==='paid'||Boolean(r.data?.paid_at);
 const safeCents=v=>v!==null&&v!==undefined&&v!==''&&typeof v!=='boolean'&&Number.isFinite(Number(v))&&Number(v)>=0&&Number.isSafeInteger(Math.round(Number(v)*100))?Math.round(Number(v)*100):null;
 export function canAmendApprovedDeduction(user,row,permission){
- return Boolean(user?.role==='admin'&&user.is_active!==false&&row?.module==='scheduled_deductions'&&row.status==='approved'&&!excluded(row)&&permission(user,'scheduled_deductions','view')&&permission(user,'scheduled_deductions','edit')&&permission(user,'scheduled_deductions','approve'));
+ const authorized=user?.role==='admin'||user?.role==='finance'&&isRequestFinanceActor(user)&&permission(user,'salary_data','view')&&permission(user,'payroll','pay');
+ return Boolean(authorized&&user.is_active!==false&&row?.module==='scheduled_deductions'&&row.status==='approved'&&!excluded(row)&&permission(user,'scheduled_deductions','view')&&permission(user,'scheduled_deductions','edit')&&permission(user,'scheduled_deductions','approve'));
 }
 export function deductionAmendmentDetails(record,settled={}){
  const d=record.data||{},total=safeCents(d.amount),paid=settled.total??0;
@@ -46,9 +48,9 @@ export function amendedDeductionData(record,raw,settled,actor,now,reason){
 }
 const partsKey=parts=>Array.isArray(parts)?parts.map(p=>String(p?.deduction_id||'')+':'+String(safeCents(p?.amount))).sort().join('|'):null;
 const equal=(a,b)=>safeCents(a.scheduled_deduction??0)===safeCents(b.scheduled_deduction??0)&&partsKey(a.scheduled_deduction_allocations??[])===partsKey(b.scheduled_deduction_allocations??[]);
-// Only change genuinely affected open payrolls. Do not alter paid records, evidence,
-// approved baskets, or manager/finance handoffs. A locked *unchanged* row is safe.
-export function deductionAmendmentPayrollChanges(record,next,snapshot,payroll){
+// Only change genuinely affected open payrolls. An exact, unpaid Finance handoff
+// may be refreshed in place, requiring a new approval; paid or partial evidence is immutable.
+export function deductionAmendmentPayrollChanges(record,next,snapshot,payroll,context={}){
  const requested=snapshot.requests.find(r=>r.id===record.id);
  if(!requested)throw Error('الخصم غير موجود ضمن الخصومات المعتمدة للاحتساب');
  const revised=snapshot.requests.map(r=>r.id===record.id?{...r,data:next}:r);
@@ -68,17 +70,25 @@ export function deductionAmendmentPayrollChanges(record,next,snapshot,payroll){
   const before=scheduledPayrollDeductions(snapshot.requests,snapshot.paid,d.employee_id,d.month,gross);
   const after=scheduledPayrollDeductions(revised,snapshot.paid,d.employee_id,d.month,gross);
   if(equal(before,after)||equal(after,d))continue;
-  if(!['draft','manager_review'].includes(row.batch_status)||!['draft','manager_review'].includes(row.status)||individualFinanceReserved(row)||d.manager_projects_sent_at||d.projects_basket_approved_at||d.payout_rounding||hasFinanceChannelEvidence(row))throw Error('مسير '+d.month+' مرتبط براتب مرسل أو معتمد أو موثق جزئيًا. أعد الراتب غير المصروف للمراجعة قبل تعديل الخصم؛ لا تتغير الرواتب المصروفة.');
+  const lockedError='مسير '+d.month+' مرتبط براتب مرسل أو معتمد أو موثق جزئيًا. أعد الراتب غير المصروف للمراجعة قبل تعديل الخصم؛ لا تتغير الرواتب المصروفة.';
+  const financeRefresh=Boolean(context.now&&individualFinanceReserved(row)&&['draft','manager_review','projects_review','finance_review','finance_approved'].includes(row.batch_status)&&['draft','manager_review','approved','finance_review','finance_approved'].includes(row.status));
+  if(hasFinanceChannelEvidence(row)||!financeRefresh&&(!['draft','manager_review'].includes(row.batch_status)||!['draft','manager_review'].includes(row.status)||individualFinanceReserved(row)||d.manager_projects_sent_at||d.projects_basket_approved_at||d.payout_rounding))throw Error(lockedError);
   if(!equal(before,d))throw Error('الخصومات في مسير '+d.month+' تحتاج مزامنة قبل التعديل؛ راجع المسير أولًا');
   if(months.has(d.month))throw Error('يوجد أكثر من راتب مفتوح للشهر '+d.month+'؛ راجع المسير قبل التعديل');
   months.add(d.month);
   const net=(cents(gross)-cents(after.scheduled_deduction))/100;
   // Preserve existing bank allocation where possible; reduce cash first.
   const bank=bankAfterAdvance(oldBank/100,net,Math.max(0,Number(after.scheduled_deduction)-oldDeduction/100));
-  const data={...d,...after,net,bank_amount:bank,cash_amount:(cents(net)-cents(bank))/100,method:bank===0&&net>0?'cash':bank<net?'mixed':'bank',
-   split_confirmed:false,needs_review:true,review_reason:[d.review_reason,'تعديل خصم معتمد من المدير العام؛ يلزم إعادة المراجعة'].filter(Boolean).join('؛ '),
+  const data={...d,...after,net,bank_amount:bank,cash_amount:(cents(net)-cents(bank))/100,method:bank===0&&net>0?'cash':bank<net?'mixed':'bank',payout_rounding:null,
+   split_confirmed:false,needs_review:true,review_reason:[d.review_reason,'تعديل خصم معتمد؛ يلزم إعادة المراجعة'].filter(Boolean).join('؛ '),
    manager_reviewed:false,manager_reviewed_by:null,manager_reviewed_at:null,reviewed_by:null,reviewed_at:null};
-  changes.push({row,data});
+  if(financeRefresh){
+   const refreshed=financeAdvanceReviewRefresh(row,data,context.now);
+   if(!refreshed)throw Error(lockedError);
+   const {finance_advance_review_refreshed_at,finance_advance_review_previous_net,finance_advance_review_reason,...patch}=refreshed;
+   Object.assign(data,patch,{finance_deduction_review_refreshed_at:context.now,finance_deduction_review_previous_net:d.net,finance_deduction_review_reason:context.reason||'تعديل خصم معتمد'});
+  }
+  changes.push({row,data,financeRefresh});
  }
  return changes;
 }

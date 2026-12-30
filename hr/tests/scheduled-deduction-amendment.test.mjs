@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {canAmendApprovedDeduction,deductionAmendmentDetails,amendedDeductionData,deductionAmendmentPayrollChanges} from '../lib/scheduled-deduction-amendment.mjs';
 import {scheduledPayrollDeductions} from '../lib/payroll-scheduled-deductions.mjs';
+import {requestApprovalOwners} from '../lib/modules.mjs';
 
 const record={id:'ded-1',module:'scheduled_deductions',company:'مسكن الكيان',status:'approved',revision:4,data:{employee_id:'e1',date:'2026-10-22',deduction_type:'unclassified',notes:'مستند الخصم',amount:320,installments:1,monthly_deduction:320,final_installment:320,first_month:'2026-12',projects_approval_decision:'approve',projects_approval_at:'2026-11-19',finance_approval_at:'2026-11-20',finance_approval_by:'finance'}};
 const actor='gm@example.invalid',now='2026-12-30T09:00:00Z';
@@ -11,9 +12,13 @@ const make=({patch={},settled={},row=record}={})=>amendedDeductionData(row,{...r
 const payroll=(patch={},rowPatch={})=>({id:'p1',status:'draft',batch_status:'draft',revision:3,data:{employee_id:'e1',month:'2026-12',net:680,bank_amount:500,cash_amount:180,scheduled_deduction:320,scheduled_deduction_allocations:[{deduction_id:record.id,amount:320}],...patch},...rowPatch});
 const snap=(paid=new Map())=>({requests:[record],paid});
 
-test('only active general administrator may amend an approved, visible deduction with edit and approve rights',()=>{
+test('only active general administrator and designated financial manager may amend an approved, visible deduction with edit and approve rights',()=>{
  const yes=()=>true;
  assert.equal(canAmendApprovedDeduction({role:'admin'},record,yes),true);
+ const finance={role:'finance',email:requestApprovalOwners.finance.email,is_active:true};
+ assert.equal(canAmendApprovedDeduction(finance,record,yes),true);
+ assert.equal(canAmendApprovedDeduction(finance,record,(_u,m,a)=>m!=='payroll'||a!=='pay'),false);
+ assert.equal(canAmendApprovedDeduction(finance,record,(_u,m,a)=>m!=='scheduled_deductions'||a!=='edit'),false);
  for(const role of ['hr','finance','projects_director','project_manager'])assert.equal(canAmendApprovedDeduction({role},record,yes),false);
  assert.equal(canAmendApprovedDeduction({role:'admin',is_active:false},record,yes),false);
  assert.equal(canAmendApprovedDeduction({role:'admin'},record,(_u,_m,a)=>a!=='approve'),false);
@@ -74,4 +79,18 @@ test('server actions run in a transaction with revision and state protection; re
  assert.match(ui,/canAmendApprovedDeduction\(user,row,permission\).*تعديل الخصم المعتمد/);
  assert.match(ui,/action:'amend_approved_scheduled_deduction'/);assert.match(ui,/حفظ تعديل الخصم/);
  assert.match(erp,/scheduled_deduction_finance_approval/);
+});
+
+test('approved and submitted unpaid salary is recalculated in Finance and requires new approval',()=>{
+ const financeRow=payroll({salary:1000,advance_deduction:0,advance_allocations:[],deductions:0,absence_deduction:0,overtime:0,bonus:0,extra_allowance:0,split_confirmed:true,needs_review:false,individual_finance_sent_at:now,individual_finance_sent_by:actor,individual_finance_revision:3,individual_finance_approved_at:now,individual_finance_approved_by:'finance',individual_finance_approved_revision:3,finance_notice_confirmed_at:now,finance_notice_confirmed_revision:3});
+ const before=structuredClone(financeRow),ctx={now,reason:'تصحيح خصم معتمد'};
+ const [change]=deductionAmendmentPayrollChanges(record,make().next,snap(),[financeRow],ctx);
+ assert.equal(change.financeRefresh,true);
+ assert.equal(change.data.scheduled_deduction,300);assert.equal(change.data.net,700);assert.equal(change.data.bank_amount,500);assert.equal(change.data.cash_amount,200);
+ assert.equal(change.data.individual_finance_revision,4);assert.equal(change.data.individual_finance_approved_at,null);assert.equal(change.data.finance_notice_confirmed_at,null);assert.equal(change.data.individual_finance_sent_at,now);assert.equal(change.data.split_confirmed,true);assert.equal(change.data.finance_deduction_review_reason,ctx.reason);
+ assert.deepEqual(financeRow,before);
+ const partial={...financeRow,data:{...financeRow.data,finance_payment_channels:{bank:{reference:'proof'}}}};
+ assert.throws(()=>deductionAmendmentPayrollChanges(record,make().next,snap(),[partial],ctx),/أعد الراتب غير المصروف/);
+ const paid={...financeRow,status:'paid',batch_status:'paid',data:{...financeRow.data,paid_at:now}};
+ assert.deepEqual(deductionAmendmentPayrollChanges(record,make().next,snap(),[paid],ctx),[]);
 });
