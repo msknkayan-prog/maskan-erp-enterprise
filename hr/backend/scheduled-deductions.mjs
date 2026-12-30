@@ -15,8 +15,8 @@ export async function scheduledDeductionSnapshot(db,employeeId=''){
   for(const row of rows.map(parse)){
    if(row.data.excluded)continue;
    for(const item of row.data.scheduled_deduction_allocations){
-    const previous=paid.get(item.deduction_id)||{total:0,latest:''};
-    paid.set(item.deduction_id,{total:previous.total+cents(item.amount),latest:previous.latest>row.data.month?previous.latest:row.data.month});
+    const previous=paid.get(item.deduction_id)||{total:0,latest:'',count:0};
+    paid.set(item.deduction_id,{total:previous.total+cents(item.amount),count:previous.count+1,latest:previous.latest>row.data.month?previous.latest:row.data.month});
    }
   }
  }

@@ -18,7 +18,8 @@ import {managerPayrollHandoffLocked,payrollReviewClosed,individualFinanceReserve
 import {saveEmployeeDelegations} from './employee-delegations.mjs';
 import {employeeProjectCompanyMatches,allocationRequiredCompanies,sameEmployeeProjectAllocation} from '../lib/employee-project-company.mjs';
 import {mayAssignEmployee,saveManagerAssignment} from './manager-project-assignment.mjs';
-import {scheduledDeductionContext} from './scheduled-deductions.mjs';
+import {scheduledDeductionContext,scheduledDeductionSnapshot} from './scheduled-deductions.mjs';
+import {canAmendApprovedDeduction,deductionAmendmentDetails,amendedDeductionData,deductionAmendmentPayrollChanges} from '../lib/scheduled-deduction-amendment.mjs';
 import {leaveEntitlement,leaveBalanceCharge,firstYearLeaveStatus,assertFirstYearLeaveAllowed,employeeLeaveBalanceSummary,leaveDuesEligibility} from '../lib/modules.mjs';
 import {leaveAmendmentBalance} from '../lib/leave-amendment.mjs';
 import {buildActualLeaveAccounts} from '../lib/leave-actual-account.mjs';
@@ -2139,7 +2140,49 @@ if(body.action==='transition'&&mod==='work_suspensions'){
  const payroll_synced=decision==='reject'?0:await syncSuspensionPayroll(details.employee_id,now,u.email,mutation);
  return json({ok:true,status:next,payroll_synced});
 }
+if(['scheduled_deduction_amendment_details','amend_approved_scheduled_deduction'].includes(body.action)){
+ if(mod!=='scheduled_deductions'||!old||!canAmendApprovedDeduction(u,parse(old),permission)||!permittedWrite(u,mod))throw Error('تعديل الخصم المعتمد متاح للمدير العام فقط');
+ return await db.transaction(async()=>{
+  const fresh=await db.prepare("SELECT * FROM records WHERE id=? AND module='scheduled_deductions' AND status='approved' AND revision=? FOR UPDATE").bind(old.id,old.revision).first();
+  if(!fresh)throw Error('تغير الخصم؛ حدّث الصفحة وأعد فتحه');
+  const record=parse(fresh);
+  if(!canAmendApprovedDeduction(u,record,permission))throw Error('الخصم غير متاح للتعديل');
+  const snapshot=await scheduledDeductionSnapshot(db,record.data.employee_id);
+  const settled=snapshot.paid.get(record.id)||{total:0,latest:'',count:0};
+  if(body.action==='scheduled_deduction_amendment_details')return json({ok:true,details:deductionAmendmentDetails(record,settled),revision:record.revision});
+  if(body.expected_paid_cents!==settled.total)throw Error('تغير المبلغ المخصوم فعليًا منذ فتح التعديل؛ أعد فتح السجل لمراجعة الرصيد الجديد');
+  const {next,material,changed,details}=amendedDeductionData(record,body.changes,settled,u.email,now,body.reason);
+  if(!changed.length)return json({ok:true,unchanged:true,payroll_synced:0});
+  const payroll=material?(await db.prepare("SELECT p.*,b.status AS batch_status,b.revision AS batch_revision FROM records p JOIN records b ON b.id=p.data::jsonb->>'batch_id' AND b.module='payroll_batches' WHERE p.module='payroll' AND p.data::jsonb->>'employee_id'=? FOR UPDATE OF p,b").bind(record.data.employee_id).all()).results.map(parse):[];
+  const revisions=material?deductionAmendmentPayrollChanges(record,next,snapshot,payroll):[];
+  const reason=String(body.reason).trim(),before=Object.fromEntries(changed.map(k=>[k,record.data[k]??null])),after=Object.fromEntries(changed.map(k=>[k,next[k]??null]));
+  const commands=[db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='scheduled_deductions' AND status='approved' AND revision=?").bind(JSON.stringify(next),now,mutation,record.id,record.revision),
+   db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),u.email,record.id,'approved_scheduled_deduction_amended',now,JSON.stringify({before,after,reason,paid_cents:details.paid_cents,payroll_synced:revisions.length,finance_review_required:material,previous_finance_approval:record.data.finance_approval_at||null}))];
+  for(const {row,data} of revisions){
+   commands.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll' AND revision=? AND status IN ('draft','manager_review') AND EXISTS(SELECT 1 FROM records WHERE id=? AND module='payroll_batches' AND revision=? AND status IN ('draft','manager_review'))").bind(JSON.stringify(data),now,mutation,row.id,row.revision,row.data.batch_id,row.batch_revision));
+   commands.push(db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),u.email,row.id,'payroll_review_after_scheduled_deduction_amendment',now,JSON.stringify({deduction_id:record.id,month:row.data.month,reason,previous_deduction:row.data.scheduled_deduction||0,current_deduction:data.scheduled_deduction,previous_net:row.data.net,current_net:data.net})));
+  }
+  const result=await db.batch(commands);
+  if(result.length!==commands.length||result.some(r=>Number(r.meta?.changes)!==1))throw Error('تغيرت سجلات الخصم أو الرواتب؛ لم يتم الحفظ. حدّث الصفحة');
+  return json({ok:true,status:'approved',payroll_synced:revisions.length,finance_review_required:material});
+ });
+}
 if(body.action==='transition'&&mod==='scheduled_deductions')return await db.transaction(async()=>{
+ // For approved records, finance documents the existing administrative deduction.
+ // Do not re-apply the amount or create a second payroll allocation.
+ if(old?.status==='approved'){
+  if(!isRequestFinanceActor(u)||u.is_active===false||!permittedRead(u,mod)||!permission(u,mod,'approve'))throw Error('توثيق الخصم المالي من صلاحية المالية فقط');
+  const fresh=await db.prepare("SELECT * FROM records WHERE id=? AND module='scheduled_deductions' AND status='approved' AND revision=? FOR UPDATE").bind(old.id,old.revision).first();
+  if(!fresh)throw Error('تغير الخصم؛ حدّث الصفحة');
+  const d=JSON.parse(fresh.data||'{}');
+  if(d._deleted||d._archived||d.finance_approval_at||String(body.decision||'approve')!=='approve')throw Error('الخصم غير متاح للتوثيق المالي أو تم اعتماده مسبقًا');
+  const updated={...d,finance_approval_at:now,finance_approval_by:u.email,finance_approval_decision:'approve'};
+  const result=await db.batch([db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='scheduled_deductions' AND status='approved' AND revision=?").bind(JSON.stringify(updated),now,mutation,fresh.id,fresh.revision),
+   db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),u.email,fresh.id,'scheduled_deduction_finance_approval',now,JSON.stringify({amount:d.amount,monthly_deduction:d.monthly_deduction,previous_administrative_approval:d.projects_approval_at||null}))]);
+  if(result.some(r=>Number(r.meta?.changes)!==1))throw Error('تغير الخصم؛ حدّث الصفحة قبل توثيق المالية');
+  return json({ok:true,status:'approved',payroll_synced:0});
+ }
+
  if(!old||!permittedRead(u,mod)||!permission(u,mod,'approve')||!(u.role==='admin'||u.role==='projects_director'))throw Error('اعتماد الخصم من صلاحية إدارة المشاريع فقط');
  if(old.status!=='draft')throw Error('تم اتخاذ قرار بشأن هذا الخصم مسبقاً');
  const decision=String(body.decision||'approve'),note=String(body.note||'').trim();

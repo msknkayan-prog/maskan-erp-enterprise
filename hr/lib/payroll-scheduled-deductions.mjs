@@ -10,7 +10,9 @@ export function scheduledPayrollDeductions(requests, paid, employeeId, month, av
   const total=cents(data.amount);
   const settled=paid.get(id)||{total:0,latest:''};
   if(settled.latest>=month)continue;
-  const installment=data.installment_amount_revised_at?cents(data.monthly_deduction):settled.total>=cents(data.monthly_deduction)*(Number(data.installments)-1)
+  const revised=data.amendment_schedule?.at===data.installment_amount_revised_at?data.amendment_schedule:null;
+  const lastRevised=revised&&Number.isSafeInteger(revised.paid_baseline_cents)&&Number.isInteger(revised.count)&&revised.count>0&&settled.total>=revised.paid_baseline_cents+cents(data.monthly_deduction)*(revised.count-1);
+  const installment=lastRevised?total-settled.total:data.installment_amount_revised_at?cents(data.monthly_deduction):settled.total>=cents(data.monthly_deduction)*(Number(data.installments)-1)
    ?total-settled.total:cents(data.monthly_deduction);
   const amount=Math.min(available,total-settled.total,installment);
   if(amount<=0)continue;
