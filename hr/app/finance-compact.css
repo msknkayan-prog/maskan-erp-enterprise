@@ -158,3 +158,29 @@
     .app #workspace-content .finance-phase-tabs > .finance-flow-arrow:nth-child(4) {grid-column:auto;}
   }
 }
+
+/* Finance project payroll filter: compact multi-select with retained choices. */
+@media screen {
+  .finance-project-search .finance-project-search-body {display:grid;gap:9px;margin-block-start:8px;}
+  .finance-project-search .finance-project-filters {display:grid;grid-template-columns:minmax(150px,1fr) minmax(220px,2fr);gap:8px;}
+  .finance-project-search .finance-project-filters label {display:grid;gap:4px;min-width:0;color:#171717!important;font-weight:700;}
+  .finance-project-search .finance-project-picker {min-width:0;border:1px solid #dedfdd;border-radius:7px;padding:7px;margin:0;}
+  .finance-project-search .finance-project-picker legend,.finance-project-search .finance-project-selection-title {color:#000!important;font-weight:800!important;}
+  .finance-project-search .finance-project-picker-toolbar {display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin-block-end:6px;}
+  .finance-project-search .finance-project-picker-toolbar strong {color:#000!important;}
+  .finance-project-search .finance-project-picker-actions {margin-inline-start:auto;display:flex;gap:6px;flex-wrap:wrap;}
+  .finance-project-search .finance-project-options {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:5px;max-height:200px;overflow:auto;padding:2px;}
+  .finance-project-search .finance-project-option {display:flex;align-items:center;gap:8px;padding:7px;border:1px solid #ddd;border-radius:6px;background:#fff;cursor:pointer;min-width:0;}
+  .finance-project-search .finance-project-option[data-selected="true"] {background:#fffaf0;border-color:#b79052;box-shadow:inset 0 0 0 1px #b79052;}
+  .finance-project-search .finance-project-option input[type="checkbox"] {width:17px;height:17px;flex:0 0 17px;accent-color:#83602e;margin:0;}
+  .finance-project-search .finance-project-option span {min-width:0;overflow-wrap:anywhere;}
+  .finance-project-search .finance-project-option strong {display:block;color:#000!important;font-weight:800;}
+  .finance-project-search .finance-project-option small {display:block;font-size:11px;color:#555!important;}
+  .finance-project-search .finance-project-selected {display:flex;gap:6px;flex-wrap:wrap;}
+  .finance-project-search .finance-project-selected button {display:inline-flex;align-items:center;gap:8px;background:#fff!important;color:#000!important;border:1px solid #d2b783;border-radius:5px;font-weight:700;}
+  .finance-project-search .finance-project-selected button span {font-size:16px;line-height:1;}
+  @media (max-width:560px) {
+    .finance-project-search .finance-project-filters {grid-template-columns:1fr;}
+    .finance-project-search .finance-project-picker-actions {margin-inline-start:0;}
+  }
+}
