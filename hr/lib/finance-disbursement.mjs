@@ -117,6 +117,20 @@ export function financeChannelHistoryGroups(rows,method,{identity,companyFor=fin
  }
  return [...groups.values()].map(g=>({...g,items:g.items.sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'ar'))})).sort((a,b)=>a.name.localeCompare(b.name,'ar'));
 }
+// Company-first archive: the same payroll may appear in both channel lists,
+// but counts use the union of payroll IDs and amounts use only confirmed proofs.
+export function financeCompanyChannelArchive(bankHistory,cashHistory){
+ const companies=new Map();
+ for(const [method,history] of [['bank',bankHistory],['cash',cashHistory]]){
+  for(const channel of history||[]){
+   if(!companies.has(channel.company))companies.set(channel.company,{company:channel.company,name:channel.name,bank:0,cash:0,total:0,bankGroup:null,cashGroup:null,employees:new Map()});
+   const group=companies.get(channel.company);
+   group[method+'Group']=channel;group[method]=channel.total;
+   for(const item of channel.items)group.employees.set(item.row.id,item);
+  }
+ }
+ return [...companies.values()].map(({employees,...g})=>({...g,items:[...employees.values()].sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'ar')),total:g.bank+g.cash})).sort((a,b)=>a.name.localeCompare(b.name,'ar'));
+}
 // Unified actual-payment archive: one row per payroll, never count a confirmed channel twice.
 export function financePaidRegisterGroups(paidRows,historyRows,{identity,companyFor=financePayrollCompany}){
  const entries=new Map(),groups=new Map();

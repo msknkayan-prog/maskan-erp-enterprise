@@ -768,8 +768,12 @@ test('approved bank and cash statements exclude the other single-channel employe
 test('the paid register uses separate company disclosures and confirmed-only channel documents',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
  const paid=ui.slice(ui.indexOf("{mode==='paid'&&<section"));
- assert.match(paid,/renderChannelArchive\(bankHistory,'bank',true\)/);
- assert.match(paid,/renderChannelArchive\(cashHistory,'cash',true\)/);
+ assert.match(paid,/renderChannelArchive\(companyHistory,null,true\)/);
+ assert.match(ui,/financeCompanyChannelArchive\(bankHistory,cashHistory\)/);
+ assert.match(ui,/\['bank','cash'\]\.map\(method=>/);
+ assert.match(ui,/renderChannelPrint\(channel,method\)/);
+ assert.match(ui,/renderChannelTable\(channel,method,items\)/);
+ assert.doesNotMatch(paid,/renderChannelArchive\((bankHistory|cashHistory),/);
  assert.match(paid,/completedPaid\.map\(group=><CompanyDisclosure/);
  assert.match(paid,/searchItems=\{group.items\}/);
  assert.match(ui,/onPrint\(group,method,true,\{confirmed:true\}\)/);

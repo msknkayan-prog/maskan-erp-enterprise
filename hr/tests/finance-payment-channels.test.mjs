@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {financeChannelPaymentPlan,financeChannelProof,financePendingChannelAmount,hasFinanceChannelEvidence,financeExecutionSplitPlan,channelAmount} from '../lib/finance-payment-channels.mjs';
-import {financeWorkflowGroups,financeChannelHistoryGroups,financePaidRegisterGroups,financeDisbursementPrintHtml,filterFinanceEmployeeItems} from '../lib/finance-disbursement.mjs';
+import {financeWorkflowGroups,financeChannelHistoryGroups,financeCompanyChannelArchive,financePaidRegisterGroups,financeDisbursementPrintHtml,filterFinanceEmployeeItems} from '../lib/finance-disbursement.mjs';
 import {payrollRegisterAmounts} from '../lib/payroll-register.mjs';
 const now='2026-12-29T16:00:00Z',actor='finance@example.test';
 const mk=(bank,cash)=>({id:'r',module:'payroll',revision:2,status:'draft',company:'مسكن الكيان',data:{bank_amount:bank,cash_amount:cash,net:bank+cash,month:'2026-12',individual_finance_sent_at:now}});
@@ -173,4 +173,22 @@ test('split salary produces two distinct individual receipts only after the resp
  assert.match(cashDoc,/سند الاستلام النقدي/);assert.match(cashDoc,/1,500/);assert.match(cashDoc,/CASH-REF-ONLY/);assert.match(cashDoc,/PAY-CASH-2026-12-r/);assert.match(cashDoc,/توقيع المستلم/);
  assert.doesNotMatch(cashDoc,/3,500|5,000|BANK-REF-ONLY/);
  assert.equal(financeWorkflowGroups([done],opts).execution.cash.length,0);
+});
+
+test('company-first confirmed register keeps each bank and cash history separate without double counting mixed payrolls',()=>{
+ const opts={identity:r=>({name:r.id,number:r.id})};
+ const mixed={...mk(3500,1500),id:'mixed'},bankOnly={...mk(2000,0),id:'bank-only'},cashOnly={...mk(0,600),id:'cash-only',company:'رياح الإعمار'};
+ const partial=saved(mixed,financeChannelPaymentPlan(mixed,'bank',350000,'bank-mixed',actor,now));
+ const done=saved(partial,financeChannelPaymentPlan(partial,'cash',150000,'cash-mixed',actor,now));
+ const bank=saved(bankOnly,financeChannelPaymentPlan(bankOnly,'bank',200000,'bank-only',actor,now));
+ const cash=saved(cashOnly,financeChannelPaymentPlan(cashOnly,'cash',60000,'cash-only',actor,now));
+ const history=[done,bank,cash,done],bankHistory=financeChannelHistoryGroups(history,'bank',opts),cashHistory=financeChannelHistoryGroups(history,'cash',opts);
+ const groups=financeCompanyChannelArchive(bankHistory,cashHistory),a=groups.find(g=>g.company===bankHistory[0].company),b=groups.find(g=>g.company!==a.company);
+ assert.equal(groups.length,2);assert.deepEqual([a.bank,a.cash,a.total,a.items.length],[550000,150000,700000,2]);
+ assert.deepEqual([b.bank,b.cash,b.total,b.items.length],[0,60000,60000,1]);assert.equal(b.bankGroup,null);
+ assert.deepEqual(a.bankGroup.items.map(i=>i.row.id).sort(),['bank-only','mixed']);assert.deepEqual(a.cashGroup.items.map(i=>i.row.id),['mixed']);
+ const bankDoc=financeDisbursementPrintHtml(a.bankGroup,'bank','2026-12',{confirmed:true});
+ const cashDoc=financeDisbursementPrintHtml(a.cashGroup,'cash','2026-12',{confirmed:true});
+ assert.match(bankDoc,/bank-mixed/);assert.doesNotMatch(bankDoc,/cash-mixed|cash-only/);
+ assert.match(cashDoc,/cash-mixed/);assert.doesNotMatch(cashDoc,/bank-mixed|bank-only|cash-only/);
 });
