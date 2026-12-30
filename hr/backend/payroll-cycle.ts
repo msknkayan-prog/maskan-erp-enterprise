@@ -809,7 +809,8 @@ export async function POST(req){
        !selected.data.individual_finance_sent_at||!selected.data.individual_finance_sent_by||Number(selected.data.individual_finance_revision)!==selected.revision)
      throw Error('الراتب غير محال للمالية بهذه النسخة أو تم صرفه بالفعل');
     if((approving||adjusting&&!executionAdjustment)&&approvedRow(selected)||adjusting&&!executionAdjustment&&selected.data.individual_finance_approved_at)throw Error('سبق اعتماد الصرف لهذه النسخة');
-    if((!approving&&!adjusting||executionAdjustment)&&!approvedRow(selected))throw Error('يجب اعتماد الصرف أولاً لهذه النسخة من الراتب');
+    if(!approving&&!adjusting&&!approvedRow(selected))throw Error('يجب اعتماد الصرف أولاً لهذه النسخة من الراتب');
+    if(executionAdjustment&&!approvedRow(selected))throw Error('يجب اعتماد الصرف أولاً قبل تعديل توزيع التنفيذ');
     if((approving||adjusting)&&hasFinanceChannelEvidence(selected))throw Error('تم توثيق جزء من الراتب؛ لا يمكن إعادة اعتماده أو تعديل مبالغه');
     if(!approving&&!adjusting&&!paymentChannel&&(hasFinanceChannelEvidence(selected)||selected.data.finance_execution_split||channelAmount(selected,'bank')>0&&channelAmount(selected,'cash')>0))throw Error('وثق كل جزء من الراتب من كشف التحويل أو الكاش المستقل');
     // Optional manual notices never authorize or block an otherwise valid payment.
