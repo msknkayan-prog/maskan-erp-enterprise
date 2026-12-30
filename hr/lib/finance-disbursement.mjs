@@ -143,8 +143,9 @@ export function financePaidRegisterGroups(paidRows,historyRows,{identity,company
  return [...groups.values()].map(g=>({...g,items:g.items.sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'ar'))})).sort((a,b)=>a.name.localeCompare(b.name,'ar'));
 }
 const safe=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
-export function financeDisbursementPrintHtml(group,mode,month,{execution=false,confirmed=false,date='',officialName=group?.name,logoUrl='',fallbackLogoUrl=''}={}){
+export function financeDisbursementPrintHtml(group,mode,month,{execution=false,confirmed=false,receipt=false,date='',officialName=group?.name,logoUrl='',fallbackLogoUrl=''}={}){
  if(!group||!['bank','cash'].includes(mode)||!/^\d{4}-\d{2}$/.test(month))return '';
+ if(receipt)return confirmed?financeChannelReceiptHtml(group,mode,month,{date,officialName,logoUrl,fallbackLogoUrl}):'';
  if(confirmed)return financeChannelHistoryPrintHtml(group,mode,month,{date,officialName,logoUrl,fallbackLogoUrl});
  const items=execution?group.items.filter(i=>i.approved&&!financeChannelProof(i.row,mode)):group.items;
  if(!items.length)return '';
@@ -156,6 +157,15 @@ export function financeDisbursementPrintHtml(group,mode,month,{execution=false,c
 }
 
 // A separate evidence document never re-enters the outstanding payment list.
+// One actual payment channel per receipt; never print the other channel or the salary net.
+function financeChannelReceiptHtml(group,method,month,{date,officialName,logoUrl,fallbackLogoUrl}){
+ if(group.items.length!==1)return '';
+ const i=group.items[0],proof=financeChannelProof(i.row,method);
+ if(!proof||i.row.data.month!==month)return '';
+ const bank=method==='bank',title=bank?'سند التحويل البنكي':'سند الاستلام النقدي',doc='PAY-'+(bank?'BANK':'CASH')+'-'+month+'-'+i.row.id;
+ const fields=[['رقم السند',doc],['اسم الموظف',i.name],['الرقم الوظيفي',i.number],['شهر الراتب',month],['طريقة الصرف',bank?'تحويل بنكي':'تسليم نقدي'],['مرجع الإثبات',proof.reference],['تاريخ التوثيق',proof.confirmed_at.slice(0,10)]];
+ return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>'+safe(title)+'</title><style>@page{size:A4 portrait;margin:16mm}*{box-sizing:border-box}body{font:15px/1.7 Tahoma,Arial,sans-serif;color:#222;margin:0}header{display:flex;align-items:center;gap:18px;border-bottom:3px solid #ad9052;padding-bottom:12px;margin-bottom:20px}header :is(img,canvas)[data-print-brand="logo"]{order:2;margin-inline-start:auto;width:38mm;height:25mm;object-fit:contain}header>div{flex:1;text-align:right}h1{font-size:24px;margin:4px 0}h2{font-size:18px;margin:0}table{width:100%;border-collapse:collapse}th,td{text-align:right;border:1px solid #ddd;padding:9px;overflow-wrap:anywhere}th{width:35%;background:#f7f4ea}.amount{margin:20px 0;padding:18px;border:2px solid #ad9052;background:#faf8f1;font-size:23px;font-weight:bold}.sign{display:flex;gap:30px;margin-top:45px}.sign>div{flex:1;border-top:1px solid #555;padding-top:8px}footer{margin-top:24px;color:#555;font-size:12px}@media print{button{display:none}}</style></head><body><header>'+(logoUrl?'<img data-print-brand="logo" data-brand-source="'+safe(logoUrl)+'" data-fallback="'+safe(fallbackLogoUrl)+'" alt="شعار الشركة">':'')+'<div><h2>'+safe(officialName)+'</h2><h1>'+safe(title)+'</h1><p>صرف موثق · '+safe(month)+'</p></div></header><table>'+fields.map(([label,value])=>'<tr><th>'+safe(label)+'</th><td>'+safe(value||'—')+'</td></tr>').join('')+'</table><div class="amount">المبلغ المصروف بهذه الطريقة: <span dir="ltr">'+financeMoney(proof.amount_cents)+'</span> ر.س</div><p>'+(bank?'تم توثيق مبلغ التحويل البنكي في النظام. هذا السند إثبات داخلي ولا يغني عن مستند البنك.':'تم توثيق تسليم المبلغ النقدي في النظام. يختص هذا السند بالتسليم النقدي فقط.')+'</p><div class="sign"><div>اعتماد الإدارة المالية</div>'+(bank?'':'<div>توقيع المستلم</div>')+'</div><footer>تاريخ إعداد السند: '+safe(date)+' · يخص هذا السند طريقة الصرف المحددة فقط.</footer></body></html>';
+}
 function financeChannelHistoryPrintHtml(group,method,month,{date,officialName,logoUrl,fallbackLogoUrl}){
  const items=group.items.filter(item=>financeChannelProof(item.row,method));
  if(!items.length)return '';

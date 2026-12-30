@@ -2447,14 +2447,15 @@ function financialDetailsAllowed(){return employeeFinancialDetailAccess(user,per
 function openFinancialDetails(row=null){if(!financialDetailsAllowed())return;setFinanceEmployeeDetails({key:String(Date.now()),employeeId:row?.module==='employees'?row.id:row?.data?.employee_id||'',payrollId:row?.module==='payroll'?row.id:'',month:row?.data?.month||payrollMonth});}
 function financeDeductionAllowed(){return financeDeductionAccess(user,permission);}
 function financePaymentEmployee(row){return financeWorkspaceAllowed()&&permittedRead(user,'employees')?employeeById.get(row.data.employee_id):null;}
-function printFinanceDisbursement(group,mode,execution,{confirmed=false}={}){
+function printFinanceDisbursement(group,mode,execution,{confirmed=false,receipt=false}={}){
  if(!financeWorkspaceAllowed()||!canPrintPayroll()||saving)return;
  if(Array.isArray(group))group={company:'',items:group.flatMap(g=>g.items)};
  if(!group?.items?.length||new Set(group.items.map(i=>i.row.id)).size!==group.items.length)return notify('لا توجد رواتب صالحة أو توجد سجلات مكررة في الكشف');
+ if(receipt&&(!confirmed||group.items.length!==1))return notify('سند الصرف يخص موظفًا وطريقة صرف واحدة');
  if(confirmed){const scoped=financeHistoryRows;if(group.items.some(i=>!scoped.some(r=>r.id===i.row.id&&r.revision===i.row.revision&&financeChannelProof(r,mode))))return notify('تغير مستند الصرف؛ حدّث الكشف الموثق');}
  else if(execution&&group.items.some(i=>!canRecordSalaryPayment(i.row)||!cycleIndividualFinanceApproved(i.row)||financeChannelProof(i.row,mode)))return notify('تغير الراتب أو الاعتماد؛ حدّث كشف الصرف');
  const payerGroups=financePayerGroups(group);
- const html=combineFinancePrintHtml(payerGroups.map(payer=>{const path=companyLogoPath(payer.company,rows),brandPath='/api/files?brand=logo&document='+encodeURIComponent(payer.items[0].row.id);return financeDisbursementPrintHtml(payer,mode,payrollMonth,{execution,confirmed,date:saudiDate(),officialName:companyOfficialName(payer.company,rows),logoUrl:window.location.origin+(path||brandPath),fallbackLogoUrl:path?window.location.origin+brandPath:''})}));
+ const html=combineFinancePrintHtml(payerGroups.map(payer=>{const path=companyLogoPath(payer.company,rows),brandPath='/api/files?brand=logo&document='+encodeURIComponent(payer.items[0].row.id);return financeDisbursementPrintHtml(payer,mode,payrollMonth,{execution,confirmed,receipt,date:saudiDate(),officialName:companyOfficialName(payer.company,rows),logoUrl:window.location.origin+(path||brandPath),fallbackLogoUrl:path?window.location.origin+brandPath:''})}));
  if(!html)return notify('لا توجد رواتب جاهزة لهذا الكشف');
  const w=window.open('','_blank');if(!w)return notify('اسمح بفتح نافذة الطباعة في المتصفح');
  w.opener=null;w.document.write(html);w.document.close();void prepareBrandedPrintWindow(w,{logoCache:printLogoCache}); // Long cash and bank lists remain paginated.

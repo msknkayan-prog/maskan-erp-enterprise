@@ -155,3 +155,22 @@ test('execution routing moves a payroll from bank list to cash list without chan
  const groups=financeWorkflowGroups([adjusted],options);assert.equal(groups.execution.bank.length,0);assert.equal(groups.execution.cash[0].total,400000);assert.equal(adjusted.data.bank_amount,4000);assert.equal(adjusted.data.cash_amount,0);
  const plan=financeChannelPaymentPlan(adjusted,'cash',400000,'cash',actor,now);assert.equal(plan.fullyPaid,true);const paid=saved(adjusted,plan);assert.equal(financeChannelProof(paid,'cash').amount_cents,400000);assert.throws(()=>financeExecutionSplitPlan(paid,400000,'retry',actor,now));assert.equal(channelAmount(adjusted,'bank'),0);
 });
+
+test('split salary produces two distinct individual receipts only after the respective payment is documented',()=>{
+ const opts={identity:()=>({name:'Employee',number:'001'}),employeeFor:()=>null,approved:()=>true,eligible:()=>true};
+ const row=mk(3500,1500),partial=saved(row,financeChannelPaymentPlan(row,'bank',350000,'BANK-REF-ONLY',actor,now));
+ const bank=financeChannelHistoryGroups([partial],'bank',opts)[0];
+ const doc=financeDisbursementPrintHtml(bank,'bank','2026-12',{confirmed:true,receipt:true});
+ assert.match(doc,/سند التحويل البنكي/); assert.match(doc,/3,500/);assert.match(doc,/BANK-REF-ONLY/);assert.match(doc,/PAY-BANK-2026-12-r/);
+ assert.doesNotMatch(doc,/1,500|5,000|سند الاستلام النقدي/);
+ assert.equal(financeChannelHistoryGroups([partial],'cash',opts).length,0);
+ assert.equal(financeWorkflowGroups([partial],opts).execution.cash[0].total,150000);
+ assert.equal(financeDisbursementPrintHtml(bank,'cash','2026-12',{confirmed:true,receipt:true}),'');
+ assert.equal(financeDisbursementPrintHtml(bank,'bank','2026-12',{receipt:true}),'');
+ assert.equal(financeDisbursementPrintHtml({...bank,items:[...bank.items,...bank.items]},'bank','2026-12',{confirmed:true,receipt:true}),'');
+ const done=saved(partial,financeChannelPaymentPlan(partial,'cash',150000,'CASH-REF-ONLY',actor,now));
+ const cash=financeChannelHistoryGroups([done],'cash',opts)[0],cashDoc=financeDisbursementPrintHtml(cash,'cash','2026-12',{confirmed:true,receipt:true});
+ assert.match(cashDoc,/سند الاستلام النقدي/);assert.match(cashDoc,/1,500/);assert.match(cashDoc,/CASH-REF-ONLY/);assert.match(cashDoc,/PAY-CASH-2026-12-r/);assert.match(cashDoc,/توقيع المستلم/);
+ assert.doesNotMatch(cashDoc,/3,500|5,000|BANK-REF-ONLY/);
+ assert.equal(financeWorkflowGroups([done],opts).execution.cash.length,0);
+});
