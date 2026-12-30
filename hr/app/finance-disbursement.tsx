@@ -2,6 +2,7 @@
 'use client';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {financeCompanyColor,financePayrollCompany,financeNoticeSponsorCompany,financeCompanyMatches,financeWorkflowGroups,financeChannelHistoryGroups,financePaidRegisterGroups,filterFinanceReviewGroups,filterFinanceCompanyReview,filterFinanceEmployeeItems,financeDeductionTotals,financeVoucherEligible,payrollDeductionBreakdown,financeReviewSelectionKey,updateFinanceReviewSelection,selectedFinanceReviewItems} from '../lib/finance-disbursement.mjs';
+import {financeProjectPayrollRegister,financeProjectMatches} from '../lib/finance-project-payroll.mjs';
 import {financeFlowNavigation} from '../lib/finance-flow-navigation.mjs';
 import {financeChannelProof,hasFinanceChannelEvidence,financePendingChannelAmount,channelAmount} from '../lib/finance-payment-channels.mjs';
 import {deductionTypeLabel} from '../lib/deduction-types.mjs';
@@ -318,7 +319,30 @@ function FinanceAdvanceDetails({row,onLoad,saving,enabled=true,showAmount=false,
  </div>;
 }
 
-export default function FinanceDisbursementWorkspace({rows,noticeRows=rows,paidRows=[],historyRows=[...rows,...paidRows],company='',companyFor=financePayrollCompany,companyLogoFor=()=>'',deductionOnly=false,renderExistingActions,identity,managerFor,employeeFor,approved,eligible,saving,progress,canPrint,onApprove,onApproveGroup,onConfirmNotice,onPrint,onRecord,onRecordChannel,onReturn,onEdit,onSchedule,notice,onDismissNotice,onReceipt,onVoucher,onRegenerateNotice,onDownloadNotice,onFinancialDetails}){
+// Project lookup is independent of payment selection and does not change the active workflow.
+function FinanceProjectPayrollSearch({rows,paidRows,historyRows,projects,month,company,identity,companyFor}){
+ const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[selected,setSelected]=useState('');
+ const register=useMemo(()=>open?financeProjectPayrollRegister({rows,paidRows,historyRows,projects,month,company,identity,companyFor}):[],[open,rows,paidRows,historyRows,projects,month,company,identity,companyFor]);
+ const options=register.filter(p=>financeProjectMatches(p,query));
+ const group=options.find(p=>p.id===selected)||(options.length===1?options[0]:null);
+ const money=value=>value===null?'—':new Intl.NumberFormat('en-US',{minimumFractionDigits:0,maximumFractionDigits:2}).format(value/100);
+ const status=(label)=>label==='مصروف'?'confirmed':label==='غير متطابق'?'blocked':'pending';
+ return <section className="finance-project-search" aria-label="بحث الرواتب حسب المشروع" style={{margin:'8px 0',background:'#fff',border:'1px solid #dedfdd',borderRadius:7,padding:8}}>
+  <button type="button" aria-expanded={open} onClick={()=>setOpen(v=>!v)} style={{fontWeight:800}}>{open?'إغلاق بحث الرواتب حسب المشروع':'بحث الرواتب حسب المشروع · التحويل والكاش'}</button>
+  {open&&<div style={{marginTop:8,display:'grid',gap:8}}>
+   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:8}}><label>البحث باسم المشروع أو رمزه<input type="search" value={query} placeholder="اسم المشروع / رمز التكلفة" onChange={e=>{setQuery(e.target.value);setSelected('')}}/></label><label>المشروع<select value={group?.id||''} onChange={e=>setSelected(e.target.value)}><option value="">اختر المشروع ({options.length})</option>{options.map(p=><option key={p.id} value={p.id}>{[p.name,p.code,p.company].filter(Boolean).join(' — ')}</option>)}</select></label></div>
+   <small>الرواتب المحالة للمالية والموثقة لشهر {month}، حسب تحميل المشروع المحفوظ في المسير. الموظف الموزع على عدة مشاريع يظهر بنصيبه فقط.</small>
+   {!group?<p role="status">{options.length?'اختر مشروعًا لعرض كشف الرواتب.':'لا توجد رواتب مطابقة في نطاق الشركة والشهر المحدد.'}</p>:<>
+   <h3>{group.name} {group.code&&<small>· {group.code}</small>}</h3>
+   <div className="payroll-own-summary"><div><small>إجمالي التحويل البنكي</small><strong>{money(group.bank)} ر.س</strong><small>موثق: {money(group.bankPaid)} · متبقٍ: {money(group.bank-group.bankPaid)}</small></div><div><small>إجمالي الكاش</small><strong>{money(group.cash)} ر.س</strong><small>موثق: {money(group.cashPaid)} · متبقٍ: {money(group.cash-group.cashPaid)}</small></div><div><small>إجمالي صافي الرواتب المحملة</small><strong>{money(group.bank+group.cash)} ر.س</strong></div><div><small>عدد الرواتب</small><strong>{group.items.length}</strong></div></div>
+   {group.invalid>0&&<p role="status">تنبيه: {group.invalid} راتب غير متطابق؛ مبالغه لا تدخل في الإجماليات.</p>}
+   <div className="table-wrap"><table className="finance-responsive finance-channel-table"><thead><tr><th>الموظف / الرقم</th><th>الشركة</th><th>نسبة التحميل</th><th>التحويل البنكي (ر.س)</th><th>حالة التحويل</th><th>الكاش (ر.س)</th><th>حالة الكاش</th><th>الإجمالي (ر.س)</th></tr></thead><tbody>{group.items.map(i=><tr key={i.id}><td data-label="الموظف">{i.name}<small>{i.number}</small></td><td data-label="الشركة">{companyDisplayName(i.company)}</td><td data-label="نسبة التحميل">{i.percent}%{i.allocationReview&&<small>يحتاج مراجعة التخصيص</small>}</td><td data-label="التحويل">{money(i.bank)}</td><td data-label="حالة التحويل"><span className={'finance-channel-status '+status(i.bankStatus)}>{i.bankStatus}</span></td><td data-label="الكاش">{money(i.cash)}</td><td data-label="حالة الكاش"><span className={'finance-channel-status '+status(i.cashStatus)}>{i.cashStatus}</span></td><td data-label="الإجمالي">{money(i.bank===null||i.cash===null?null:i.bank+i.cash)}</td></tr>)}</tbody></table></div>
+   </>}
+  </div>}
+ </section>;
+}
+
+export default function FinanceDisbursementWorkspace({rows,noticeRows=rows,paidRows=[],historyRows=[...rows,...paidRows],projects=[],month='',company='',companyFor=financePayrollCompany,companyLogoFor=()=>'',deductionOnly=false,renderExistingActions,identity,managerFor,employeeFor,approved,eligible,saving,progress,canPrint,onApprove,onApproveGroup,onConfirmNotice,onPrint,onRecord,onRecordChannel,onReturn,onEdit,onSchedule,notice,onDismissNotice,onReceipt,onVoucher,onRegenerateNotice,onDownloadNotice,onFinancialDetails}){
  const [mode,setMode]=useState('review');
  const flowPreviousCounts=useRef({company:null,review:null,approved:0});
  const [edit,setEdit]=useState(null),[recipients,setRecipients]=useState({executive:'',projects:''});
@@ -537,6 +561,7 @@ export default function FinanceDisbursementWorkspace({rows,noticeRows=rows,paidR
   <div className="finance-flow-bottom"><div className="finance-flow-current" aria-live="polite"><strong>{flow.current.title}</strong><p>{flow.current.description}</p></div><button type="button" className="finance-flow-followup" aria-pressed={mode==='unpaid'} disabled={navigationLocked} onClick={()=>setMode('unpaid')}>متابعة من لم يستلموا رواتبهم <span className="payroll-tab-count">{scopedUnpaid.length}</span></button></div>
  </section>
 
+ {!deductionOnly&&<FinanceProjectPayrollSearch key={month+'|'+company} rows={rows} paidRows={paidRows} historyRows={historyRows} projects={projects} month={month} company={company} identity={identity} companyFor={companyFor}/>}
  <div className="finance-notice-toolbar" role="group" aria-label="إشعارات اعتماد الرواتب"><button type="button" className="finance-whatsapp-action" data-notice-state={needsNotice.length?"pending":noticeRows.length?"confirmed":"empty"} aria-haspopup="dialog" aria-expanded={noticeWorkspaceOpen} disabled={saving||recipientSaving||Boolean(edit||schedule||reviewDraft)} onClick={openNoticeWorkspace}>إشعار الرواتب ومستلموه {needsNotice.length?'· لم يرسل ('+needsNotice.length+' راتب)':noticeRows.length?'· تم تأكيد الإرسال':'· لا توجد رواتب معتمدة'}</button></div>
  {noticeWorkspaceOpen&&<div className="modal-backdrop"><section className="modal finance-notice-workspace" role="dialog" aria-modal="true" aria-label="إشعار الرواتب ومستلموه" dir="rtl" style={{width:'min(94vw,850px)',maxHeight:'88vh',overflowY:'auto'}}>
   <div className="finance-notice-title"><h3>إشعار اعتماد الرواتب</h3><button type="button" disabled={saving||recipientSaving} onClick={closeNoticeWorkspace}>إغلاق</button></div>
