@@ -211,3 +211,19 @@ test('compact financial workspace keeps the review and payment controls and prin
  assert.match(style,/\.finance-flow-heading \{[^}]*background:#343236/);
  assert.match(style,/\.finance-flow-followup\s*\{[^}]*background:#efd8a8!important/);
 });
+
+
+test('sidebar module labels are black and bold with a right-leading coloured icon and unchanged gold selection',()=>{
+ const css=read('../app/olive-heading-theme.css'),ui=read('../app/ui.tsx'),part=css.slice(css.indexOf('/* Sidebar navigation: strong black labels'));
+ assert.match(ui,/data-nav-key=\{i.key\}/);
+ assert.match(ui,/<span className="platform-nav-icon" aria-hidden="true"><Icon size=\{18\}\/><\/span><span className="platform-nav-text">/);
+ assert.match(part,/direction:rtl;display:flex;flex-direction:row;align-items:center/);
+ assert.match(part,/\.platform-nav-text \{[^}]*color:#171717!important;font-weight:800!important/);
+ assert.match(part,/\.platform-nav-icon \{[^}]*order:0;[^}]*background:var\(--nav-icon-bg\)/);
+ assert.match(part,/\.platform-nav-icon > svg \{[^}]*color:var\(--nav-icon-ink\)!important/);
+ assert.match(css,/\.platform-nav-items \.nav.active \{background:var\(--maskan-tab-active\)!important/);
+ for(const key of ['employees','payroll','notifications','general_delegation','work_suspensions'])assert.ok(part.includes('data-nav-key="'+key+'"'));
+ const lum=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4).reduce((n,c,i)=>n+c*[.2126,.7152,.0722][i],0);
+ for(const [ink,bg] of [['#245d88','#e9f2fc'],['#704e9b','#f2ebfa'],['#146b63','#e6f4f1'],['#906018','#fff1d9'],['#a13f43','#fcecee'],['#2c7050','#e7f4eb'],['#171717','#ffffff'],['#171717','#e5c68e']])assert.ok((lum(bg)+.05)/(lum(ink)+.05)>=4.5);
+ assert.doesNotMatch(part,/@media print|table|payroll-workspace|data-role/);
+});

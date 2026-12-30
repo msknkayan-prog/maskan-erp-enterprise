@@ -364,6 +364,59 @@
   .app #workspace-content :is(.follow-up-options,.project-register-nav,.cf-workspace-nav,.cf-register-states,.cf-ai-queue) button:is([aria-pressed="true"],[aria-expanded="true"],[aria-current="page"],.active,.primary):not(:disabled,.danger-action,.danger,.success) {
     background:var(--maskan-brand-gold)!important;color:#2b2520!important;border-color:#987538!important;box-shadow:inset 0 -3px #987538!important;font-weight:800;
   }
-  .app .platform-sidebar .platform-nav-items .nav:not(.active) {color:var(--maskan-heading-accent)!important;font-weight:700!important;}
-  .app .platform-sidebar .platform-nav-items .nav:not(.active) svg {color:var(--maskan-heading-accent)!important;}
+  .app .platform-sidebar .platform-nav-items .nav:not(.active) {color:#171717!important;font-weight:800!important;}
+}
+
+/* Sidebar navigation: strong black labels and compact RTL-leading, colour-coded
+   pictograms. Pair each accessible module key with a quiet business palette;
+   keep the selected gold surface and dark group headings unchanged. */
+@media screen {
+  .app .platform-sidebar .platform-nav-items .nav[data-nav-key] {
+    --nav-icon-ink:#245d88;--nav-icon-bg:#e9f2fc;
+    direction:rtl;display:flex;flex-direction:row;align-items:center;
+    gap:7px;min-width:0;color:#171717!important;font-weight:800!important;
+    text-align:right;
+  }
+  .app .platform-sidebar .platform-nav-items .nav[data-nav-key] > .platform-nav-text {
+    flex:1;min-width:0;order:1;color:#171717!important;font-weight:800!important;
+    line-height:1.4;text-align:right;overflow-wrap:anywhere;
+  }
+  .app .platform-sidebar .platform-nav-items .nav[data-nav-key] > .platform-nav-icon {
+    order:0;flex:0 0 28px;inline-size:28px;block-size:28px;
+    display:grid;place-items:center;border-radius:8px;
+    background:var(--nav-icon-bg);color:var(--nav-icon-ink);
+  }
+  .app .platform-sidebar .platform-nav-items .nav[data-nav-key] > .platform-nav-icon > svg {
+    width:17px;height:17px;flex:none;stroke-width:2;fill:none;
+    color:var(--nav-icon-ink)!important;
+  }
+  .app .platform-sidebar .platform-nav-items .nav[data-nav-key] > .platform-nav-count {
+    order:2;color:#262626!important;font-weight:750!important;
+  }
+  .app .platform-sidebar .platform-nav-items .nav[data-nav-key] > .platform-nav-chevron {
+    order:3;flex:none;color:#73706d!important;
+  }
+  .app .platform-sidebar .platform-nav-items .nav[data-nav-key]:is([data-nav-key="general_delegation"],[data-nav-key="members"],[data-nav-key="performance_reviews"],[data-nav-key="audit"]) {
+    --nav-icon-ink:#704e9b;--nav-icon-bg:#f2ebfa;
+  }
+  .app .platform-sidebar .platform-nav-items .nav[data-nav-key]:is([data-nav-key="attendance_pilot"],[data-nav-key="leave_workspace"],[data-nav-key="employees"],[data-nav-key="appointments"],[data-nav-key="returns"],[data-nav-key="leave"]) {
+    --nav-icon-ink:#146b63;--nav-icon-bg:#e6f4f1;
+  }
+  .app .platform-sidebar .platform-nav-items .nav[data-nav-key]:is([data-nav-key="notifications"],[data-nav-key="pending_requests"],[data-nav-key="iqama_register"],[data-nav-key="warnings"],[data-nav-key="scheduled_deductions"]) {
+    --nav-icon-ink:#906018;--nav-icon-bg:#fff1d9;
+  }
+  .app .platform-sidebar .platform-nav-items .nav[data-nav-key]:is([data-nav-key="work_suspensions"],[data-nav-key="terminations"],[data-nav-key="resignations"]) {
+    --nav-icon-ink:#a13f43;--nav-icon-bg:#fcecee;
+  }
+  .app .platform-sidebar .platform-nav-items .nav[data-nav-key]:is([data-nav-key="payroll"],[data-nav-key="payroll_batches"],[data-nav-key="advances"],[data-nav-key="repayments"],[data-nav-key="settlements"],[data-nav-key="leave_dues"],[data-nav-key="office_rents"],[data-nav-key="client_finance"]) {
+    --nav-icon-ink:#2c7050;--nav-icon-bg:#e7f4eb;
+  }
+  .app .platform-sidebar .brand b,.app .platform-sidebar .platform-logout {
+    color:#171717!important;font-weight:800!important;
+  }
+  .app .platform-sidebar .platform-logout svg {color:#a13f43!important;}
+  @media (max-width:720px) {
+    .app .platform-sidebar .platform-nav-items .nav[data-nav-key] {gap:6px;}
+    .app .platform-sidebar .platform-nav-items .nav[data-nav-key] > .platform-nav-chevron {display:none;}
+  }
 }
