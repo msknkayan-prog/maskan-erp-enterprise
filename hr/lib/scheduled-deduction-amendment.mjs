@@ -54,8 +54,12 @@ export function deductionAmendmentPayrollChanges(record,next,snapshot,payroll){
  const revised=snapshot.requests.map(r=>r.id===record.id?{...r,data:next}:r);
  const changes=[],months=new Set();
  for(const row of payroll){
-  if(excluded(row)||paidRow(row))continue;
+  if(excluded(row))continue;
   const d=row.data||{};
+  if(paidRow(row)){
+   if(row.batch_status!=='paid'&&Array.isArray(d.scheduled_deduction_allocations)&&d.scheduled_deduction_allocations.some(p=>p.deduction_id===record.id))throw Error('يوجد راتب مصروف مرتبط بالخصم دون مسير مدفوع مطابق؛ راجع القيد المالي قبل تعديل الجدولة');
+   continue;
+  }
   if(d.employee_id!==record.data.employee_id||!monthPattern.test(String(d.month||'')))continue;
   const oldNet=safeCents(d.payout_rounding?.net_before??d.net),oldDeduction=safeCents(d.scheduled_deduction??0);
   const oldBank=safeCents(d.payout_rounding?.bank_before??d.bank_amount);

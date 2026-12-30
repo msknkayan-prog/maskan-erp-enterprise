@@ -62,6 +62,7 @@ test('locked affected payroll is rejected; unchanged approved rows and paid hist
   assert.throws(()=>deductionAmendmentPayrollChanges(record,next,snap(),[row]),/أعد الراتب غير المصروف/);
  const stable=payroll({scheduled_deduction:300,net:700,scheduled_deduction_allocations:[{deduction_id:record.id,amount:300}]},{batch_status:'finance_review'});
  assert.equal(deductionAmendmentPayrollChanges(record,next,snap(),[stable]).length,0);
+ assert.throws(()=>deductionAmendmentPayrollChanges(record,next,snap(),[payroll({paid_at:now},{status:'paid'})]),/دون مسير مدفوع مطابق/);
  assert.throws(()=>deductionAmendmentPayrollChanges(record,next,snap(),[payroll({scheduled_deduction:310})]),/مزامنة/);
 });
 test('server actions run in a transaction with revision and state protection; register has a dedicated admin-only amendment form',()=>{
