@@ -317,7 +317,7 @@ function FinanceAdvanceDetails({row,onLoad,saving,enabled=true,showAmount=false,
  </div>;
 }
 
-export default function FinanceDisbursementWorkspace({rows,noticeRows=rows,paidRows=[],company='',companyFor=financePayrollCompany,companyLogoFor=()=>'',deductionOnly=false,renderExistingActions,identity,managerFor,employeeFor,approved,eligible,saving,progress,canPrint,onApprove,onApproveGroup,onConfirmNotice,onPrint,onRecord,onRecordChannel,onReturn,onEdit,onSchedule,notice,onDismissNotice,onReceipt,onVoucher,onRegenerateNotice,onDownloadNotice,onFinancialDetails}){
+export default function FinanceDisbursementWorkspace({rows,noticeRows=rows,paidRows=[],historyRows=[...rows,...paidRows],company='',companyFor=financePayrollCompany,companyLogoFor=()=>'',deductionOnly=false,renderExistingActions,identity,managerFor,employeeFor,approved,eligible,saving,progress,canPrint,onApprove,onApproveGroup,onConfirmNotice,onPrint,onRecord,onRecordChannel,onReturn,onEdit,onSchedule,notice,onDismissNotice,onReceipt,onVoucher,onRegenerateNotice,onDownloadNotice,onFinancialDetails}){
  const [mode,setMode]=useState('review');
  const flowPreviousCounts=useRef({company:null,review:null,approved:0});
  const [edit,setEdit]=useState(null),[recipients,setRecipients]=useState({executive:'',projects:''});
@@ -375,8 +375,8 @@ export default function FinanceDisbursementWorkspace({rows,noticeRows=rows,paidR
  const reviewBank=within(workflow.review.bank),reviewCash=within(workflow.review.cash);
  const approvedBank=within(workflow.execution.bank),approvedCash=within(workflow.execution.cash);
  const bank=approvedBank,cash=approvedCash;
- const bankHistory=within(financeChannelHistoryGroups([...rows,...paidRows],'bank',{identity,companyFor}));
- const cashHistory=within(financeChannelHistoryGroups([...rows,...paidRows],'cash',{identity,companyFor}));
+ const bankHistory=within(financeChannelHistoryGroups(historyRows,'bank',{identity,companyFor}));
+ const cashHistory=within(financeChannelHistoryGroups(historyRows,'cash',{identity,companyFor}));
  const [paymentSelection,setPaymentSelection]=useState([]);
  const selectedPaymentKeys=new Set(paymentSelection);
  const readyItems=groups=>groups.flatMap(g=>g.items.filter(i=>i.executable&&executionReady(i.row)));
