@@ -33,5 +33,5 @@ test('backend guards reserved items before identity, project, salary, review mar
  assert.ok(guard>=0);
  assert.ok(guard<block.indexOf('const identityPatch='));
  assert.ok(guard<block.indexOf('linkedPayrollUpdates.push('));
- assert.match(block,/if\(batch.status==='paid'\)continue;/);
+ assert.match(block,/if\(protectedPayment\)\{/);
 });

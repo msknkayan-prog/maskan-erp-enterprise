@@ -1274,6 +1274,17 @@ async function deleteProjectManager(row){
  const salary=Number(edit.data.salary||0),bank=Number(edit.data.bank_amount||0);
  if(!Number.isFinite(salary)||salary<0||!Number.isFinite(bank)||bank<0||Math.round(bank*100)>Math.round(salary*100)){notify('مبلغ التحويل البنكي يجب ألا يتجاوز الراتب ولا يكون سالبًا');return;}
  }
+ let currentPayrollCorrection=null;
+ if(module==='employees'&&edit.id&&user?.role==='admin'&&permission(user,'salary_data','edit')){
+  const original=rows.find(r=>r.module==='employees'&&r.id===edit.id);
+  const currentMonth=new Date(Date.now()+3*3600000).toISOString().slice(0,7);
+  const changed=original&&(['basic','housing','transport','salary','bank_amount','cash_amount'].some(k=>Math.round(Number(original.data[k]||0)*100)!==Math.round(Number(edit.data[k]||0)*100))||String(original.data.payment_method||'')!==String(edit.data.payment_method||''));
+  if(changed){
+   const reason=await askComment('سبب تطبيق تعديل الراتب على مسير '+currentMonth+' (حتى بعد الصرف). إذا سبق الصرف، سيظهر التصحيح والفرق للتسوية دون تغيير سند الصرف. غير المصروف يحتاج مراجعة جديدة.');
+   if(!reason?.trim())return;
+   currentPayrollCorrection={confirm_current_payroll_amendment:true,current_payroll_month:currentMonth,salary_amendment_reason:reason.trim()};
+  }
+ }
  const originalProject=module==='projects'&&edit.id?rows.find(r=>r.id===edit.id&&r.module==='projects'):null;
  const managerEmail=String(edit?.data?.manager_email||'').trim().toLowerCase();
  const previousManagerEmail=String(originalProject?.data?.manager_email||'').trim().toLowerCase();
@@ -1285,7 +1296,7 @@ async function deleteProjectManager(row){
  setSaving(true);
  let assignmentSaved=false;
  try{
-  const payload=edit.id?{...edit}:{company:edit.company,data:{...edit.data},salary_edit_source:edit.salary_edit_source};
+  const payload=edit.id?{...edit,...(currentPayrollCorrection||{})}:{company:edit.company,data:{...edit.data},salary_edit_source:edit.salary_edit_source};
   if(module==='repayments'&&!edit.id){const advance=rows.find(r=>r.id===edit.data.advance_id&&r.module==='advances');if(!advance)throw Error('اختر السلفة المعتمدة');payload.company=advanceRepaymentCompany(advance,advance.data.payroll_deduction_employee_id||advance.data.employee_id,String(edit.data.date||'').slice(0,7));}
    if(module==='employees'){const days=employeeProbationDays(edit.data.probation_start,edit.data.probation_end);if(days!==null)payload.data={...payload.data,probation:String(days)+' يومًا'};}
    if(module==='leave'&&edit.data?.leave_type==='annual'){
@@ -1307,7 +1318,7 @@ async function deleteProjectManager(row){
  setEdit(null);
  if(module==='appointments'&&newHire){setNewHire(null);notify('تم إنشاء نموذج التعيين '+result.appointment_no+' وإضافة الموظف رقم '+result.employee_code+' إلى سجل الموظفين؛ نهاية التجربة: '+(result.probation_end||'لا توجد فترة تجربة'));await refresh();return;}
  if(module==='employees'&&!edit.id&&result.employee_code){notify('تم تسجيل الموظف بنجاح، الرقم الوظيفي: '+result.employee_code);await refresh();return;}
- notify(canReviewReturned({...edit,module})?'تم حفظ مراجعة الطلب؛ يمكنك إعادة إرساله للاعتماد':module==='returns'?'تم حفظ المباشرة بتاريخ '+edit.data.actual_return+' وتحديث حالة الإجازة إلى تمت المباشرة'+(result.return_payroll_sync?.status==='insufficient_entitlement_review'?'؛ المستحق المالي غير كافٍ، سُجلت الأيام بانتظار المراجعة':''):result.company_transferred?(result.linked_account_review_required?'تم نقل تبعية الموظف وحفظ التاريخ؛ راجع نطاق صلاحيات حساب دخوله':'تم نقل تبعية الموظف مع الاحتفاظ بالسجلات السابقة'):(result.payroll_synced?'حُفظ الراتب وتم تحديث '+result.payroll_synced+' سجل في المسيرات المفتوحة؛ يلزم إعادة المراجعة':'تم حفظ جميع بيانات السجل'));
+ notify(canReviewReturned({...edit,module})?'تم حفظ مراجعة الطلب؛ يمكنك إعادة إرساله للاعتماد':module==='returns'?'تم حفظ المباشرة بتاريخ '+edit.data.actual_return+' وتحديث حالة الإجازة إلى تمت المباشرة'+(result.return_payroll_sync?.status==='insufficient_entitlement_review'?'؛ المستحق المالي غير كافٍ، سُجلت الأيام بانتظار المراجعة':''):result.company_transferred?(result.linked_account_review_required?'تم نقل تبعية الموظف وحفظ التاريخ؛ راجع نطاق صلاحيات حساب دخوله':'تم نقل تبعية الموظف مع الاحتفاظ بالسجلات السابقة'):(result.payroll_reconciliation_count?'حُفظ التعديل في مسير الشهر الجاري؛ '+result.payroll_reconciliation_count+' تصحيح بانتظار مراجعة المالية مع حفظ إثبات الصرف الأصلي':result.payroll_synced?'حُفظ الراتب وتم تحديث '+result.payroll_synced+' سجل في المسيرات المفتوحة؛ يلزم إعادة المراجعة':'تم حفظ جميع بيانات السجل'));
 
  await refresh();
  if(repairRequest&&((module==='projects'&&edit.id===repairRequest.projectId)||(module==='employees'&&edit.id===rows.find(r=>r.id===repairRequest.id&&r.module===repairRequest.module)?.data?.employee_id))){
@@ -3416,6 +3427,15 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
   <div className="payroll-kpi payroll-kpi-remaining"><small>المتبقي للصرف</small><strong>{payrollWholeMoney(registerTotals.remaining)}</strong><span>لا يُسجل الصرف إلا بعد التوثيق</span></div>
  </div></>}
  {!financeOnlyWorkspace&&heldPayrollEmployees.length>0&&<details className="payroll-modal-disclosure" style={{margin:'10px 0',padding:10,border:'1px solid #d9c6a0',borderRadius:10}}><summary><strong>رواتب محجوبة مؤقتًا ({heldPayrollEmployees.length})</strong></summary><small>تعود الرواتب للمراجعة بعد تسجيل المباشرة أو رفع إيقاف الراتب؛ لا تُحذف المستحقات.</small><div className="table-wrap"><table><thead><tr><th>الموظف / الرقم الوظيفي</th><th>الشركة</th><th>تاريخ الإيقاف / انتهاء الإجازة</th><th>سبب الحجب</th></tr></thead><tbody>{heldPayrollEmployees.map(e=><tr key={e.id}><td>{e.data.name||e.data.employee_name} · {e.data.code||e.code||'—'}</td><td>{companyDisplayName(e.data.working_company||e.company)}</td><td>{e.payroll_return_hold.kind==='salary_stop'?String(e.payroll_return_hold.held_at||'').slice(0,10)||'—':e.payroll_return_hold.end}</td><td>{e.payroll_return_hold.kind==='salary_stop'?'إيقاف الراتب — بانتظار رفع الإيقاف':'بانتظار تسجيل المباشرة'}</td></tr>)}</tbody></table></div></details>}
+ {permission(user,'salary_data','view')&&(user?.role==='admin'||financeWorkspaceAllowed())&&(()=>{
+ const corrections=cyclePayroll.filter(row=>!row.data.excluded&&!row.data._deleted&&!row.data._archived&&(!financeSponsorDisplay||financeSelectedCompany(row))).flatMap(row=>{
+  const list=employeeById.get(row.data.employee_id)?.data?._salary_register_adjustments;
+  const adjustment=Array.isArray(list)?list.find(a=>a.row_id===row.id&&a.month===payrollMonth):null;
+  return adjustment?[{row,adjustment}]:[];
+ });
+ if(!corrections.length)return null;
+ return <details open className="payroll-modal-disclosure" style={{margin:'12px 0',padding:12,border:'1px solid #d9c6a0',borderRadius:10}}><summary><strong>تصحيحات المسير بعد توثيق الصرف ({corrections.length})</strong></summary><small>اعتماد المدير العام للبيانات المصححة؛ الفروق قيد مراجعة المالية ولا تدخل في إجماليات الصرف أو سنداته السابقة.</small><div className="table-wrap"><table><thead><tr><th>الموظف</th><th>الشركة</th><th>الصافي المسجل</th><th>الأجر المصحح</th><th>الصافي المصحح</th><th>تحويل مصحح</th><th>كاش مصحح</th><th>فرق الاستحقاق</th><th>التوثيق</th></tr></thead><tbody>{corrections.map(({row,adjustment:a})=><tr key={row.id}><td><strong>{registerIdentity(row).name}</strong><small className="payroll-employee-number">{registerIdentity(row).number}</small></td><td>{companyDisplayName(row.company)}</td><td>{money(a.recorded.net)}</td><td>{money(a.revised.salary)}</td><td><strong>{money(a.revised.net)}</strong></td><td>{money(a.revised.bank)}</td><td>{money(a.revised.cash)}</td><td>{money(a.entitlement_difference)}</td><td><strong>{a.source_revision!==row.revision?'تغير سجل الصرف؛ يلزم التحقق':'بانتظار مراجعة المالية'}</strong><small style={{display:'block'}}>{a.reason} · {String(a.at).slice(0,10)} · {a.by}</small></td></tr>)}</tbody></table></div></details>;
+ })()}
  {!financeOnlyWorkspace&&<nav className="payroll-workspace-tabs" aria-label="أقسام الرواتب">{payrollTabs.map(tab=><button type="button" key={tab.id} aria-pressed={activePayrollPane===tab.id} onClick={()=>setPayrollWorkspacePane(tab.id)}><span>{tab.id==='finance'&&financeWorkspaceAccess(user,permission)?'سلة المراجعة المالية والصرف':tab.label}</span>{tab.count!==undefined&&<span className="payroll-tab-count">{tab.count}</span>}</button>)}</nav>}
  {activePayrollPane==='finance-approved'&&generalProjectsPayrollApproval&&<section className="payroll-pane-body"><UnpaidPayrollRegister companyLogoFor={co=>companyLogoPath(co,rows)} key="finance-approved" approvedOnly rows={projectFinanceApprovedPayroll} identity={registerIdentity} managerFor={basketManagerName}/></section>}
  {activePayrollPane==='unpaid'&&generalProjectsPayrollApproval&&<section className="payroll-pane-body"><UnpaidPayrollRegister companyLogoFor={co=>companyLogoPath(co,rows)} rows={projectUnpaidPayroll} identity={registerIdentity} managerFor={basketManagerName}/></section>}

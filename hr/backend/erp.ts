@@ -13,6 +13,7 @@ import {payrollAttendanceFromRecords} from '../lib/payroll-month-bridges.mjs';
 import {isFullyPaidLeave,approvedPaidLeaves,eligibleForPayroll,effectiveSuspensionEmployee,suspensionPayrollInfo,resignationPayrollInfo} from '../lib/paid-leave.mjs';
 import {managerPayrollScope,payrollManagerReviewStatus} from '../lib/manager-payroll-scope.mjs';
 import {hasFinanceChannelEvidence} from '../lib/finance-payment-channels.mjs';
+import {currentPayrollAmendmentRequest,protectedPayrollAmendment} from '../lib/current-payroll-amendment.mjs';
 import {managerPayrollHandoffLocked,payrollReviewClosed,individualFinanceReserved,employeePayrollSyncAllowed,financeAdvanceReviewRefresh} from '../lib/manager-payroll-handoff.mjs';
 // @ts-nocheck
 import {saveEmployeeDelegations} from './employee-delegations.mjs';
@@ -2870,6 +2871,9 @@ const changingWorkingCompany=mod==='employees'&&Boolean(old)&&canonicalCompany(p
 if(mod==='employees'&&previous?.resignation_final&&(salaryFieldsChanged||changingWorkingCompany))throw Error('بيانات الأجر والشركة محفوظة بتاريخ اعتماد الاستقالة؛ راجع مسير المستحقات مع المالية');
 const linkedPayrollUpdates:any[]=[];
 const synchronizedMonths:string[]=[];
+const currentPayrollAmendment=mod==='employees'&&old&&salaryFieldsChanged?currentPayrollAmendmentRequest(body,u,saudiDate().slice(0,7),permission(u,'salary_data','edit')):null;
+const protectedPayrollAmendments:any[]=[];
+if(currentPayrollAmendment&&changingWorkingCompany)throw Error('احفظ تغيير الشركة منفصلاً عن تصحيح راتب المسير الجاري');
 if(mod==='employees'&&old&&!changingWorkingCompany){
  const calculateScheduled=salaryFieldsChanged?await scheduledDeductionContext(db):null;
  const salaryLoans=salaryFieldsChanged?(await db.prepare("SELECT * FROM records WHERE module='advances' AND status='paid'").all()).results.map(parse).filter((r:any)=>!r.data._deleted):[];
@@ -2880,16 +2884,26 @@ if(mod==='employees'&&old&&!changingWorkingCompany){
  const rows=(await db.prepare("SELECT * FROM records WHERE module='payroll' AND data::jsonb->>'employee_id'=?").bind(old.id).all()).results;
  for(const r of rows){
   const d=JSON.parse(r.data||'{}');
-  if(d.employee_id!==old.id||d.excluded||d._deleted||d._archived||d.paid_at||r.status==='paid')continue;
+  if(d.employee_id!==old.id||d.excluded||d._deleted||d._archived)continue;
+  if(currentPayrollAmendment&&d.month!==currentPayrollAmendment.month)continue;
   const batch:any=batches.get(d.batch_id);
-  if(!batch){if(!salaryFieldsChanged)continue;throw Error('تعذر تحديد مسير الرواتب المرتبط بالموظف، يرجى مراجعة المالية');}
-  if(batch.status==='paid')continue;
-  // A Finance handoff is a frozen, revision-bound snapshot. Administrative employee
-  // updates must not invalidate its approval or notification. Financial changes require
-  // the authorized explicit return path; never recalculate a reserved salary in place.
-  if(!employeePayrollSyncAllowed({data:d},salaryFieldsChanged))continue;
-  if(!salaryFieldsChanged&&!['draft','manager_review'].includes(batch.status))continue;
-  if(!['draft','manager_review'].includes(batch.status))throw Error('تغيير الراتب يتطلب إعادة مسير '+(JSON.parse(batch.data||'{}').month||'')+' إلى مرحلة التجهيز أو مراجعة مدراء المشاريع قبل حفظه');
+  if(!batch){if(!salaryFieldsChanged||d.paid_at||r.status==='paid')continue;throw Error('تعذر تحديد مسير الرواتب المرتبط بالموظف، يرجى مراجعة المالية');}
+  const protectedPayment=d.paid_at||r.status==='paid'||batch.status==='paid'||hasFinanceChannelEvidence({data:d});
+  if(protectedPayment){
+   if(currentPayrollAmendment){
+    protectedPayrollAmendments.push(protectedPayrollAmendment({...r,data:d},batch,data,currentPayrollAmendment,u.email,now));
+   }else if(!d.paid_at&&r.status!=='paid'&&batch.status!=='paid'&&salaryFieldsChanged){
+    throw Error('يوجد إثبات صرف في هذا المسير؛ يلزم تصحيح موثق من المدير العام');
+   }
+   continue;
+  }
+  // Only an explicitly confirmed current-month GM correction may refresh an unpaid handoff.
+  const refreshFinance=Boolean(currentPayrollAmendment&&individualFinanceReserved({data:d}));
+  if(!refreshFinance){
+   if(!employeePayrollSyncAllowed({data:d},salaryFieldsChanged))continue;
+   if(!salaryFieldsChanged&&!['draft','manager_review'].includes(batch.status))continue;
+   if(!['draft','manager_review'].includes(batch.status))throw Error('تغيير الراتب يتطلب إعادة مسير '+(JSON.parse(batch.data||'{}').month||'')+' إلى مرحلة التجهيز أو مراجعة مدراء المشاريع قبل حفظه');
+  }
   const identityPatch={employee_name:data.name||d.employee_name,employee_number:data.code||d.employee_number,job:data.job||data.job_title||'',job_title:data.job||data.job_title||'',employment_status:data.employment_status||data.employee_status||d.employment_status};
   const identityChanged=Object.entries(identityPatch).some(([key,value])=>String(d[key]??'')!==String(value??''));
   const masterProject=String(data.project_id||'');
@@ -2936,11 +2950,23 @@ if(mod==='employees'&&old&&!changingWorkingCompany){
     reviewed_by:null,reviewed_at:null,needs_review:true,
     review_reason:[d.review_reason,'تغير الراتب أو توزيع الصرف من سجل الموظفين؛ يلزم إعادة المراجعة',paymentConflict?'الكاش غير كافٍ أو الصافي سالب؛ يجب تصحيح توزيع الصرف قبل الاعتماد':''].filter(Boolean).join('؛ '),
     employee_salary_synced_at:now,employee_salary_synced_by:u.email,employee_salary_source_revision:old.revision+1};
-  linkedPayrollUpdates.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll' AND revision=? AND EXISTS(SELECT 1 FROM records b WHERE b.id=? AND b.status IN ('draft','manager_review'))")
+  if(refreshFinance){
+   const refreshed=financeAdvanceReviewRefresh({...r,data:d},revised,now);
+   if(!refreshed)throw Error('لا يمكن تحديث نسخة الإحالة الحالية بأمان؛ أعد راتب الموظف للمراجعة المالية ثم احفظ التعديل');
+   const {finance_advance_review_refreshed_at,finance_advance_review_previous_net,finance_advance_review_reason,...financePatch}=refreshed;
+   Object.assign(revised,financePatch,{employee_salary_finance_review_at:now,employee_salary_amendment_reason:currentPayrollAmendment.reason});
+  }else if(currentPayrollAmendment){
+   Object.assign(revised,{employee_salary_amendment_reason:currentPayrollAmendment.reason,payout_rounding:null});
+  }
+  linkedPayrollUpdates.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll' AND revision=? AND EXISTS(SELECT 1 FROM records b WHERE b.id=? AND b.status"+(refreshFinance?"<>'paid'":" IN ('draft','manager_review')")+")")
     .bind(JSON.stringify(revised),now,mutation,r.id,r.revision,batch.id));
   linkedPayrollUpdates.push(db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)")
-    .bind(crypto.randomUUID(),u.email,r.id,'payroll_salary_sync',now,JSON.stringify({employee_id:old.id,month:d.month,old_basic:d.basic,new_basic:base,old_salary:d.salary,new_salary:salary,old_net:d.net,new_net:net,old_bank:d.bank_amount,new_bank:bank,old_cash:d.cash_amount,new_cash:cash,requires_review:true}),r.id,mutation));
+    .bind(crypto.randomUUID(),u.email,r.id,'payroll_salary_sync',now,JSON.stringify({employee_id:old.id,month:d.month,old_basic:d.basic,new_basic:base,old_salary:d.salary,new_salary:salary,old_net:d.net,new_net:net,old_bank:d.bank_amount,new_bank:bank,old_cash:d.cash_amount,new_cash:revised.cash_amount,requires_review:true,amendment_reason:currentPayrollAmendment?.reason,previous_finance_approval:d.individual_finance_approved_at||null,previous_notice:d.finance_notice_confirmed_at||null}),r.id,mutation));
   synchronizedMonths.push(d.month||JSON.parse(batch.data||'{}').month||'');
+ }
+ if(protectedPayrollAmendments.length){
+  const prior=Array.isArray(previous?._salary_register_adjustments)?previous._salary_register_adjustments:[];
+  data._salary_register_adjustments=[...prior.filter((a:any)=>!protectedPayrollAmendments.some(n=>n.row_id===a.row_id)),...protectedPayrollAmendments];
  }
  if(salaryFieldsChanged)data._last_salary_change={at:now,by:u.email,from_basic:previous?.basic,to_basic:data.basic,from_salary:previous?.salary,to_salary:data.salary,synchronized_payroll_months:synchronizedMonths};
 }
@@ -2995,7 +3021,7 @@ const result=await db.transaction(async()=>{
  }
  const managerFieldsChanged=mod==='employees'&&old&&['manager','manager_email','manager_phone','direct_manager_id','delegated_manager_email','_manager_assignment_excluded'].some(k=>String(previous?.[k]??'')!==String(data[k]??''));
  const managerUpdates=managerFieldsChanged?await pendingManagerUpdates(db,[{record:old,data}],now,mutation):[];
- const result=await db.batch([...returnSyncUpdates,stmt,...linkedPayrollUpdates,...managerUpdates,db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,id,directReview?'returned_request_reviewed':old?'update':'create',now,JSON.stringify({module:mod,company:body.company,leave_id:mod==='returns'?data.leave_id:undefined,actual_return:mod==='returns'?data.actual_return:undefined,return_payroll_sync:mod==='returns'?returnPayrollSync:undefined,salary_changed:salaryFieldsChanged,synced_payroll_count:synchronizedMonths.length,...(transferringEmployee?{transfer_from:old.company,transfer_to:body.company,historical_records_preserved:true,linked_account_review_required:linkedAccount}:{})}),id,mutation)]);if(returnSyncUpdates.some((_:any,i:number)=>!result[i]?.meta?.changes)||!result[returnSyncUpdates.length]?.meta?.changes||linkedPayrollUpdates.some((_:any,i:number)=>i%2===0&&!result[returnSyncUpdates.length+1+i]?.meta?.changes)||managerUpdates.some((_:any,i:number)=>result[returnSyncUpdates.length+1+linkedPayrollUpdates.length+i]?.meta?.changes!==1))throw Error('تغير سجل الموظف أو المعاملة أثناء الحفظ؛ حدّث الصفحة وأعد المحاولة');return result;});return json({ok:true,id,...(mod==='employees'&&!old?{employee_code:result[0]?.results?.[0]?.code}:{}),payroll_synced:synchronizedMonths.length,return_payroll_sync:mod==='returns'?returnPayrollSync:undefined,company_transferred:transferringEmployee,linked_account_review_required:linkedAccount});};
+ const result=await db.batch([...returnSyncUpdates,stmt,...linkedPayrollUpdates,...managerUpdates,db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,id,directReview?'returned_request_reviewed':old?'update':'create',now,JSON.stringify({module:mod,company:body.company,leave_id:mod==='returns'?data.leave_id:undefined,actual_return:mod==='returns'?data.actual_return:undefined,return_payroll_sync:mod==='returns'?returnPayrollSync:undefined,salary_changed:salaryFieldsChanged,synced_payroll_count:synchronizedMonths.length,protected_payroll_amendments:protectedPayrollAmendments,...(transferringEmployee?{transfer_from:old.company,transfer_to:body.company,historical_records_preserved:true,linked_account_review_required:linkedAccount}:{})}),id,mutation)]);if(returnSyncUpdates.some((_:any,i:number)=>!result[i]?.meta?.changes)||!result[returnSyncUpdates.length]?.meta?.changes||linkedPayrollUpdates.some((_:any,i:number)=>i%2===0&&!result[returnSyncUpdates.length+1+i]?.meta?.changes)||managerUpdates.some((_:any,i:number)=>result[returnSyncUpdates.length+1+linkedPayrollUpdates.length+i]?.meta?.changes!==1))throw Error('تغير سجل الموظف أو المعاملة أثناء الحفظ؛ حدّث الصفحة وأعد المحاولة');return result;});return json({ok:true,id,...(mod==='employees'&&!old?{employee_code:result[0]?.results?.[0]?.code}:{}),payroll_synced:synchronizedMonths.length,payroll_reconciliation_count:protectedPayrollAmendments.length,return_payroll_sync:mod==='returns'?returnPayrollSync:undefined,company_transferred:transferringEmployee,linked_account_review_required:linkedAccount});};
 return isEmployeeSave(body)?await runEmployeeSave(db,u,body,raw,now,execute):await execute();
 }catch(e:any){return json({error:['401','403'].includes(e.message)?'غير مصرح':e.constraint_name==='hr_personal_day_employee_year' || e.message?.includes('hr_personal_day_employee_year')?'يوجد طلب يوم شخصي لهذا الموظف في السنة الميلادية المحددة':e.message?.includes('UNIQUE')?'الرقم أو السجل موجود مسبقًا':e.message||'تعذر الحفظ'},['401','403'].includes(e.message)?Number(e.message):400);}}
 

@@ -750,3 +750,17 @@ test('RTL print letterheads explicitly position the company logo on the physical
  assert.match(finance,/header :is\(img,canvas\)\[data-print-brand="logo"\]\{order:2;margin-inline-start:auto/);
  assert.match(style,/order:2!important;margin-inline-start:auto!important/);
 });
+
+test('approved bank and cash statements exclude the other single-channel employees',()=>{
+ const onlyBank=mk('only-bank','مسكن الكيان',4000,0,{individual_finance_approved_at:'2026-12-23',individual_finance_approved_revision:2});
+ const onlyCash=mk('only-cash','مسكن الكيان',0,2000,{individual_finance_approved_at:'2026-12-23',individual_finance_approved_revision:2});
+ const w=financeWorkflowGroups([onlyBank,onlyCash,b],opts);
+ assert.deepEqual(ids(w.execution.bank),['approved-mixed','only-bank']);
+ assert.deepEqual(ids(w.execution.cash),['approved-mixed','only-cash']);
+ assert.equal(total(w.execution.bank),800000);assert.equal(total(w.execution.cash),300000);
+ const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
+ const execution=ui.slice(ui.indexOf("{mode==='execution'&&"),ui.indexOf("{['bank','cash'].includes(mode)"));
+ assert.match(execution,/كشوف التحويل البنكي المعتمدة/);assert.match(execution,/كشوف تسليم الكاش المعتمدة/);
+ assert.doesNotMatch(execution,/execution.map\(g=>/);
+ assert.match(ui,/deductionChannel==='bank'/);
+});
