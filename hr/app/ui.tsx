@@ -1296,7 +1296,8 @@ async function deleteProjectManager(row){
  setSaving(true);
  let assignmentSaved=false;
  try{
-  const payload=edit.id?{...edit,...(currentPayrollCorrection||{})}:{company:edit.company,data:{...edit.data},salary_edit_source:edit.salary_edit_source};
+  const payload=edit.id?{...edit}:{company:edit.company,data:{...edit.data},salary_edit_source:edit.salary_edit_source};
+  if(edit.id&&currentPayrollCorrection)Object.assign(payload,currentPayrollCorrection);
   if(module==='repayments'&&!edit.id){const advance=rows.find(r=>r.id===edit.data.advance_id&&r.module==='advances');if(!advance)throw Error('اختر السلفة المعتمدة');payload.company=advanceRepaymentCompany(advance,advance.data.payroll_deduction_employee_id||advance.data.employee_id,String(edit.data.date||'').slice(0,7));}
    if(module==='employees'){const days=employeeProbationDays(edit.data.probation_start,edit.data.probation_end);if(days!==null)payload.data={...payload.data,probation:String(days)+' يومًا'};}
    if(module==='leave'&&edit.data?.leave_type==='annual'){
