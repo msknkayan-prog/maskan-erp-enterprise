@@ -182,7 +182,7 @@ test('payroll main navigation is black with white text and gold active marker; s
  assert.match(part,/\[open\] > summary \{\s*background:var\(--maskan-payroll-window-active\)!important/);
  assert.doesNotMatch(part,/@media print|> tbody|thead|status-chip|finance-company-metrics/);
  const lum=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4).reduce((s,c,i)=>s+c*[.2126,.7152,.0722][i],0);
- for(const [bg,fg] of [['#efd8a8','#493920'],['#e1bd81','#493920'],['#c49b5e','#2b2520'],['#1b1b1c','#ffffff'],['#343236','#ffffff'],['#080808','#ffffff']])assert.ok((lum(bg)+.05)/(lum(fg)+.05)>=4.5);
+ for(const [bg,fg] of [['#efd8a8','#493920'],['#e1bd81','#493920'],['#c49b5e','#2b2520'],['#1b1b1c','#ffffff'],['#343236','#ffffff'],['#080808','#ffffff']])assert.ok((Math.max(lum(bg),lum(fg))+.05)/(Math.min(lum(bg),lum(fg))+.05)>=4.5);
 });
 
 
