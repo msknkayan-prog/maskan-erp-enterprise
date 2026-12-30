@@ -93,7 +93,7 @@ test('pending payroll statements show only the linked authorized employee identi
   assert.equal(group.items[0].identityNumber,'');assert.equal(group.items[0].executable,true);
  }
  const view=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
- const pending=view.slice(view.indexOf("{mode==='execution'&&"),view.indexOf("{history.length>0&&"));
+ const pending=view.slice(view.indexOf("{mode==='execution'&&"),view.indexOf("{renderChannelArchive(history,mode,false)}"));
  assert.equal((pending.match(/<th>رقم الإقامة \/ الهوية<\/th>/g)||[]).length,2);
  assert.equal((pending.match(/i.identityNumber\|\|'غير مسجل'/g)||[]).length,2);
 });
@@ -191,4 +191,31 @@ test('company-first confirmed register keeps each bank and cash history separate
  const cashDoc=financeDisbursementPrintHtml(a.cashGroup,'cash','2026-12',{confirmed:true});
  assert.match(bankDoc,/bank-mixed/);assert.doesNotMatch(bankDoc,/cash-mixed|cash-only/);
  assert.match(cashDoc,/cash-mixed/);assert.doesNotMatch(cashDoc,/bank-mixed|bank-only|cash-only/);
+});
+
+test('documented bank/cash history and final register show searchable linked identity only from authorized employee projection',()=>{
+ const original=mk(3500,1500),row={...original,data:{...original.data,employee_id:'emp'}};
+ const partial=saved(row,financeChannelPaymentPlan(row,'bank',350000,'bank-proof',actor,now));
+ const done=saved(partial,financeChannelPaymentPlan(partial,'cash',150000,'cash-proof',actor,now));
+ const employee={id:'emp',company:row.company,data:{identity:'2000000001'}},opts={identity:()=>({name:'Employee',number:'001'}),employeeFor:()=>employee};
+ for(const method of ['bank','cash']){
+  const g=financeChannelHistoryGroups([done],method,opts)[0];
+  assert.equal(g.items[0].identityNumber,'2000000001');
+  assert.equal(filterFinanceEmployeeItems(g.items,'٢٠٠٠٠٠٠٠٠١').length,1);
+  for(const receipt of [false,true]){
+   const doc=financeDisbursementPrintHtml(g,method,'2026-12',{confirmed:true,receipt});
+   assert.match(doc,/رقم الإقامة \/ الهوية/);assert.match(doc,/2000000001/);
+   if(!receipt)assert.match(doc,/colspan="4">الإجمالي الموثق/);
+  }
+  for(const invalid of [undefined,null,{...employee,id:'other'},{...employee,data:{...employee.data,_deleted:true}}]){
+   const g=financeChannelHistoryGroups([done],method,{...opts,employeeFor:()=>invalid})[0];assert.equal(g.items[0].identityNumber,'');
+   assert.doesNotMatch(financeDisbursementPrintHtml(g,method,'2026-12',{confirmed:true}),/2000000001/);
+  }
+ }
+ assert.equal(financePaidRegisterGroups([done],[done],opts)[0].items[0].identityNumber,'2000000001');
+ const view=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
+ assert.match(view,/financeChannelHistoryGroups\(historyRows,'bank',\{identity,employeeFor,companyFor\}\)/);
+ assert.match(view,/financeChannelHistoryGroups\(historyRows,'cash',\{identity,employeeFor,companyFor\}\)/);
+ const archive=view.slice(view.indexOf('const renderChannelTable='),view.indexOf('const renderChannelPrint='));
+ assert.match(archive,/<th>رقم الإقامة \/ الهوية<\/th>/);assert.match(archive,/i.identityNumber\|\|'غير مسجل'/);
 });
