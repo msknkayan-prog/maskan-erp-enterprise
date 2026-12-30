@@ -97,3 +97,17 @@ test('pending payroll statements show only the linked authorized employee identi
  assert.equal((pending.match(/<th>رقم الإقامة \/ الهوية<\/th>/g)||[]).length,2);
  assert.equal((pending.match(/i.identityNumber\|\|'غير مسجل'/g)||[]).length,2);
 });
+
+test('finance channel archive is independent of active queue and batch status',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8'),view=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
+ const source=ui.slice(ui.indexOf('const financeHistoryRows='),ui.indexOf('const showOwnManagerPayroll='));
+ assert.match(source,/rows\.filter/);assert.match(source,/row\.data\?\.month===payrollMonth/);assert.match(source,/financeSelectedCompany\(row\)/);assert.doesNotMatch(source,/cyclePayroll|visibleCycleIds|financeUnifiedRows|financePaidVisible/);
+ assert.match(ui,/historyRows=\{financeHistoryRows\}/);assert.match(ui,/if\(confirmed\)\{const scoped=financeHistoryRows/);
+ assert.match(view,/financeChannelHistoryGroups\(historyRows,'bank'/);assert.match(view,/financeChannelHistoryGroups\(historyRows,'cash'/);
+ const records=Array.from({length:5},(_,i)=>({...mk(3500,i<3?1500:0),id:'history-'+i})).map(row=>{const plan=financeChannelPaymentPlan(row,'bank',350000,'historical-reference',actor,now);return {...saved(row,plan),status:plan.fullyPaid?'paid':'draft'};});
+ const options={identity:r=>({name:r.id,number:r.id})};
+ const archive=financeChannelHistoryGroups(records,'bank',options);
+ assert.equal(archive[0].items.length,5);
+ assert.equal(archive[0].items.filter(i=>i.row.status==='paid').length,2);
+ assert.equal(financeChannelHistoryGroups(records,'cash',options).length,0);
+});
