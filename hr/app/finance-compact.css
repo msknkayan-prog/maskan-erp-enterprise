@@ -184,3 +184,118 @@
     .finance-project-search .finance-project-picker-actions {margin-inline-start:0;}
   }
 }
+
+/* Finance manager: readable screen rhythm, without changing content or print layouts. */
+@media screen {
+  .app #workspace-content div.finance-disbursement-workspace {
+    line-height:1.65;
+  }
+  .app #workspace-content div.finance-disbursement-workspace p {
+    line-height:1.75!important;
+    margin-block:6px 10px;
+    overflow-wrap:break-word;
+  }
+  .app #workspace-content div.finance-disbursement-workspace p:last-child {margin-block-end:0;}
+  .app #workspace-content div.finance-disbursement-workspace :is(h2,h3,h4) {
+    line-height:1.5!important;
+  }
+  .app #workspace-content div.finance-disbursement-workspace :is(.finance-statement-list,.finance-company-statement) {
+    margin-block:6px;
+  }
+  .app #workspace-content div.finance-disbursement-workspace :is(.finance-statement-list,.finance-company-statement) > summary {
+    min-height:42px;
+    padding:7px 10px!important;
+    gap:8px;
+    line-height:1.5!important;
+  }
+  .app #workspace-content div.finance-disbursement-workspace :is(.finance-heading-text,.finance-heading-total,.finance-company-metrics) {
+    gap:4px 8px;
+  }
+  .app #workspace-content div.finance-disbursement-workspace :is(.finance-company-title,.finance-heading-text,.finance-heading-total,.finance-company-metrics) :is(strong,small,span) {
+    line-height:1.5!important;
+  }
+  .app #workspace-content div.finance-disbursement-workspace .finance-company-metrics > div {
+    padding:3px 7px!important;
+  }
+  .app #workspace-content div.finance-disbursement-workspace :is(.finance-statements-body,.finance-company-contents,.finance-review-pane) {
+    padding:8px;
+  }
+  .app #workspace-content div.finance-disbursement-workspace :is(.finance-statements-body,.finance-deduction-layout,.finance-channel-register) {
+    gap:8px;
+  }
+  .app #workspace-content div.finance-disbursement-workspace :is(.finance-statements-body,.finance-deduction-layout) > .finance-company-statement {
+    margin-block:0;
+  }
+  .app #workspace-content div.finance-disbursement-workspace :is(.finance-company-search,.finance-deduction-filters,.finance-selection-controls,.finance-company-actions,.finance-channel-toolbar,.finance-notice-toolbar) {
+    gap:7px 9px;
+    margin-block:4px 9px;
+  }
+  .app #workspace-content div.finance-disbursement-workspace :is(.finance-company-search,.finance-project-search,.finance-notice-workspace) label {
+    line-height:1.6!important;
+  }
+  .app #workspace-content div.finance-disbursement-workspace :is(.finance-company-contents,.finance-project-search) .table-wrap {
+    margin-block:8px;
+  }
+  .app #workspace-content div.finance-disbursement-workspace .finance-responsive :is(th,td) {
+    padding:8px 9px!important;
+    line-height:1.6!important;
+    vertical-align:middle!important;
+  }
+  .app #workspace-content div.finance-disbursement-workspace .finance-responsive td small {
+    line-height:1.55!important;
+  }
+  .app #workspace-content div.finance-disbursement-workspace .finance-responsive td > small {
+    display:block;
+    margin-block-start:3px;
+  }
+  .app #workspace-content div.finance-disbursement-workspace :is(.finance-employee-choice>span,.finance-inline-pay,.finance-advance-details,.finance-advance-grid,.finance-review-breakdown>div) {
+    gap:4px;
+  }
+  .app #workspace-content div.finance-disbursement-workspace :is(.finance-responsive button,.finance-company-actions button,.finance-company-search button,.finance-channel-toolbar button) {
+    min-height:34px!important;
+    padding:5px 8px!important;
+    line-height:1.45!important;
+  }
+  .app #workspace-content div.finance-disbursement-workspace :is(.finance-flow-shell,.finance-flow-prepare-card) {
+    padding:10px;
+    margin-block:8px;
+  }
+  .app #workspace-content div.finance-disbursement-workspace .finance-flow-step {
+    padding:7px;
+    gap:6px;
+  }
+  .app #workspace-content div.finance-disbursement-workspace .finance-flow-step .finance-flow-button {
+    min-height:42px!important;
+    line-height:1.5!important;
+  }
+  .app #workspace-content div.finance-disbursement-workspace .finance-flow-label small {
+    margin-block-start:3px;
+    line-height:1.5;
+  }
+  .app #workspace-content div.finance-disbursement-workspace .finance-flow-current p {
+    margin-block:3px 0;
+    line-height:1.65!important;
+  }
+  .app #workspace-content div.finance-disbursement-workspace :is(.payroll-own-summary,.finance-channel-summary) > div {
+    padding-block:10px!important;
+    gap:4px!important;
+    line-height:1.5;
+  }
+  .app #workspace-content div.finance-disbursement-workspace :is(.finance-channel-note,.finance-advance-card,.finance-notice-preview,.finance-notice-contacts) {
+    padding:9px 11px;
+    line-height:1.65;
+  }
+  @media (max-width:760px) {
+    .app #workspace-content div.finance-disbursement-workspace .finance-company-contents .finance-responsive tbody {gap:10px;}
+    .app #workspace-content div.finance-disbursement-workspace .finance-company-contents .finance-responsive tr {
+      padding:7px;
+      gap:5px;
+    }
+    .app #workspace-content div.finance-disbursement-workspace .finance-responsive td {
+      padding:5px 6px!important;
+      gap:4px;
+    }
+    .app #workspace-content div.finance-disbursement-workspace .finance-responsive td[data-label]::before {line-height:1.45;}
+    .app #workspace-content div.finance-disbursement-workspace .finance-responsive td.finance-actions button {min-height:40px!important;}
+  }
+}
