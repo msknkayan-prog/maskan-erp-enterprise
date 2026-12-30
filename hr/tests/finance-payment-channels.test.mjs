@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {financeChannelPaymentPlan,financeChannelProof,financePendingChannelAmount,hasFinanceChannelEvidence} from '../lib/finance-payment-channels.mjs';
-import {financeWorkflowGroups,financeChannelHistoryGroups,financeDisbursementPrintHtml} from '../lib/finance-disbursement.mjs';
+import {financeWorkflowGroups,financeChannelHistoryGroups,financeDisbursementPrintHtml,filterFinanceEmployeeItems} from '../lib/finance-disbursement.mjs';
 import {payrollRegisterAmounts} from '../lib/payroll-register.mjs';
 const now='2026-12-29T16:00:00Z',actor='finance@example.test';
 const mk=(bank,cash)=>({id:'r',module:'payroll',revision:2,status:'draft',company:'مسكن الكيان',data:{bank_amount:bank,cash_amount:cash,net:bank+cash,month:'2026-12',individual_finance_sent_at:now}});
@@ -71,4 +71,29 @@ test('missing or invalid IBAN is informational; approved transfers remain docume
   assert.equal(financeChannelHistoryGroups([partial],'bank',opts)[0].items[0].channelProof.reference,'توثيق داخلي BANK-DOC-test');
   assert.equal(financeWorkflowGroups([partial],opts).execution.cash[0].total,150000);
  }
+});
+
+
+test('pending payroll statements show only the linked authorized employee identity, without changing payment eligibility',()=>{
+ const row={...mk(3500,1500),data:{...mk(3500,1500).data,employee_id:'emp'}};
+ const opts={identity:()=>({name:'Test Employee',number:'001'}),approved:()=>true,eligible:()=>true};
+ const employee={id:'emp',company:row.company,data:{identity:'2000000001'}};
+ for(const mode of ['review','bank','cash']){
+  const group=financeWorkflowGroups([row],{...opts,employeeFor:()=>employee}).execution[mode][0];
+  assert.equal(group.items[0].identityNumber,'2000000001');
+  assert.equal(group.items[0].executable,true);
+  assert.equal(filterFinanceEmployeeItems(group.items,'٢٠٠٠٠٠٠٠٠١').length,1);
+  if(mode==='review')continue;
+  const doc=financeDisbursementPrintHtml(group,mode,'2026-12',{execution:true});
+  assert.match(doc,/رقم الإقامة \/ الهوية/);assert.match(doc,/2000000001/);assert.match(doc,/colspan="8"/);
+  assert.doesNotMatch(financeDisbursementPrintHtml(group,mode,'2026-12'),/2000000001/);
+ }
+ for(const invalid of [null,{...employee,id:'wrong'},{...employee,data:{...employee.data,_deleted:true}},{...employee,data:{}}]){
+  const group=financeWorkflowGroups([row],{...opts,employeeFor:()=>invalid}).execution.bank[0];
+  assert.equal(group.items[0].identityNumber,'');assert.equal(group.items[0].executable,true);
+ }
+ const view=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
+ const pending=view.slice(view.indexOf("{mode==='execution'&&"),view.indexOf("{history.length>0&&"));
+ assert.equal((pending.match(/<th>رقم الإقامة \/ الهوية<\/th>/g)||[]).length,2);
+ assert.equal((pending.match(/i.identityNumber\|\|'غير مسجل'/g)||[]).length,2);
 });
