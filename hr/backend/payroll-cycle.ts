@@ -721,12 +721,29 @@ export async function POST(req){
      if(!batch||!allowed(u,batch.company)||batch.data.month!==body.month||batch.revision!==item.batch_revision||!row||row.revision!==item.revision||row.company!==batch.company||row.data.batch_id!==batch.id||row.data.month!==body.month)throw Error('تغير المسير أو الراتب؛ حدّث كشف الصرف');
      financeChannelPaymentPlan(row,channel,item.confirmed_channel_cents,reference,u.email,now);
     }
+    // Reuse the locked monthly snapshot for the entire packet. Keep all individual
+    // validation, authorization, revision checks and audit writes inside the same transaction.
+    const itemsByBatch=new Map();for(const row of locked.values()){const id=row.data.batch_id,batch=batches.get(id);if(!batch||row.company!==batch.company)continue;if(!itemsByBatch.has(id))itemsByBatch.set(id,[]);itemsByBatch.get(id).push(row);}
+    const activeByEmployee=new Map();for(const row of (await db.prepare("SELECT id,data FROM records WHERE module='payroll' AND data::jsonb->>'month'=?").bind(body.month).all()).results.map(parse)){if(row.data.excluded||row.data._deleted)continue;const id=row.data.employee_id;if(!activeByEmployee.has(id))activeByEmployee.set(id,[]);activeByEmployee.get(id).push(row);}
+    const history=(await db.prepare("SELECT * FROM records WHERE module IN ('leave','returns','work_suspensions','employees')").all()).results.map(parse);
+    const directory=(await db.prepare("SELECT * FROM records WHERE module IN ('employees','projects','project_managers')").all()).results.map(parse);
+    const shared={batches,itemsByBatch,activeByEmployee,history,directory,masters:new Map(history.filter(r=>r.module==='employees').map(r=>[r.id,r])),paidIds:new Set(approvedPaidLeaves(history,body.month).map(r=>r.data.employee_id)),projectMap:new Map(directory.filter(r=>r.module==='projects').map(r=>[r.id,r])),calculateScheduled:await scheduledDeductionContext(db),loans:await paidLoanContext()};
     const confirmed=[];
     for(const item of selected){
-     const batch=await batchOf(item.batch_id);
-     const result=await execute({action:'pay_employee_finance',batch_id:batch.id,batch_revision:batch.revision,row_id:item.row_id,revision:item.revision,confirmed_net_cents:item.confirmed_net_cents,confirmed_channel_cents:item.confirmed_channel_cents,payment_channel:channel,reference,confirm_payment:true});
+     const batch=shared.batches.get(item.batch_id),row=locked.get(item.row_id);
+     if(!shared.loans)shared.loans=await paidLoanContext();
+     if(!shared.calculateScheduled)shared.calculateScheduled=await scheduledDeductionContext(db);
+     const result=await execute({action:'pay_employee_finance',batch_id:batch.id,batch_revision:batch.revision,row_id:item.row_id,revision:item.revision,confirmed_net_cents:item.confirmed_net_cents,confirmed_channel_cents:item.confirmed_channel_cents,payment_channel:channel,reference,confirm_payment:true},shared);
      const data=await result.json();
      if(!result.ok||!['paid','finance_channel_confirmed'].includes(data.status))throw Error('لم يوثق كشف الصرف: '+String(data.error||'راجع الراتب'));
+     if(data.status==='paid'){
+      // Full settlement can move a row into a new paid batch and write ledgers.
+      // Re-read the changed batch; invalidate its membership and any affected ledger snapshot.
+      shared.batches.set(item.batch_id,await batchOf(item.batch_id));
+      shared.itemsByBatch.delete(item.batch_id);
+      if((row.data.advance_allocations||[]).length)shared.loans=null;
+      if((row.data.scheduled_deduction_allocations||[]).length)shared.calculateScheduled=null;
+     }
      confirmed.push({row_id:item.row_id,fully_paid:data.status==='paid'});
     }
     return response({ok:true,status:'finance_channels_confirmed',confirmed});
