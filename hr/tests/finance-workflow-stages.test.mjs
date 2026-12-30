@@ -50,8 +50,8 @@ test('unpaid register excludes paid, excluded, held, inactive and zero-value lin
 import {readFileSync} from 'node:fs';
 test('finance company statement lists and their detailed employee tables mount only after opening',()=>{
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
- assert.equal((ui.match(/<StatementsDisclosure /g)||[]).length,5);
- assert.equal((ui.match(/<CompanyDisclosure /g)||[]).length,6); // unified review, group preview and execution statements
+ assert.equal((ui.match(/<StatementsDisclosure /g)||[]).length,6);
+ assert.equal((ui.match(/<CompanyDisclosure /g)||[]).length,7); // unified review, preview, execution and paid company statements
  assert.equal((ui.match(/\{expanded&&<div/g)||[]).length,2);
  assert.equal((ui.match(/onToggle=\{e=>setExpanded\(e.currentTarget.open\)\}/g)||[]).length,2);
  assert.match(ui,/openReview\(groupReady.map\(i=>i.row\)\)/);
@@ -270,7 +270,7 @@ test('every configured company retains a distinct legible summary color across s
  }
  const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
  assert.match(ui,/financeCompanyColor\(company\|\|name\)/);
- assert.equal((ui.match(/<CompanyDisclosure key=\{[^}]+\} company=/g)||[]).length,6);
+ assert.equal((ui.match(/<CompanyDisclosure key=\{[^}]+\} company=/g)||[]).length,7);
  assert.match(ui,/grid-template-columns:minmax\(170px,1fr\) minmax\(0,auto\) 20px/);
  assert.match(ui,/\[?\s*\.finance-company-metrics\{display:flex/);
  assert.match(ui,/\.finance-deduction-layout>\.finance-company-statement\{margin:0\}/);
@@ -502,7 +502,7 @@ test('neutral table headers and per-company search are shared across ordinary st
  assert.match(ui,/visibleItems=useMemo\(\(\)=>reviewGroup\?[^\n]*expanded&&searchItems\?filterFinanceEmployeeItems/);
  assert.match(ui,/placeholder=\{searchItems\.some\(item=>Object\.hasOwn\(item,'identityNumber'\)\)\?'اسم الموظف أو الرقم الوظيفي أو الإقامة':'اسم الموظف أو الرقم الوظيفي'\}/);
  assert.match(ui,/لا يوجد موظف مطابق للبحث في هذه الشركة/);
- assert.equal((ui.match(/searchItems=\{/g)||[]).length,4); // ordinary statements use the searchItems path; review uses reviewGroup
+ assert.equal((ui.match(/searchItems=\{/g)||[]).length,5); // includes the new paid company register; review uses reviewGroup
  assert.equal((ui.match(/groupReady=visibleItems.filter\(i=>i.canApprove\)/g)||[]).length,1);
  assert.equal((ui.match(/groupSelected=selectedFinanceReviewItems\(visibleItems,selectedKeys\)/g)||[]).length,1);
  assert.match(ui,/مراجعة واعتماد نتائج البحث/);
@@ -763,4 +763,14 @@ test('approved bank and cash statements exclude the other single-channel employe
  assert.match(execution,/كشوف التحويل البنكي المعتمدة/);assert.match(execution,/كشوف تسليم الكاش المعتمدة/);
  assert.doesNotMatch(execution,/execution.map\(g=>/);
  assert.match(ui,/deductionChannel==='bank'/);
+});
+
+test('the paid register uses separate company disclosures and confirmed-only channel documents',()=>{
+ const ui=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
+ const paid=ui.slice(ui.indexOf("{mode==='paid'&&<section"));
+ assert.match(paid,/paidRegister\.map\(group=><CompanyDisclosure/);
+ assert.match(paid,/searchItems=\{group.items\}/);
+ assert.match(paid,/onPrint\(history,method,true,\{confirmed:true\}\)/);
+ assert.match(paid,/i.full&&canPrint&&onReceipt/);
+ assert.doesNotMatch(paid,/onRecordChannel|record\(\[/);
 });
