@@ -2597,7 +2597,8 @@ async function recordFinanceChannelPayments(requested,channel){
    }catch(e){failed=selected.length-done;problem=e.message||'تعذر توثيق الصرف';break;}
    finally{clearTimeout(timer);setFinanceBulkProgress({kind:'channel',done,total:selected.length,failed});}
   }
-  latest=await refresh(false,true)||latest;
+  // Every successful packet already completed a fresh, verified readback.
+  if(problem||!latest)latest=await refresh(false,true)||latest;
   const verified=Array.isArray(latest)?selected.filter(row=>latest.some(r=>r.id===row.id&&financeChannelProof(r,channel)?.reference===reference.trim())).length:0;
   notify('تم التحقق من '+label+' لعدد '+verified+' من '+selected.length+' موظفًا.'+(problem?' توقف الباقي: '+problem+'؛ راجع الكشف المحدث قبل إعادة التأكيد.':''));
   return verified===selected.length;
