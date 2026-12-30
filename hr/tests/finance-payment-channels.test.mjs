@@ -51,7 +51,7 @@ test('bank confirmation is scoped and transactional, partial payment never migra
  assert.match(api,/hasFinanceChannelEvidence\(row\)\)throw Error\('تم توثيق جزء/);
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8'),view=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
  assert.match(ui,/action:'finance_pay_channels'/);assert.match(ui,/توقيع الموظف/);assert.match(ui,/تاريخ الاستلام/);
- assert.match(view,/تأكيد جميع التحويلات الجاهزة/);assert.match(view,/تأكيد المحدد/);assert.match(view,/تأكيد الاستلام/);assert.match(view,/سجل التحويلات المؤكدة/);
+ assert.match(view,/تأكيد جميع التحويلات الجاهزة/);assert.match(view,/تأكيد المحدد/);assert.match(view,/تأكيد الاستلام/);assert.match(view,/سجل التحويلات البنكية الموثقة/);assert.match(view,/سجل التسليمات النقدية الموثقة/);
 });
 
 test('missing or invalid IBAN is informational; approved transfers remain documentable and cash stays independent',()=>{
