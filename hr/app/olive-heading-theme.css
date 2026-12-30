@@ -426,7 +426,7 @@
    The gold accent is a narrow edge/expand indicator, never a painted bar. */
 @media screen {
   .app #workspace-content :is(details.finance-statement-list,details.finance-company-statement) > summary {
-    background:#fff!important;color:#222!important;border:1px solid #dedfdd!important;
+    background:#fff!important;color:#000!important;border:1px solid #dedfdd!important;
     border-inline-start:3px solid #d3c19b!important;border-radius:6px!important;
     box-shadow:none!important;
   }
@@ -434,14 +434,26 @@
     background:#f6f6f6!important;
   }
   .app #workspace-content :is(details.finance-statement-list,details.finance-company-statement)[open] > summary {
-    background:#fff!important;color:#222!important;border-color:#dedfdd!important;
+    background:#fff!important;color:#000!important;border-color:#dedfdd!important;
     border-inline-start-color:var(--maskan-accent)!important;box-shadow:none!important;
   }
   .app #workspace-content .finance-company-heading .finance-company-title > span {
-    color:#222!important;font-weight:800!important;
+    color:#000!important;font-weight:800!important;
   }
   .app #workspace-content .finance-statements-heading .finance-heading-text > strong {
-    color:var(--maskan-heading-accent)!important;font-weight:800!important;
+    color:#000!important;font-weight:800!important;
+  }
+  .app #workspace-content :is(.finance-statements-heading,.finance-company-heading) :is(.finance-heading-text,.finance-heading-total,.finance-company-title,.finance-company-metrics) :is(strong,small,b,span):not(button *,a *,.finance-expand-mark) {
+    color:#000!important;font-weight:700!important;
+  }
+  .app #workspace-content :is(.finance-statements-heading .finance-heading-text,.finance-company-heading .finance-company-title) > :is(strong,span) {
+    color:#000!important;font-weight:800!important;
+  }
+  .app #workspace-content .payroll-companies-summary .payroll-companies-label,
+  .app #workspace-content .payroll-companies-summary :is(strong,b,.finance-heading-text,.finance-heading-total):not(button *,a *,.payroll-tab-count),
+  .app #workspace-content :is(details.payroll-manager-card,details.payroll-modal-disclosure,details.payroll-cost-centers,details.payroll-companies-disclosure) > summary,
+  .app #workspace-content :is(details.payroll-manager-card,details.payroll-modal-disclosure,details.payroll-cost-centers) > summary > :is(strong,b):not(button *,a *) {
+    color:#000!important;font-weight:800!important;
   }
   .app #workspace-content .finance-company-metrics > div {
     background:#fff!important;border-color:#dedfdd!important;

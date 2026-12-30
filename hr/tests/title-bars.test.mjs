@@ -237,6 +237,9 @@ test('finance statement and company disclosure bars stay white, including expand
  assert.match(section,/\.app #workspace-content :is\(details\.finance-statement-list,details\.finance-company-statement\) > summary \{\s*background:#fff!important/);
  assert.match(section,/> summary:hover \{\s*background:#f6f6f6!important/);
  assert.match(section,/\[open\] > summary \{\s*background:#fff!important[^}]*border-inline-start-color:var\(--maskan-accent\)!important/);
- assert.match(section,/\.finance-company-heading \.finance-company-title > span \{\s*color:#222!important;font-weight:800!important/);
+ assert.match(section,/\.finance-company-heading \.finance-company-title > span \{\s*color:#000!important;font-weight:800!important/);
+ assert.match(section,/\.finance-statements-heading \.finance-heading-text > strong \{\s*color:#000!important;font-weight:800!important/);
+ assert.match(section,/:is\(\.finance-statements-heading,\.finance-company-heading\) :is\(\.finance-heading-text,\.finance-heading-total,\.finance-company-title,\.finance-company-metrics\) :is\(strong,small,b,span\)[^}]*color:#000!important/);
+ assert.doesNotMatch(section,/color:var\(--maskan-heading-accent\)/);
  assert.doesNotMatch(section,/@media print|thead|tbody|status-chip|\.finance-channel-status/);
 });
