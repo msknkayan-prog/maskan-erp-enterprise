@@ -225,22 +225,26 @@
  .app .platform-sidebar .platform-nav-items .nav:focus-visible {outline:2px solid var(--maskan-accent)!important;outline-offset:1px;}
 }
 
-/* Payroll navigation windows: all available tiles are champagne gold;
-   the selected or expanded tile is a richer gold. Do not recolour the data. */
+/* Payroll main navigation is black with white labels; secondary expandable
+   windows keep the champagne gold identity. Do not recolour data or print. */
 @media screen {
   .app .workspace :is(.payroll-workspace-v172,.finance-disbursement-workspace) {
     --maskan-payroll-window:#efd8a8;--maskan-payroll-window-hover:#e1bd81;--maskan-payroll-window-active:#c49b5e;--maskan-payroll-window-ink:#493920;--maskan-payroll-window-edge:#b58c4f;
+    --maskan-payroll-nav-bg:#1b1b1c;--maskan-payroll-nav-hover:#343236;--maskan-payroll-nav-active:#080808;--maskan-payroll-nav-ink:#ffffff;--maskan-payroll-nav-edge:#4b4b4d;
   }
   .app .workspace :is(.payroll-workspace-v172,.finance-disbursement-workspace) nav.payroll-workspace-tabs button:not(:disabled,.danger-action) {
-    background:var(--maskan-payroll-window)!important;color:var(--maskan-payroll-window-ink)!important;border-color:var(--maskan-payroll-window-edge)!important;font-weight:750;
+    background:var(--maskan-payroll-nav-bg)!important;color:var(--maskan-payroll-nav-ink)!important;border-color:var(--maskan-payroll-nav-edge)!important;font-weight:750;
   }
   .app .workspace :is(.payroll-workspace-v172,.finance-disbursement-workspace) nav.payroll-workspace-tabs button:not(:disabled,.danger-action):hover {
-    background:var(--maskan-payroll-window-hover)!important;border-color:var(--maskan-accent)!important;
+    background:var(--maskan-payroll-nav-hover)!important;color:var(--maskan-payroll-nav-ink)!important;border-color:var(--maskan-accent)!important;
   }
   .app .workspace :is(.payroll-workspace-v172,.finance-disbursement-workspace) nav.payroll-workspace-tabs button[aria-pressed="true"]:not(:disabled,.danger-action) {
-    background:var(--maskan-payroll-window-active)!important;color:#2b2520!important;border-color:#987538!important;box-shadow:inset 0 -3px #987538!important;font-weight:800;
+    background:var(--maskan-payroll-nav-active)!important;color:var(--maskan-payroll-nav-ink)!important;border-color:var(--maskan-brand-gold,#c49b5e)!important;box-shadow:inset 0 -3px var(--maskan-brand-gold,#c49b5e)!important;font-weight:800;
   }
   .app .workspace :is(.payroll-workspace-v172,.finance-disbursement-workspace) nav.payroll-workspace-tabs button .payroll-tab-count,
+  .app .workspace :is(.payroll-workspace-v172,.finance-disbursement-workspace) nav.payroll-workspace-tabs button[aria-pressed="true"] .payroll-tab-count {
+    background:#ffffff!important;color:#1b1b1c!important;border:1px solid #b8b8b8!important;
+  }
   .app .workspace :is(.payroll-workspace-v172,.finance-disbursement-workspace) .payroll-companies-summary .payroll-tab-count {
     background:#fffaf0!important;color:var(--maskan-payroll-window-ink)!important;border:1px solid var(--maskan-payroll-window-edge)!important;
   }
