@@ -28,14 +28,21 @@ export function leaveDuesFinanceNotice(row){
  const stage=leaveDuesFinanceStage(row);
  return stage==='finance'?'بانتظار اعتماد المالية':stage==='approved'?'بانتظار اعتماد الصرف وحفظ السند':'';
 }
-export function leaveDuesReceipt({row,details,leave,employee,reference,method,actor,now}){
+export function leaveDuesPaymentReference(row,input){
+ const provided=String(input||'').trim();
+ if(provided.length>200)throw Error('مرجع الصرف يتجاوز 200 حرف');
+ if(provided)return {reference:provided,reference_kind:'external'};
+ if(!row?.id)throw Error('بيان المستحقات غير موجود');
+ return {reference:'LDP-'+String(row.id),reference_kind:'internal'};
+}
+export function leaveDuesReceipt({row,details,leave,employee,reference,reference_kind='external',method,actor,now}){
  if(row.status!=='finance_approved'||details.paid_at||details.payment_reference||details.payment_receipt)throw Error('تم توثيق الصرف سابقًا أو لم يعتمد البيان ماليًا');
  const amount=Number(details.net);
  if(!Number.isFinite(amount)||amount<0||!String(reference||'').trim()||!['bank','cash'].includes(method))throw Error('بيانات سند الصرف غير صالحة');
  const documentNo=String(details.document_no||row.id);
  return {receipt_no:'LDR-'+documentNo.replace(/^LDU-/,''),dues_id:row.id,document_no:documentNo,leave_id:details.leave_id,company:row.company,
   employee_id:employee.id,employee_name:String(employee.data?.name||details.employee_snapshot?.name||''),employee_number:String(employee.data?.code||details.employee_snapshot?.code||''),leave_start:leave.start||'',leave_end:leave.end||'',days:Number(details.days||0),
-  salary_basis:Number(details.salary_basis||0),travel_amount:Number(details.travel_amount||0),other_amount:Number(details.other_amount||0),deductions:Number(details.deductions||0),amount,method,reference,paid_at:now,paid_by:actor,director_by:details.dues_approval?.director_by||'',finance_by:details.dues_approval?.finance_by||''};
+  salary_basis:Number(details.salary_basis||0),travel_amount:Number(details.travel_amount||0),other_amount:Number(details.other_amount||0),deductions:Number(details.deductions||0),amount,method,reference,reference_kind,paid_at:now,paid_by:actor,director_by:details.dues_approval?.director_by||'',finance_by:details.dues_approval?.finance_by||''};
 }
 
 // Register stages are disjoint. Administrative/draft records and inconsistent
@@ -112,6 +119,7 @@ export function leaveDuesFinanceActionState({row,parent,eligibilityPaid,relatedC
  const routed=['finance','approved'].includes(row.status)&&!d.awaiting_leave_approval;
  result.review=Boolean(canApprove&&(early||routed));
  result.pay=Boolean(canPay&&row.status==='finance_approved'&&!d.awaiting_leave_approval&&d.dues_approval?.finance_at&&d.dues_approval?.finance_by===financeEmail);
+ result.print=Boolean(canPrint&&result.pay);
  if(row.status==='finance_approved'&&!result.pay&&canPay)result.reason='لا يوجد تعميد مالي موثق لهذا البيان؛ راجع السجل';
  if(['draft','projects_director'].includes(row.status)&&!inherited)result.reason='لا يوجد اعتماد إداري موثق يمكن الاستناد إليه';
  return result;

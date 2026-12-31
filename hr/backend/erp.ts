@@ -1,6 +1,6 @@
 import {employeeStatusAt,projectEmployeeInactive,deferredEmployeeInactive,deferredInactivePatch} from '../lib/employee-inactive-cutoff.mjs';
 import {hrProfileKeys,validateHrProfilePatch,employeeHireDateReviewFlags,hrEmployeeFinanceViewGranted,hrEmployeeFinanceProjection} from '../lib/hr-profile-fields.mjs';
-import {leaveDuesSaveRoute,leaveDuesReceipt,leaveDuesAdministrativeApproval} from '../lib/leave-dues-payment.mjs';
+import {leaveDuesSaveRoute,leaveDuesReceipt,leaveDuesAdministrativeApproval,leaveDuesPaymentReference} from '../lib/leave-dues-payment.mjs';
 import {entitlementRounding,validateEntitlementRounding} from '../lib/financial-entitlement-rounding.mjs';
 import {createResignationSettlement,resignationSettlementWorkflow} from './resignation-settlement.mjs';
 import {managerMonthlyReviewReason} from '../lib/manager-payroll-inputs.mjs';
@@ -1784,9 +1784,9 @@ if(body.action==='leave_dues_workflow'){
  else throw Error('لا تملك صلاحية القرار أو أن البيان ليس في مرحلة الاعتماد المناسبة');
  const reason=String(body.note||'').trim().slice(0,1000);
  if(['return','reject'].includes(decision)&&!reason)throw Error('أدخل سبب الإعادة أو الرفض');
- const reference=String(body.reference||'').trim();
+ const {reference,reference_kind}=decision==='pay'?leaveDuesPaymentReference(old,body.reference):{reference:'',reference_kind:''};
  const method=String(body.method||'bank');
- if(decision==='pay'&&(reference.length<3||reference.length>200||!['bank','cash'].includes(method)))throw Error('أدخل مرجع الصرف وطريقته قبل اعتماد الصرف');
+ if(decision==='pay'&&!['bank','cash'].includes(method))throw Error('حدد طريقة الصرف قبل الاعتماد');
  if(inherited&&['submit','finance_approve'].includes(decision))details.awaiting_leave_approval=false;
  if(details.awaiting_leave_approval)throw Error('راجع مسودة المستحقات واحفظها بعد اعتماد الإجازة قبل إرسالها');
  if(['submit','approve','finance_approve','pay'].includes(decision)){
@@ -1815,10 +1815,10 @@ if(body.action==='leave_dues_workflow'){
   const employeeData=JSON.parse(employeeRecord.data||'{}');
   const paidAmount=Math.round(Number(details.net)*100)/100;
   const ledger=Array.isArray(employeeData.leave_payment_ledger)?employeeData.leave_payment_ledger:[];
-  if(ledger.some((entry:any)=>String(entry.dues_id)===String(old.id)))throw Error('تم تسجيل صرف هذه المستحقات سابقًا في رصيد الموظف');
-  const receipt=leaveDuesReceipt({row:old,details,leave:JSON.parse(leave.data||'{}'),employee:{id:employeeId,data:employeeData},reference,method,actor:u.email,now});
-  Object.assign(details,{payment_reference:reference,payment_method:method,paid_at:now,paid_by:u.email,payment_receipt:receipt,payment_receipt_no:receipt.receipt_no});
-  const ledgerEntry={dues_id:old.id,leave_id:details.leave_id,amount:paidAmount,reference,method,receipt_no:receipt.receipt_no,at:now,by:u.email};
+  if(ledger.some((entry:any)=>String(entry.dues_id)===String(old.id)||String(entry.leave_id)===String(details.leave_id)))throw Error('تم تسجيل صرف هذه المستحقات سابقًا في رصيد الموظف');
+  const receipt=leaveDuesReceipt({row:old,details,leave:JSON.parse(leave.data||'{}'),employee:{id:employeeId,data:employeeData},reference,reference_kind,method,actor:u.email,now});
+  Object.assign(details,{payment_reference_kind:reference_kind,payment_reference:reference,payment_method:method,paid_at:now,paid_by:u.email,payment_receipt:receipt,payment_receipt_no:receipt.receipt_no});
+  const ledgerEntry={dues_id:old.id,leave_id:details.leave_id,amount:paidAmount,reference,reference_kind,method,receipt_no:receipt.receipt_no,at:now,by:u.email};
   const updatedEmployee={...employeeData,leave_payment_ledger:[...ledger,ledgerEntry],leave_dues_paid_total:Math.round((Number(employeeData.leave_dues_paid_total||0)+paidAmount)*100)/100,last_leave_payment_amount:paidAmount,last_leave_payment_at:now,last_leave_payment_reference:reference};
   employeeLedgerStatement=db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='employees' AND company=? AND revision=?")
     .bind(JSON.stringify(updatedEmployee),now,mutation,employeeId,old.company,employeeRecord.revision);
@@ -1827,7 +1827,7 @@ if(body.action==='leave_dues_workflow'){
  const result=await db.batch([
   db.prepare("UPDATE records SET status=?,data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND status=?").bind(next,JSON.stringify(details),now,mutation,old.id,old.revision,state),
   ...(employeeLedgerStatement?[employeeLedgerStatement]:[]),
-  db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,old.id,'leave_dues_'+decision,now,JSON.stringify({from:state,to:next,reason,reference:decision==='pay'?reference:undefined,amount:details.net,receipt_no:details.payment_receipt_no||null,entitlement_rounding:details.entitlement_rounding||null,director_source:details.dues_approval?.director_source||null,director_leave_id:details.dues_approval?.director_leave_id||null}),old.id,mutation)
+  db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,old.id,'leave_dues_'+decision,now,JSON.stringify({from:state,to:next,reason,reference:decision==='pay'?reference:undefined,reference_kind:decision==='pay'?reference_kind:undefined,amount:details.net,receipt_no:details.payment_receipt_no||null,entitlement_rounding:details.entitlement_rounding||null,director_source:details.dues_approval?.director_source||null,director_leave_id:details.dues_approval?.director_leave_id||null}),old.id,mutation)
  ]);
  if(!result[0]?.meta?.changes||(employeeLedgerStatement&&!result[1]?.meta?.changes))throw Error('لم يكتمل حفظ مستحقات الإجازة ورصيد الموظف؛ أعد تحديث السجلات وتحقق من مرجع الصرف');
  });
