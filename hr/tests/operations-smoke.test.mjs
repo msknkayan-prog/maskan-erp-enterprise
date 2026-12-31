@@ -969,7 +969,7 @@ test('related HR forms display the canonical employee details and server saves a
  assert.match(backend,/employee_snapshot=snapshot/);
  assert.match(backend,/employeeRecord=await db\.prepare/);
  assert.match(backend,/data\.awaiting_leave_approval=linked\.status!=='approved'/);
- assert.match(backend,/if\(details\.awaiting_leave_approval\)throw Error/);
+ assert.match(backend,/if\(details\.awaiting_leave_approval&&decision!=='finance_return'&&decision!=='return'\)throw Error/);
  assert.match(backend,/leave\.status!=='approved'\)throw Error/);
  assert.match(backend,/data\.net=Math\.round\(\(Number\(data\.salary_basis\)\/30/);
  assert.match(backend,/if\(mod==='settlements'\)/);
@@ -2400,11 +2400,11 @@ test('leave dues require general manager approval before finance payout with imm
  assert.match(backend,/decision==='submit'&&state==='draft'&&canSubmit/);
  assert.match(backend,/decision==='approve'&&state==='projects_director'&&isDirector/);
  assert.match(backend,/decision==='finance_approve'&&\['finance','approved'\]\.includes\(state\)&&isAssignedFinance/);
- assert.match(backend,/decision==='pay'&&state==='finance_approved'&&isFinance&&details\.dues_approval\?\.finance_at/);
+ assert.match(backend,/decision==='pay'&&state==='finance_approved'&&isAssignedFinance&&permission\(u,'leave_dues','pay'\)&&details\.dues_approval\?\.finance_at/);
  assert.match(ui,/اعتماد المالية — مصعب عبد القيوم/);
  assert.match(backend,/if\(mod==='leave_dues'\)throw Error\('مستحقات الإجازة تعتمد حصريًا/);
  assert.match(backend,/advance_installments|leave_dues_workflow/);
- assert.match(ui,/مسار مستحقات الإجازة: مدير إدارة المشاريع/);
+ assert.match(ui,/إعداد المستحقات — المدير العام ← مراجعة وتعميد المالية ← توثيق الصرف وحفظ السند/);
  assert.match(ui,/توثيق صرف المستحقات/);
  assert.match(schema,/f\('deduction_reason','بيان الخصومات'\)/);
  assert.match(schema,/f\('other_description','تفاصيل الإضافات'\)/);
