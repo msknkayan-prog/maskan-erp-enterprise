@@ -299,3 +299,21 @@ test('year claim shows unused days but sends only available ticket and confirmed
  const paid={...due,status:'paid',data:{...due.data,paid_at:'2023-01-01'}};assert.equal(annualYearClaimPlan([e,leave,paid],e,'2022-04-01','2027-01-01').wages.length,0);
  const sent={id:'s',company:'c',module:'leave_dues',status:'finance',data:{employee_id:'e',leave_id:'l',source:'balance_settlement',settlement_year:'2022-04-01',days:0}};assert.equal(annualYearClaimPlan([e,leave,sent],e,'2022-04-01','2027-01-01').ticketAvailable,false);
 });
+import {annualClaimReviewRows,annualSettlementSponsored} from '../lib/annual-wage-claim.mjs';
+test('annual review lists every sponsored employee with preserved previous-year days, even without a leave request, without inventing payable wages',()=>{
+ const today='2027-01-01';
+ const employee={id:'s',module:'employees',company:'A',data:{name:'موظف',hire_date:'2023-01-01',sponsorship:'yes'},employee_settlement_years:{years:[{from:'2023-01-01',date:'2024-01-01',completed:true,remaining:11},{from:'2024-01-01',date:'2025-01-01',completed:true,remaining:0},{from:'2026-01-01',date:'2027-01-01',completed:true,remaining:8}],unallocated:2},employee_ticket_summary:{available_years:['2025-01-01']}};
+ const outsider={...employee,id:'no',data:{...employee.data,sponsorship:'no'}},unknown={...employee,id:'unknown',data:{...employee.data,sponsorship:'unknown'}},deleted={...employee,id:'deleted',data:{...employee.data,_deleted:true}};
+ const records=[employee,outsider,unknown,deleted];
+ const review=annualClaimReviewRows(records,records,today);
+ assert.equal(annualSettlementSponsored(employee),true);assert.equal(annualSettlementSponsored(outsider),false);assert.equal(annualSettlementSponsored(unknown),false);
+ assert.ok(review.every(r=>r.employee.id==='s'));assert.equal(review.length,4);
+ assert.equal(review.find(r=>r.year==='2024-01-01').remaining,11);assert.equal(review.find(r=>r.year==='2024-01-01').taken,0);
+ assert.equal(review.find(r=>r.year==='2025-01-01').ticketAvailable,true);assert.equal(review.find(r=>r.year==='2025-01-01').ticketAnchor,null);
+ assert.equal(review.find(r=>r.unallocated).remaining,2);
+ const leave={id:'l',module:'leave',company:'A',status:'approved',data:{employee_id:'s',leave_type:'annual',start:'2024-06-01',end:'2024-06-05',days:5},leave_dues_eligibility:{paid:5,payable_wage_days:5}};
+ const withLeave=annualClaimReviewRows([...records,leave],[employee],today);
+ assert.equal(withLeave.find(r=>r.year==='2024-01-01').taken,5);assert.equal(withLeave.find(r=>r.year==='2025-01-01').ticketAnchor.id,'l');
+ const paid={id:'p',module:'leave_dues',company:'A',status:'paid',data:{leave_id:'l',employee_id:'s',net:500,days:5}};
+ assert.equal(annualClaimReviewRows([...records,leave,paid],[employee],today).find(r=>r.year==='2024-01-01').taken,0);
+});

@@ -28,7 +28,7 @@ import {leaveAmendmentBalance} from '../lib/leave-amendment.mjs';
 import {annualSettlementYears} from '../lib/leave-annual-settlement.mjs';
 import {annualWageReviews,annualWageReviewProjection} from '../lib/annual-wage-reconciliation.mjs';
 import {annualDuesYear,annualDuesBatchEligible} from '../lib/annual-leave-finance.mjs';
-import {annualClaimCandidates,annualClaimLineAmount,validateAnnualClaimDues} from '../lib/annual-wage-claim.mjs';
+import {annualClaimCandidates,annualClaimLineAmount,validateAnnualClaimDues,annualSettlementSponsored} from '../lib/annual-wage-claim.mjs';
 import {buildLeavePayrollIndex,applyLeavePayrollWageCoverage} from '../lib/leave-payroll-wage-coverage.mjs';
 import {buildTravelTicketAccounts,travelTicketBalance,validateTravelTicketCount,allocateTravelTicketYears} from '../lib/leave-travel-tickets.mjs';
 import {buildActualLeaveAccounts} from '../lib/leave-actual-account.mjs';
@@ -1409,7 +1409,7 @@ if(body.action==='prepare_annual_wage_claim'){
   const er=await db.prepare("SELECT * FROM records WHERE module='employees' AND id=? FOR UPDATE").bind(body.employee_id).first<any>();
   if(!er||Number(er.revision)!==Number(body.employee_revision))throw Error('تغير سجل الموظف؛ حدّث النافذة');
   const employee=parse(er),all=(await db.prepare('SELECT * FROM records').all()).results.map(parse),today=saudiDate();
-  if(!visible(u,employee,all)||employee.data._deleted||employee.data._archived)throw Error('403');
+  if(!visible(u,employee,all)||!annualSettlementSponsored(employee))throw Error('التسوية السنوية متاحة فقط للموظفين المسجلين على الكفالة');
   const history=all.filter(r=>r.module==='leave'&&r.data?.employee_id===employee.id&&r.company===employee.company);
   const payrollIndex=buildLeavePayrollIndex(all);
   const projected=all.map(r=>history.some(l=>l.id===r.id)&&r.status==='approved'?{...r,leave_dues_eligibility:applyLeavePayrollWageCoverage(leaveDuesEligibility(employee.data,r,history),r,payrollIndex,today)}:r);
@@ -2248,6 +2248,7 @@ if(body.action==='amend_historical_leave'||body.action==='prepare_leave_balance_
    return json({ok:true,remaining_days:dated.after,remaining_value:next._historical_review.remaining_value});
   }
   if(!permittedWrite(u,'leave_dues')||!permission(u,'leave_dues','approve'))throw Error('403');
+  if(employee.sponsorship!=='yes')throw Error('تسوية السنة متاحة فقط للموظفين المسجلين على الكفالة');
   const year=String(body.settlement_year||'');
   if(open.some(r=>r.data.source==='balance_settlement'&&r.data.settlement_year===year&&r.status==='paid'))throw Error('تمت تسوية هذه السنة سابقًا');
   const activeYear=active.filter(r=>r.data.settlement_year===year);
