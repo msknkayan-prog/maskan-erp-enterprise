@@ -1,5 +1,6 @@
 import {employeeStatusAt,projectEmployeeInactive,deferredEmployeeInactive,deferredInactivePatch} from '../lib/employee-inactive-cutoff.mjs';
 import {hrProfileKeys,validateHrProfilePatch,employeeHireDateReviewFlags,hrEmployeeFinanceViewGranted,hrEmployeeFinanceProjection} from '../lib/hr-profile-fields.mjs';
+import {leaveDuesSaveRoute,leaveDuesReceipt} from '../lib/leave-dues-payment.mjs';
 import {entitlementRounding,validateEntitlementRounding} from '../lib/financial-entitlement-rounding.mjs';
 import {createResignationSettlement,resignationSettlementWorkflow} from './resignation-settlement.mjs';
 import {managerMonthlyReviewReason} from '../lib/manager-payroll-inputs.mjs';
@@ -1764,9 +1765,9 @@ if(body.action==='leave_dues_workflow'){
  const tracking=details.dues_approval&&typeof details.dues_approval==='object'?details.dues_approval:{};
  if(decision==='submit')details.dues_approval={...tracking,submitted_by:u.email,submitted_at:now};
  if(decision==='finance_approve')details.dues_approval={...tracking,finance_at:now,finance_by:requestApprovalOwners.finance.email,finance_name:requestApprovalOwners.finance.name};
- if(decision==='approve')details.dues_approval={...tracking,director_by:u.email,director_at:now,director_name:magdiProjectManagerName};
+ if(decision==='approve')details.dues_approval={...tracking,director_by:u.email,director_at:now,director_name:magdiProjectManagerName,finance_notified_at:now};
  if(decision==='return'||decision==='reject')details.dues_approval={...tracking,decision_by:u.email,decision_at:now,decision_reason:reason,...(decision==='return'?{director_by:null,director_at:null}:{})};
- if(decision==='pay'){details.payment_reference=reference;details.payment_method=method;details.paid_at=now;details.paid_by=u.email;}
+
  // Atomically record approved payouts in the employee's monetary ledger, not the leave-days balance.
  const employeeId=String(JSON.parse(leave.data||'{}').employee_id||'');
  let employeeLedgerStatement:any=null;
@@ -1778,18 +1779,22 @@ if(body.action==='leave_dues_workflow'){
   const paidAmount=Math.round(Number(details.net)*100)/100;
   const ledger=Array.isArray(employeeData.leave_payment_ledger)?employeeData.leave_payment_ledger:[];
   if(ledger.some((entry:any)=>String(entry.dues_id)===String(old.id)))throw Error('تم تسجيل صرف هذه المستحقات سابقًا في رصيد الموظف');
-  const ledgerEntry={dues_id:old.id,leave_id:details.leave_id,amount:paidAmount,reference,method,at:now,by:u.email};
+  const receipt=leaveDuesReceipt({row:old,details,leave:JSON.parse(leave.data||'{}'),employee:{id:employeeId,data:employeeData},reference,method,actor:u.email,now});
+  Object.assign(details,{payment_reference:reference,payment_method:method,paid_at:now,paid_by:u.email,payment_receipt:receipt,payment_receipt_no:receipt.receipt_no});
+  const ledgerEntry={dues_id:old.id,leave_id:details.leave_id,amount:paidAmount,reference,method,receipt_no:receipt.receipt_no,at:now,by:u.email};
   const updatedEmployee={...employeeData,leave_payment_ledger:[...ledger,ledgerEntry],leave_dues_paid_total:Math.round((Number(employeeData.leave_dues_paid_total||0)+paidAmount)*100)/100,last_leave_payment_amount:paidAmount,last_leave_payment_at:now,last_leave_payment_reference:reference};
   employeeLedgerStatement=db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='employees' AND company=? AND revision=?")
     .bind(JSON.stringify(updatedEmployee),now,mutation,employeeId,old.company,employeeRecord.revision);
  }
+ await db.transaction(async()=>{
  const result=await db.batch([
   db.prepare("UPDATE records SET status=?,data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND status=?").bind(next,JSON.stringify(details),now,mutation,old.id,old.revision,state),
   ...(employeeLedgerStatement?[employeeLedgerStatement]:[]),
-  db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,old.id,'leave_dues_'+decision,now,JSON.stringify({from:state,to:next,reason,reference:decision==='pay'?reference:undefined,amount:details.net,entitlement_rounding:details.entitlement_rounding||null}),old.id,mutation)
+  db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,old.id,'leave_dues_'+decision,now,JSON.stringify({from:state,to:next,reason,reference:decision==='pay'?reference:undefined,amount:details.net,receipt_no:details.payment_receipt_no||null,entitlement_rounding:details.entitlement_rounding||null}),old.id,mutation)
  ]);
  if(!result[0]?.meta?.changes||(employeeLedgerStatement&&!result[1]?.meta?.changes))throw Error('لم يكتمل حفظ مستحقات الإجازة ورصيد الموظف؛ أعد تحديث السجلات وتحقق من مرجع الصرف');
- return json({ok:true,status:next,employee_id:decision==='pay'?employeeId:undefined,employee_ledger_updated:decision==='pay'});
+ });
+ return json({ok:true,status:next,receipt_no:decision==='pay'?details.payment_receipt_no:undefined,employee_id:decision==='pay'?employeeId:undefined,employee_ledger_updated:decision==='pay'});
 }
 if(body.action==='return_rejected_leave_to_manager'){
  if(mod!=='leave'||!old)throw Error('403');
@@ -3017,13 +3022,20 @@ const employeeInsertSql=[
  "THEN code::bigint END),70000)+1)::text AS code",
  "FROM records WHERE module='employees') next_code RETURNING code"
 ].join(' ');
+const routeLeaveDues=mod==='leave_dues'&&body.route_leave_dues===true;
+const leaveRoute=routeLeaveDues?leaveDuesSaveRoute({requested:true,approvedLeave:data.awaiting_leave_approval===false,canDirector:['admin','projects_director'].includes(u.role)&&permission(u,'leave_dues','approve'),actor:u.email,now}):null;
+if(leaveRoute){
+ if(u.is_active===false||!data.leave_id||!data.employee_id||!Number.isFinite(Number(data.net))||Number(data.net)<0||!validateEntitlementRounding(data))throw Error('راجع صحة بيان المستحقات قبل إرساله');
+ data.dues_approval=leaveRoute.approval;
+}
 const stmt=old
- ?db.prepare(mod==='returns'?'UPDATE records SET company=?,data=?,code=?,status=\'completed\',revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=?':'UPDATE records SET company=?,data=?,code=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=?')
+ ?leaveRoute?db.prepare("UPDATE records SET company=?,data=?,code=?,status=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND status='draft'").bind(body.company,JSON.stringify(data),code,leaveRoute.status,now,mutation,id,old.revision)
+ :db.prepare(mod==='returns'?'UPDATE records SET company=?,data=?,code=?,status=\'completed\',revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=?':'UPDATE records SET company=?,data=?,code=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=?')
    .bind(body.company,JSON.stringify(data),code,now,mutation,id,old.revision)
  :mod==='employees'
   ?db.prepare(employeeInsertSql).bind(id,body.company,JSON.stringify(data),u.email,now,now,mutation)
   :db.prepare('INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
-    .bind(id,mod,body.company,code,JSON.stringify(data),mod==='returns'?'completed':'draft',1,u.email,now,now,mutation);
+    .bind(id,mod,body.company,code,JSON.stringify(data),leaveRoute?.status||(mod==='returns'?'completed':'draft'),1,u.email,now,now,mutation);
 const result=await db.transaction(async()=>{
  if(changingWorkingCompany)synchronizedMonths.push(...await syncWorkingCompanyDrafts(db,old,previous,data,body.company,u.email,now,mutation,salaryFieldsChanged));
  // Renaming a contract cost center updates only that record's employee labels.
@@ -3034,7 +3046,7 @@ const result=await db.transaction(async()=>{
  }
  const managerFieldsChanged=mod==='employees'&&old&&['manager','manager_email','manager_phone','direct_manager_id','delegated_manager_email','_manager_assignment_excluded'].some(k=>String(previous?.[k]??'')!==String(data[k]??''));
  const managerUpdates=managerFieldsChanged?await pendingManagerUpdates(db,[{record:old,data}],now,mutation):[];
- const result=await db.batch([...returnSyncUpdates,stmt,...linkedPayrollUpdates,...managerUpdates,db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,id,directReview?'returned_request_reviewed':old?'update':'create',now,JSON.stringify({module:mod,company:body.company,leave_id:mod==='returns'?data.leave_id:undefined,actual_return:mod==='returns'?data.actual_return:undefined,return_payroll_sync:mod==='returns'?returnPayrollSync:undefined,salary_changed:salaryFieldsChanged,synced_payroll_count:synchronizedMonths.length,protected_payroll_amendments:protectedPayrollAmendments,...(transferringEmployee?{transfer_from:old.company,transfer_to:body.company,historical_records_preserved:true,linked_account_review_required:linkedAccount}:{})}),id,mutation)]);if(returnSyncUpdates.some((_:any,i:number)=>!result[i]?.meta?.changes)||!result[returnSyncUpdates.length]?.meta?.changes||linkedPayrollUpdates.some((_:any,i:number)=>i%2===0&&!result[returnSyncUpdates.length+1+i]?.meta?.changes)||managerUpdates.some((_:any,i:number)=>result[returnSyncUpdates.length+1+linkedPayrollUpdates.length+i]?.meta?.changes!==1))throw Error('تغير سجل الموظف أو المعاملة أثناء الحفظ؛ حدّث الصفحة وأعد المحاولة');return result;});return json({ok:true,id,...(mod==='employees'&&!old?{employee_code:result[0]?.results?.[0]?.code}:{}),payroll_synced:synchronizedMonths.length,payroll_reconciliation_count:protectedPayrollAmendments.length,return_payroll_sync:mod==='returns'?returnPayrollSync:undefined,company_transferred:transferringEmployee,linked_account_review_required:linkedAccount});};
+ const result=await db.batch([...returnSyncUpdates,stmt,...linkedPayrollUpdates,...managerUpdates,db.prepare('INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)').bind(crypto.randomUUID(),u.email,id,leaveRoute?'leave_dues_save_and_route':directReview?'returned_request_reviewed':old?'update':'create',now,JSON.stringify({module:mod,company:body.company,leave_dues_route:leaveRoute?.status,leave_id:mod==='returns'?data.leave_id:undefined,actual_return:mod==='returns'?data.actual_return:undefined,return_payroll_sync:mod==='returns'?returnPayrollSync:undefined,salary_changed:salaryFieldsChanged,synced_payroll_count:synchronizedMonths.length,protected_payroll_amendments:protectedPayrollAmendments,...(transferringEmployee?{transfer_from:old.company,transfer_to:body.company,historical_records_preserved:true,linked_account_review_required:linkedAccount}:{})}),id,mutation)]);if(returnSyncUpdates.some((_:any,i:number)=>!result[i]?.meta?.changes)||!result[returnSyncUpdates.length]?.meta?.changes||linkedPayrollUpdates.some((_:any,i:number)=>i%2===0&&!result[returnSyncUpdates.length+1+i]?.meta?.changes)||managerUpdates.some((_:any,i:number)=>result[returnSyncUpdates.length+1+linkedPayrollUpdates.length+i]?.meta?.changes!==1))throw Error('تغير سجل الموظف أو المعاملة أثناء الحفظ؛ حدّث الصفحة وأعد المحاولة');return result;});return json({ok:true,id,...(leaveRoute?{status:leaveRoute.status}:{}),...(mod==='employees'&&!old?{employee_code:result[0]?.results?.[0]?.code}:{}),payroll_synced:synchronizedMonths.length,payroll_reconciliation_count:protectedPayrollAmendments.length,return_payroll_sync:mod==='returns'?returnPayrollSync:undefined,company_transferred:transferringEmployee,linked_account_review_required:linkedAccount});};
 return isEmployeeSave(body)?await runEmployeeSave(db,u,body,raw,now,execute):await execute();
 }catch(e:any){return json({error:['401','403'].includes(e.message)?'غير مصرح':e.constraint_name==='hr_personal_day_employee_year' || e.message?.includes('hr_personal_day_employee_year')?'يوجد طلب يوم شخصي لهذا الموظف في السنة الميلادية المحددة':e.message?.includes('UNIQUE')?'الرقم أو السجل موجود مسبقًا':e.message||'تعذر الحفظ'},['401','403'].includes(e.message)?Number(e.message):400);}}
 
