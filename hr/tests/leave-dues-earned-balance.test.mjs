@@ -265,3 +265,14 @@ test('historical preparation appears only for completed available unfunded ticke
  assert.deepEqual(availableLeaveSettlementYears({years},{}),[]);
  assert.deepEqual(availableLeaveSettlementYears({years},{},new Set(),{status:'draft',data:{settlement_year:'2024-01-01'}}).map(y=>y.date),['2024-01-01']);
 });
+
+import {annualYearClaimPlan} from '../lib/annual-leave-finance.mjs';
+test('year claim shows unused days but sends only available ticket and confirmed wage drafts',()=>{
+ const e={id:'e',company:'c',module:'employees',data:{hire_date:'2021-04-01',leave_payment_ledger:[]},employee_settlement_years:{years:[{from:'2021-04-01',date:'2022-04-01',completed:true,earned:21,remaining:18},{from:'2022-04-01',date:'2023-04-01',completed:true,earned:21,remaining:15}]},employee_ticket_summary:{available_years:['2022-04-01']}};
+ const leave={id:'l',company:'c',module:'leave',status:'approved',data:{employee_id:'e',start:'2021-08-01',end:'2021-08-03',days:3,leave_type:'annual',leave_salary_basis:3000},leave_dues_eligibility:{payable_wage_days:3}};
+ const due={id:'d',company:'c',module:'leave_dues',status:'draft',data:{employee_id:'e',leave_id:'l',days:3,net:300,ticket_count:0,travel_amount:0,other_amount:0}};
+ const plan=annualYearClaimPlan([e,leave,due],e,'2022-04-01','2027-01-01');assert.equal(plan.account.remaining,18);assert.equal(plan.ticketAvailable,true);assert.equal(plan.anchor.id,'l');assert.equal(plan.wages.length,1);assert.equal(plan.wages[0].net,300);assert.equal(plan.referenceSalary,3000);
+ assert.equal(annualYearClaimPlan([e,leave,due],e,'2023-04-01','2027-01-01').wages.length,0);
+ const paid={...due,status:'paid',data:{...due.data,paid_at:'2023-01-01'}};assert.equal(annualYearClaimPlan([e,leave,paid],e,'2022-04-01','2027-01-01').wages.length,0);
+ const sent={id:'s',company:'c',module:'leave_dues',status:'finance',data:{employee_id:'e',leave_id:'l',source:'balance_settlement',settlement_year:'2022-04-01',days:0}};assert.equal(annualYearClaimPlan([e,leave,sent],e,'2022-04-01','2027-01-01').ticketAvailable,false);
+});
