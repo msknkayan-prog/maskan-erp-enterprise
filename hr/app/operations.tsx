@@ -1,5 +1,6 @@
 // @ts-nocheck
 'use client';
+import {accountSignatureEligible,recordApprovalSlots} from '../lib/account-signatures.mjs';
 import {installSinglePagePrint,prepareRecordPrintImages} from '../lib/single-page-print.mjs';
 import {companyLogoPath,companyOfficialName} from '../lib/company-brand.mjs';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';import {CloudUpload,MapPin,LogIn,LogOut,Pause,Play,Download,FileCheck,AlertCircle} from 'lucide-react';import {unzipSync,strFromU8} from 'fflate';import {fromTables} from '../lib/migration.mjs';
@@ -20,6 +21,34 @@ export function ApprovalSignatureUpload({row,notify,onSaved}){
   }catch(error){notify(error.message)}finally{setBusy(false)}
  }
  return <label className="no-print">إرفاق أو إعادة توقيع النسخة الحالية (PNG أو JPG)<input type="file" accept="image/png,image/jpeg" disabled={busy} onChange={attach}/></label>;
+}
+// Personal signature management. Administrators can check other account
+// status, but only the account owner may upload, replace or revoke the image.
+export function AccountSignatureControl({user,target,notify,embedded=false}){
+ const self=String(user?.email||'').toLowerCase(),email=String(target?.email||self).toLowerCase(),own=email===self;
+ const [open,setOpen]=useState(embedded),[busy,setBusy]=useState(false),[status,setStatus]=useState(null),[version,setVersion]=useState(0),[error,setError]=useState('');
+ const allowed=accountSignatureEligible(user)&&(own||user?.role==='admin');
+ useEffect(()=>{if(!allowed||!open)return;let active=true;setStatus(null);setError('');
+  fetch('/api/files?account_signature_status='+encodeURIComponent(email),{cache:'no-store'}).then(async r=>{const data=await r.json();if(!r.ok)throw Error(data.error);return data}).then(data=>{if(active)setStatus(data)}).catch(e=>{if(active)setError(e.message||'تعذر تحميل حالة التوقيع')});
+  return()=>{active=false};
+ },[allowed,open,email,version]);
+ if(!allowed)return null;
+ async function save(file,action){
+  if(!own||busy)return;
+  if(action==='set'&&(!file||!['image/png','image/jpeg'].includes(file.type)||file.size>1024*1024)){notify('اختر صورة توقيع PNG أو JPG حتى 1 ميجابايت');return;}
+  if(!window.confirm(action==='set'?'اعتماد صورة توقيعك لاستخدامها فقط في الطلبات التي تعتمدها من حسابك بعد الآن؟':'إلغاء التوقيع للطلبات المستقبلية؟ تظل التواقيع السابقة محفوظة في الاعتمادات التاريخية.'))return;
+  setBusy(true);setError('');
+  try{const form=new FormData();form.set('purpose','account_signature');form.set('action',action);if(file)form.set('file',file);
+   const response=await fetch('/api/files',{method:'POST',body:form});const result=await response.json();if(!response.ok||!result.ok)throw Error(result.error||'تعذر حفظ التوقيع');
+   setVersion(v=>v+1);notify(action==='set'?'تم حفظ توقيع حسابك للاعتمادات القادمة':'تم إيقاف توقيع الحساب للاعتمادات القادمة');
+  }catch(e){setError(e.message);notify(e.message)}finally{setBusy(false)}
+ }
+ const content=<div dir="rtl" style={{display:'grid',gap:10,padding:12,border:'1px solid #dedede',borderRadius:7,background:'#fff'}}><strong>توقيع الاعتماد الشخصي</strong>{error?<small role="alert" style={{color:'#a12626'}}>{error}</small>:<small>{status===null?'جارٍ التحقق…':status.configured?'✓ التوقيع محفوظ':'لم يُرفق التوقيع بعد'}</small>}
+  {own&&status?.configured&&<img src={'/api/files?account_signature=1&v='+version} alt="توقيع حسابك" style={{width:'100%',maxWidth:250,height:84,objectFit:'contain',border:'1px solid #eee',background:'#fff'}}/>}
+  {own?<><label>إرفاق أو استبدال التوقيع (PNG / JPG — حتى 1 ميجابايت)<input type="file" accept="image/png,image/jpeg" disabled={busy} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)save(f,'set')}}/></label>{status?.configured&&<button type="button" disabled={busy} onClick={()=>save(null,'clear')}>إلغاء التوقيع للاعتمادات القادمة</button>}<small>يظهر التوقيع في الطلب بعد اعتمادك الفعلي. تغيير الصورة لا يغيّر توقيع الاعتمادات السابقة.</small></>:<small>يقوم المدير صاحب الحساب برفع توقيعه من خانة «توقيعي» بعد تسجيل الدخول؛ ولا يجوز رفع توقيع نيابة عنه.</small>}
+ </div>;
+ if(embedded)return content;
+ return <><button type="button" aria-label="توقيعي الشخصي للاعتمادات" onClick={()=>setOpen(true)} style={{whiteSpace:'nowrap'}}>توقيعي</button>{open&&<div className="modal-backdrop" onClick={()=>!busy&&setOpen(false)}><section className="modal" role="dialog" aria-modal="true" aria-label="توقيع الاعتماد الشخصي" onClick={e=>e.stopPropagation()} style={{width:'min(92vw,460px)',padding:18}}>{content}<button type="button" disabled={busy} onClick={()=>setOpen(false)} style={{marginTop:10}}>إغلاق</button></section></div>}</>;
 }
 export function CompanyStampUpload({record,notify}){
  const [busy,setBusy]=useState(false);
@@ -119,6 +148,7 @@ export function RecordPaper({row,spec,rows,display,financeDetails=null}){
  const createdTime=new Date(row.created_at||row.data.created_at||'');
  const preparedDate=Number.isFinite(createdTime.getTime())?new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(createdTime):row.data.date||'';
  const docDate=row.data.date||row.data.created_at||(row.created_at?String(row.created_at).slice(0,10):'—');
+ const approvalSlots=row.module==='work_suspensions'?[]:recordApprovalSlots(row);
  const signatureLabels=row.module==='payroll'?['إعداد شؤون الموظفين','اعتماد مدير إدارة المشاريع','مراجعة الإدارة المالية']:['إعداد شؤون الموظفين','مدير المشروع','الاعتماد'];
  const directManager=row.data?.direct_manager||row.data?.employee_snapshot&&{name:row.data.employee_snapshot.manager||'',email:row.data.employee_snapshot.manager_email||'',phone:row.data.employee_snapshot.manager_phone||''};
  const projectManager=row.data?.project_manager;
@@ -146,7 +176,7 @@ export function RecordPaper({row,spec,rows,display,financeDetails=null}){
   </tbody></table>
   {['leave','advances'].includes(row.module)&&<div className="paper-approval-heading">التسلسل: إعداد الطلب ← مدير المشروع ← إدارة المشاريع ← شؤون الموظفين ← المالية</div>}
    <div className="paper-approval-heading">الاعتماد والتوقيع / APPROVAL & SIGNATURE</div>
-  <div className="paper-signatures">{signatureLabels.map(label=>
+  {approvalSlots.length?<div className="paper-signatures" style={{gridTemplateColumns:'repeat('+approvalSlots.length+',minmax(0,1fr))'}}>{approvalSlots.map(slot=><div className="paper-signature-column" key={slot.key}><b>{slot.label}</b><div className="paper-approval-line"><span>{slot.signer?.name||'لم يعتمد بعد'}</span></div><div className="paper-approval-line paper-signature-line"><span>التوقيع</span>{slot.signer&&row.id&&<img data-print-brand="signature" src={brandUrl('approval_signature')+'&stage='+encodeURIComponent(slot.key)} alt="توقيع الاعتماد" onError={e=>{e.currentTarget.style.visibility='hidden'}} onLoad={e=>{e.currentTarget.style.visibility='visible'}}/>}</div><div className="paper-approval-line"><span>{slot.signer?.at?new Date(slot.signer.at).toLocaleDateString('ar-SA',{timeZone:'Asia/Riyadh'}):'التاريخ'}</span></div></div>)}</div>:<div className="paper-signatures">{signatureLabels.map(label=>
    <div className="paper-signature-column" key={label}>
     <b>{label}</b>
     <div className="paper-approval-line"><span>الاسم</span></div>
@@ -156,7 +186,7 @@ export function RecordPaper({row,spec,rows,display,financeDetails=null}){
       <img data-print-brand="signature" src={brandUrl('signature')} alt="توقيع الاعتماد" onError={e=>{e.currentTarget.style.visibility='hidden'}} onLoad={e=>{e.currentTarget.style.visibility='visible'}}/>}
     </div>
     <div className="paper-approval-line"><span>{label==='الاعتماد'&&row.module==='work_suspensions'?(preparedDate||''):'الختم / التاريخ'}</span></div>
-   </div>)}</div>
+   </div>)}</div>}
   <div className="paper-stamp-box">
    <span>{row.module==='company_profiles'?'ختم الشركة المحفوظ':'ختم الشركة للاعتماد'}</span>
    {showStamp&&row.id&&<img data-print-brand="stamp" src={brandUrl('stamp')} alt="ختم الشركة"/>}
