@@ -33,7 +33,7 @@ import {env} from './runtime.ts';
 import {currentUser} from './runtime.ts';
 import {validatedProjectAllocation} from './project-allocation.mjs';
 import {modules,companies,canonicalCompany,normalize,nextContractExpiry,leaveChargedDays,workflow,canWrite,canRead,operationalModules,relationModules,visible,permission,saudiDate,permittedRead,permittedWrite,isRequestStageActor,isRequestFinanceActor,requestApprovalOwners,assignedPayrollScopeRequired,restrictedDirectorPayroll,assignedEmployeeScopeRequired,payrollCompanyScopeAllows} from './modules.mjs';
-import {isReturnEligibleLeave,employeeOnLeave,payrollReturnHoldIndex,payrollReturnHoldForMonth,payrollRowReturnHold,payrollReturnHold} from '../lib/return-to-work.mjs';
+import {isReturnEligibleLeave,isHistoricalReturnEligibleLeave,confirmedReturnDate,employeeOnLeave,payrollReturnHoldIndex,payrollReturnHoldForMonth,payrollRowReturnHold,payrollReturnHold} from '../lib/return-to-work.mjs';
 import {employeeStatusLockReason,managerEmployeeStatusPatch,manualEmployeeStatusPayrollReview} from '../lib/manager-employee-status.mjs';
 import {calculateScheduledAdvances,calculatePayrollAdvances,advanceCents,bankAfterAdvance,advanceBelongsTo,advanceCostAllocationPatch,sponsorshipAdvancePatch,advanceRepaymentCompany,advanceCostAllocation} from '../lib/payroll-advance-schedule.mjs';
 import {returnPeriodAttendance,salaryAbsenceDeduction,payrollMonthDays} from '../lib/payroll-attendance.mjs';
@@ -1393,7 +1393,7 @@ if(body.action==='backfill_appointment_numbers'){
  if(result.some((item:any,i:number)=>i%2===0&&!item.meta?.changes))throw Error('تغيرت نماذج التعيين أثناء الترقيم؛ حدّث الصفحة وأعد المحاولة');
  return json({ok:true,updated:missing.length});
 }
-const mod=body.module;if(u.role==='project_manager'&&['scheduled_deductions','payroll','payroll_batches'].includes(mod)||restrictedDirectorPayroll(u)&&['payroll','payroll_batches'].includes(mod))throw Error('403');if(!(modules as any)[mod])throw Error('نافذة غير معروفة');if(mod==='leave_dues'&&body.action!=='leave_dues_workflow'&&!isRequestStageActor(u,'projects_director'))throw Error('إعداد وتعديل مستحقات الإجازة من اختصاص المدير العام فقط؛ المالية تراجع البيان المحال وتعتمد الصرف');const old=body.id?await db.prepare('SELECT * FROM records WHERE id=? AND module=?').bind(body.id,mod).first<any>():null;if(body.id&&!old)throw Error('السجل غير موجود');if(old&&!visible(u,parse(old),u.role==='admin'&&mod==='employees'?[]:(await db.prepare('SELECT * FROM records').all()).results.map(parse)))throw Error('403');if(old&&old.revision!==body.revision)throw Error('تغير السجل؛ حدّث الصفحة');if(mod==='leave'&&old?.status==='historical_consumed'&&!['amend_historical_leave','prepare_leave_balance_settlement'].includes(body.action))throw Error('هذه إجازة تاريخية مستهلكة ومقفلة؛ لا يعاد اعتمادها أو صرفها');
+const mod=body.module;if(u.role==='project_manager'&&['scheduled_deductions','payroll','payroll_batches'].includes(mod)||restrictedDirectorPayroll(u)&&['payroll','payroll_batches'].includes(mod))throw Error('403');if(!(modules as any)[mod])throw Error('نافذة غير معروفة');if(mod==='leave_dues'&&body.action!=='leave_dues_workflow'&&!isRequestStageActor(u,'projects_director'))throw Error('إعداد وتعديل مستحقات الإجازة من اختصاص المدير العام فقط؛ المالية تراجع البيان المحال وتعتمد الصرف');const old=body.id?await db.prepare('SELECT * FROM records WHERE id=? AND module=?').bind(body.id,mod).first<any>():null;if(body.id&&!old)throw Error('السجل غير موجود');if(old&&!visible(u,parse(old),u.role==='admin'&&mod==='employees'?[]:(await db.prepare('SELECT * FROM records').all()).results.map(parse)))throw Error('403');if(old&&old.revision!==body.revision)throw Error('تغير السجل؛ حدّث الصفحة');if(mod==='leave'&&old?.status==='historical_consumed'&&!['amend_historical_leave','prepare_leave_balance_settlement','record_historical_return'].includes(body.action))throw Error('هذه إجازة تاريخية مستهلكة ومقفلة؛ لا يعاد اعتمادها أو صرفها');
 if(mod==='leave_dues'&&old&&JSON.parse(old.data||'{}').source==='balance_settlement'&&body.action!=='leave_dues_workflow')throw Error('تعديل تسوية الرصيد من نافذة التسوية المجمعة فقط');
 if(old&&JSON.parse(old.data)?._deleted)throw Error('هذا الطلب محذوف ولا يمكن تعديله أو إرساله للاعتماد');
 if(mod==='leave'&&(body.action==='reject_leave_request'||body.action==='transition'&&body.decision==='reject'))throw Error('تم إلغاء رفض طلب الإجازة؛ استخدم المراجعة والتعديل أو الإعادة للتصحيح');
@@ -1981,6 +1981,31 @@ if(body.action==='delete_leave_request'){
  ]);
  if(!result[0]?.meta?.changes)throw Error('تعذر الحذف لوجود بيان مستحقات أو محضر مباشرة مرتبط، أو لتغير الطلب. حدّث السجل.');
  return json({ok:true,deleted:true});
+}
+if(body.action==='record_historical_return'){
+ if(mod!=='leave'||!old||!isHistoricalReturnEligibleLeave({...old,data:JSON.parse(old.data||'{}')})||u.role!=='admin'||!permittedWrite(u,'returns')||!permission(u,'returns','create'))throw Error('403');
+ const actual=String(body.actual_return||'').trim();
+ return await db.transaction(async()=>{
+  const fresh=await db.prepare("SELECT * FROM records WHERE id=? AND module='leave' AND status='historical_consumed' AND revision=? FOR UPDATE").bind(old.id,old.revision).first<any>();
+  if(!fresh)throw Error('تغير الطلب التاريخي؛ حدّث السجل');
+  const leave=JSON.parse(fresh.data||'{}');
+  if(!confirmedReturnDate({...fresh,data:leave},actual,saudiDate()))throw Error('أدخل تاريخ مباشرة فعلي صحيح أو راجع المحضر المسجل سابقًا');
+  if(await db.prepare("SELECT id FROM records WHERE module='returns' AND data::jsonb->>'leave_id'=? AND COALESCE(data::jsonb->>'_deleted','false')<>'true' LIMIT 1").bind(fresh.id).first())throw Error('تم توثيق مباشرة هذه الإجازة سابقًا');
+  const er=await db.prepare("SELECT * FROM records WHERE id=? AND module='employees' AND company=? FOR UPDATE").bind(leave.employee_id,fresh.company).first<any>();
+  if(!er)throw Error('سجل الموظف المرتبط غير موجود');
+  const employee=JSON.parse(er.data||'{}');
+  if(employee.resignation_final?.date&&actual>employee.resignation_final.date)throw Error('تاريخ المباشرة بعد انتهاء الخدمة');
+  const nextLeave=await db.prepare("SELECT id FROM records WHERE module='leave' AND status IN ('approved','historical_consumed') AND data::jsonb->>'employee_id'=? AND data::jsonb->>'start'>? AND data::jsonb->>'start'<? AND COALESCE(data::jsonb->>'_deleted','false')<>'true' LIMIT 1").bind(er.id,leave.start,actual).first();
+  if(nextLeave)throw Error('توجد إجازة لاحقة قبل تاريخ المباشرة المحدد؛ راجع التاريخ');
+  const id=crypto.randomUUID(),serial=(await db.prepare("SELECT nextval('hr.project_code_seq')::text AS serial").first<any>())?.serial;
+  if(!/^\d{4,12}$/.test(String(serial)))throw Error('تعذر توليد رقم محضر المباشرة');
+  const expected=leave.expected_return||(leave.end&&Number.isFinite(Date.parse(leave.end))?new Date(Date.parse(leave.end)+86400000).toISOString().slice(0,10):'');
+  const record={document_no:'RTW-'+saudiDate().slice(0,4)+'-'+String(serial).padStart(6,'0'),employee_id:er.id,project_id:leave.project_id||'',leave_id:fresh.id,leave_start:leave.start,leave_end:leave.end,expected_return:expected,actual_return:actual,return_difference_days:expected?Math.round((Date.parse(actual)-Date.parse(expected))/86400000):0,source:'historical_return',notes:'توثيق مباشر للإجازة التاريخية دون تعديل الرواتب السابقة',confirmed_at:now,confirmed_by:u.email,employee_snapshot:{name:employee.name,code:employee.code}};
+  const updated={...leave,return_record_id:id,return_status:'completed',actual_return:actual,return_recorded_at:now,return_recorded_by:u.email,historical_return_only:true};
+  const commands=[db.prepare("INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation) VALUES(?,'returns',?,?,?,'completed',1,?,?,?,?)").bind(id,fresh.company,fresh.id,JSON.stringify(record),u.email,now,now,mutation),db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND status='historical_consumed'").bind(JSON.stringify(updated),now,mutation,fresh.id,fresh.revision),db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),u.email,id,'historical_return_confirmed',now,JSON.stringify({leave_id:fresh.id,actual_return:actual,historical:true,paid_amounts_preserved:true}))];
+  const result=await db.batch(commands);if(result.some(r=>r.meta?.changes!==1))throw Error('تغير الطلب؛ لم تحفظ المباشرة');
+  return json({ok:true,id,status:'completed',return_payroll_sync:{status:'توثيق تاريخي دون تعديل الرواتب'}});
+ });
 }
 if(body.action==='amend_historical_leave'||body.action==='prepare_leave_balance_settlement'){
  if(mod!=='leave'||!old||!['approved','historical_consumed'].includes(old.status)||!isRequestStageActor(u,'projects_director')||!permission(u,'salary_data','view')||!permittedWrite(u,'leave')||!permission(u,'leave','edit'))throw Error('403');

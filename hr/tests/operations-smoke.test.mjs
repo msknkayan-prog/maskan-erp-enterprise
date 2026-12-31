@@ -1655,9 +1655,11 @@ test('general manager can approve and correct return completion with linked empl
  const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  assert.match(ui,/async function gmConfirmReturn/);
  assert.match(ui,/user\?\.role!=='admin'\|\|!permittedWrite\(user\|\|\{\},'returns'\)/);
- assert.match(ui,/المدير العام: اعتماد المباشرة وتحديث الحالة/);
+ assert.match(ui,/اعتماد المباشرة الفردية/);
+ assert.match(ui,/اعتماد المباشرة الجماعية/);
+ assert.match(ui,/async function gmConfirmReturnsBulk/);
  assert.match(ui,/تصحيح تاريخ المباشرة \(المدير العام\)/);
- assert.match(ui,/await post\(\{action:'save',module:'returns',company:leave.company/);
+ assert.match(ui,/return post\(\{action:'save',module:'returns',company:leave.company/);
  assert.match(ui,/\^\[0-9\]\{4\}-\[0-9\]\{2\}-\[0-9\]\{2\}\$/);
  assert.match(backend,/mod==='returns'&&u.role==='admin'&&old.status==='completed'/);
  assert.ok(backend.includes(String.raw`status=\'completed\'`));

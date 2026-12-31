@@ -67,3 +67,20 @@ export function payrollRowReturnHold(row,batch,holds){
  if(!row||row.status==='paid'||batch?.status==='paid'||d.paid_at||d.excluded||d._deleted||d._archived)return null;
  return payrollReturnHoldForMonth(holds.get(d.employee_id),d.month||batch?.data?.month);
 }
+
+// Confirmed historical leaves are eligible for administrative return documentation,
+// but deliberately excluded from payroll hold and live attendance calculations.
+export const isHistoricalReturnEligibleLeave=leave=>leave?.module==='leave'&&leave.status==='historical_consumed'&&!leave.data?._deleted&&!leave.data?._archived&&Boolean(leave.data?.employee_id);
+export function historicalReturnRegister(records=[],company=''){
+ records=Array.isArray(records)?records:[];
+ const leaves=records.filter(l=>isHistoricalReturnEligibleLeave(l)&&(!company||l.company===company));
+ return leaves.map(leave=>{
+  const returnRecord=records.find(r=>r.module==='returns'&&r.status==='completed'&&!r.data?._deleted&&!r.data?._archived&&(r.data?.leave_id===leave.id||r.id===leave.data?.return_record_id))||null;
+  const actualReturn=String(returnRecord?.data?.actual_return||leave.data?.actual_return||'');
+  const completed=Boolean(actualReturn&&(returnRecord||leave.data.return_record_id||leave.data.return_status==='completed'));
+  return {leave,returnRecord,actualReturn,completed,historical:true,status:completed?'تمت المباشرة التاريخية':'بانتظار توثيق المباشرة التاريخية'};
+ });
+}
+export function confirmedReturnDate(leave,date,today=returnToday()){
+ return Boolean((isReturnEligibleLeave(leave)||isHistoricalReturnEligibleLeave(leave))&&!leave.data?._archived&&validReturnDay(date)&&validReturnDay(leave.data?.start)&&date>=leave.data.start&&date<=today&&!leave.data?.return_record_id&&leave.data?.return_status!=='completed');
+}

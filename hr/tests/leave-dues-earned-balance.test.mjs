@@ -117,3 +117,17 @@ test('annual cash settlement uses the year associated with actual leave dates an
  assert.deepEqual(b.years.map(y=>y.remaining),[0,10,11,0,3,22.5]);
  assert.equal(b.years[0].paid,true);
 });
+
+import {historicalReturnRegister,confirmedReturnDate,isReturnEligibleLeave,payrollReturnHoldIndex} from '../lib/return-to-work.mjs';
+test('confirmed historical leaves may document a return but cannot create a retroactive payroll hold',()=>{
+ const leave={id:'h',module:'leave',status:'historical_consumed',company:'c',data:{employee_id:'e',start:'2026-01-01',end:'2026-01-02'}};
+ assert.equal(isReturnEligibleLeave(leave),false);
+ assert.equal(historicalReturnRegister([leave])[0].completed,false);
+ assert.equal(confirmedReturnDate(leave,'2026-01-03','2027-01-01'),true);
+ assert.equal(confirmedReturnDate(leave,'2027-01-02','2027-01-01'),false);
+ assert.equal(confirmedReturnDate({...leave,status:'project_manager'},'2026-01-03','2027-01-01'),false);
+ assert.equal(payrollReturnHoldIndex([leave],'2027-01-01').size,0);
+ const returned={...leave,data:{...leave.data,return_record_id:'r',return_status:'completed',actual_return:'2026-01-03'}};
+ assert.equal(historicalReturnRegister([returned])[0].completed,true);
+ assert.equal(confirmedReturnDate(returned,'2026-01-03','2027-01-01'),false);
+});

@@ -1836,7 +1836,7 @@ test('authorized HR can supply missing hire date and adjust leave settlement wit
  const projected=await compileBranch(registerSource+'\nreturn rows;',erpContext(actor,db));const row=projected.find(r=>r.id===target.id);
  assert.equal(row.can_edit_employee_profile,true);assert.equal(row.data.hire_date,'');assert.ok(!row.data.salary);
  await assert.rejects(invoke({leave_restart_date:'2026-01-01'}),/تاريخ تسوية/);
- await assert.rejects(invoke({hire_date:'2027-01-01'}),/تاريخ التعيين/);
+ await assert.rejects(invoke({hire_date:'2099-01-01'}),/تاريخ التعيين/);
  assert.equal((await invoke({hire_date:'2023-05-01',leave_restart_date:'2025-05-01'})).ok,true);
  const updated=db.record(target.id);
  assert.equal(updated.data.hire_date,'2023-05-01');assert.equal(updated.data.leave_restart_date,'2025-05-01');assert.deepEqual(updated.data._review_flags,['رقم الإقامة أو الهوية غير متوفر']);
@@ -1907,7 +1907,7 @@ test('explicit full administrative project-manager grant stays individually scop
  await assert.rejects(invoke({notes:'foreign'},'other-worker'),/403/);
  await assert.rejects(invoke({notes:'stale'},target.id,target.revision),/تغير سجل الموظف/);
  for(const [key,value] of Object.entries({salary:'9999',bank_amount:'5',iban:'changed',project_id:'other-project',working_company:otherCompany,first_year_leave_policy:'allow_early'}))await assert.rejects(invoke({[key]:value}),/حقول تعديل/);
- const before=db.record(target.id);await assert.rejects(invoke({hire_date:'2027-01-01'}),/تاريخ التعيين/);assert.deepEqual(db.record(target.id),before);
+ const before=db.record(target.id);await assert.rejects(invoke({hire_date:'2099-01-01'}),/تاريخ التعيين/);assert.deepEqual(db.record(target.id),before);
  const limited={...actor,permissions:JSON.stringify({...JSON.parse(actor.permissions),'manager_employee_profile_all:edit':false})};await assert.rejects(invoke({hire_date:'2026-05-01'},target.id,db.record(target.id).revision,limited),/حقول تعديل/);
  assert.equal(db.record('other-salary').revision,13);
  const salaryReadActor={...actor,permissions:JSON.stringify({...JSON.parse(actor.permissions),'salary_data:view':true})},read=await compileBranch(registerSource+'\nreturn rows;',erpContext(salaryReadActor,db));
