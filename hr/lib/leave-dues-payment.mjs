@@ -38,3 +38,39 @@ export function splitLeaveDuesFinanceRows(rows){
  }
  return stages;
 }
+
+// Requests that need preparation are distinct from actual finance-approved dues.
+// Only approved annual paid/mixed leaves (or a requested ticket) without any
+// linked statement, plus explicit unfinished statements, appear here.
+// Never synthesize a payable amount, authorize a transfer or recreate a prior statement.
+export function leaveDuesPreparationQueue(records){
+ const key=(company,id)=>JSON.stringify([company,String(id||'')]);
+ const statements=new Map(),settledLeaveIds=new Set();
+ for(const row of records||[]){
+  if(row?.module==='employees'&&Array.isArray(row.data?.leave_payment_ledger))for(const entry of row.data.leave_payment_ledger)if(entry?.leave_id)settledLeaveIds.add(String(entry.leave_id));
+  if(row?.module!=='leave_dues'||!row.data?.leave_id)continue;
+  const k=key(row.company,row.data.leave_id);
+  if(!statements.has(k))statements.set(k,[]);
+  statements.get(k).push(row);
+ }
+ const output=[];
+ for(const leave of records||[]){
+  if(leave?.module!=='leave'||leave.status!=='approved'||leave.data?._deleted||leave.data?._archived||leave.data?.paid_at||leave.data?.payment_reference||leave.data?.payment_receipt||settledLeaveIds.has(String(leave.id)))continue;
+  const related=statements.get(key(leave.company,leave.id))||[];
+  if(related.length){
+   // Never requeue an already-paid, forwarded, rejected or historical duplicate.
+   // A conflicting link remains available in the original register for manual review.
+   if(related.length!==1)continue;
+   const dues=related[0],d=dues.data||{};
+   if(d._deleted||d._archived||d.paid_at||d.payment_reference||d.payment_receipt)continue;
+   if(dues.status==='draft'||dues.status==='projects_director')output.push({leave,dues,phase:dues.status==='draft'?'draft':'director'});
+   continue;
+  }
+  const d=leave.data||{},total=Math.max(0,Number(d.days)||0);
+  const recordedPaid=d.leave_payment==='unpaid'?0:Math.max(0,Number(d.paid_days??(total-Math.max(0,Number(d.unpaid_days)||0)))||0);
+  const eligible=Number(leave.leave_dues_eligibility?.paid)||0;
+  const needsAnnualReview=d.leave_type==='annual'&&(recordedPaid>0||eligible>0);
+  if(needsAnnualReview||d.ticket==='yes')output.push({leave,dues:null,phase:'prepare'});
+ }
+ return output;
+}
