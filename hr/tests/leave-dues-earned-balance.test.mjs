@@ -198,3 +198,45 @@ test('real annual batch handler approves and documents two statements together; 
  await assert.rejects(h.run(pay),/تغير/);
  assert.equal(h.rows().find(r=>r.id==='e').data.leave_payment_ledger.length,2);
 });
+
+import {buildLeavePayrollIndex,leavePayrollWageCoverage,applyLeavePayrollWageCoverage} from '../lib/leave-payroll-wage-coverage.mjs';
+import {leaveDuesPayrollReview} from '../lib/leave-dues-payment.mjs';
+test('annual leave dates already included in a paid salary are subtracted from wage-only dues, not the leave balance',()=>{
+ const leave={id:'leave',module:'leave',company:'c',status:'approved',data:{employee_id:'e',leave_type:'annual',start:'2026-10-29',end:'2026-11-05',days:8,paid_days:8,balance_deducted:true,actual_return:'2026-11-06',return_status:'completed'}};
+ const salary=(id,month,extra={})=>({id,module:'payroll',company:'c',status:'paid',data:{employee_id:'e',month,salary:4000,net:4000,absence_deduction:0,deductions:0,paid_at:'2026-11-30',payment_reference:id,...extra}});
+ const october=salary('p1','2026-10'),november=salary('p2','2026-11');
+ const part=leavePayrollWageCoverage(leave,8,buildLeavePayrollIndex([october]),'2027-01-01');
+ assert.equal(part.paid_via_salary,3);assert.equal(part.payable_wage_days,5);
+ const all=applyLeavePayrollWageCoverage({paid:8,remaining:10},leave,buildLeavePayrollIndex([october,november]),'2027-01-01');
+ assert.equal(all.paid_via_salary,8);assert.equal(all.payable_wage_days,0);assert.equal(all.paid,8);assert.equal(all.remaining,10);
+ const due={id:'due',module:'leave_dues',company:'c',status:'finance',data:{employee_id:'e',leave_id:'leave',days:8,net:1000}};
+ assert.equal(leaveDuesPayrollReview(due,{...leave,leave_dues_eligibility:all}).covered,true);
+ assert.equal(leaveDuesPayrollReview({...due,data:{...due.data,travel_amount:800}},{...leave,leave_dues_eligibility:all}).covered,false);
+ const unknown=leavePayrollWageCoverage(leave,8,buildLeavePayrollIndex([october,salary('p2','2026-11',{absence_deduction:200,net:3800})]),'2027-01-01');
+ assert.equal(unknown.paid_via_salary,3);assert.equal(unknown.payroll_review_required,true);assert.equal(unknown.payroll_review_days,5);
+ const pending={...november,status:'finance_approved',data:{...november.data,paid_at:'',payment_reference:''}};
+ assert.equal(leavePayrollWageCoverage(leave,8,buildLeavePayrollIndex([pending]),'2027-01-01').paid_via_salary,0);
+ const batch={id:'batch',module:'payroll_batches',company:'c',status:'paid',data:{month:'2026-11',paid_at:'2026-11-30',payment_reference:'whole'}};
+ assert.equal(leavePayrollWageCoverage(leave,8,buildLeavePayrollIndex([batch,{...pending,data:{...pending.data,batch_id:'batch'}}]),'2027-01-01').paid_via_salary,5);
+});
+test('salary dues cannot be paid twice and a ticket-only statement remains independently payable',()=>{
+ const emp={id:'e',module:'employees',company:'c',data:{hire_date:'2021-04-01'},employee_settlement_years:{years:[{date:'2022-04-01',remaining:15}]}};
+ const leave={id:'a',module:'leave',company:'c',status:'approved',data:{employee_id:'e',start:'2022-05-01',end:'2022-05-06',days:6,paid_days:6,leave_type:'annual',balance_deducted:true},leave_dues_eligibility:{paid:6,paid_via_salary:6,payable_wage_days:0,payroll_review_required:false}};
+ const d={id:'due',module:'leave_dues',company:'c',status:'finance',data:{employee_id:'e',leave_id:'a',days:6,net:600}};
+ assert.equal(annualDuesBatchEligible(emp,leave,d,'2027-01-01'),false);
+ assert.deepEqual(annualDuesFinanceGroups([emp,leave,d],'2027-01-01'),[]);
+ const ticket={...d,id:'ticket',data:{...d.data,source:'balance_settlement',settlement_year:'2022-04-01',days:0,ticket_count:1,travel_amount:800,net:800}};
+ const groups=annualDuesFinanceGroups([emp,leave,d,ticket],'2027-01-01');assert.equal(groups[0].years[0].paidDays,6);assert.equal(groups[0].years[0].net,800);assert.deepEqual(groups[0].years[0].dueRows.map(r=>r.id),['ticket']);
+});
+
+test('payroll wage coverage is read-only for the current payroll, including pending approval and deductions',()=>{
+ const current={id:'cur',module:'payroll',company:'c',status:'finance_approved',revision:12,data:{employee_id:'e',month:'2027-01',salary:5000,net:4500,absence_deduction:500,absence_days:3,bank_amount:4500,cash_amount:0}};
+ const leave={id:'l',data:{employee_id:'e',leave_type:'annual',start:'2027-01-02',end:'2027-01-05',days:4,paid_days:4}};
+ const snapshot=structuredClone(current);
+ const result=leavePayrollWageCoverage(leave,4,buildLeavePayrollIndex([current]),'2027-01-06');
+ assert.equal(result.paid_via_salary,0);assert.deepEqual(current,snapshot);
+ const paid={...current,status:'paid',data:{...current.data,absence_deduction:0,absence_days:0,net:5000,bank_amount:5000,paid_at:'2027-01-31',payment_reference:'BANK'}};
+ const original=structuredClone(paid);
+ const resolved=leavePayrollWageCoverage(leave,4,buildLeavePayrollIndex([paid]),'2027-01-31');
+ assert.equal(resolved.paid_via_salary,4);assert.deepEqual(paid,original);
+});

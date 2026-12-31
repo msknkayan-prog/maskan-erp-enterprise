@@ -90,13 +90,14 @@ export function leaveDuesPreparationQueue(records){
    if(related.length!==1)continue;
    const dues=related[0],d=dues.data||{};
    if(d._deleted||d._archived||d.paid_at||d.payment_reference||d.payment_receipt)continue;
+   if(leave.leave_dues_eligibility?.payroll_review_required||leave.leave_dues_eligibility?.payable_wage_days===0&&!Number(d.travel_amount||0)&&!Number(d.ticket_count||0)&&!Number(d.other_amount||0))continue;
    if(dues.status==='draft'||dues.status==='projects_director')output.push({leave,dues,phase:dues.status==='draft'?'draft':'director'});
    continue;
   }
   const d=leave.data||{},total=Math.max(0,Number(d.days)||0);
   const recordedPaid=d.leave_payment==='unpaid'?0:Math.max(0,Number(d.paid_days??(total-Math.max(0,Number(d.unpaid_days)||0)))||0);
-  const eligible=Number(leave.leave_dues_eligibility?.paid)||0;
-  const needsAnnualReview=d.leave_type==='annual'&&(recordedPaid>0||eligible>0);
+  const eligible=Number(leave.leave_dues_eligibility?.payable_wage_days??leave.leave_dues_eligibility?.paid)||0;
+  const needsAnnualReview=d.leave_type==='annual'&&!leave.leave_dues_eligibility?.payroll_review_required&&(leave.leave_dues_eligibility?.payable_wage_days!=null?eligible>0:recordedPaid>0||eligible>0);
   if(needsAnnualReview||d.ticket==='yes')output.push({leave,dues:null,phase:'prepare'});
  }
  return output;
@@ -115,6 +116,7 @@ export function leaveDuesFinanceActionState({row,parent,eligibilityPaid,relatedC
  if(d.source==='balance_settlement'&&Number(d.days)>0){result.reason='لا تصرف الأيام غير المستخدمة؛ تسوية الأجور المأخوذة وحفظ الرصيد من المسار المستقل';return result;}
  if(!parent||!(parent.status==='approved'||d.source==='balance_settlement'&&parent.status==='historical_consumed')||parent.id!==d.leave_id||parent.company!==row.company||parent.data?._deleted||parent.data?._archived){result.reason='يجب أن يكون طلب الإجازة المرتبط معتمدًا';return result;}
  if(relatedCount!==1||priorPayment||d.paid_at||d.payment_reference||d.payment_receipt||(d.source!=='balance_settlement'&&(parent.data?.paid_at||parent.data?.payment_reference||parent.data?.payment_receipt))){result.reason='راجع وجود بيان مكرر أو صرف سابق قبل المتابعة';return result;}
+ if(d.source!=='balance_settlement'&&parent?.leave_dues_eligibility?.payroll_review_required){result.reason='توجد خصومات في المسير تحتاج تحقق؛ لا يصرف أجر الإجازة قبل المراجعة';return result;}
  if(eligibilityPaid==null||!Number.isFinite(Number(eligibilityPaid))||d.days==null||Number(d.days)!==Number(eligibilityPaid)){result.reason='راجع عدد الأيام المؤهلة قبل التعميد أو الصرف';return result;}
  if(d.net==null||String(d.net).trim()===''||!Number.isFinite(Number(d.net))||Number(d.net)<0){result.reason='راجع صافي المستحقات قبل التعميد';return result;}
  const routed=['finance','approved'].includes(row.status)&&!d.awaiting_leave_approval;
@@ -153,4 +155,14 @@ export function gmLeaveSettlementHiddenIds(records){
   if(!pendingParents.has(parentKey)&&(sentParents.has(parentKey)||['finance','closed'].includes(review?.state)))hidden.add(row.id);
  }
  return hidden;
+}
+
+// A sent wage statement becomes stale when its leave wage was already included in a paid salary.
+export function leaveDuesPayrollReview(row,parent){
+ if(row?.module!=='leave_dues'||row?.data?.source==='balance_settlement'||!['finance','approved','finance_approved'].includes(row.status)||row.data?._deleted||row.data?._archived||row.data?.paid_at||row.data?.payment_reference||row.data?.payment_receipt)return null;
+ const e=parent?.leave_dues_eligibility;
+ if(!e)return null;
+ if(e.payroll_review_required)return {reason:'تحتاج مراجعة خصم المسير',covered:false,paidDays:e.paid_via_salary||0,payable:e.payable_wage_days,months:e.payroll_review_months||[]};
+ if(e.paid_via_salary>0&&Number(row.data.days)!==e.payable_wage_days)return {reason:'أجور مدفوعة مع الراتب — بيان يحتاج تصحيح',covered:e.payable_wage_days===0&&!Number(row.data.travel_amount||0)&&!Number(row.data.ticket_count||0)&&!Number(row.data.other_amount||0),paidDays:e.paid_via_salary,payable:e.payable_wage_days,months:e.payroll_paid_months||[]};
+ return null;
 }
