@@ -1787,8 +1787,8 @@ if(body.action==='leave_dues_workflow'){
  const reference=String(body.reference||'').trim();
  const method=String(body.method||'bank');
  if(decision==='pay'&&(reference.length<3||reference.length>200||!['bank','cash'].includes(method)))throw Error('أدخل مرجع الصرف وطريقته قبل اعتماد الصرف');
- if(details.awaiting_leave_approval&&!(inherited&&['submit','finance_approve'].includes(decision)))throw Error('راجع مسودة المستحقات واحفظها بعد اعتماد الإجازة قبل إرسالها');
  if(inherited&&['submit','finance_approve'].includes(decision))details.awaiting_leave_approval=false;
+ if(details.awaiting_leave_approval)throw Error('راجع مسودة المستحقات واحفظها بعد اعتماد الإجازة قبل إرسالها');
  if(['submit','approve','finance_approve','pay'].includes(decision)){
   const eligibility=await authoritativeLeaveDuesEligibility(db,{id:details.leave_id,data:JSON.parse(leave.data||'{}')});
   if(Number(details.days)!==eligibility.paid)throw Error('تغير عدد الأيام المؤهلة حسب تاريخ المباشرة ورصيد الإجازات السابقة؛ أعد بيان المستحقات للمراجعة واحفظه من جديد قبل الاعتماد أو الصرف');
