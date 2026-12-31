@@ -2,6 +2,7 @@
 'use client';
 import AnnualWageClaim from './annual-wage-claim';
 import UnifiedLeaveDues from './unified-leave-dues';
+import {annualReviewAction} from '../lib/unified-leave-dues.mjs';
 import {annualSettlementSponsored,annualClaimReviewRows} from '../lib/annual-wage-claim.mjs';
 import {hrProfileFields,groupedEmployeeEditorFields,hrEmployeeFinanceFields,hrEmployeeFinanceDisplay} from '../lib/hr-profile-fields.mjs';
 import {installSinglePagePrint,printScopedRecord,prepareBrandedPrintWindow,createPrintLogoCache} from '../lib/single-page-print.mjs';
@@ -3269,12 +3270,12 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
  const sponsored=rows.filter(r=>annualSettlementSponsored(r)&&(!linkedEmployee||r.id===linkedEmployee.id)&&(!company||requestEmployeeMatchesCompany(r,company,companies)));
  const fy=assignedDuesFinance?annualDuesFinanceGroups(rows,today):[];
  const eligibleBatch=new Map(fy.flatMap(g=>g.years.flatMap(y=>y.dueRows.map(d=>[d.id,{group:g,year:y}]))));
- const identity=(r,emp,details={})=>({companyKey:emp?.company||r.company,company:companyDisplayName(managerEmployeeCompany(r)),employeeId:emp?.id||r.data?.employee_id||details.leave?.data?.employee_id,name:emp?.data?.name||details.employeeName||r.data?.employee_snapshot?.name||'—',code:emp?.data?.code||details.employeeNumber||r.data?.employee_snapshot?.code||'—'});
+ const identity=(r,emp,details={})=>({companyKey:emp?.company||r.company,company:companyDisplayName(managerEmployeeCompany(r)),employeeId:emp?.id||r.data?.employee_id||details.leave?.data?.employee_id,hireDate:emp?.data?.hire_date,name:emp?.data?.name||details.employeeName||r.data?.employee_snapshot?.name||'—',code:emp?.data?.code||details.employeeNumber||r.data?.employee_snapshot?.code||'—'});
  const openYear=(emp,year)=>{setFormError('');setLinkedFinance(null);setEdit({company:emp.company,requestCompanyFilter:employeeSponsorshipCompany(emp,companies),annualClaimMode:'year',data:{employee_id:emp.id},annualClaimReview:{id:'year:'+emp.id+':'+year,data:{employee_id:emp.id,annual_claim_year:year}}})};
  if(canPrepareLeaveDues)for(const rev of annualClaimReviewRows(rows,sponsored,today)){
-  const emp=rev.employee,plan=annualYearClaimPlan(rows,emp,rev.year,today),canSend=!rev.unallocated&&(rev.taken>0||plan.ticketAvailable&&permittedWrite(user||{},'leave')&&permission(user||{},'leave','edit'));
-  const stage=canSend?'prepare':rev.inFinance.length?'finance':'balance';
-  entries.push({...identity(emp,emp),key:'year:'+emp.id+':'+rev.year,kind:'year',year:rev.year,from:rev.from,reference:rev.unallocated?'رصيد غير موزع':'رصيد سنة الخدمة',balance:rev.remaining,days:rev.taken,ticketLabel:rev.ticketAvailable?'متاحة':'—',annualState:rev.unallocated?'يحتاج توزيعًا موثقًا':'رصيد سنة الاستحقاق',duesState:canSend?'تحتاج مراجعة المستحقات':rev.inFinance.length?'محالة للمالية':'رصيد محفوظ — ليس مبلغًا واجب الصرف',stage,work:canSend,actions:!rev.unallocated&&<button type="button" className={canSend?'primary':''} disabled={saving} onClick={()=>openYear(emp,rev.year)}>{canSend?'إعداد المستحقات':'مراجعة رصيد السنة'}</button>});
+  const emp=rev.employee,plan=annualYearClaimPlan(rows,emp,rev.year,today),access=annualReviewAction(rev,plan,permittedWrite(user||{},'leave')&&permission(user||{},'leave','edit'));
+  const {stage,canSend}=access;
+  entries.push({...identity(emp,emp),key:'year:'+emp.id+':'+rev.year,kind:'year',year:rev.year,from:rev.from,reference:rev.unallocated?'رصيد غير موزع':'رصيد سنة الخدمة',balance:rev.remaining,days:rev.taken,ticketLabel:rev.ticketAvailable?'متاحة':'—',annualState:rev.unallocated?'يحتاج توزيعًا موثقًا':'رصيد سنة الاستحقاق',duesState:canSend?'تحتاج مراجعة المستحقات':rev.inFinance.length?'محالة للمالية':'رصيد محفوظ — ليس مبلغًا واجب الصرف',stage,work:canSend,actions:access.canReview?<button type="button" className={canSend?'primary':''} disabled={saving} onClick={()=>openYear(emp,rev.year)}>{canSend?(access.forwarded?'إعداد مطالبة مستقلة':'إعداد المستحقات'):'عرض رصيد السنة'}</button>:access.locked?<small>لدى المالية — للعرض فقط</small>:null});
  }
  for(const leave of rows.filter(r=>r.module==='leave'&&r.annual_wage_reconciliation&&matched(r))){
   const review=leave.annual_wage_reconciliation,emp=requestEmployeeRecord(leave,requestRecordIndex);
