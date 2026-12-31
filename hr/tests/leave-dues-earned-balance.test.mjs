@@ -363,3 +363,11 @@ test('hire on February 29 clamps to February 28 in non-leap years and returns to
  assert.ok(annualFromClient(hire,'2024-02-28').accrued<84);
  assert.equal(annualFromClient(hire,'2024-02-29').accrued,84);
 });
+
+
+test('a returned settlement holds its own unused ticket year until correction without allowing another request to claim it',()=>{
+ const employee={hire_date:'2021-04-01'},year='2022-04-01',leave={id:'historic-parent',module:'leave',status:'historical_consumed',data:{start:'2022-03-01',end:'2022-03-02',ticket:'no'}},due={id:'returned-ticket',module:'leave_dues',status:'returned',data:{source:'balance_settlement',leave_id:leave.id,settlement_year:year,ticket_count:1,ticket_years:[year],dues_approval:{finance_return_reason:'مراجعة قيمة التذكرة',finance_notified_at:null}}};
+ const other=travelTicketBalance(employee,[leave],[due],'2026-12-31','other-request');
+ const own=travelTicketBalance(employee,[leave],[due],'2026-12-31','settlement:'+leave.id+':'+year);
+ assert.equal(other.reserved,1);assert.equal(other.available_years.includes(year),false);assert.equal(own.available_years.includes(year),true);
+});

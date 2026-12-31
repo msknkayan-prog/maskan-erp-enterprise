@@ -2400,7 +2400,8 @@ test('leave dues require general manager approval before finance payout with imm
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const schema=readFileSync(new URL('../backend/modules.mjs',import.meta.url),'utf8');
  assert.match(backend,/body.action==='leave_dues_workflow'/);
- assert.match(backend,/decision==='submit'&&state==='draft'&&canSubmit/);
+ assert.match(backend,/decision==='submit'&&isEditableLeaveDues\(old\)&&canSubmit&&isDirector/);
+ assert.match(backend,/decision==='finance_return'&&\['finance','approved','finance_approved'\]\.includes\(state\)&&isAssignedFinance\)next='returned'/);
  assert.match(backend,/decision==='approve'&&state==='projects_director'&&isDirector/);
  assert.match(backend,/decision==='finance_approve'&&\['finance','approved'\]\.includes\(state\)&&isAssignedFinance/);
  assert.match(backend,/decision==='pay'&&state==='finance_approved'&&isAssignedFinance&&permission\(u,'leave_dues','pay'\)&&details\.dues_approval\?\.finance_at/);
