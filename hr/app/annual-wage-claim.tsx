@@ -52,7 +52,13 @@ export default function AnnualWageClaim({rows,employees:employeeRows,today,savin
  const submitSettlement=()=>selected.length?submit():submitSoloTicket();
  const startSettlement=r=>{
   if(busy)return;
-  if(open&&employeeId===r.employee.id&&year===r.year&&readyToSend){void submitSettlement();return;}
+  if(open&&employeeId===r.employee.id&&year===r.year){
+   if(readyToSend){void submitSettlement();return;}
+   // Returning to an open review must not discard a partially completed form.
+   if(!selected.length&&canTicketOnly&&plan.ticketAvailable&&plan.anchor&&!soloTicket)setTicketId(plan.anchor.id);
+   document.getElementById('annual-wage-claim-review-form')?.scrollIntoView({block:'start',behavior:'smooth'});
+   return;
+  }
   openReview(r,true);
  };
  const closeReview=()=>{if(busy)return;setOpen(false);setEmployeeId('');setYear('');setSearch('');reset()};
