@@ -1606,3 +1606,25 @@ body{line-height:1.55}
  .client-finance .cf-unified-register .cf-register-table .cf-register-notes details[open]{white-space:normal;overflow-wrap:anywhere}
  .client-finance .cf-unified-register .cf-contract-toolbar .cf-gold-toggle[aria-pressed=true]{background:#a88432;color:#fff;border-color:#8c6a27}
 }
+
+/* Unified leave dues: one register for all stages, with employee-level grouping. */
+.unified-dues{background:#fff;margin-bottom:14px}
+.unified-dues-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding:10px;border-bottom:1px solid #ddd}
+.unified-dues-toolbar input[type=search]{flex:1 1 230px;min-width:160px;max-width:390px}
+.unified-dues-toolbar select{width:auto;max-width:100%}
+.unified-dues-tools{display:flex;gap:6px;flex-wrap:wrap;margin-inline-start:auto}
+.unified-dues .table-wrap{overflow-x:auto;max-height:72vh}
+.unified-dues table{width:100%;min-width:1050px;table-layout:auto;border-collapse:collapse}
+.unified-dues thead th{position:sticky;top:0;z-index:2;background:#29292d;color:#fff;text-align:right;padding:9px 8px}
+.unified-dues td{vertical-align:middle;padding:7px 8px;white-space:normal;line-height:1.45}
+.unified-dues td small{display:block;white-space:normal;color:#575757;font-size:11px;margin-top:3px}
+.unified-dues .unified-dues-group td{background:#f3ebd9;border-top:1px solid #c6ac78;padding:6px 8px}
+.unified-dues-groupbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.unified-dues-groupbar>button:first-child{background:#b89a5d;color:#171717;font-size:19px;font-weight:800;min-width:29px;min-height:29px;line-height:1;padding:2px 8px}
+.unified-dues-groupbar>span{font-size:12px;color:#615442}
+.unified-dues-state{display:inline-block;border-radius:5px;padding:4px 7px;font-size:12px;font-weight:700;color:#242421}
+.unified-dues td .unified-dues-reason{color:#982b30;max-width:215px}
+.unified-dues-actions{display:flex;flex-wrap:wrap;align-items:center;gap:5px;min-width:132px}
+.unified-dues-actions button{white-space:normal;line-height:1.45;padding:5px 8px;font-size:12px}
+.unified-dues-sub{color:#5e5e5e;font-size:11px}
+@media(max-width:800px){.unified-dues .table-wrap{max-height:none}.unified-dues-toolbar{align-items:stretch}.unified-dues-tools{margin-inline-start:0}}
