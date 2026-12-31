@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {employeeFinancialDetailAccess,payrollFinancialBreakdown,employeeFinancialRecords} from '../lib/employee-finance-detail.mjs';
+import {employeeFinancialDetailAccess,payrollFinancialBreakdown,employeeFinancialRecords,leaveRequestFinancialAccess,leaveRequestFinancialContext} from '../lib/employee-finance-detail.mjs';
 import {requestApprovalOwners} from '../lib/modules.mjs';
 test('read-only financial detail is authorized for designated Finance and GM with all view permissions',()=>{
  const finance={role:'finance',email:requestApprovalOwners.finance.email,is_active:true};
@@ -28,4 +28,23 @@ test('employee records scoped to exact identifier, planned deductions not consid
 test('all financial review uses a view-only modal with no mutation or hidden network access',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8'),f=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8'),d=readFileSync(new URL('../app/employee-financial-details.tsx',import.meta.url),'utf8');
  assert.match(ui,/financeEmployeeDetails&&financialDetailsAllowed\(\)/);assert.doesNotMatch(f.slice(f.indexOf('className="finance-notice-toolbar"'),f.indexOf('{noticeWorkspaceOpen&&')),/البيانات المالية للموظفين/);assert.match(f,/onFinancialDetails\(row\)/);assert.match(d,/صافي الراتب المحفوظ/);assert.doesNotMatch(d,/fetch\(|onSubmit=|method:\s*['"]POST/);
+});
+
+test('leave finance annex is restricted to designated finance and requires separate print permission',()=>{
+ const finance={role:'finance',email:requestApprovalOwners.finance.email,is_active:true};
+ const gm={role:'admin',email:requestApprovalOwners.projects_director.email,is_active:true};
+ assert.equal(leaveRequestFinancialAccess(finance,()=>true,()=>true),true);
+ assert.equal(leaveRequestFinancialAccess(gm,()=>true,()=>true),false);
+ assert.equal(leaveRequestFinancialAccess(finance,()=>true,(_,m)=>m!=='leave'),false);
+ assert.equal(leaveRequestFinancialAccess(finance,(_,m,a)=>a!=='print',()=>true,{print:true}),false);
+ assert.equal(leaveRequestFinancialAccess(finance,(_,m,a)=>a!=='print',()=>true),true);
+});
+test('leave financial details use exact stored request and employee; show start month and newest available month without merging pay amounts',()=>{
+ const r=(module,id,data,status='approved',company='A')=>({id,module,company,status,data});
+ const request=r('leave','l',{employee_id:'e',start:'2026-11-09'});
+ const rows=[request,r('employees','e',{salary:5000}),r('employees','someone',{salary:9000}),r('payroll','p1',{employee_id:'e',month:'2026-11',salary:5000}),r('payroll','p2',{employee_id:'e',month:'2026-12',salary:5000}),r('payroll','p3',{employee_id:'e',month:'2026-10'}),r('payroll','other',{employee_id:'someone',month:'2026-12'}),r('leave_dues','due',{leave_id:'l',employee_id:'e',net:6000}),r('leave_dues','old',{leave_id:'other',employee_id:'e',net:100}),r('leave_dues','unrelated',{employee_id:'someone',leave_id:'other',net:9999})];
+ const ctx=leaveRequestFinancialContext(rows,{...request,data:{...request.data,employee_id:'someone'}},{dues:true});
+ assert.equal(ctx.ledger.employee.id,'e');assert.equal(ctx.requestMonth,'2026-11');assert.deepEqual(ctx.payroll.map(x=>x.row.id),['p2','p1']);assert.deepEqual(ctx.currentDues.map(x=>x.id),['due']);assert.deepEqual(ctx.otherDues.map(x=>x.id),['old']);
+ assert.equal(leaveRequestFinancialContext(rows,{...request,company:'B'},{dues:true}),null);
+ assert.equal(leaveRequestFinancialContext(rows,request,{}).currentDues.length,0);
 });

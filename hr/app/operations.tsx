@@ -104,7 +104,7 @@ export function CompanyLetterhead({company,brand,profile,companyLogo}){
    </div>
   </div>;
 }
-export function RecordPaper({row,spec,rows,display}){
+export function RecordPaper({row,spec,rows,display,financeDetails=null}){
  const paperRef=useRef(null);
  useLayoutEffect(()=>installSinglePagePrint(window,{record:paperRef.current}),[]);
  const employee=rows.find(r=>r.id===row.data.employee_id)||(row.module==='employees'&&row);
@@ -163,6 +163,7 @@ export function RecordPaper({row,spec,rows,display}){
   </div>
   <p className="paper-note">هذا النموذج صادر من منصة شؤون الموظفين. الاعتمادات الإلكترونية وسجل القرارات المعتمدة محفوظة في النظام، ولا يُعد هذا النموذج وحده إثباتًا للصرف.</p>
   <div className="paper-footer">{[profile?.data.phone,profile?.data.mobile,profile?.data.email,profile?.data.website,profile?.data.address].filter(Boolean).join(' · ')||brand+' | إدارة شؤون الموظفين'}</div>
+  {row.module==='leave'&&financeDetails}
  </article>
 }
 export function RecordHistory({record}){const [rows,setRows]=useState([]);useEffect(()=>{fetch('/api/erp?module=record_history&id='+encodeURIComponent(record)).then(r=>r.json()).then(d=>setRows(d.rows||[]))},[record]);const label=r=>{let d={};try{d=JSON.parse(r.details)}catch{}return [d.from?'من '+({draft:'مسودة',project_manager:'مدير المشروع',projects_director:'إدارة المشاريع',hr:'شؤون الموظفين',finance:'المالية',approved:'معتمد'}[d.from]||d.from):'',d.to?'إلى '+({draft:'مسودة',project_manager:'مدير المشروع',projects_director:'إدارة المشاريع',hr:'شؤون الموظفين',finance:'المالية',approved:'معتمد',rejected:'مرفوض'}[d.to]||d.to):'',d.step?'المرحلة '+d.step:'',d.note||''].filter(Boolean).join(' · ')};return <section className="attachments no-print"><h3>سجل الاعتماد والتعديلات</h3>{rows.length?<div className="table-wrap"><table><thead><tr><th>المستخدم</th><th>العملية</th><th>التفاصيل</th><th>التاريخ</th><th>المصدر</th></tr></thead><tbody>{rows.map((r,i)=><tr key={i}><td>{r.actor}</td><td>{{create:'إضافة',update:'تعديل',transition:'قرار اعتماد',approve:'اعتماد',return:'إعادة للمراجعة',reject:'رفض',attachment:'مرفق',record_disbursement:'توثيق الصرف'}[r.action]||r.action}</td><td>{label(r)}</td><td>{new Date(r.at).toLocaleString('ar-SA')}</td><td>{r.source==='python'?'مرحّل من Python':'سحابي'}</td></tr>)}</tbody></table></div>:<p>لا توجد قرارات أو تعديلات مسجلة لهذا السجل.</p>}</section>}

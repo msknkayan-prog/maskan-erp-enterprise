@@ -87,3 +87,21 @@ export function payrollAdvanceAccounting(current,loans){
   return {id:part.advance_id,reference:l?.row?.data?.document_no||l?.row?.code||part.advance_id,amount:nonnegative(part.amount),company,project_id:!paid&&l?.cost?.company===company?l.cost.project_id||'':''};
  });
 }
+
+// Leave requests expose the same authorized financial data, never a second store.
+export function leaveRequestFinancialAccess(user,permission,permittedRead,{print=false}={}){
+ return employeeFinancialDetailAccess(user,permission,permittedRead)&&String(user.email||'').trim().toLowerCase()===requestApprovalOwners.finance.email&&permittedRead(user,'leave')&&(!print||permission(user,'leave','print'));
+}
+export function leaveRequestFinancialContext(rows,request,access={}){
+ if(request?.module!=='leave'||!request.id)return null;
+ const leave=rows.find(r=>r.module==='leave'&&r.id===request.id&&r.company===request.company&&live(r)&&!r.data?._archived);
+ if(!leave?.data?.employee_id)return null;
+ const ledger=employeeFinancialRecords(rows,leave.data.employee_id,access);
+ const month=String(leave.data.start||leave.data.request_date||'').slice(0,7);
+ const requestMonth=/^\d{4}-\d{2}$/.test(month)?month:'';
+ const payroll=ledger.payroll.filter(p=>!p.row.data.excluded);
+ const latestMonth=payroll[0]?.row.data.month||'';
+ return {leave,ledger,requestMonth,latestMonth,payroll:payroll.filter(p=>p.row.data.month===requestMonth||p.row.data.month===latestMonth),
+  currentDues:ledger.dues.filter(r=>r.data?.leave_id===leave.id&&r.company===leave.company&&!r.data?._archived),
+  otherDues:ledger.dues.filter(r=>r.data?.leave_id!==leave.id&&!r.data?._archived)};
+}

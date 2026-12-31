@@ -2,7 +2,7 @@
 'use client';
 import {useMemo,useState,useEffect,useRef} from 'react';
 import {companyDisplayName,states} from '../lib/modules.mjs';
-import {employeeFinancialRecords,moneyCents,payrollFinancialBreakdown,payrollAdvanceAccounting} from '../lib/employee-finance-detail.mjs';
+import {employeeFinancialRecords,moneyCents,payrollFinancialBreakdown,payrollAdvanceAccounting,leaveRequestFinancialContext} from '../lib/employee-finance-detail.mjs';
 import {formatPayrollPayout} from '../lib/payroll-payout-rounding.mjs';
 import {validSaudiIban} from '../lib/finance-disbursement.mjs';
 
@@ -54,4 +54,48 @@ export default function EmployeeFinancialDetails({rows,initial,access,onClose}){
   {(access.dues||access.settlements)&&<><h3 style={heading}>مستحقات الإجازات والمخالصات</h3>{!ledger.dues.length&&!ledger.settlements.length?<p>لا توجد مستحقات إجازة أو مخالصات مسجلة ضمن الصلاحيات.</p>:<div className="table-wrap"><table><thead><tr><th>النوع / المرجع</th><th>الشركة</th><th>الحالة</th><th>المستحقات</th><th>الخصومات</th><th>الصافي</th></tr></thead><tbody>{[...ledger.dues,...ledger.settlements].map(r=><tr key={r.id}><td>{r.module==='leave_dues'?'مستحقات إجازة':'مخالصة'} · {r.data.document_no||r.code||'—'}</td><td>{companyDisplayName(r.company)}</td><td>{states[r.status]||r.status}</td><td>{m(moneyCents(r.data.amount??r.data.gross))}</td><td>{m(moneyCents(r.data.deductions))}</td><td>{m(moneyCents(r.data.net))}</td></tr>)}</tbody></table></div>}</>}
   </>}
  </section></div>
+}
+
+const recordRef=r=>r.data.document_no||r.data.code||r.code||r.id;
+const methodName=x=>({bank:'تحويل بنكي',cash:'نقدًا',mixed:'بنكي وكاش'}[x]||v(x));
+const mm=x=>m(moneyCents(x));
+function LeaveFinanceTable({title,headers,entries,empty='لا توجد بيانات مسجلة ضمن الصلاحيات.'}){
+ return <section style={{margin:'8px 0'}}><h3 style={heading}>{title}</h3>{entries.length?<table className="paper-data-table" style={{width:'100%',tableLayout:'fixed',borderCollapse:'collapse',fontSize:12,margin:'5px 0'}}><thead><tr>{headers.map(h=><th key={h} style={{width:'auto',whiteSpace:'normal',overflowWrap:'anywhere'}}>{h}</th>)}</tr></thead><tbody>{entries.map(({key,cells})=><tr key={key}>{cells.map((c,i)=><td key={i} style={{whiteSpace:'normal',overflowWrap:'anywhere'}}>{c}</td>)}</tr>)}</tbody></table>:<p style={{fontSize:12}}>{empty}</p>}</section>;
+}
+function LeaveFinancePairs({title,items}){
+ const entries=[];for(let i=0;i<items.length;i+=2)entries.push(items.slice(i,i+2));
+ return <section style={{margin:'8px 0'}}><h3 style={heading}>{title}</h3><table className="paper-data-table" style={{width:'100%',tableLayout:'fixed',borderCollapse:'collapse',margin:'5px 0'}}><tbody>{entries.map((pair,i)=><tr key={i}>{pair.map(([label,value])=><td key={label} colSpan={pair.length===1?2:1} style={{width:pair.length===1?'100%':'50%',whiteSpace:'normal',overflowWrap:'anywhere'}}><small style={{display:'block',color:'#606b64'}}>{label}</small><strong>{value}</strong></td>)}</tr>)}</tbody></table></section>;
+}
+export function LeaveRequestFinancialDetails({rows,request,access,print=false,onFullDetails}){
+ const ctx=leaveRequestFinancialContext(rows,request,access);
+ if(!ctx)return null;
+ const {leave,ledger,requestMonth,payroll,currentDues,otherDues}=ctx,employee=ledger.employee,ed=employee?.data||{},eligibility=leave.leave_dues_eligibility||{};
+ const project=rows.find(r=>r.module==='projects'&&r.id===ed.project_id&&!r.data?._deleted);
+ const projectText=project?.data?.name||ed.project_name||'غير محدد';
+ const state=r=>states[r.status]||r.status||'غير محدد';
+ const duesState=r=>r.status==='finance_approved'?'معتمد للصرف — غير مصروف':r.status==='paid'&&r.data.paid_at?'تم توثيق الصرف':state(r);
+ const date=x=>x?String(x).slice(0,10):'غير مسجل';
+ return <section className="leave-financial-details" dir="rtl" style={{border:'1px solid #d3bc83',borderRadius:7,padding:10,margin:'12px 0',background:'#fff',color:'#202824'}}>
+ <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}}><h2 style={{fontSize:16,margin:0,color:'#674f29'}}>ملحق البيانات المالية للموظف — للاستخدام الداخلي للمالية</h2>{!print&&onFullDetails&&<button className="primary" type="button" onClick={onFullDetails}>السجل المالي الكامل</button>}</div>
+ <small>طلب {recordRef(leave)} · {ed.name||leave.data.employee_snapshot?.name||'الموظف'} · بيانات السجل الحالية، وليست أمر صرف جديدًا.</small>
+ {employee?<LeaveFinancePairs title="بيانات الموظف والراتب الشهري المرجعي" items={[
+ ['الرقم الوظيفي',v(ed.code||employee.code)],['رقم الإقامة / الهوية',v(ed.identity)],['شركة الكفالة',ed.sponsor_company?companyDisplayName(ed.sponsor_company):ed.sponsorship==='yes'?companyDisplayName(employee.company):'خارج الكفالة / غير محدد'],['شركة العمل',companyDisplayName(ed.working_company||employee.company)],['المشروع / مركز التكلفة',projectText],['المسمى الوظيفي',v(ed.job)],['الأجر الشهري الإجمالي',mm(ed.salary)],['الراتب الأساسي',mm(ed.basic)],['بدل السكن',mm(ed.housing)],['بدل النقل',mm(ed.transport)],['التحويل البنكي الشهري',mm(ed.bank_amount)],['الكاش الشهري',mm(ed.cash_amount)],['طريقة الصرف',methodName(ed.payment_method)],['البنك',v(ed.bank)],['الآيبان',v(ed.iban)],['حالة الموظف',v(ed.employment_status)]
+ ]}/>:<p>سجل الراتب المرجعي غير متاح ضمن صلاحيات هذا الحساب.</p>}
+ <LeaveFinancePairs title="استحقاق الإجازة ورصيدها" items={[
+ ['أيام الطلب',v(leave.data.days)],['أيام الإجازة المدفوعة',v(eligibility.paid??leave.data.paid_days)],['الأيام غير المدفوعة',v(eligibility.unpaid??leave.data.unpaid_days)],['تاريخ المباشرة',date(eligibility.hire_date||ed.hire_date)],['الرصيد المكتسب',v(eligibility.earned)],['المستهلك سابقًا',v(eligibility.used)],['المتاح لهذا الطلب',v(eligibility.available)],['المتبقي بعد الطلب',v(eligibility.remaining)]
+ ]}/>
+ <h3 style={heading}>بيان مستحقات الإجازة المرتبط بالطلب</h3>
+ {!access.dues?<p>لا توجد صلاحية لعرض بيان المستحقات.</p>:currentDues.length===0?<p>لم يُسجل بيان مستحقات لهذا الطلب.</p>:currentDues.map(r=>{const d=r.data;return <LeaveFinancePairs key={r.id} title={recordRef(r)+' — '+duesState(r)} items={[
+ ['أيام الاستحقاق المسجلة',v(d.days)],['أساس الراتب المعتمد',mm(d.salary_basis)],['أجر أيام الإجازة',d.salary_basis!=null&&d.days!=null?mm(Number(d.salary_basis)/30*Number(d.days)):'غير متاح'],['تذكرة السفر',mm(d.travel_amount)],['إضافات أخرى',mm(d.other_amount)],['الخصومات',mm(d.deductions)],['صافي المستحقات المحفوظ',mm(d.net)],['فرق التقريب',mm(d.entitlement_rounding?.adjustment??0)],['تاريخ تعميد المالية',date(d.dues_approval?.finance_at)],['طريقة الصرف المسجلة',methodName(d.payment_method)],['تاريخ توثيق الصرف',date(d.paid_at)],['مرجع الصرف / السند',v(d.payment_reference||d.payment_receipt_no)],['رقم سند الصرف',v(d.payment_receipt_no)]
+ ]}/>})}
+ <h3 style={heading}>مسير شهر الإجازة وآخر شهر مسجل</h3>
+ {requestMonth&&!payroll.some(p=>p.row.data.month===requestMonth)&&<p>لا يوجد مسير متاح لشهر بداية الإجازة {requestMonth}.</p>}
+ {!payroll.length?<p>لا توجد مسيرات رواتب متاحة.</p>:payroll.map(p=>{const r=p.row,d=r.data,c=payrollFinancialBreakdown(r);return <LeaveFinancePairs key={r.id} title={v(d.month)+' · '+companyDisplayName(r.company)+' · '+p.status} items={[
+ ['الراتب الأساسي',m(c.base.basic)],['بدل السكن',m(c.base.housing)],['بدل النقل',m(c.base.transport)],['إجمالي الأجر المسجل',m(c.gross)],['مكافآت',m(c.additions.bonus)],['بدلات إضافية',m(c.additions.extra_allowance)],['الساعات الإضافية / قيمتها',v(d.overtime_hours)+' / '+m(c.additions.overtime)],['إجمالي الاستحقاق قبل الخصم',m(c.earned)],['أيام الغياب / خصم الغياب',v(d.absence_days)+' / '+m(c.deductions.absence_deduction)],['خصم السلف',m(c.deductions.advance_deduction)],['خصم مجدول',m(c.deductions.scheduled_deduction)],['خصومات أخرى',m(c.deductions.deductions)],['إجمالي الخصومات',m(c.deduct)],['صافي الراتب المحفوظ',m(c.net)],['التحويل البنكي',m(c.bank)],['الكاش',m(c.cash)],['فرق تقريب الصرف',m(c.rounding)],['توثيق الصرف',d.paid_at?date(d.paid_at)+' · '+v(d.payment_reference):'غير موثق']
+ ]}/>})}
+ <LeaveFinanceTable title="السلف والأقساط والأرصدة" headers={['المرجع / الحالة','أصل السلفة','القسط','سداد فعلي','المتبقي']} empty={access.advances?'لا توجد سلف مسجلة ضمن الصلاحيات.':'لا توجد صلاحية لعرض السلف.'} entries={ledger.loans.map(a=>({key:a.row.id,cells:[recordRef(a.row)+' · '+state(a.row),m(a.principal),mm(a.row.data.monthly_deduction??a.row.data.installment_amount),m(a.repaid),m(a.balance)]}))}/>
+ <LeaveFinanceTable title="الخصومات المجدولة" headers={['المرجع / الحالة','المبلغ','القسط','المسدد','المتبقي']} empty={access.scheduled?'لا توجد خصومات مسجلة ضمن الصلاحيات.':'لا توجد صلاحية لعرض الخصومات.'} entries={ledger.scheduled.map(a=>({key:a.row.id,cells:[recordRef(a.row)+' · '+state(a.row),m(a.principal),mm(a.row.data.monthly_deduction),m(a.repaid),m(a.balance)]}))}/>
+ <LeaveFinanceTable title="مستحقات إجازات أخرى والمخالصات" headers={['المرجع','النوع / الحالة','الخصومات','الصافي المحفوظ']} empty={access.dues||access.settlements?'لا توجد سجلات أخرى متاحة.':'لا توجد صلاحية لعرض هذه السجلات.'} entries={[...otherDues,...ledger.settlements].map(r=>({key:r.id,cells:[recordRef(r),(r.module==='leave_dues'?'إجازة · '+duesState(r):'مخالصة · '+state(r)),mm(r.data.deductions),mm(r.data.net)]}))}/>
+ <small>الأرصدة مبنية على السداد الفعلي المتاح؛ «غير متاح» لا تعني صفرًا. لا يغيّر هذا الملحق الراتب أو استحقاق الإجازة أو حالة الصرف.</small>
+ </section>;
 }
