@@ -78,14 +78,14 @@ export function annualLeave(hire,at=saudiDate()){
  if(now<anniversary(0))return {years:0,annual:21,accrued:0};
  let years=now.getUTCFullYear()-y;
  if(anniversary(years)>now)years--;
- const annual=years>=4?30:21;
+ const annual=years>=5?30:21;
  const yearStart=anniversary(years);
  const monthDate=n=>{const yy=yearStart.getUTCFullYear(),mm=yearStart.getUTCMonth()+n;const last=new Date(Date.UTC(yy,mm+1,0)).getUTCDate();return new Date(Date.UTC(yy,mm,Math.min(yearStart.getUTCDate(),last)))};
  let months=(now.getUTCFullYear()-yearStart.getUTCFullYear())*12+now.getUTCMonth()-yearStart.getUTCMonth();
  if(monthDate(months)>now)months--;
  const from=monthDate(months),to=monthDate(months+1);
  const monthFraction=(+now-+from)/(+to-+from);
- const accrued=Math.min(years,4)*21+Math.max(years-4,0)*30+annual*(months+monthFraction)/12;
+ const accrued=Math.min(years,5)*21+Math.max(years-5,0)*30+annual*(months+monthFraction)/12;
  return {years,annual,accrued:Math.round(accrued*100)/100};
 }
 // A scheduling choice, independent of the earned leave ledger and of other leave types.

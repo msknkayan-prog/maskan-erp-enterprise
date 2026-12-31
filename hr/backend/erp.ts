@@ -2497,6 +2497,22 @@ const allowRetroAdvance=mod==='advances'&&await validateAdvanceRetroMonth(db,Str
 if(mod==='leave'&&body.data?.leave_type==='annual'&&!['paid','unpaid'].includes(body.data.leave_payment))throw Error('اختر إجازة مدفوعة الأجر أو مخصومة من الراتب');
  if(mod==='scheduled_deductions'&&old&&!body.data?.deduction_type)body.data={...(body.data||{}),deduction_type:previous?.deduction_type||'unclassified'};
  const data={...(previous||{}),...normalize(mod,body,allowRetroAdvance)};
+ // A request-specific salary override is financial data, not a modification to the employee's wage.
+ if(mod==='leave'){
+  if(previous?.employee_id!==data.employee_id){delete data.leave_salary_basis;delete data.leave_salary_basis_by;delete data.leave_salary_basis_at;}
+  if(isRequestStageActor(u,'projects_director')&&permission(u,'salary_data','view')&&Object.hasOwn(body.data||{},'leave_salary_basis')){
+   const raw=String(body.data.leave_salary_basis??'').trim();
+   if(!raw){delete data.leave_salary_basis;delete data.leave_salary_basis_by;delete data.leave_salary_basis_at;}
+   else{
+    const value=Number(raw);
+    if(!Number.isFinite(value)||value<0||value>1e9)throw Error('أدخل راتب احتساب إجازة صالحًا لا يقل عن صفر');
+    data.leave_salary_basis=Math.round(value*100)/100;
+    data.leave_salary_basis_by=u.email;
+    data.leave_salary_basis_at=now;
+   }
+  }
+ }
+
  if(mod==='employees'&&old&&previous&&!previous.resignation_final){
   const existing={...old,data:previous},today=saudiDate(),current=employeeStatusAt(existing,today),requested=data.employment_status||data.employee_status;
   if(String(requested||'')!==String(current||'')){
@@ -2758,7 +2774,13 @@ if(mod!=='employees'&&['leave','advances','warnings','resignations','returns','t
   }
  }
  if(mod==='leave_dues'){
-  if(!Number(data.salary_basis))data.salary_basis=snapshot.salary;
+  const parentData=JSON.parse(leaveDuesParentRecord?.data||'{}');
+  const reference=Number(previous?.salary_reference??parentData.employee_snapshot?.salary??snapshot.salary);
+  data.salary_reference=reference;
+  data.salary_basis=Math.round(Number(data.salary_basis)*100)/100;
+  data.salary_basis_mode=data.salary_basis===reference?'reference':'manual';
+  data.salary_basis_by=u.email;
+  data.salary_basis_at=now;
   data.net=Math.round((Number(data.salary_basis)/30*Number(data.days)+Number(data.travel_amount||0)+Number(data.other_amount||0)-Number(data.deductions||0))*100)/100;
   Object.assign(data,entitlementRounding(data.net));
  }
