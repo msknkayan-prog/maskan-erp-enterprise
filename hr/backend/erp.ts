@@ -1815,7 +1815,8 @@ if(body.action==='leave_dues_workflow'){
   const employeeData=JSON.parse(employeeRecord.data||'{}');
   const paidAmount=Math.round(Number(details.net)*100)/100;
   const ledger=Array.isArray(employeeData.leave_payment_ledger)?employeeData.leave_payment_ledger:[];
-  if(ledger.some((entry:any)=>String(entry.dues_id)===String(old.id)||String(entry.leave_id)===String(details.leave_id)))throw Error('تم تسجيل صرف هذه المستحقات سابقًا في رصيد الموظف');
+  if(ledger.some((entry:any)=>String(entry.dues_id)===String(old.id)))throw Error('تم تسجيل صرف هذه المستحقات سابقًا في رصيد الموظف');
+  if(ledger.some((entry:any)=>String(entry.leave_id)===String(details.leave_id)))throw Error('تم توثيق مستحقات هذا الطلب سابقًا');
   const receipt=leaveDuesReceipt({row:old,details,leave:JSON.parse(leave.data||'{}'),employee:{id:employeeId,data:employeeData},reference,reference_kind,method,actor:u.email,now});
   Object.assign(details,{payment_reference_kind:reference_kind,payment_reference:reference,payment_method:method,paid_at:now,paid_by:u.email,payment_receipt:receipt,payment_receipt_no:receipt.receipt_no});
   const ledgerEntry={dues_id:old.id,leave_id:details.leave_id,amount:paidAmount,reference,reference_kind,method,receipt_no:receipt.receipt_no,at:now,by:u.email};
