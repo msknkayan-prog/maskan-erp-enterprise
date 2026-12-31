@@ -3083,7 +3083,7 @@ const canMonitorAllPayrollNotices=Boolean(generalProjectsPayrollApproval&&permis
 const canMonitorOwnPayrollNotices=Boolean(managerPayrollHandoffAccess(user,permission)&&user?.role!=='admin');
 const payrollSubmissionNoticeAccess=canMonitorAllPayrollNotices||canMonitorOwnPayrollNotices;
 const payrollUnsentNotices=payrollSubmissionNoticeAccess?payrollSubmissionNotices({rows,month:ksaMonth,user,canMonitorAll:canMonitorAllPayrollNotices,canMonitorOwn:canMonitorOwnPayrollNotices,companyKey:canonicalCompany}):[];
-const notificationCount=requestNotices.length+financeLeaveDuesNotices.length+payrollUnsentNotices.length+insuranceNotices.notices.length;
+const notificationCount=requestNotices.length+payrollUnsentNotices.length+insuranceNotices.notices.length+financeLeaveDuesNotices.length;
 function openInsuranceNotice(item){setRequestNoticeOpen(false);setCompany(item.company);setSearch('');setIqamaFilter('');setInsurancePolicyOpenRequested(true);setModule('iqama_register');}
 function openUnsentPayrollNotice(item){
  setRequestNoticeOpen(false);setPayrollMonth(item.month);setPayrollCompany(item.company);setPayrollStage('__all__');setPayrollWorkspacePane(showOwnManagerPayroll?'own-manager':'register');if(showOwnManagerPayroll)setPayrollOwnManagerSearch(item.employeeNumber||item.employeeName);else setPayrollRegisterSearch(item.employeeNumber||item.employeeName);setModule('payroll');
@@ -3984,7 +3984,7 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
  {existing.status==='finance_approved'&&canFinance&&<div style={{display:'flex',gap:8,alignItems:'end',flexWrap:'wrap'}}>
  <label>طريقة الصرف<select value={duesPayment.method} onChange={e=>setDuesPayment(p=>({...p,method:e.target.value}))}><option value="bank">تحويل بنكي</option><option value="cash">نقدًا</option></select></label>
  <label>مرجع الصرف<input value={duesPayment.reference} onChange={e=>setDuesPayment(p=>({...p,reference:e.target.value}))} placeholder="رقم الحوالة / السند"/></label>
- <button type="button" className="primary" disabled={saving||duesPayment.reference.trim().length<3} onClick={()=>decideLeaveDues(existing,'pay')}>اعتماد الصرف وحفظ السند</button>
+ <button type="button" className="primary" disabled={saving||duesPayment.reference.trim().length<3} aria-label="توثيق صرف المستحقات — اعتماد الصرف وحفظ السند" onClick={()=>decideLeaveDues(existing,'pay')}>اعتماد الصرف وحفظ السند</button>
  </div>}
  {existing.data?.dues_approval?.director_at&&<small>اعتماد المدير العام: {existing.data.dues_approval.director_by} · {new Date(existing.data.dues_approval.director_at).toLocaleString('ar-SA')}</small>}
  {existing.status==='paid'&&<><small>تم تسجيل المبلغ في الحساب المحاسبي الداخلي للموظف: {money(existing.data.net)} ر.س · تاريخ الصرف: {existing.data.paid_at?.slice(0,10)} · المرجع: {existing.data.payment_reference} · بواسطة: {existing.data.paid_by}{existing.data.payment_receipt_no?' · السند: '+existing.data.payment_receipt_no:''}</small>{permission(user||{},'salary_data','view')&&<button type='button' onClick={()=>printLeaveDuesReceipt(existing)}>عرض وطباعة سند الصرف / حفظ PDF</button>}</>}
