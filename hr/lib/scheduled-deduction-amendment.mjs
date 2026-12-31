@@ -1,6 +1,6 @@
 import {deductionTypes} from './deduction-types.mjs';
 import {advanceCents as cents,bankAfterAdvance} from './payroll-advance-schedule.mjs';
-import {scheduledPayrollDeductions} from './payroll-scheduled-deductions.mjs';
+import {scheduledPayrollDeductions,scheduledDeductionBalance} from './payroll-scheduled-deductions.mjs';
 import {individualFinanceReserved,financeAdvanceReviewRefresh} from './manager-payroll-handoff.mjs';
 import {isRequestFinanceActor} from './modules.mjs';
 import {hasFinanceChannelEvidence} from './finance-payment-channels.mjs';
@@ -14,23 +14,23 @@ export function canAmendApprovedDeduction(user,row,permission){
  return Boolean(authorized&&user.is_active!==false&&row?.module==='scheduled_deductions'&&row.status==='approved'&&!excluded(row)&&permission(user,'scheduled_deductions','view')&&permission(user,'scheduled_deductions','edit')&&permission(user,'scheduled_deductions','approve'));
 }
 export function deductionAmendmentDetails(record,settled={}){
- const d=record.data||{},total=safeCents(d.amount),paid=settled.total??0;
- if(total===null||!Number.isSafeInteger(paid)||paid<0||paid>total)throw Error('تعذر التحقق من الرصيد السابق؛ راجع سجل الخصومات قبل التعديل');
- const balance=total-paid,monthly=safeCents(d.monthly_deduction)||balance;
+ const d=record.data||{},paid=settled.total??0,settlement=scheduledDeductionBalance(d,paid);
+ if(!settlement)throw Error('تعذر التحقق من الرصيد السابق؛ راجع سجل الخصومات قبل التعديل');
+ const balance=settlement.balance_cents,monthly=safeCents(d.monthly_deduction)||balance;
  const amended=d.amendment_schedule?.at===d.installment_amount_revised_at?d.amendment_schedule:null;
  const legacyCount=Number(d.installments)||1;
  const count=balance===0?0:amended?Math.max(1,Number(amended.count)-Math.floor(Math.max(0,paid-Number(amended.paid_baseline_cents))/monthly)):d.installment_amount_revised_at?Math.ceil(balance/monthly):Math.max(1,legacyCount-Math.floor(paid/monthly));
- return {total_cents:total,paid_cents:paid,balance_cents:balance,remaining_installments:count,paid_installments:Number(settled.count||0),latest_paid_month:settled.latest||'',monthly_cents:monthly,financially_approved:Boolean(d.finance_approval_at)};
+ return {...settlement,remaining_installments:count,paid_installments:Number(settled.count||0),latest_paid_month:settled.latest||'',monthly_cents:monthly,financially_approved:Boolean(d.finance_approval_at)};
 }
 export function amendedDeductionData(record,raw,settled,actor,now,reason){
  const d=record.data,details=deductionAmendmentDetails(record,settled);
  if(!raw||typeof raw!=='object'||typeof reason!=='string'||!reason.trim()||reason.trim().length>1000)throw Error('أدخل سبب التعديل الموثق (حتى 1000 حرف)');
  const amount=safeCents(raw.amount),count=Number(raw.remaining_installments),first=String(raw.first_month||''),type=String(raw.deduction_type||''),notes=typeof raw.notes==='string'?raw.notes.trim():'';
- if(amount===null||amount<=0||amount>1e11||amount<details.paid_cents)throw Error('إجمالي الخصم يجب أن يكون موجبًا وألا يقل عن المبلغ المخصوم فعليًا');
+ if(amount===null||amount>1e11)throw Error('إجمالي الخصم يجب أن يكون مبلغًا صحيحًا غير سالب');
  if(!monthPattern.test(first)||first<String(d.date||'').slice(0,7))throw Error('حدد شهر أول خصم صحيحًا لا يسبق تاريخ الطلب');
  if(!deductionTypes.some(([key])=>key===type)||!notes||notes.length>4000)throw Error('حدد نوع الخصم وسببه في حدود 4000 حرف');
- const balance=amount-details.paid_cents;
- if(!Number.isInteger(count)||count<0||count>120||balance===0&&count!==0||balance>0&&(count<1||count>balance))throw Error('حدد عدد الأقساط المتبقية من 1 إلى 120، أو صفرًا إذا تم خصم كامل المبلغ');
+ const balance=Math.max(0,amount-details.paid_cents),refundDue=Math.max(0,details.paid_cents-amount);
+ if(!Number.isInteger(count)||count<0||count>120||balance===0&&count!==0||balance>0&&(count<1||count>balance))throw Error('حدد عدد الأقساط المتبقية من 1 إلى 120 إذا بقي رصيد للخصم، أو صفرًا إذا لم يبق رصيد');
  const material=amount!==details.total_cents||count!==details.remaining_installments||first!==d.first_month;
  if(material&&(d.projects_approval_decision!=='approve'||!d.projects_approval_at))throw Error('بيانات الاعتماد الإداري السابقة غير مكتملة؛ راجع القيد قبل تغيير المبلغ أو الجدولة');
  const next={...d,deduction_type:type,notes};
@@ -40,11 +40,14 @@ export function amendedDeductionData(record,raw,settled,actor,now,reason){
    monthly_deduction:monthly/100,installment_amount:monthly/100,final_installment:count?(balance-monthly*(count-1))/100:0,
    schedule_mode:'auto',installment_amount_revised_at:now,installment_amount_revised_by:actor,
    amendment_schedule:{at:now,paid_baseline_cents:details.paid_cents,count},
+   // This is a payable difference for Finance to settle, not a payment or
+   // a negative deduction. Repeated amendments replace the pending amount.
+   deduction_overcollection:refundDue?{status:'pending_finance_settlement',paid_cents:details.paid_cents,corrected_total_cents:amount,refund_due_cents:refundDue,recorded_at:now,recorded_by:actor,reason:reason.trim()}:null,
    finance_approval_at:null,finance_approval_by:null,finance_approval_note:null,finance_approval_decision:null});
  }
  const changed=Object.keys(next).filter(k=>JSON.stringify(next[k])!==JSON.stringify(d[k]));
  if(changed.length)next._last_approved_deduction_amendment={at:now,by:actor,reason:reason.trim(),material,paid_cents:details.paid_cents,fields:changed};
- return {next,material,changed,details};
+ return {next,material,changed,details,refund_due_cents:refundDue};
 }
 const partsKey=parts=>Array.isArray(parts)?parts.map(p=>String(p?.deduction_id||'')+':'+String(safeCents(p?.amount))).sort().join('|'):null;
 const equal=(a,b)=>safeCents(a.scheduled_deduction??0)===safeCents(b.scheduled_deduction??0)&&partsKey(a.scheduled_deduction_allocations??[])===partsKey(b.scheduled_deduction_allocations??[]);

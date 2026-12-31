@@ -1,5 +1,16 @@
 import {advanceCents as cents} from './payroll-advance-schedule.mjs';
 
+// A downward amendment of an already collected deduction does not rewrite
+// paid payroll. Its excess is a separate, documented amount due for settlement.
+const validTotal=value=>value!=null&&value!==''&&typeof value!=='boolean'&&Number.isFinite(Number(value))&&Number(value)>=0&&Number.isSafeInteger(Math.round(Number(value)*100))?Math.round(Number(value)*100):null;
+export function scheduledDeductionBalance(data,paid=0){
+ const total=validTotal(data?.amount);
+ if(total===null||!Number.isSafeInteger(paid)||paid<0)return null;
+ const refund=Math.max(0,paid-total),credit=data?.deduction_overcollection;
+ if(refund>0&&(!credit||credit.status!=='pending_finance_settlement'||credit.paid_cents!==paid||credit.corrected_total_cents!==total||credit.refund_due_cents!==refund))return null;
+ return {total_cents:total,paid_cents:paid,balance_cents:Math.max(0,total-paid),refund_due_cents:refund};
+}
+
 export function scheduledPayrollDeductions(requests, paid, employeeId, month, availablePay) {
  const allocations=[];
  let available=Math.max(0,cents(availablePay));

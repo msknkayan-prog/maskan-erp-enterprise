@@ -2153,20 +2153,20 @@ if(['scheduled_deduction_amendment_details','amend_approved_scheduled_deduction'
   const settled=snapshot.paid.get(record.id)||{total:0,latest:'',count:0};
   if(body.action==='scheduled_deduction_amendment_details')return json({ok:true,details:deductionAmendmentDetails(record,settled),revision:record.revision});
   if(body.expected_paid_cents!==settled.total)throw Error('تغير المبلغ المخصوم فعليًا منذ فتح التعديل؛ أعد فتح السجل لمراجعة الرصيد الجديد');
-  const {next,material,changed,details}=amendedDeductionData(record,body.changes,settled,u.email,now,body.reason);
-  if(!changed.length)return json({ok:true,unchanged:true,payroll_synced:0});
+  const {next,material,changed,details,refund_due_cents}=amendedDeductionData(record,body.changes,settled,u.email,now,body.reason);
+  if(!changed.length)return json({ok:true,unchanged:true,payroll_synced:0,refund_due_cents});
   const payroll=material?(await db.prepare("SELECT p.*,b.status AS batch_status,b.revision AS batch_revision FROM records p JOIN records b ON b.id=p.data::jsonb->>'batch_id' AND b.module='payroll_batches' WHERE p.module='payroll' AND p.data::jsonb->>'employee_id'=? FOR UPDATE OF p,b").bind(record.data.employee_id).all()).results.map(parse):[];
   const revisions=material?deductionAmendmentPayrollChanges(record,next,snapshot,payroll,{now,reason:String(body.reason||'').trim()}):[];
   const reason=String(body.reason).trim(),before=Object.fromEntries(changed.map(k=>[k,record.data[k]??null])),after=Object.fromEntries(changed.map(k=>[k,next[k]??null]));
   const commands=[db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='scheduled_deductions' AND status='approved' AND revision=?").bind(JSON.stringify(next),now,mutation,record.id,record.revision),
-   db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),u.email,record.id,'approved_scheduled_deduction_amended',now,JSON.stringify({before,after,reason,paid_cents:details.paid_cents,payroll_synced:revisions.length,finance_review_required:material,previous_finance_approval:record.data.finance_approval_at||null}))];
+   db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),u.email,record.id,'approved_scheduled_deduction_amended',now,JSON.stringify({before,after,reason,paid_cents:details.paid_cents,refund_due_cents,payroll_synced:revisions.length,finance_review_required:material,previous_finance_approval:record.data.finance_approval_at||null}))];
   for(const {row,data,financeRefresh} of revisions){
    commands.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND module='payroll' AND revision=? AND status=? AND EXISTS(SELECT 1 FROM records WHERE id=? AND module='payroll_batches' AND revision=? AND status=?)").bind(JSON.stringify(data),now,mutation,row.id,row.revision,row.status,row.data.batch_id,row.batch_revision,row.batch_status));
    commands.push(db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),u.email,row.id,'payroll_review_after_scheduled_deduction_amendment',now,JSON.stringify({deduction_id:record.id,month:row.data.month,reason,previous_deduction:row.data.scheduled_deduction||0,current_deduction:data.scheduled_deduction,previous_net:row.data.net,current_net:data.net,finance_review_refreshed:financeRefresh,previous_finance_approval:row.data.individual_finance_approved_at||null,previous_finance_notice:row.data.finance_notice_confirmed_at||null})));
   }
   const result=await db.batch(commands);
   if(result.length!==commands.length||result.some(r=>Number(r.meta?.changes)!==1))throw Error('تغيرت سجلات الخصم أو الرواتب؛ لم يتم الحفظ. حدّث الصفحة');
-  return json({ok:true,status:'approved',payroll_synced:revisions.length,finance_payroll_review_count:revisions.filter(r=>r.financeRefresh).length,finance_review_required:material});
+  return json({ok:true,status:'approved',payroll_synced:revisions.length,finance_payroll_review_count:revisions.filter(r=>r.financeRefresh).length,finance_review_required:material,refund_due_cents});
  });
 }
 if(body.action==='transition'&&mod==='scheduled_deductions')return await db.transaction(async()=>{

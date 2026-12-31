@@ -1,5 +1,5 @@
 import {advanceCents as cents,calculatePayrollAdvances,loanFirstMonth,advancePayrollEmployeeId,advanceCostAllocation} from './payroll-advance-schedule.mjs';
-import {scheduledPayrollDeductions} from './payroll-scheduled-deductions.mjs';
+import {scheduledPayrollDeductions,scheduledDeductionBalance} from './payroll-scheduled-deductions.mjs';
 
 const usable=(row,employee,companyAllowed)=>row&&companyAllowed(row.company)&&!row.data?._deleted&&!row.data?._archived&&row.data?.employee_id===employee;
 // Only offer the actual allocated, approved plan records in the exact authorized payroll.
@@ -76,13 +76,14 @@ export function financeScheduledReviewDetails(row,context,companyAllowed){
   const r=req.data||{};
   if(!employee||!usable(req,employee,companyAllowed)||req.status!=='approved'||r.projects_approval_decision!=='approve')continue;
   if(seen.has(req.id)){complete=false;continue;}seen.add(req.id);
-  const original=money(r.amount),paid=context.paid.get(req.id)?.total??0,current=allocations.get(req.id)??0;
-  if(original===null||!Number.isSafeInteger(paid)||paid<0||paid>original){complete=false;continue;}
-  const balance=original-paid;if(!balance&&!current)continue;
+  const paid=context.paid.get(req.id)?.total??0,current=allocations.get(req.id)??0,settlement=scheduledDeductionBalance(r,paid);
+  if(!settlement){complete=false;continue;}
+  const {total_cents:original,balance_cents:balance,refund_due_cents:refundDue}=settlement;
+  if(!balance&&!current&&!refundDue)continue;
   if(current>balance)complete=false;
   const first=String(r.first_month||'');
-  const state=current>0?'applied':Array.isArray(r.deferred_months)&&r.deferred_months.includes(d.month)?'deferred':first&&first>d.month?'future':'not_applied';
-  details.push({id:req.id,deduction_type:r.deduction_type||'unclassified',document:r.document_no||req.code||'',date:String(r.date||r.projects_approval_at||'').slice(0,10),notes:String(r.notes||'').slice(0,1000),first_month:first,original_cents:original,repaid_cents:paid,balance_cents:balance,current_cents:current,projected_balance_cents:current<=balance?balance-current:null,state});
+  const state=refundDue>0?'refund_due':current>0?'applied':Array.isArray(r.deferred_months)&&r.deferred_months.includes(d.month)?'deferred':first&&first>d.month?'future':'not_applied';
+  details.push({id:req.id,deduction_type:r.deduction_type||'unclassified',document:r.document_no||req.code||'',date:String(r.date||r.projects_approval_at||'').slice(0,10),notes:String(r.notes||'').slice(0,1000),first_month:first,original_cents:original,repaid_cents:paid,balance_cents:balance,refund_due_cents:refundDue,current_cents:current,projected_balance_cents:current<=balance?balance-current:null,state});
  }
  const allocated=details.reduce((sum,r)=>sum+r.current_cents,0);
  if(allocated!==expected)complete=false;
