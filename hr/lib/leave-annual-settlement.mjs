@@ -1,3 +1,4 @@
+import {serviceYearWindow} from './service-year.mjs';
 import {annualLeave,employeeLeaveBalanceSummary,leaveAccrualAsOf,leaveBalanceCharge,leaveLedgerRecord,saudiDate} from './modules.mjs';
 import {ticketAnniversary} from './leave-travel-tickets.mjs';
 const round=n=>Math.round(n*100)/100;
@@ -5,7 +6,7 @@ const round=n=>Math.round(n*100)/100;
 // use older carryover if that year's entitlement does not cover it. Paid settlements remain fixed.
 export function annualSettlementYears(employee={},history=[],today=saudiDate(),allocation='date'){
  const asOf=leaveAccrualAsOf(employee,today),service=annualLeave(employee.hire_date,asOf);
- if(!service)return {asOf,years:[],unallocated:0,reason:'استكمل تاريخ المباشرة الفعلي'};
+ if(!service||!serviceYearWindow(employee.hire_date,asOf))return {asOf,years:[],unallocated:0,reason:'استكمل تاريخ التعيين الفعلي الصحيح'};
  const total=employeeLeaveBalanceSummary(employee,history,asOf),restart=employee.leave_restart_date||'';
  if(employee.leave_balance_mode==='manual'&&employee.contract_expiry_mode!=='manual')return {asOf,years:[],unallocated:Math.max(0,total.remaining||0),reason:'الرصيد اليدوي يحتاج توزيعًا موثقًا على سنوات الخدمة قبل التسوية'};
  const baseline=restart?annualLeave(employee.hire_date,restart)?.accrued??0:0;
@@ -29,8 +30,8 @@ export function annualSettlementYears(employee={},history=[],today=saudiDate(),a
    let days=round(Math.min(consumed,left));
    if(days<=0)continue;
    const date=String(data.start||'');
-   const at=annualLeave(employee.hire_date,date&&date<asOf?date:asOf);
-   const bucket=Math.min(years.length-1,Math.max(0,(at?.years||1)-1));
+   const at=serviceYearWindow(employee.hire_date,date&&date<asOf?date:asOf);
+   const bucket=Math.min(years.length-1,Math.max(0,(at?.year||1)-1));
    const ordered=[years[bucket],...years.slice(0,bucket),...years.slice(bucket+1)];
    for(const row of ordered){if(days<=0)break;const previous=days;days=use(row,days);consumed=round(consumed-(previous-days));}
   }

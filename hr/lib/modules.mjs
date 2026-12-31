@@ -1,3 +1,4 @@
+import {isServiceDate,serviceAnniversary,serviceYearWindow} from './service-year.mjs';
 import {deductionTypes} from './deduction-types.mjs';
 import {normalizedJobTitle} from './job-titles.mjs';
 import {isFullyPaidLeave} from './paid-leave.mjs';
@@ -60,17 +61,12 @@ export function leaveAccrualAsOf(data,at=saudiDate()){
  return at;
 }
 export function annualLeave(hire,at=saudiDate()){
- if(!/^\d{4}-\d{2}-\d{2}$/.test(hire||''))return null;
- if(isNaN(Date.parse(hire))||new Date(hire).toISOString().slice(0,10)!==hire)return null;
- const [y,m,d]=hire.split('-').map(Number);
- const anniversary=n=>{const yy=y+n;const dd=Math.min(d,new Date(Date.UTC(yy,m,0)).getUTCDate());return new Date(Date.UTC(yy,m-1,dd))};
- const now=new Date(at+'T00:00:00Z');
- if(now<anniversary(0))return {years:0,annual:21,accrued:0};
- let years=now.getUTCFullYear()-y;
- if(anniversary(years)>now)years--;
+ if(!isServiceDate(hire)||!isServiceDate(at))return null;
+ if(at<hire)return {years:0,annual:21,accrued:0};
+ const window=serviceYearWindow(hire,at),years=window.completedYears;
  const annual=years>=5?30:21;
- const yearStart=anniversary(years);
- const monthDate=n=>{const yy=yearStart.getUTCFullYear(),mm=yearStart.getUTCMonth()+n;const last=new Date(Date.UTC(yy,mm+1,0)).getUTCDate();return new Date(Date.UTC(yy,mm,Math.min(yearStart.getUTCDate(),last)))};
+ const now=new Date(at+'T00:00:00Z'),yearStart=new Date(window.from+'T00:00:00Z');
+ const monthDate=n=>{if(n===12)return new Date(window.date+'T00:00:00Z');const yy=yearStart.getUTCFullYear(),mm=yearStart.getUTCMonth()+n;const last=new Date(Date.UTC(yy,mm+1,0)).getUTCDate();return new Date(Date.UTC(yy,mm,Math.min(yearStart.getUTCDate(),last)))};
  let months=(now.getUTCFullYear()-yearStart.getUTCFullYear())*12+now.getUTCMonth()-yearStart.getUTCMonth();
  if(monthDate(months)>now)months--;
  const from=monthDate(months),to=monthDate(months+1);
@@ -82,9 +78,8 @@ export function annualLeave(hire,at=saudiDate()){
 export function firstYearLeaveStatus(data,today=saudiDate()){
  const hire=String(data?.hire_date||'');
  const status={firstYear:false,anniversary:'',policy:data?.first_year_leave_policy==='allow_early'?'allow_early':'after_year'};
- if(!/^\d{4}-\d{2}-\d{2}$/.test(hire)||!Number.isFinite(Date.parse(hire))||new Date(hire).toISOString().slice(0,10)!==hire)return status;
- const [y,m,d]=hire.split('-').map(Number);
- const anniversary=new Date(Date.UTC(y+1,m-1,Math.min(d,new Date(Date.UTC(y+1,m,0)).getUTCDate()))).toISOString().slice(0,10);
+ if(!isServiceDate(hire))return status;
+ const anniversary=serviceAnniversary(hire,1);
  return {...status,anniversary,firstYear:today>=hire&&today<anniversary};
 }
 export function assertFirstYearLeaveAllowed(data,start,today=saudiDate()){
@@ -101,7 +96,7 @@ export function employeeLeaveBalanceSummary(data,approvedLeaves=[],today=saudiDa
  const accrued=data?.leave_restart_date?entitled:data?.contract_expiry_mode!=='manual'&&data?.leave_balance_mode==='manual'?Number(data.manual_leave_entitlement||0):service?.accrued??null;
  const opening=data?.opening_leave_confirmed==='yes'&&!data?.leave_restart_date?Number(data.opening_leave||0):0;
  const complete=Boolean(service);
- return {...status,asOf,settled: settledLeaveDays(data,asOf),hire_date:data?.hire_date||'',annual:service?.annual??null,opening,complete,accrued,entitled,used,reserved,remaining,available:remaining===null?null:status.firstYear&&status.policy!=='allow_early'?0:Math.max(0,Math.floor(remaining+1e-8))};
+ return {...status,asOf,service_year:serviceYearWindow(data?.hire_date,asOf),settled: settledLeaveDays(data,asOf),hire_date:data?.hire_date||'',annual:service?.annual??null,opening,complete,accrued,entitled,used,reserved,remaining,available:remaining===null?null:status.firstYear&&status.policy!=='allow_early'?0:Math.max(0,Math.floor(remaining+1e-8))};
 }
 // A settlement date starts a new balance without changing original service.
 export function settledLeaveDays(data,at=leaveAccrualAsOf(data)){

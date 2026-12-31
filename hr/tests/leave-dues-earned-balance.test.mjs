@@ -93,11 +93,11 @@ test('each completed service year has its own entitlement and one settlement, wi
  const employee={hire_date:'2021-04-01'};
  const past=[{id:'h',status:'historical_consumed',data:{start:'2022-04-30',end:'2022-05-09',days:10,paid_days:10,unpaid_days:0,leave_type:'annual',balance_deducted:true}}];
  const date='2027-01-01',a=annualSettlementYears(employee,past,date);
- assert.equal(a.years[0].date,'2022-04-01');assert.equal(a.years[0].earned,21);assert.equal(a.years[0].remaining,11);
+ assert.equal(a.years[0].date,'2022-04-01');assert.equal(a.years[0].earned,21);assert.equal(a.years[0].remaining,21);assert.equal(a.years[1].remaining,11);
  assert.equal(a.years[4].earned,21);assert.equal(a.years[5].completed,false);assert.equal(a.years[5].date,'2027-04-01');
  const paid={...employee,leave_payment_ledger:[{dues_id:'s1',source:'balance_settlement',balance_settlement_as_of:date,balance_settlement_year:'2022-04-01',balance_settlement_days:11,ticket_count:1,ticket_years:['2022-04-01'],leave_id:'h'}]};
  const b=annualSettlementYears(paid,past,date);
- assert.equal(b.years[0].paid,true);assert.equal(b.years[0].remaining,0);assert.equal(b.years[1].remaining,21);assert.equal(employeeLeaveBalanceSummary(paid,past,date).settled,11);
+ assert.equal(b.years[0].paid,true);assert.equal(b.years[0].remaining,10);assert.equal(b.years[1].remaining,11);assert.equal(employeeLeaveBalanceSummary(paid,past,date).settled,11);
  assert.equal(employeeLeaveBalanceSummary(paid,past,'2026-12-31').settled,0);
  const tickets=travelTicketBalance(paid,past,[],date);
  assert.equal(tickets.year_schedule[0].status,'used');
@@ -110,11 +110,11 @@ test('annual cash settlement uses the year associated with actual leave dates an
  const days=[2,11,7,3,7,15,2,15,1];
  const leaves=starts.map((start,i)=>({id:String(i),status:'historical_consumed',data:{start,days:days[i],paid_days:days[i],unpaid_days:0,leave_type:'annual',balance_deducted:true}}));
  const a=annualSettlementYears(employee,leaves,'2027-01-01');
- assert.deepEqual(a.years.map(y=>y.remaining),[18,10,11,0,3,22.5]);
- assert.deepEqual(a.years.map(y=>y.consumed),[3,11,10,21,18,0]);
+ assert.deepEqual(a.years.map(y=>y.remaining),[20,19,10,11,0,4.5]);
+ assert.deepEqual(a.years.map(y=>y.consumed),[1,2,11,10,21,18]);
  const settled={...employee,leave_payment_ledger:[{dues_id:'one',source:'balance_settlement',balance_settlement_year:'2022-04-01',balance_settlement_as_of:'2027-01-01',balance_settlement_days:18}]};
  const b=annualSettlementYears(settled,leaves,'2027-01-01');
- assert.deepEqual(b.years.map(y=>y.remaining),[0,10,11,0,3,22.5]);
+ assert.deepEqual(b.years.map(y=>y.remaining),[2,19,10,11,0,4.5]);
  assert.equal(b.years[0].paid,true);
 });
 
@@ -150,15 +150,16 @@ test('annual wage reconciliation gates only the last eligible return, preserves 
 
 import {annualDuesFinanceGroups,annualDuesBatchEligible,annualDuesYear} from '../lib/annual-leave-finance.mjs';
 test('finance groups confirmed unpaid annual wages and approved tickets by employee and entitlement year, without historical guesses or duplicate paid days',()=>{
- const employee={id:'e',module:'employees',company:'c',data:{hire_date:'2021-04-01',leave_payment_ledger:[{leave_id:'paid',dues_id:'dp',amount:1000}]},employee_settlement_years:{years:[{date:'2022-04-01',from:'2021-04-01',earned:21,remaining:8},{date:'2023-04-01',from:'2022-04-01',earned:21,remaining:14}]},employee_ticket_summary:{year_schedule:[{date:'2022-04-01',status:'reserved'}]}};
+ const employee={id:'e',module:'employees',company:'c',data:{hire_date:'2021-04-01',leave_payment_ledger:[{leave_id:'paid',dues_id:'dp',amount:1000}]},employee_settlement_years:{years:[{date:'2022-04-01',from:'2021-04-01',earned:21,remaining:8},{date:'2023-04-01',from:'2022-04-01',earned:21,remaining:14},{date:'2024-04-01',from:'2023-04-01',earned:21,remaining:14}]},employee_ticket_summary:{year_schedule:[{date:'2022-04-01',status:'reserved'}]}};
  const l=(id,start,end,days,status='approved')=>({id,module:'leave',company:'c',status,data:{employee_id:'e',start,end,days,paid_days:days,leave_type:'annual',balance_deducted:true}});
  const a=l('a','2022-05-01','2022-05-05',5),b=l('b','2023-05-01','2023-05-07',7),paid=l('paid','2022-08-01','2022-08-04',4),unknown=l('unknown','2022-10-01','2022-10-04',4,'historical_consumed'),unprepared=l('unprepared','2022-11-01','2022-11-03',3);
  const d=(id,leave_id,days,net,status='finance',extra={})=>({id,module:'leave_dues',company:'c',status,revision:1,data:{employee_id:'e',leave_id,days,net,...extra}});
  const da=d('da','a',5,500),db=d('db','b',7,700,'finance_approved'),dp=d('dp','paid',4,1000,'paid',{paid_at:'2022-08-05',payment_reference:'p'}),dt=d('dt','a',0,800,'finance',{source:'balance_settlement',settlement_year:'2022-04-01',ticket_count:1,ticket_years:['2022-04-01'],travel_amount:800});
  const today='2027-01-01',groups=annualDuesFinanceGroups([employee,a,b,paid,unknown,unprepared,da,db,dp,dt],today);
- assert.equal(groups.length,1);assert.deepEqual(groups[0].years.map(y=>y.year),['2022-04-01','2023-04-01']);
- const first=groups[0].years[0];assert.equal(first.paidDays,4);assert.equal(first.reviewDays,5);assert.equal(first.unused,8);assert.equal(first.net,1300);assert.equal(first.ticketValue,800);
- assert.deepEqual(first.dueRows.map(x=>x.id).sort(),['da','dt']);assert.deepEqual(groups[0].years[1].dueRows.map(x=>x.id),['db']);
+ assert.equal(groups.length,1);assert.deepEqual(groups[0].years.map(y=>y.year),['2022-04-01','2023-04-01','2024-04-01']);
+ const [first,second,third]=groups[0].years;assert.equal(first.paidDays,0);assert.equal(first.reviewDays,0);assert.equal(first.unused,8);assert.equal(first.net,800);assert.equal(first.ticketValue,800);
+ assert.equal(second.paidDays,4);assert.equal(second.reviewDays,5);assert.equal(second.unused,14);assert.equal(second.net,500);
+ assert.deepEqual(first.dueRows.map(x=>x.id),['dt']);assert.deepEqual(second.dueRows.map(x=>x.id),['da']);assert.deepEqual(third.dueRows.map(x=>x.id),['db']);
  assert.equal(annualDuesBatchEligible(employee,unknown,d('du','unknown',4,400),today),false);
  assert.equal(annualDuesBatchEligible(employee,a,{...dt,data:{...dt.data,days:8}},today),false);
  assert.equal(annualDuesBatchEligible(employee,a,{...da,data:{...da.data,paid_at:today}},today),false);
@@ -227,7 +228,7 @@ test('salary dues cannot be paid twice and a ticket-only statement remains indep
  const d={id:'due',module:'leave_dues',company:'c',status:'finance',data:{employee_id:'e',leave_id:'a',days:6,net:600}};
  assert.equal(annualDuesBatchEligible(emp,leave,d,'2027-01-01'),false);
  assert.deepEqual(annualDuesFinanceGroups([emp,leave,d],'2027-01-01'),[]);
- const ticket={...d,id:'ticket',data:{...d.data,source:'balance_settlement',settlement_year:'2022-04-01',days:0,ticket_count:1,travel_amount:800,net:800}};
+ const ticket={...d,id:'ticket',data:{...d.data,source:'balance_settlement',settlement_year:'2023-04-01',days:0,ticket_count:1,travel_amount:800,net:800}};
  const groups=annualDuesFinanceGroups([emp,leave,d,ticket],'2027-01-01');assert.equal(groups[0].years[0].paidDays,6);assert.equal(groups[0].years[0].net,800);assert.deepEqual(groups[0].years[0].dueRows.map(r=>r.id),['ticket']);
 });
 
@@ -273,7 +274,7 @@ test('annual wage claim uses monthly historical salaries and excludes days paid 
  const payroll={module:'payroll',status:'approved',data:{employee_id:'emp',month:'2026-07',salary:3000}};
  const today='2027-01-01';
  assert.deepEqual(annualClaimMonthLines(leave,leave.leave_dues_eligibility,today),[{month:'2026-07',days:5}]);
- const c=annualClaimCandidates([employee,leave,payroll],employee,'2026-01-01',today);
+ const c=annualClaimCandidates([employee,leave,payroll],employee,'2027-01-01',today);
  assert.equal(c.length,1);assert.equal(c[0].lines[0].salary_reference,3000);
  const lines=[{month:'2026-07',days:5,salary:3000}],amount=annualClaimLineAmount(lines,1800);
  assert.equal(amount.wages,500);assert.equal(amount.net,2300);assert.equal(employee.data.salary,6000);
@@ -313,9 +314,9 @@ test('annual review lists every sponsored employee with preserved previous-year 
  assert.equal(review.find(r=>r.unallocated).remaining,2);
  const leave={id:'l',module:'leave',company:'A',status:'approved',data:{employee_id:'s',leave_type:'annual',start:'2024-06-01',end:'2024-06-05',days:5},leave_dues_eligibility:{paid:5,payable_wage_days:5}};
  const withLeave=annualClaimReviewRows([...records,leave],[employee],today);
- assert.equal(withLeave.find(r=>r.year==='2024-01-01').taken,5);assert.equal(withLeave.find(r=>r.year==='2025-01-01').ticketAnchor.id,'l');
+ assert.equal(withLeave.find(r=>r.year==='2025-01-01').taken,5);assert.equal(withLeave.find(r=>r.year==='2025-01-01').ticketAnchor.id,'l');
  const paid={id:'p',module:'leave_dues',company:'A',status:'paid',data:{leave_id:'l',employee_id:'s',net:500,days:5}};
- assert.equal(annualClaimReviewRows([...records,leave,paid],[employee],today).find(r=>r.year==='2024-01-01').taken,0);
+ assert.equal(annualClaimReviewRows([...records,leave,paid],[employee],today).find(r=>r.year==='2025-01-01').taken,0);
 });
 
 import {canFinanceReturnLeaveDues,splitLeaveDuesFinanceRows,leaveDuesPreparationQueue} from '../lib/leave-dues-payment.mjs';
@@ -330,4 +331,35 @@ test('assigned finance can return only unpaid leave dues and GM retains returned
  assert.equal(splitLeaveDuesFinanceRows([returned]).finance.length,0);
  assert.equal(leaveDuesPreparationQueue([parent,returned])[0]?.dues.id,'d');
  assert.equal(leaveDuesPreparationQueue([parent,{...returned,data:due.data}]).length,0);
+});
+
+import {serviceYearWindow} from '../lib/service-year.mjs';
+import {annualLeave as annualFromClient} from '../lib/modules.mjs';
+import {annualLeave as annualFromServer} from '../backend/modules.mjs';
+test('Gregorian service years start on the hire anniversary, not January 1 or last completed year',()=>{
+ const hire='2024-11-13',e={data:{hire_date:hire}};
+ assert.deepEqual(serviceYearWindow(hire,'2025-11-12'),{year:1,completedYears:0,from:hire,date:'2025-11-13',through:'2025-11-12'});
+ assert.deepEqual(serviceYearWindow(hire,'2025-11-13'),{year:2,completedYears:1,from:'2025-11-13',date:'2026-11-13',through:'2026-11-12'});
+ assert.equal(annualDuesYear(e,{data:{start:'2026-01-01'}},null),'2026-11-13');
+ assert.equal(annualDuesYear(e,{data:{start:'2026-11-13'}},null),'2027-11-13');
+ assert.equal(annualDuesYear(e,{data:{start:'2026-11-13'}},{data:{annual_claim_year:'2026-11-13'}}),'2026-11-13');
+ assert.equal(serviceYearWindow('','2026-01-01'),null);
+ assert.equal(serviceYearWindow('2024-02-30','2026-01-01'),null);
+ assert.equal(serviceYearWindow(hire,'2024-11-12'),null);
+ assert.equal(annualFromClient(hire,'2029-11-13').annual,30);
+ for(const date of ['2024-11-13','2025-11-12','2025-11-13','2029-11-13','2030-01-01'])assert.deepEqual(annualFromClient(hire,date),annualFromServer(hire,date));
+ assert.equal(annualFromClient(hire,'2025-11-13').accrued,21);
+ assert.equal(annualFromClient(hire,'2026-11-13').accrued,42);
+ const summary=employeeLeaveBalanceSummary({hire_date:hire},[],'2027-01-01');
+ assert.equal(summary.service_year.from,'2026-11-13');
+ assert.equal(summary.service_year.through,'2027-11-12');
+});
+test('hire on February 29 clamps to February 28 in non-leap years and returns to February 29 in leap years',()=>{
+ const hire='2020-02-29';
+ assert.equal(serviceYearWindow(hire,'2023-02-27').date,'2023-02-28');
+ assert.equal(serviceYearWindow(hire,'2023-02-28').date,'2024-02-29');
+ assert.equal(serviceYearWindow(hire,'2024-02-28').year,4);
+ assert.equal(serviceYearWindow(hire,'2024-02-29').year,5);
+ assert.ok(annualFromClient(hire,'2024-02-28').accrued<84);
+ assert.equal(annualFromClient(hire,'2024-02-29').accrued,84);
 });

@@ -1,4 +1,5 @@
-import {annualLeave,leaveBalanceCharge,saudiDate} from './modules.mjs';
+import {serviceYearWindow} from './service-year.mjs';
+import {leaveBalanceCharge,saudiDate} from './modules.mjs';
 import {annualSettlementYears} from './leave-annual-settlement.mjs';
 const round=n=>Math.round(n*100)/100;
 const valid=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
@@ -10,7 +11,7 @@ const daysTaken=(r,today)=>{const d=r.data;const end=recorded(r)?Math.min(Date.p
 export function annualWageReviews(employee={},history=[],today=saudiDate(),annual=annualSettlementYears(employee,history,today)){
  const groups=new Map(),result=new Map();
  for(const r of history.filter(eligible)){
-  const n=Math.max(1,annualLeave(employee.hire_date,r.data.start)?.years||0),year=annual.years.find(y=>y.year===n);
+  const n=serviceYearWindow(employee.hire_date,r.data.start)?.year,year=annual.years.find(y=>y.year===n);
   if(!year?.completed)continue;
   if(!groups.has(year.date))groups.set(year.date,{year,leaves:[]});
   groups.get(year.date).leaves.push(r);

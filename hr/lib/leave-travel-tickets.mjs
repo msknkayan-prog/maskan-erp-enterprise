@@ -1,3 +1,4 @@
+import {serviceAnniversary} from './service-year.mjs';
 import {annualLeave,leaveAccrualAsOf,saudiDate} from './modules.mjs';
 
 export function leaveDuesTicketCount(data={}){
@@ -7,8 +8,7 @@ export function leaveDuesTicketCount(data={}){
  return Number.isSafeInteger(count)&&count>=0?count:0;
 }
 export function ticketAnniversary(hire,year){
- const [y,m,d]=String(hire).split('-').map(Number);
- return new Date(Date.UTC(y+year,m-1,Math.min(d,new Date(Date.UTC(y+year,m,0)).getUTCDate()))).toISOString().slice(0,10);
+ return serviceAnniversary(hire,year);
 }
 const datesOf=data=>Array.isArray(data?.ticket_years)?data.ticket_years:Array.isArray(data?.payment_receipt?.ticket_years)?data.payment_receipt.ticket_years:[];
 // Entitlements are identified by the actual service anniversary, not calendar year or leave request.
