@@ -1,9 +1,27 @@
+// Reuse the actual, recorded administrative decision, never the current editor's identity.
+export function leaveDuesAdministrativeApproval(parent,directorEmail,legacy=null){
+ if(parent?.status!=='approved'||!parent.id)return null;
+ const d=typeof parent.data==='string'?JSON.parse(parent.data||'{}'):parent.data||{};
+ if(d._deleted||d._archived)return null;
+ const email=String(directorEmail||'').trim().toLowerCase();
+ if(!email)return null;
+ const isDirector=actor=>String(actor||'').trim().toLowerCase()===email;
+ const tracking=d.approval_tracking||{};
+ const stage=tracking.projects_director;
+ // This stage is completed by the authorized director or an administrator in the server workflow.
+ const approved=stage?.actor&&stage?.at&&(isDirector(stage.actor)||stage.admin_override===true)?stage:
+  tracking.finance?.at&&isDirector(tracking.finance.actor)?tracking.finance:
+  legacy?.at&&isDirector(legacy.actor)?legacy:null;
+ if(!approved)return null;
+ return {director_by:approved.actor,director_at:approved.at,director_name:'المدير العام',director_source:'approved_leave',director_leave_id:parent.id};
+}
 // Saving a draft is distinct from approving it or documenting a payout.
-export function leaveDuesSaveRoute({requested,approvedLeave,canDirector,actor,now}){
+export function leaveDuesSaveRoute({requested,approvedLeave,canDirector,actor,now,inheritedApproval=null}){
  if(!requested)return {status:'draft',approval:null};
  if(!approvedLeave)throw Error('اعتمد طلب الإجازة أولًا قبل إحالة المستحقات');
  if(!actor)throw Error('لا يمكن إحالة المستحقات دون حساب مخوّل');
  const submitted={submitted_by:actor,submitted_at:now};
+ if(inheritedApproval?.director_by&&inheritedApproval?.director_at&&inheritedApproval?.director_leave_id)return {status:'finance',approval:{...submitted,...inheritedApproval,finance_notified_at:now}};
  return canDirector?{status:'finance',approval:{...submitted,director_by:actor,director_at:now,director_name:'المدير العام',finance_notified_at:now}}:{status:'projects_director',approval:submitted};
 }
 export function leaveDuesFinanceNotice(row){
