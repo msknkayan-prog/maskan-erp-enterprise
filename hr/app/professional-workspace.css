@@ -691,3 +691,41 @@
     padding: 1px 5px !important;
   }
 }
+
+
+/* Separate the financial action queues from the administrative approval steps. */
+@media screen {
+  .app #workspace-content > nav[aria-label="مراحل مالية مستحقات الإجازات"] > button:not(:first-child) {
+    background: #285e92 !important;
+    border-color: #204e7c !important;
+    color: #fff !important;
+  }
+  .app #workspace-content > nav[aria-label="مراحل مالية مستحقات الإجازات"] > button:not(:first-child):hover {
+    background: #204f80 !important;
+  }
+  .app #workspace-content > nav[aria-label="مراحل مالية مستحقات الإجازات"] > button:not(:first-child)[aria-pressed="true"] {
+    background: #174575 !important;
+    border-color: #174575 !important;
+    box-shadow: inset 0 -3px #a4c9eb !important;
+  }
+  .app #workspace-content > nav[aria-label="مراحل مالية مستحقات الإجازات"] > button:not(:first-child) > span:last-child {
+    background: #fff !important;
+    border-color: #d9e8f4 !important;
+    color: #174575 !important;
+  }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .request-approval-guide .request-approval-step {
+    background: #e6c88d !important;
+    border-color: #bd9957 !important;
+    color: #372a18 !important;
+  }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .request-approval-guide .request-approval-step > b {
+    color: #372a18 !important;
+    font-weight: 800;
+  }
+  .app .workspace > #workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"]) > .request-approval-guide .request-approval-step > span {
+    background: #fff5dc !important;
+    color: #503812 !important;
+    border: 1px solid #c5a262;
+    font-weight: 800;
+  }
+}
