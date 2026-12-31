@@ -35,3 +35,28 @@ test('manual leave-dues salary is normalized as entered, including zero, without
   assert.throws(()=>calculate(-1));
  }
 });
+
+test('historical paid leave uses accrual on its own date and accumulates previously consumed days without paying it again',async()=>{
+ for(const path of ['../lib/modules.mjs','../backend/modules.mjs']){
+  const m=await import(path), emp={hire_date:'2021-04-01',opening_leave_confirmed:'yes',opening_leave:0,contract_expiry_mode:'manual',contract_expiry:'2025-04-20'};
+  const starts=['2022-04-30','2023-04-11','2024-07-12','2025-01-04','2025-07-13','2025-08-02','2026-04-19','2026-07-19'];
+  const days=[2,11,7,3,7,15,2,15];
+  const history=starts.map((start,i)=>({id:String(i),status:'historical_consumed',data:{start,days:days[i],paid_days:days[i],unpaid_days:0,leave_type:'annual',balance_deducted:true}}));
+  history.push({id:'new',status:'approved',data:{start:'2026-12-12',days:1,paid_days:1,leave_type:'annual',balance_deducted:true}},{id:'draft',status:'draft',data:{start:'2026-11-01',days:3,paid_days:3,leave_type:'annual',balance_deducted:true}},{id:'umrah',status:'approved',data:{start:'2026-12-10',days:1,leave_type:'umrah',paid_days:1}});
+  const a=m.leaveRequestBalanceSummary(emp,history[0],history,'2026-12-31');
+  assert.equal(a.entitled,22.69);assert.equal(a.used,0);assert.equal(a.before,22.69);assert.equal(a.after,20.69);
+  const b=m.leaveRequestBalanceSummary(emp,history[1],history,'2026-12-31');assert.equal(b.used,2);assert.equal(b.before,b.entitled-2);
+  const summary=m.employeeLeaveBalanceSummary(emp,history,'2026-12-31');
+  assert.equal(summary.entitled,127.42);assert.equal(summary.used,63);assert.equal(summary.remaining,64.42);
+  assert.equal(m.leaveAccrualAsOf(emp,'2026-12-31'),'2026-12-31');
+  const future={id:'future',status:'approved',data:{start:'2027-01-02',days:2,paid_days:2,leave_type:'annual',balance_deducted:true}};
+  const res=m.employeeLeaveBalanceSummary(emp,[...history,future],'2026-12-31');assert.equal(res.used,63);assert.equal(res.reserved,2);assert.equal(res.remaining,62.42);
+  assert.equal(m.employeeLeaveBalanceSummary({},history,'2026-12-31').complete,false);
+ }
+});
+test('historical consumed leave reduces a new request entitlement but does not include unapproved drafts',()=>{
+ const emp={hire_date:'2021-04-01'},today='2026-12-31';
+ const history=[{id:'past',status:'historical_consumed',data:{start:'2022-04-30',end:'2022-05-01',days:2,paid_days:2,leave_type:'annual',balance_deducted:true}},{id:'draft',status:'draft',data:{start:'2023-04-11',end:'2023-04-21',days:11,paid_days:11,leave_type:'annual',balance_deducted:true}}];
+ const b=leaveDuesEligibility(emp,{id:'new',data:{start:'2026-12-31',days:4,leave_type:'annual',leave_payment:'paid'}},history,today);
+ assert.equal(b.used,2);assert.equal(b.available,125.42);assert.equal(b.paid,4);assert.equal(b.remaining,121.42);
+});

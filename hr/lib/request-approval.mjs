@@ -113,7 +113,7 @@ export function leaveAdministrativeActions(user,row){
  const paid=Boolean(row.data?.paid_at||row.data?.payment_reference);
  const finalAccess=user.role==='admin'&&!paid&&permittedWrite(user,'leave');
  if(final)return {approveAll:false,reject:false,remove:finalAccess&&permission(user,'leave','delete')};
- if(row.data?._approved_cancellation)return unavailable;
+ if(row.data?._approved_cancellation||row.status==='historical_consumed')return unavailable;
  const approve=permission(user,'leave','approve');
  return {
   approveAll:!linked&&user.role==='admin'&&approve&&pending&&row.status!=='returned'&&(!directManagerReturnReview(row)||returnedReviewReady(row)),

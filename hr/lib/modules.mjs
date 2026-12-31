@@ -51,14 +51,13 @@ export function isRequestStageActor(user,stage){
  if(stage==='finance')return isRequestFinanceActor(user);
  return false;
 }
-export const states={draft:'مسودة',project_manager:'المدير المباشر',projects_director:'إدارة المشاريع',hr:'شؤون الموظفين',finance:'الإدارة المالية',finance_approved:'معتمد للصرف من المالية',approved:'معتمد',paid:'تم الصرف',returned:'معاد للمراجعة',rejected:'مرفوض',active:'نشط',inactive:'غير نشط',cancelled:'ملغي'};
+export const states={draft:'مسودة',project_manager:'المدير المباشر',projects_director:'إدارة المشاريع',hr:'شؤون الموظفين',finance:'الإدارة المالية',finance_approved:'معتمد للصرف من المالية',approved:'معتمد',historical_consumed:'إجازة تاريخية مستهلكة',paid:'تم الصرف',returned:'معاد للمراجعة',rejected:'مرفوض',active:'نشط',inactive:'غير نشط',cancelled:'ملغي'};
 export const saudiDate=()=>new Date(Date.now()+3*3600000).toISOString().slice(0,10);
 export function leaveAccrualAsOf(data,at=saudiDate()){
  const resignation=data?.resignation_final?.date;
  if(typeof resignation==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(resignation)&&resignation<=at)return resignation;
- const manual=data?.contract_expiry_mode==='manual'&&/^\d{4}-\d{2}-\d{2}$/.test(String(data?.contract_expiry||''));
- // Before the first service anniversary, never display a future contract year's accrual as earned.
- return manual?(firstYearLeaveStatus(data,at).firstYear&&data.contract_expiry>at?at:data.contract_expiry):at;
+ // Contract expiry is a planning date, not earned service. It must neither accelerate nor stop accrual.
+ return at;
 }
 export function annualLeave(hire,at=saudiDate()){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(hire||''))return null;
@@ -95,10 +94,14 @@ export function assertFirstYearLeaveAllowed(data,start,today=saudiDate()){
 export function employeeLeaveBalanceSummary(data,approvedLeaves=[],today=saudiDate()){
  const status=firstYearLeaveStatus(data,today),asOf=leaveAccrualAsOf(data,today);
  const entitled=leaveEntitlement(data,asOf),service=annualLeave(data?.hire_date,asOf);
- const used=approvedLeaves.reduce((total,row)=>total+leaveBalanceCharge(row.data||row,data?.leave_restart_date),0);
- const remaining=entitled===null?null:Math.round((entitled-used)*100)/100;
+ const ledger=approvedLeaves.filter(leaveLedgerRecord),charge=row=>leaveBalanceCharge(row.data||row,data?.leave_restart_date);
+ const reserved=Math.round(ledger.filter(row=>String((row.data||row).start||'')>asOf).reduce((total,row)=>total+charge(row),0)*100)/100;
+ const used=Math.round(ledger.filter(row=>String((row.data||row).start||'')<=asOf).reduce((total,row)=>total+charge(row),0)*100)/100;
+ const remaining=entitled===null?null:Math.round((entitled-used-reserved)*100)/100;
  const accrued=data?.leave_restart_date?entitled:data?.contract_expiry_mode!=='manual'&&data?.leave_balance_mode==='manual'?Number(data.manual_leave_entitlement||0):service?.accrued??null;
- return {...status,asOf,accrued,entitled,used,remaining,available:remaining===null?null:status.firstYear&&status.policy!=='allow_early'?0:Math.max(0,Math.floor(remaining+1e-8))};
+ const opening=data?.opening_leave_confirmed==='yes'&&!data?.leave_restart_date?Number(data.opening_leave||0):0;
+ const complete=Boolean(service);
+ return {...status,asOf,hire_date:data?.hire_date||'',annual:service?.annual??null,opening,complete,accrued,entitled,used,reserved,remaining,available:remaining===null?null:status.firstYear&&status.policy!=='allow_early'?0:Math.max(0,Math.floor(remaining+1e-8))};
 }
 // A settlement date starts a new balance without changing original service.
 export function leaveEntitlement(data,at=leaveAccrualAsOf(data)){
@@ -122,6 +125,28 @@ export function leaveBalanceCharge(data,restart=''){
  return paid;
 }
 
+// A draft (even a backdated one) does not consume any approved entitlement.
+export function leaveLedgerRecord(row){
+ const d=row?.data||row||{};
+ return !d._deleted&&(!row?.status||['approved','historical_consumed'].includes(row.status));
+}
+export function leaveRequestBalanceSummary(employee,request,history=[],today=saudiDate()){
+ const d=request?.data||request||{},id=request?.id||d.id||'',valid=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+ const hire=employee?.hire_date||'',start=d.start||'',asOf=valid(start)?leaveAccrualAsOf(employee,start<today?start:today):null;
+ const key=r=>String((r?.data||r)?.start||(r?.data||r)?.request_date||'')+'|'+String(r?.id||'');
+ const target={id,data:d};
+ const effectiveEmployee=employee?.leave_restart_date&&asOf&&asOf<employee.leave_restart_date?{...employee,leave_restart_date:''}:employee;
+ const prior=history.filter(r=>{const x=r.data||r;return leaveLedgerRecord(r)&&(!id||r.id!==id)&&(!valid(x.end)||!valid(hire)||x.end>=hire)&&(!valid(x.start)||x.start<start||x.start===start&&(!id||key(r)<key(target)));});
+ const used=Math.round(prior.reduce((n,r)=>n+leaveBalanceCharge(r.data||r,effectiveEmployee?.leave_restart_date),0)*100)/100;
+ const entitled=asOf&&valid(hire)&&start>=hire?leaveEntitlement(effectiveEmployee,asOf):null;
+ const round=x=>Math.round(x*100)/100;
+ const before=entitled===null?null:round(entitled-used);
+ const charge=leaveBalanceCharge(d,effectiveEmployee?.leave_restart_date);
+ const approved=['approved','historical_consumed'].includes(request?.status);
+ const effectiveCharge=approved?charge:Math.min(charge,Math.max(0,Math.floor((before??0)+1e-8)));
+ return {asOf,hire_date:hire,entitled,used,before,after:before===null?null:round(before-effectiveCharge),charge:effectiveCharge,approved,reason:entitled===null?'تاريخ المباشرة أو بدء الإجازة غير مكتمل':approved?'الرصيد المحسوب في تاريخ الإجازة؛ الاعتماد السابق محفوظ':'تقدير في تاريخ الإجازة؛ لا تُخصم المسودة قبل الاعتماد'};
+}
+
 /** Calculate actual earned leave at the requested start (never a future contract end).
  * hire_date is the actual commencement date stored by the appointment workflow.
  * Previously unpaid days are tracked separately; never deduct their pay twice.
@@ -133,7 +158,7 @@ export function leaveDuesEligibility(employee,request,approvedLeaves=[],today=sa
  const total=Math.max(0,Math.trunc(Number(d.days)||0));
  const unpaidOf=x=>isFullyPaidLeave(x.leave_type)?0:Math.min(Math.max(0,Number(x.days)||0),Math.max(0,Number(x.leave_type==='unpaid'||x.leave_payment==='unpaid'?x.days:x.unpaid_days??(x.leave_type==='annual'&&x.paid_days!=null?Number(x.days)-Number(x.paid_days):0))||0));
  const recordedUnpaid=unpaidOf(d);
- const prior=approvedLeaves.filter(r=>{const x=r.data||r;return (!id||r.id!==id)&&(!r.status||r.status==='approved')&&!x._deleted&&!x._archived&&(!valid(x.end)||x.end>=hire)&&(!valid(x.start)||x.start<start)&&(!restart||!valid(x.end)||x.end>=restart)});
+ const prior=approvedLeaves.filter(r=>{const x=r.data||r;return (!id||r.id!==id)&&leaveLedgerRecord(r)&&!x._deleted&&!x._archived&&(!valid(x.end)||x.end>=hire)&&(!valid(x.start)||x.start<start)&&(!restart||!valid(x.end)||x.end>=restart)});
  const used=prior.reduce((n,r)=>n+leaveBalanceCharge(r.data||r,restart),0);
  const priorUnpaid=prior.reduce((n,r)=>n+unpaidOf(r.data||r),0);
  const priorTaken=prior.reduce((n,r)=>n+Math.max(0,Number((r.data||r).days)||0),0);

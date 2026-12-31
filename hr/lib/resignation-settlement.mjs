@@ -37,7 +37,7 @@ export function resignationSettlementSnapshot(employee,leaves,cutoff){
  let used=0;
  for(const row of leaves){
   const l=row.data||{};
-  if(row.module!=='leave'||!['approved','paid'].includes(row.status)||l.employee_id!==employee.id||l._deleted||l._archived||l.start&&l.start>cutoff)continue;
+  if(row.module!=='leave'||!['approved','paid','historical_consumed'].includes(row.status)||l.employee_id!==employee.id||l._deleted||l._archived||l.start&&l.start>cutoff)continue;
   const charged=leaveBalanceCharge(l,d.leave_restart_date||'');
   if(!Number.isFinite(charged)){flags.push('يوجد طلب إجازة يحتاج مراجعة');continue;}
   if(charged>0&&(!validDay(l.start)||!validDay(l.end))){flags.push('يوجد سجل إجازة قديم غير مكتمل');}

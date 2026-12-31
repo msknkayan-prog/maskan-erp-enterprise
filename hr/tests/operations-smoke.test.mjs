@@ -2429,14 +2429,14 @@ test('Annual leave preserves explicit unpaid selection and caps paid portion to 
  assert.ok(ui.includes('الجزء غير المغطى يسجل غير مدفوع'));
 });
 
-test('V87 manual contract date accrues leave from hire date, not saved manual 84 days',()=>{
+test('earned leave accrues from actual hire until the calculation date, not a future contract expiry',()=>{
  const employee={hire_date:'2022-01-04',contract_expiry_mode:'manual',contract_expiry:'2027-01-04',leave_balance_mode:'manual',manual_leave_entitlement:84};
- assert.equal(leaveAccrualAsOf(employee,'2026-11-22'),'2027-01-04');
- assert.equal(annualLeave(employee.hire_date,leaveAccrualAsOf(employee)).accrued,105);
+ assert.equal(leaveAccrualAsOf(employee,'2026-11-22'),'2026-11-22');
+ assert.equal(annualLeave(employee.hire_date,leaveAccrualAsOf(employee,'2026-11-22')).accrued,102.55);
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  assert.match(ui,/contract_expiry_mode:'manual',leave_balance_mode:'auto'/);
- assert.equal(leaveEntitlement(employee),105);
+ assert.equal(leaveEntitlement(employee,'2026-11-22'),102.55);
  assert.match(backend,/leaveEntitlement\(e,start&&start<saudiDate\(\)\?start:saudiDate\(\)\)/);
 });
 

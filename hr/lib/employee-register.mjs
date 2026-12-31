@@ -6,11 +6,11 @@ import {linkedManagerEmployeeName,canonicalManagerPersonnelName} from './project
 import {annualLeave,leaveAccrualAsOf,leaveEntitlement,employeeLeaveBalanceSummary,firstYearLeaveStatus,nextContractExpiry,serviceDuration,companyDisplayName} from './modules.mjs';
 export const employeeRegisterFields = [
  ['working_company','الشركة التي يعمل بها'],['code','الرقم الوظيفي'],['name','اسم الموظف'],['sponsorship','حالة الكفالة'],['manager','مدير المشروع (المدير المباشر)'],['project_code','رمز المشروع'],['project_manager_name','مدير المشروع (المدير المباشر)'],['project_documented_manager','مدير المشروع (بيانات المشروع)'],
- ['hire_date','تاريخ التعيين'],['contract_start','تاريخ بداية العقد الحالي'],['job','المسمى الوظيفي'],['department','القسم'],
+ ['hire_date','تاريخ المباشرة الفعلي'],['contract_start','تاريخ بداية العقد الحالي'],['job','المسمى الوظيفي'],['department','القسم'],
  ['nationality','الجنسية'],['gender','الجنس'],['identity','الهوية أو الإقامة'],['phone','الجوال'],
  ['email','البريد الإلكتروني'],['basic','الراتب الأساسي'],['housing','بدل السكن'],
  ['transport','بدل النقل'],['salary','الراتب الشهري الإجمالي'],['bank_amount','تحويل بنكي'],['cash_amount','المتبقي كاش'],['payment_method','طريقة الصرف'],['bank','البنك'],
- ['iban','الآيبان'],['opening_leave','رصيد افتتاحي للإجازات'],['accrued_leave','الإجازة المتراكمة منذ التعيين'],['current_leave','رصيد الإجازات الحالي (أيام مكتسبة)'],['first_year_leave_policy','استخدام إجازة السنة الأولى'],
+ ['iban','الآيبان'],['opening_leave','رصيد افتتاحي للإجازات'],['accrued_leave','الإجازة المتراكمة منذ التعيين'],['entitled_leave','رصيد الإجازة المستحق (يوم)'],['used_leave','الإجازات المستهلكة (يوم)'],['current_leave','رصيد الإجازة المتبقي (يوم مكتسب)'],['first_year_leave_policy','استخدام إجازة السنة الأولى'],
  ['supervisor_account','حساب مدير المشروع (المدير المباشر)'],
  ['home_phone','هاتف الموظف في البلد الأم'],['employment_status','حالة الموظف'],
  ['project_id','اسم المشروع'],['project_customer','عميل المشروع'],['project_contract_no','رقم عقد المشروع'],['project_executing_company','الشركة المنفذة للمشروع'],['project_department','قسم المشروع'],['project_status','حالة المشروع'],['project_site_engineer','مهندس الموقع'],['project_location','موقع المشروع'],
@@ -44,7 +44,7 @@ export function employeeRegisterValue(row,key,rows,members=[]){
  const projectMetadata={project_customer:'main_customer',project_contract_no:'contract_no',project_executing_company:'executing_company',project_department:'department',project_status:'project_status',project_site_engineer:'site_engineer',project_location:'address',project_documented_manager:'project_manager_name'};
  const project=(Object.hasOwn(projectMetadata,key)||['manager','supervisor_account','project_manager_name','project_code','project_id'].includes(key))?rows.find(item=>item.id===data.project_id&&item.module==='projects'&&!item.data?._deleted&&!item.data?._archived):null;
  const service=key==='accrued_leave'?annualLeave(data.hire_date,leaveAccrualAsOf(data)):null;
- const leaves=['current_leave','latest_leave'].includes(key)?rows.filter(item=>item.module==='leave'&&item.status==='approved'&&item.data.employee_id===row.id):[];
+ const leaves=['entitled_leave','used_leave','current_leave','latest_leave'].includes(key)?rows.filter(item=>item.module==='leave'&&['approved','historical_consumed'].includes(item.status)&&item.data.employee_id===row.id):[];
 
  if(key==='working_company')return companyDisplayName(data.working_company||row.company);
  if(Object.hasOwn(projectMetadata,key)){
@@ -106,6 +106,11 @@ export function employeeRegisterValue(row,key,rows,members=[]){
  if(key==='first_year_leave_policy'){const s=row.employee_leave_summary||firstYearLeaveStatus(data);return !s.anniversary?'تاريخ التعيين غير مسجل':!s.firstYear?'أكمل السنة الأولى':s.policy==='allow_early'?'مسموح قبل السنة':'بعد إكمال السنة '+s.anniversary;}
  if(key==='accrued_leave'&&row.employee_leave_summary)return row.employee_leave_summary.accrued??'أكمل تاريخ التعيين';
  if(key==='accrued_leave')return data.leave_restart_date?leaveEntitlement(data):data.contract_expiry_mode!=='manual'&&data.leave_balance_mode==='manual'?Number(data.manual_leave_entitlement||0):service?.accrued??'أكمل تاريخ التعيين';
+ if(key==='entitled_leave'||key==='used_leave'){
+  const summary=row.employee_leave_summary||employeeLeaveBalanceSummary(data,leaves);
+  if(key==='used_leave')return summary.used;
+  return summary.complete===false&&!summary.entitled&&data.leave_balance_mode!=='manual'?'أكمل تاريخ التعيين':summary.entitled??'أكمل تاريخ التعيين';
+ }
  if(key==='current_leave'){
   // The earned balance is not the number of days the employee may schedule today.
   // A deferred first-year policy never changes or zeros the earned balance.
@@ -138,7 +143,7 @@ export function employeeRegisterValue(row,key,rows,members=[]){
   manager:['direct_manager','المدير المباشر'],
   opening_leave:['opening_leave_balance','رصيد افتتاحي للإجازات'],
   phone:['mobile','الجوال'],
-  hire_date:['hire_date','تاريخ التعيين']
+  hire_date:['hire_date','تاريخ المباشرة الفعلي']
  };
  const field=employeeRegisterFields.find(field=>field.key===key);
  const candidates=[key,...(imported[key]||[]),field?.label].filter(Boolean);
@@ -155,3 +160,4 @@ export function employeeRegisterValue(row,key,rows,members=[]){
  }
  return '';
 }
+

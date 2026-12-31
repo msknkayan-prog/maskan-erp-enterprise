@@ -78,8 +78,9 @@ test('an unrecorded hire date is not mistaken for a zero earned balance',()=>{
 });
 test('first-year balance is prominent beside hire date and distinct from scheduling',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- assert.match(ui,/order=\['working_company','code','name','hire_date','current_leave','first_year_leave_policy'\]/);
+ assert.match(ui,/order=\['working_company','code','name','hire_date','entitled_leave','used_leave','current_leave','first_year_leave_policy'\]/);
  assert.match(ui,/registerDisplay\(e,\{key:'current_leave'\}\)/);
  assert.match(ui,/الرصيد المكتسب المتبقي/);
  assert.match(ui,/مؤجل حتى إكمال السنة/);
 });
+

@@ -18,7 +18,7 @@ export async function createResignationSettlement(db,request,details,now,actor,m
  if(!d.resignation_final||d.resignation_final.id!==request.id||d.resignation_final.date!==cutoff||d._deleted||d._archived||employee.company!==request.company)throw Error('تعذر ربط المخالصة بالاستقالة النهائية');
  const existing=await relatedSettlements(db,id);
  if(existing.some(r=>r.data.source==='resignation'&&r.data.resignation_id===request.id))throw Error('تم إنشاء مخالصة لهذه الاستقالة سابقًا؛ راجع سجل المخالصات');
- const leaves=(await db.prepare("SELECT * FROM records WHERE module='leave' AND data::jsonb->>'employee_id'=? AND status IN ('approved','paid')").bind(id).all()).results.map(parse);
+ const leaves=(await db.prepare("SELECT * FROM records WHERE module='leave' AND data::jsonb->>'employee_id'=? AND status IN ('approved','paid','historical_consumed')").bind(id).all()).results.map(parse);
  const snapshot=resignationSettlementSnapshot(employee,leaves,cutoff);
  const conflicts=existing.filter(r=>overlaps(r,cutoff,request.id)).map(r=>({id:r.id,code:r.code,status:r.status}));
  const settlementId=crypto.randomUUID();
@@ -72,3 +72,4 @@ export async function resignationSettlementWorkflow(db,old,body,actor,now,mutati
   return {ok:true,status:next,employee_id:emp.id};
  });
 }
+
