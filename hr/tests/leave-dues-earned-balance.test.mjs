@@ -363,3 +363,15 @@ test('hire on February 29 clamps to February 28 in non-leap years and returns to
  assert.ok(annualFromClient(hire,'2024-02-28').accrued<84);
  assert.equal(annualFromClient(hire,'2024-02-29').accrued,84);
 });
+
+import {groupAnnualClaimReviews} from '../lib/annual-claim-review-groups.mjs';
+test('annual review groups years by employee/company with accurate summaries and scoped search without changing input rows',()=>{
+ const employee=(id,company,name,code)=>({id,company,data:{name,code}});
+ const a=employee('e','A','عبد الله','100'),b=employee('e','B','محمد','200');
+ const rows=[{employee:a,year:'2025-11-13',from:'2024-11-13',remaining:11,taken:3,ticketAvailable:true,inFinance:[]},{employee:a,year:'2026-11-13',remaining:7,taken:0,ticketAvailable:false,inFinance:[{id:'due'}]},{employee:b,year:'2026-11-13',remaining:21,taken:2,ticketAvailable:true,inFinance:[]}];
+ const before=structuredClone(rows),groups=groupAnnualClaimReviews(rows);
+ assert.equal(groups.length,2);assert.equal(groups[0].years.length,2);assert.equal(groups[0].remaining,18);assert.equal(groups[0].taken,3);assert.equal(groups[0].tickets,1);assert.equal(groups[0].inFinance,1);
+ assert.equal(groupAnnualClaimReviews(rows,'100').length,1);assert.equal(groupAnnualClaimReviews(rows,'عبد الله')[0].years.length,2);
+ assert.equal(groupAnnualClaimReviews(rows,'2025-11-13')[0].years.length,1);assert.equal(groupAnnualClaimReviews(rows,'unknown').length,0);
+ assert.deepEqual(rows,before);assert.equal(groups[1].employee.company,'B');
+});
