@@ -1,3 +1,12 @@
+// A leave's payment classification is separate from payroll and annual leave balance.
+export function leaveDuesBlocked(parent,eligibilityPaid=parent?.leave_dues_eligibility?.paid){
+ const d=parent?.data||parent||{};
+ if(d.leave_dues_status==='none')return true;
+ if(d.leave_dues_status==='eligible'||d.ticket==='yes')return false;
+ if(d.leave_type==='unpaid'||d.leave_payment==='unpaid')return true;
+ return eligibilityPaid!=null&&String(eligibilityPaid).trim()!==''&&Number.isFinite(Number(eligibilityPaid))&&Number(eligibilityPaid)===0;
+}
+export function leaveDuesBlockMessage(){return 'بدون استحقاق — عدّل حالة المستحقات في طلب الإجازة أولًا';}
 // Reuse the actual, recorded administrative decision, never the current editor's identity.
 export function leaveDuesAdministrativeApproval(parent,directorEmail,legacy=null){
  if(parent?.status!=='approved'||!parent.id)return null;
@@ -81,6 +90,7 @@ export function leaveDuesPreparationQueue(records){
  const output=[];
  for(const leave of records||[]){
   if(leave?.module!=='leave'||leave.status!=='approved'||leave.data?._deleted||leave.data?._archived||leave.data?.paid_at||leave.data?.payment_reference||leave.data?.payment_receipt||settledLeaveIds.has(String(leave.id)))continue;
+  if(leaveDuesBlocked(leave))continue;
   const related=statements.get(key(leave.company,leave.id))||[];
   if(related.length){
    // Never requeue an already-paid, forwarded, rejected or historical duplicate.
@@ -95,7 +105,7 @@ export function leaveDuesPreparationQueue(records){
   const recordedPaid=d.leave_payment==='unpaid'?0:Math.max(0,Number(d.paid_days??(total-Math.max(0,Number(d.unpaid_days)||0)))||0);
   const eligible=Number(leave.leave_dues_eligibility?.paid)||0;
   const needsAnnualReview=d.leave_type==='annual'&&(recordedPaid>0||eligible>0);
-  if(needsAnnualReview||d.ticket==='yes')output.push({leave,dues:null,phase:'prepare'});
+  if(needsAnnualReview||d.ticket==='yes'||d.leave_dues_status==='eligible')output.push({leave,dues:null,phase:'prepare'});
  }
  return output;
 }
@@ -111,6 +121,7 @@ export function leaveDuesFinanceActionState({row,parent,eligibilityPaid,relatedC
   return result;
  }
  if(!parent||parent.status!=='approved'||parent.id!==d.leave_id||parent.company!==row.company||parent.data?._deleted||parent.data?._archived){result.reason='يجب أن يكون طلب الإجازة المرتبط معتمدًا';return result;}
+ if(leaveDuesBlocked(parent,eligibilityPaid)){result.reason=leaveDuesBlockMessage();return result;}
  if(relatedCount!==1||priorPayment||d.paid_at||d.payment_reference||d.payment_receipt||parent.data?.paid_at||parent.data?.payment_reference||parent.data?.payment_receipt){result.reason='راجع وجود بيان مكرر أو صرف سابق قبل المتابعة';return result;}
  if(eligibilityPaid==null||!Number.isFinite(Number(eligibilityPaid))||d.days==null||Number(d.days)!==Number(eligibilityPaid)){result.reason='راجع عدد الأيام المؤهلة قبل التعميد أو الصرف';return result;}
  if(d.net==null||String(d.net).trim()===''||!Number.isFinite(Number(d.net))||Number(d.net)<0){result.reason='راجع صافي المستحقات قبل التعميد';return result;}

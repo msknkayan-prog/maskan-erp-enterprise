@@ -1,6 +1,6 @@
 import {employeeStatusAt,projectEmployeeInactive,deferredEmployeeInactive,deferredInactivePatch} from '../lib/employee-inactive-cutoff.mjs';
 import {hrProfileKeys,validateHrProfilePatch,employeeHireDateReviewFlags,hrEmployeeFinanceViewGranted,hrEmployeeFinanceProjection} from '../lib/hr-profile-fields.mjs';
-import {leaveDuesSaveRoute,leaveDuesReceipt,leaveDuesAdministrativeApproval,leaveDuesPaymentReference} from '../lib/leave-dues-payment.mjs';
+import {leaveDuesSaveRoute,leaveDuesReceipt,leaveDuesAdministrativeApproval,leaveDuesPaymentReference,leaveDuesBlocked,leaveDuesBlockMessage} from '../lib/leave-dues-payment.mjs';
 import {entitlementRounding,validateEntitlementRounding} from '../lib/financial-entitlement-rounding.mjs';
 import {createResignationSettlement,resignationSettlementWorkflow} from './resignation-settlement.mjs';
 import {managerMonthlyReviewReason} from '../lib/manager-payroll-inputs.mjs';
@@ -53,11 +53,13 @@ async function resolveLeaveDuesAdministrativeApproval(db:any,parent:any){
 }
 async function authoritativeLeaveDuesEligibility(db:any,request:any,employeeOverride:any=null){
  const d=request.data||request;
+ if(leaveDuesBlocked(request))throw Error(leaveDuesBlockMessage());
  const emp=employeeOverride||await db.prepare("SELECT data FROM records WHERE id=? AND module='employees'").bind(d.employee_id).first<any>();
  if(!emp)throw Error('بيانات الموظف غير متاحة لاحتساب المستحقات');
  const employee=typeof emp.data==='string'?JSON.parse(emp.data):emp.data||emp;
  const history=(await db.prepare("SELECT id,status,data FROM records WHERE module='leave' AND status='approved' AND json_extract(data,'$.employee_id')=?").bind(d.employee_id).all()).results.map(r=>({...r,data:JSON.parse(r.data||'{}')}));
  const eligibility=leaveDuesEligibility(employee,request,history);
+ if(leaveDuesBlocked(request,eligibility.paid))throw Error(leaveDuesBlockMessage());
  if(eligibility.paid===null)throw Error('استكمل تاريخ المباشرة الفعلي وتاريخ الإجازة قبل احتساب المستحقات');
  return eligibility;
 }
@@ -1955,7 +1957,7 @@ if(body.action==='amend_approved_leave'||body.action==='amend_pending_leave'){
   const raw=body.changes||{};
   // No reassignment, status, financial ledger, approvals or return fields from the client.
   const materialFields=['leave_type','leave_payment','unpaid_days','start','end','holiday_policy','holiday_dates','ticket','ticket_due_date','last_work_day'];
-  const administrativeFields=['contact_phone','replacement','request_date','last_return','conduct','other_reason','notes'];
+  const administrativeFields=['contact_phone','replacement','request_date','last_return','conduct','other_reason','notes','leave_dues_status'];
   const patch:any={};
   for(const key of [...materialFields,...administrativeFields]){
    if(!Object.hasOwn(raw,key))continue;
@@ -1964,6 +1966,8 @@ if(body.action==='amend_approved_leave'||body.action==='amend_pending_leave'){
   }
   const material=materialFields.some(k=>Object.hasOwn(patch,k)&&String(previous[k]??'')!==patch[k]);
   let next={...previous,...patch};
+  const duesStatusChanged=Object.hasOwn(patch,'leave_dues_status')&&String(previous.leave_dues_status||'')!==patch.leave_dues_status;
+  if(duesStatusChanged&&!['','eligible','none'].includes(next.leave_dues_status))throw Error('حدد حالة المستحقات الصحيحة');
   for(const k of ['request_date','last_return','last_work_day'])if(next[k]&&(!/^\d{4}-\d{2}-\d{2}$/.test(next[k])||!Number.isFinite(Date.parse(next[k]))||new Date(next[k]).toISOString().slice(0,10)!==next[k]))throw Error('أدخل تاريخًا صحيحًا');
   const dues=(await db.prepare("SELECT * FROM records WHERE module='leave_dues' AND data::jsonb->>'leave_id'=?").bind(fresh.id).all()).results.map(parse).filter(r=>!r.data._deleted&&!r.data._archived);
   const employeeRecord=await db.prepare("SELECT * FROM records WHERE module='employees' AND id=? AND company=? FOR UPDATE").bind(previous.employee_id,fresh.company).first();
@@ -1973,6 +1977,17 @@ if(body.action==='amend_approved_leave'||body.action==='amend_pending_leave'){
   if(pending&&(paidDues||dues.some(r=>!['draft','rejected','cancelled','returned'].includes(r.status))||await db.prepare("SELECT id FROM records WHERE module='returns' AND data::jsonb->>'leave_id'=? AND COALESCE(data::jsonb->>'_deleted','false')<>'true' LIMIT 1").bind(fresh.id).first()))throw Error('الطلب مرتبط بصرف أو مستحقات معتمدة أو مباشرة؛ أعد الارتباط للمراجعة أولًا');
   const commands=[];
   let duesReset=0,payrollReview=0,payrollRecalculated=0;
+  if(duesStatusChanged&&paidDues)throw Error('لا يمكن تغيير حالة مستحقات تم صرفها؛ يلزم تسوية مستقلة');
+  // Status-only revisions never recalculate paid leave days or payroll. Stale approvals must be renewed.
+  if(duesStatusChanged&&!material){
+   for(const r of dues){
+    if(['rejected','cancelled'].includes(r.status))continue;
+    const revised={...r.data,dues_approval:{},awaiting_leave_approval:pending,leave_amended_at:now,leave_amended_by:u.email};
+    commands.push(db.prepare("UPDATE records SET status='draft',data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND status=?").bind(JSON.stringify(revised),now,mutation,r.id,r.revision,r.status));
+    commands.push(db.prepare("INSERT INTO audit SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND mutation=?)").bind(crypto.randomUUID(),u.email,r.id,'leave_dues_classification_changed',now,JSON.stringify({leave_id:fresh.id,previous_status:r.status,previous_approval:r.data.dues_approval||null,classification:next.leave_dues_status,reason}),r.id,mutation));
+    duesReset++;
+   }
+  }
   if(material){
    if(paidDues)throw Error('تم صرف مستحقات الإجازة؛ يسمح بتعديل الملاحظات والبيانات الإدارية فقط. التصحيح المالي يتطلب تسوية مستقلة');
    const datesChanged=String(next.start||'')!==String(previous.start||'')||String(next.end||'')!==String(previous.end||'');
