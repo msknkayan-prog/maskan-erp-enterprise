@@ -60,3 +60,28 @@ test('historical consumed leave reduces a new request entitlement but does not i
  const b=leaveDuesEligibility(emp,{id:'new',data:{start:'2026-12-31',days:4,leave_type:'annual',leave_payment:'paid'}},history,today);
  assert.equal(b.used,2);assert.equal(b.available,125.42);assert.equal(b.paid,4);assert.equal(b.remaining,121.42);
 });
+
+import {travelTicketBalance,validateTravelTicketCount,buildTravelTicketAccounts,leaveDuesTicketCount} from '../lib/leave-travel-tickets.mjs';
+test('one round-trip per completed year independent of 21 or 30 days',()=>{
+ const e={hire_date:'2021-04-01'};
+ for(const [date,n,tier] of [['2022-03-31',0,21],['2022-04-01',1,21],['2025-04-01',4,21],['2026-04-01',5,30],['2026-12-31',5,30],['2027-04-01',6,30]]){
+  const b=travelTicketBalance(e,[],[],date);assert.equal(b.earned,n);assert.equal(b.annual,tier);assert.equal(b.remaining,n);
+ }
+ assert.equal(travelTicketBalance({},[],[],'2026-12-31').earned,null);
+ assert.equal(travelTicketBalance({hire_date:'2020-02-29'},[],[],'2021-02-28').earned,1);
+ assert.equal(travelTicketBalance({...e,leave_restart_date:'2026-01-01'},[],[],'2026-12-31').earned,5);
+});
+test('tickets reserve approved requests and consume only once when paid, including legacy amounts',()=>{
+ const e={hire_date:'2021-04-01',leave_payment_ledger:[{leave_id:'paid',ticket_count:1,travel_amount:1800},{leave_id:'ledger-only',ticket_count:1}]};
+ const leaves=[{id:'draft',status:'draft',data:{ticket:'yes'}},{id:'historical',status:'historical_consumed',data:{ticket:'yes'}},{id:'paid',status:'approved',data:{ticket:'no'}},{id:'reserved',status:'approved',data:{ticket:'yes'}}];
+ const dues=[{id:'d1',status:'paid',data:{leave_id:'paid',travel_amount:1800}},{id:'d2',status:'finance',data:{leave_id:'reserved',ticket_count:2,travel_amount:4000}}];
+ const b=travelTicketBalance(e,leaves,dues,'2026-12-31','reserved');
+ assert.equal(b.earned,5);assert.equal(b.used,2);assert.equal(b.reserved,2);assert.equal(b.remaining,3);assert.equal(b.available,1);assert.equal(b.available_for_request,3);
+ assert.equal(validateTravelTicketCount({ticket_count:3,travel_amount:4000},b),3);
+ assert.throws(()=>validateTravelTicketCount({ticket_count:4},b));assert.throws(()=>validateTravelTicketCount({ticket_count:1.5},b));assert.throws(()=>validateTravelTicketCount({ticket_count:0,travel_amount:100},b));
+ assert.equal(leaveDuesTicketCount({travel_amount:1800}),1);
+ const cleared=travelTicketBalance(e,leaves,[...dues,{id:'d3',status:'paid',data:{leave_id:'reserved',ticket_count:0,travel_amount:0}}],'2026-12-31');assert.equal(cleared.reserved,0);assert.equal(cleared.used,2);
+ assert.equal(validateTravelTicketCount({ticket_count:1,travel_amount:0,ticket_description:'تذكرة مقدمة مباشرة'},b),1);
+ const accounts=buildTravelTicketAccounts([{id:'e',module:'employees',data:e},...leaves.map(r=>({...r,module:'leave',data:{...r.data,employee_id:'e'}})),...dues.map(r=>({...r,module:'leave_dues'}))],'2026-12-31');
+ assert.equal(accounts.byEmployee.get('e').used,2);assert.equal(accounts.byLeave.get('reserved').available_for_request,3);
+});

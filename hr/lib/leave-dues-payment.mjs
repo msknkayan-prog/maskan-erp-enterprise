@@ -42,7 +42,7 @@ export function leaveDuesReceipt({row,details,leave,employee,reference,reference
  const documentNo=String(details.document_no||row.id);
  return {receipt_no:'LDR-'+documentNo.replace(/^LDU-/,''),dues_id:row.id,document_no:documentNo,leave_id:details.leave_id,company:row.company,
   employee_id:employee.id,employee_name:String(employee.data?.name||details.employee_snapshot?.name||''),employee_number:String(employee.data?.code||details.employee_snapshot?.code||''),leave_start:leave.start||'',leave_end:leave.end||'',days:Number(details.days||0),
-  salary_basis:Number(details.salary_basis||0),travel_amount:Number(details.travel_amount||0),other_amount:Number(details.other_amount||0),deductions:Number(details.deductions||0),amount,method,reference,reference_kind,paid_at:now,paid_by:actor,director_by:details.dues_approval?.director_by||'',finance_by:details.dues_approval?.finance_by||''};
+  salary_basis:Number(details.salary_basis||0),ticket_count:Number(details.ticket_count??(Number(details.travel_amount)>0?1:0)),travel_amount:Number(details.travel_amount||0),other_amount:Number(details.other_amount||0),deductions:Number(details.deductions||0),amount,method,reference,reference_kind,paid_at:now,paid_by:actor,director_by:details.dues_approval?.director_by||'',finance_by:details.dues_approval?.finance_by||''};
 }
 
 // Register stages are disjoint. Administrative/draft records and inconsistent

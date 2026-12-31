@@ -10,7 +10,7 @@ export const employeeRegisterFields = [
  ['nationality','الجنسية'],['gender','الجنس'],['identity','الهوية أو الإقامة'],['phone','الجوال'],
  ['email','البريد الإلكتروني'],['basic','الراتب الأساسي'],['housing','بدل السكن'],
  ['transport','بدل النقل'],['salary','الراتب الشهري الإجمالي'],['bank_amount','تحويل بنكي'],['cash_amount','المتبقي كاش'],['payment_method','طريقة الصرف'],['bank','البنك'],
- ['iban','الآيبان'],['opening_leave','رصيد افتتاحي للإجازات'],['accrued_leave','الإجازة المتراكمة منذ التعيين'],['entitled_leave','رصيد الإجازة المستحق (يوم)'],['used_leave','الإجازات المستهلكة (يوم)'],['current_leave','رصيد الإجازة المتبقي (يوم مكتسب)'],['first_year_leave_policy','استخدام إجازة السنة الأولى'],
+ ['iban','الآيبان'],['opening_leave','رصيد افتتاحي للإجازات'],['accrued_leave','الإجازة المتراكمة منذ التعيين'],['entitled_leave','رصيد الإجازة المستحق (يوم)'],['used_leave','الإجازات المستهلكة (يوم)'],['current_leave','رصيد الإجازة المتبقي (يوم مكتسب)'],['first_year_leave_policy','استخدام إجازة السنة الأولى'],['ticket_entitled','التذاكر المستحقة (ذهاب وعودة)'],['ticket_used','التذاكر المستخدمة'],['ticket_remaining','التذاكر المتبقية'],
  ['supervisor_account','حساب مدير المشروع (المدير المباشر)'],
  ['home_phone','هاتف الموظف في البلد الأم'],['employment_status','حالة الموظف'],
  ['project_id','اسم المشروع'],['project_customer','عميل المشروع'],['project_contract_no','رقم عقد المشروع'],['project_executing_company','الشركة المنفذة للمشروع'],['project_department','قسم المشروع'],['project_status','حالة المشروع'],['project_site_engineer','مهندس الموقع'],['project_location','موقع المشروع'],
@@ -103,6 +103,7 @@ export function employeeRegisterValue(row,key,rows,members=[]){
  if(key==='service_years'){const span=serviceDuration(data.hire_date,data.resignation_final?.date||undefined);return span?span.years+' سنة، '+span.months+' شهر، '+span.days+' يوم':'أكمل تاريخ التعيين';}
  if(key==='service_total_days'&&data.resignation_final?.date&&data.resignation_service_days!=null)return data.resignation_service_days;
  if(key==='service_total_days')return serviceDuration(data.hire_date,data.resignation_final?.date||undefined)?.totalDays??'أكمل تاريخ التعيين';
+ if(['ticket_entitled','ticket_used','ticket_remaining'].includes(key)){const b=row.employee_ticket_summary;if(!b)return 'غير متاح';return b[({ticket_entitled:'earned',ticket_used:'used',ticket_remaining:'remaining'})[key]]??'أكمل تاريخ المباشرة';}
  if(key==='first_year_leave_policy'){const s=row.employee_leave_summary||firstYearLeaveStatus(data);return !s.anniversary?'تاريخ التعيين غير مسجل':!s.firstYear?'أكمل السنة الأولى':s.policy==='allow_early'?'مسموح قبل السنة':'بعد إكمال السنة '+s.anniversary;}
  if(key==='accrued_leave'&&row.employee_leave_summary)return row.employee_leave_summary.accrued??'أكمل تاريخ التعيين';
  if(key==='accrued_leave')return data.leave_restart_date?leaveEntitlement(data):data.contract_expiry_mode!=='manual'&&data.leave_balance_mode==='manual'?Number(data.manual_leave_entitlement||0):service?.accrued??'أكمل تاريخ التعيين';
