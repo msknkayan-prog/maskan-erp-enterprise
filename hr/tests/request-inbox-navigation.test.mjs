@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {requestInboxGroups,requestInboxMatchesStage,financeInboxHandoff} from '../lib/request-inbox-navigation.mjs';
+import {singleFlight} from '../lib/mutation-single-flight.mjs';
+import {pendingInboxOpen} from '../lib/resignation-settlement.mjs';
+const row=(id,module,status,data={})=>({id,module,status,data});
+test('authorized pending requests are placed once in ordered windows, preserving direct notice filters',()=>{
+ const rows=[row('f','payroll_batches','finance_review'),row('p','leave','projects_director'),row('h','leave','hr'),row('m','payroll_batches','manager_review'),row('d','leave','draft'),row('a','scheduled_deductions','draft'),row('r','leave','returned'),row('p2','payroll_batches','projects_review')];
+ const groups=requestInboxGroups([...rows,rows[0]]);
+ assert.deepEqual(groups.map(g=>g.id),['preparation','manager','projects','hr','finance','other']);
+ assert.deepEqual(groups.map(g=>g.records.map(r=>r.id)),[['d','r'],['m'],['p','a','p2'],['h'],['f'],[]]);
+ assert.equal(requestInboxMatchesStage(rows[0],'group:finance'),true);
+ assert.equal(requestInboxMatchesStage(rows[0],'finance_review'),true);
+ assert.equal(requestInboxMatchesStage(rows[0],'group:manager'),false);
+ assert.equal(requestInboxMatchesStage(rows[0],''),true);
+});
+test('dual-role finance officer sees only finance handoffs, not earlier approval stages or closed rows',()=>{
+ for(const m of ['advances','leave_dues','settlements','resignations','leave']){
+  assert.equal(financeInboxHandoff(row('a',m,'finance')),true,m);
+  assert.equal(financeInboxHandoff(row('a',m,'projects_director')),false,m);
+  assert.equal(financeInboxHandoff(row('a',m,'paid')),false,m);
+ }
+ assert.equal(financeInboxHandoff(row('a','payroll_batches','finance_review')),true);
+ assert.equal(financeInboxHandoff(row('a','payroll_batches','projects_review')),false);
+ assert.equal(financeInboxHandoff(row('a','leave_dues','finance',{_archived:true})),false);
+ assert.equal(financeInboxHandoff(row('a','scheduled_deductions','approved',{finance_approval_at:'done'})),false);
+ // Approved payment records remain dedicated to their financial registers.
+ assert.equal(pendingInboxOpen(row('a','advances','approved')),false);
+ assert.equal(pendingInboxOpen(row('a','leave_dues','finance_approved')),false);
+});
+test('identical concurrent saves/approvals send exactly one request; other endpoints or revisions remain independent',async()=>{
+ const map=new Map();let calls=0;let finish;
+ const work=()=>{calls++;return new Promise(resolve=>{finish=resolve;});};
+ const first=singleFlight(map,'erp',{id:'a',revision:2,action:'transition'},work);
+ const second=singleFlight(map,'erp',{id:'a',revision:2,action:'transition'},work);
+ assert.equal(first,second);
+ const other=singleFlight(map,'payroll-cycle',{id:'a',revision:2,action:'transition'},()=>{calls++;return 2;});
+ const revised=singleFlight(map,'erp',{id:'a',revision:3,action:'transition'},()=>{calls++;return 3;});
+ await Promise.resolve();assert.equal(calls,3);finish({ok:true});
+ assert.deepEqual(await Promise.all([first,second,other,revised]),[{ok:true},{ok:true},2,3]);
+ assert.equal(map.size,0);
+ await assert.rejects(singleFlight(map,'erp',{id:'a'},()=>{throw Error('network');}),/network/);
+ assert.equal(map.size,0);
+ assert.equal(await singleFlight(map,'erp',{id:'a'},()=>true),true);
+});
+test('workspace applies the same stage filter to authorized rows and coalesces concurrent requests',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.match(ui,/allPendingRequestRows=rows\.filter\(requestVisibleInInbox\)\.filter\(r=>accessiblePendingTypes\.includes\(r\.module\)/);
+ assert.match(ui,/isRequestFinanceActor\(user\)&&financeInboxHandoff\(r\)/);
+ assert.match(ui,/requestInboxMatchesStage\(r,pendingStage\)/);
+ assert.match(ui,/requestInboxGroups\(adminApprovalRows\.filter/);
+ assert.match(ui,/aria-label="تسلسل الاعتمادات"/);
+ assert.match(ui,/singleFlight\(inFlightMutations.current,'erp',body/);
+ assert.match(ui,/signal\?execute\(\):singleFlight\(inFlightMutations.current,'payroll-cycle',payload/);
+});
