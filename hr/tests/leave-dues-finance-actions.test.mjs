@@ -7,7 +7,7 @@ const row={id:'dues-1',module:'leave_dues',company:'A',status:'finance',data:{le
 const args={row,parent,eligibilityPaid:21,canApprove:true,canPay:true,canPrint:true,financeEmail:finance,inheritedApproval:leaveDuesAdministrativeApproval(parent,director)};
 test('the submitted 21-day 6000-riyal statement exposes finance review, not premature payment or print',()=>{
  assert.deepEqual(leaveDuesFinanceActionState(args),{review:true,pay:false,print:false,reason:''});
- assert.equal(leaveDuesFinanceActionState({...args,row:{...row,status:'projects_director'}}).review,true);
+ for(const status of ['draft','projects_director'])assert.equal(leaveDuesFinanceActionState({...args,row:{...row,status}}).review,false);
 });
 test('finance approval enables payout only with genuine finance signature; paid record enables print exclusively',()=>{
  const approved={...row,status:'finance_approved',data:{...row.data,dues_approval:{finance_at:at,finance_by:finance}}};

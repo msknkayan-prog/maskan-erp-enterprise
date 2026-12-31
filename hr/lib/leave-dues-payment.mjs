@@ -19,10 +19,10 @@ export function leaveDuesAdministrativeApproval(parent,directorEmail,legacy=null
 export function leaveDuesSaveRoute({requested,approvedLeave,canDirector,actor,now,inheritedApproval=null}){
  if(!requested)return {status:'draft',approval:null};
  if(!approvedLeave)throw Error('اعتمد طلب الإجازة أولًا قبل إحالة المستحقات');
- if(!actor)throw Error('لا يمكن إحالة المستحقات دون حساب مخوّل');
+ if(!actor||!canDirector)throw Error('إعداد وإحالة المستحقات من اختصاص المدير العام فقط');
  const submitted={submitted_by:actor,submitted_at:now};
  if(inheritedApproval?.director_by&&inheritedApproval?.director_at&&inheritedApproval?.director_leave_id)return {status:'finance',approval:{...submitted,...inheritedApproval,finance_notified_at:now}};
- return canDirector?{status:'finance',approval:{...submitted,director_by:actor,director_at:now,director_name:'المدير العام',finance_notified_at:now}}:{status:'projects_director',approval:submitted};
+ return {status:'finance',approval:{...submitted,director_by:actor,director_at:now,director_name:'المدير العام',finance_notified_at:now}};
 }
 export function leaveDuesFinanceNotice(row){
  const stage=leaveDuesFinanceStage(row);
@@ -114,13 +114,11 @@ export function leaveDuesFinanceActionState({row,parent,eligibilityPaid,relatedC
  if(relatedCount!==1||priorPayment||d.paid_at||d.payment_reference||d.payment_receipt||parent.data?.paid_at||parent.data?.payment_reference||parent.data?.payment_receipt){result.reason='راجع وجود بيان مكرر أو صرف سابق قبل المتابعة';return result;}
  if(eligibilityPaid==null||!Number.isFinite(Number(eligibilityPaid))||d.days==null||Number(d.days)!==Number(eligibilityPaid)){result.reason='راجع عدد الأيام المؤهلة قبل التعميد أو الصرف';return result;}
  if(d.net==null||String(d.net).trim()===''||!Number.isFinite(Number(d.net))||Number(d.net)<0){result.reason='راجع صافي المستحقات قبل التعميد';return result;}
- const inherited=Boolean(inheritedApproval?.director_by&&inheritedApproval?.director_at&&inheritedApproval?.director_leave_id===parent.id);
- const early=['draft','projects_director'].includes(row.status)&&inherited;
  const routed=['finance','approved'].includes(row.status)&&!d.awaiting_leave_approval;
- result.review=Boolean(canApprove&&(early||routed));
+ result.review=Boolean(canApprove&&routed);
  result.pay=Boolean(canPay&&row.status==='finance_approved'&&!d.awaiting_leave_approval&&d.dues_approval?.finance_at&&d.dues_approval?.finance_by===financeEmail);
  result.print=Boolean(canPrint&&result.pay);
  if(row.status==='finance_approved'&&!result.pay&&canPay)result.reason='لا يوجد تعميد مالي موثق لهذا البيان؛ راجع السجل';
- if(['draft','projects_director'].includes(row.status)&&!inherited)result.reason='لا يوجد اعتماد إداري موثق يمكن الاستناد إليه';
+ if(['draft','projects_director'].includes(row.status))result.reason='البيان بانتظار إعداد المدير العام وإحالته للمالية';
  return result;
 }

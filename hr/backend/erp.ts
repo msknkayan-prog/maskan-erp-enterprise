@@ -1371,7 +1371,7 @@ if(body.action==='backfill_appointment_numbers'){
  if(result.some((item:any,i:number)=>i%2===0&&!item.meta?.changes))throw Error('تغيرت نماذج التعيين أثناء الترقيم؛ حدّث الصفحة وأعد المحاولة');
  return json({ok:true,updated:missing.length});
 }
-const mod=body.module;if(u.role==='project_manager'&&['scheduled_deductions','payroll','payroll_batches'].includes(mod)||restrictedDirectorPayroll(u)&&['payroll','payroll_batches'].includes(mod))throw Error('403');if(!(modules as any)[mod])throw Error('نافذة غير معروفة');const old=body.id?await db.prepare('SELECT * FROM records WHERE id=? AND module=?').bind(body.id,mod).first<any>():null;if(body.id&&!old)throw Error('السجل غير موجود');if(old&&!visible(u,parse(old),u.role==='admin'&&mod==='employees'?[]:(await db.prepare('SELECT * FROM records').all()).results.map(parse)))throw Error('403');if(old&&old.revision!==body.revision)throw Error('تغير السجل؛ حدّث الصفحة');
+const mod=body.module;if(u.role==='project_manager'&&['scheduled_deductions','payroll','payroll_batches'].includes(mod)||restrictedDirectorPayroll(u)&&['payroll','payroll_batches'].includes(mod))throw Error('403');if(!(modules as any)[mod])throw Error('نافذة غير معروفة');if(mod==='leave_dues'&&body.action!=='leave_dues_workflow'&&!isRequestStageActor(u,'projects_director'))throw Error('إعداد وتعديل مستحقات الإجازة من اختصاص المدير العام فقط؛ المالية تراجع البيان المحال وتعتمد الصرف');const old=body.id?await db.prepare('SELECT * FROM records WHERE id=? AND module=?').bind(body.id,mod).first<any>():null;if(body.id&&!old)throw Error('السجل غير موجود');if(old&&!visible(u,parse(old),u.role==='admin'&&mod==='employees'?[]:(await db.prepare('SELECT * FROM records').all()).results.map(parse)))throw Error('403');if(old&&old.revision!==body.revision)throw Error('تغير السجل؛ حدّث الصفحة');
 if(old&&JSON.parse(old.data)?._deleted)throw Error('هذا الطلب محذوف ولا يمكن تعديله أو إرساله للاعتماد');
 if(mod==='leave'&&(body.action==='reject_leave_request'||body.action==='transition'&&body.decision==='reject'))throw Error('تم إلغاء رفض طلب الإجازة؛ استخدم المراجعة والتعديل أو الإعادة للتصحيح');
 if(body.action==='prepare_resignation_settlement'){
@@ -1754,7 +1754,7 @@ if(body.action==='leave_dues_workflow'){
  const state=old.status;
  const details=JSON.parse(old.data||'{}');
  const canSubmit=permittedWrite(u,'leave_dues')&&permission(u,'leave_dues','edit');
- const isDirector=u.role==='projects_director'||u.role==='admin';
+ const isDirector=isRequestStageActor(u,'projects_director');
  const isFinance=isRequestFinanceActor(u)&&permission(u,'leave_dues','approve');
  const isAssignedFinance=isFinance&&String(u.email||'').trim().toLowerCase()===requestApprovalOwners.finance.email;
  if(!details.leave_id)throw Error('بيان المستحقات غير مرتبط بطلب إجازة');
@@ -1764,7 +1764,7 @@ if(body.action==='leave_dues_workflow'){
  if(parentData._deleted||parentData._archived||details._deleted||details._archived)throw Error('الطلب أو البيان غير متاح للاعتماد');
  if(decision!=='pay'&&(details.paid_at||details.payment_reference||details.payment_receipt))throw Error('سبق توثيق صرف هذا البيان');
  const inherited=['draft','projects_director'].includes(state)?await resolveLeaveDuesAdministrativeApproval(db,leave):null;
- if(inherited&&['submit','finance_approve'].includes(decision)){
+ if(['submit','approve','finance_approve'].includes(decision)){
   if(parentData.paid_at||parentData.payment_reference||parentData.payment_receipt)throw Error('يوجد صرف سابق لهذا الطلب');
   const statements=(await db.prepare("SELECT id FROM records WHERE module='leave_dues' AND company=? AND json_extract(data,'$.leave_id')=?").bind(old.company,leave.id).all()).results;
   if(statements.length!==1||statements[0].id!==old.id)throw Error('يوجد بيان آخر للطلب؛ راجع السجلات قبل الاعتماد');
@@ -1774,35 +1774,36 @@ if(body.action==='leave_dues_workflow'){
  }
 
  let next='';
- if(decision==='submit'&&state==='draft'&&canSubmit)next=inherited?'finance':'projects_director';
+ if(decision==='submit'&&state==='draft'&&canSubmit&&isDirector)next='finance';
  else if(decision==='approve'&&state==='projects_director'&&isDirector&&permission(u,'leave_dues','approve'))next='finance';
  else if(decision==='return'&&state==='projects_director'&&isDirector&&permission(u,'leave_dues','approve'))next='draft';
  else if(decision==='reject'&&state==='projects_director'&&isDirector&&permission(u,'leave_dues','approve'))next='rejected';
  else if(decision==='finance_approve'&&['finance','approved'].includes(state)&&isAssignedFinance)next='finance_approved';
- else if(decision==='finance_approve'&&['draft','projects_director'].includes(state)&&isAssignedFinance&&inherited)next='finance_approved';
- else if(decision==='pay'&&state==='finance_approved'&&isFinance&&details.dues_approval?.finance_at&&details.dues_approval?.finance_by===requestApprovalOwners.finance.email)next='paid';
+ else if(decision==='finance_return'&&['finance','approved','finance_approved'].includes(state)&&isAssignedFinance)next='draft';
+ else if(decision==='pay'&&state==='finance_approved'&&isAssignedFinance&&permission(u,'leave_dues','pay')&&details.dues_approval?.finance_at&&details.dues_approval?.finance_by===requestApprovalOwners.finance.email)next='paid';
  else throw Error('لا تملك صلاحية القرار أو أن البيان ليس في مرحلة الاعتماد المناسبة');
  const reason=String(body.note||'').trim().slice(0,1000);
- if(['return','reject'].includes(decision)&&!reason)throw Error('أدخل سبب الإعادة أو الرفض');
+ if(['return','reject','finance_return'].includes(decision)&&!reason)throw Error('أدخل سبب الإعادة أو الرفض');
  const {reference,reference_kind}=decision==='pay'?leaveDuesPaymentReference(old,body.reference):{reference:'',reference_kind:''};
  const method=String(body.method||'bank');
  if(decision==='pay'&&!['bank','cash'].includes(method))throw Error('حدد طريقة الصرف قبل الاعتماد');
- if(inherited&&['submit','finance_approve'].includes(decision))details.awaiting_leave_approval=false;
- if(details.awaiting_leave_approval)throw Error('راجع مسودة المستحقات واحفظها بعد اعتماد الإجازة قبل إرسالها');
+ if(isDirector&&inherited&&['submit','approve'].includes(decision))details.awaiting_leave_approval=false;
+ if(details.awaiting_leave_approval&&decision!=='finance_return'&&decision!=='return')throw Error('راجع مسودة المستحقات واحفظها بعد اعتماد الإجازة قبل إرسالها');
  if(['submit','approve','finance_approve','pay'].includes(decision)){
   const eligibility=await authoritativeLeaveDuesEligibility(db,{id:details.leave_id,data:JSON.parse(leave.data||'{}')});
   if(Number(details.days)!==eligibility.paid)throw Error('تغير عدد الأيام المؤهلة حسب تاريخ المباشرة ورصيد الإجازات السابقة؛ أعد بيان المستحقات للمراجعة واحفظه من جديد قبل الاعتماد أو الصرف');
   details.leave_eligibility=eligibility;details.unpaid_leave_days=eligibility.unpaid;
  }
- if(!Number.isFinite(Number(details.net))||Number(details.net)<0)throw Error('صافي المستحقات غير صالح');
+ if(!['finance_return','return','reject'].includes(decision)&&(!Number.isFinite(Number(details.net))||Number(details.net)<0))throw Error('صافي المستحقات غير صالح');
  // Drafts may be rounded before first submission; never change an already approved
  // or previously paid entitlement without a new documented review.
- if((decision==='submit'||decision==='finance_approve'&&inherited&&state==='draft')&&!details.entitlement_rounding)Object.assign(details,entitlementRounding(details.net));
+ if(['submit','approve'].includes(decision)&&isDirector&&!details.entitlement_rounding)Object.assign(details,entitlementRounding(details.net));
  if(['submit','approve','finance_approve','pay'].includes(decision)&&!validateEntitlementRounding(details))throw Error('المستحقات تحتوي على كسور أو فرق تقريب غير متطابق؛ أعد البيان للمراجعة قبل الاعتماد والصرف');
  const tracking=details.dues_approval&&typeof details.dues_approval==='object'?details.dues_approval:{};
- if(decision==='submit')details.dues_approval={...tracking,submitted_by:u.email,submitted_at:now,...(inherited?{...inherited,finance_notified_at:now}:{})};
- if(decision==='finance_approve')details.dues_approval={...tracking,...(inherited?{...inherited,finance_notified_at:tracking.finance_notified_at||now}:{}),finance_at:now,finance_by:requestApprovalOwners.finance.email,finance_name:requestApprovalOwners.finance.name};
- if(decision==='approve')details.dues_approval={...tracking,...(inherited||{director_by:u.email,director_at:now,director_name:magdiProjectManagerName}),finance_notified_at:now};
+ if(decision==='submit')details.dues_approval={...tracking,submitted_by:u.email,submitted_at:now,...(inherited||{director_by:u.email,director_at:now,director_name:magdiProjectManagerName}),prepared_by:u.email,prepared_at:now,finance_notified_at:now};
+ if(decision==='finance_approve')details.dues_approval={...tracking,finance_at:now,finance_by:requestApprovalOwners.finance.email,finance_name:requestApprovalOwners.finance.name};
+ if(decision==='finance_return')details.dues_approval={...tracking,finance_return_by:u.email,finance_return_at:now,finance_return_reason:reason,finance_at:null,finance_by:null,finance_notified_at:null};
+ if(decision==='approve')details.dues_approval={...tracking,...(inherited||{director_by:u.email,director_at:now,director_name:magdiProjectManagerName}),prepared_by:u.email,prepared_at:now,finance_notified_at:now};
  if(decision==='return'||decision==='reject')details.dues_approval={...tracking,decision_by:u.email,decision_at:now,decision_reason:reason,...(decision==='return'?{director_by:null,director_at:null}:{})};
 
  // Atomically record approved payouts in the employee's monetary ledger, not the leave-days balance.
@@ -3063,10 +3064,10 @@ const employeeInsertSql=[
  "FROM records WHERE module='employees') next_code RETURNING code"
 ].join(' ');
 const routeLeaveDues=mod==='leave_dues'&&body.route_leave_dues===true;
-const leaveRoute=routeLeaveDues?leaveDuesSaveRoute({requested:true,approvedLeave:data.awaiting_leave_approval===false,canDirector:['admin','projects_director'].includes(u.role)&&permission(u,'leave_dues','approve'),actor:u.email,now,inheritedApproval:await resolveLeaveDuesAdministrativeApproval(db,leaveDuesParentRecord)}):null;
+const leaveRoute=routeLeaveDues?leaveDuesSaveRoute({requested:true,approvedLeave:data.awaiting_leave_approval===false,canDirector:isRequestStageActor(u,'projects_director')&&permission(u,'leave_dues','approve'),actor:u.email,now,inheritedApproval:await resolveLeaveDuesAdministrativeApproval(db,leaveDuesParentRecord)}):null;
 if(leaveRoute){
  if(u.is_active===false||!data.leave_id||!data.employee_id||!Number.isFinite(Number(data.net))||Number(data.net)<0||!validateEntitlementRounding(data))throw Error('راجع صحة بيان المستحقات قبل إرساله');
- data.dues_approval=leaveRoute.approval;
+ data.dues_approval={...leaveRoute.approval,prepared_by:u.email,prepared_at:now};
 }
 const stmt=old
  ?leaveRoute?db.prepare("UPDATE records SET company=?,data=?,code=?,status=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=? AND status='draft'").bind(body.company,JSON.stringify(data),code,leaveRoute.status,now,mutation,id,old.revision)

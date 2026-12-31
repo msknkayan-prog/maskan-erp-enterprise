@@ -6,8 +6,8 @@ test('approved director can explicitly save and route to finance, without markin
  const r=leaveDuesSaveRoute({requested:true,approvedLeave:true,canDirector:true,actor,now});
  assert.equal(r.status,'finance');assert.equal(r.approval.director_by,actor);assert.equal(r.approval.finance_notified_at,now);assert.equal(r.approval.finance_at,undefined);
 });
-test('ordinary editor routes to director; unapproved leave remains draft',()=>{
- assert.equal(leaveDuesSaveRoute({requested:true,approvedLeave:true,canDirector:false,actor,now}).status,'projects_director');
+test('ordinary editor cannot route to finance; unapproved leave remains draft',()=>{
+ assert.throws(()=>leaveDuesSaveRoute({requested:true,approvedLeave:true,canDirector:false,actor,now}));
  assert.equal(leaveDuesSaveRoute({requested:false,approvedLeave:false}).status,'draft');
  assert.throws(()=>leaveDuesSaveRoute({requested:true,approvedLeave:false,canDirector:true,actor,now}));
 });
