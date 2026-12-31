@@ -1783,7 +1783,9 @@ if(body.action==='leave_dues_workflow'){
  if(!details.leave_id)throw Error('بيان المستحقات غير مرتبط بطلب إجازة');
  const leave=await db.prepare("SELECT id,status,company,data FROM records WHERE module='leave' AND id=?").bind(String(details.leave_id)).first<any>();
  const balanceSettlement=details.source==='balance_settlement';
- if(!leave||leave.company!==old.company||!(leave.status==='approved'||balanceSettlement&&leave.status==='historical_consumed'))throw Error('يجب أن يرتبط المستحق بطلب إجازة معتمد من نفس الشركة');
+ if(!leave||leave.company!==old.company)throw Error('يجب أن يرتبط المستحق بطلب إجازة من نفس الشركة');
+ if(!balanceSettlement&&leave.status!=='approved')throw Error('يجب أن يرتبط المستحق بطلب إجازة معتمد من نفس الشركة');
+ if(balanceSettlement&&!['approved','historical_consumed'].includes(leave.status))throw Error('يجب أن ترتبط تسوية السنة بإجازة معتمدة أو تاريخية مؤكدة');
  const parentData=JSON.parse(leave.data||'{}');
  if(parentData._deleted||parentData._archived||details._deleted||details._archived)throw Error('الطلب أو البيان غير متاح للاعتماد');
  if(decision!=='pay'&&(details.paid_at||details.payment_reference||details.payment_receipt))throw Error('سبق توثيق صرف هذا البيان');

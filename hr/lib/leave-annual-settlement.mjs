@@ -1,9 +1,9 @@
-import {annualLeave,employeeLeaveBalanceSummary,leaveAccrualAsOf,saudiDate} from './modules.mjs';
+import {annualLeave,employeeLeaveBalanceSummary,leaveAccrualAsOf,leaveBalanceCharge,leaveLedgerRecord,saudiDate} from './modules.mjs';
 import {ticketAnniversary} from './leave-travel-tickets.mjs';
 const round=n=>Math.round(n*100)/100;
-// Allocate actual consumed and reserved days to the oldest earned service-year
-// balances. Paid settlements are attached to their own anniversary, never repeated.
-export function annualSettlementYears(employee={},history=[],today=saudiDate()){
+// Attribute each leave to the entitlement year associated with its actual start;
+// use older carryover if that year's entitlement does not cover it. Paid settlements remain fixed.
+export function annualSettlementYears(employee={},history=[],today=saudiDate(),allocation='date'){
  const asOf=leaveAccrualAsOf(employee,today),service=annualLeave(employee.hire_date,asOf);
  if(!service)return {asOf,years:[],unallocated:0,reason:'استكمل تاريخ المباشرة الفعلي'};
  const total=employeeLeaveBalanceSummary(employee,history,asOf),restart=employee.leave_restart_date||'';
@@ -19,8 +19,22 @@ export function annualSettlementYears(employee={},history=[],today=saudiDate()){
   const endAccrual=annualLeave(employee.hire_date,date<=asOf?date:asOf)?.accrued??0;
   const earned=round(Math.max(0,endAccrual-Math.max(startAccrual,baseline)));
   const documented=paid.get(date),settled=Number(documented?.days||0);
-  const charged=round(Math.min(consumed,Math.max(0,earned-settled)));consumed=round(consumed-charged);
-  years.push({year:n,from,date,completed:date<=asOf,earned,consumed:charged,settled,remaining:round(Math.max(0,earned-settled-charged)),paid:Boolean(documented)});
+  years.push({year:n,from,date,completed:date<=asOf,earned,consumed:0,settled,remaining:round(Math.max(0,earned-settled)),paid:Boolean(documented)});
+ }
+ const use=(row,left)=>{const charge=round(Math.min(left,row.remaining));row.consumed=round(row.consumed+charge);row.remaining=round(row.remaining-charge);return round(left-charge);};
+ if(allocation==='fifo'){for(const y of years)consumed=use(y,consumed);}
+ else{
+  for(const leave of [...history].filter(leaveLedgerRecord).sort((a,b)=>String(a.data?.start||'').localeCompare(String(b.data?.start||''))||String(a.id||'').localeCompare(String(b.id||'')))){
+   const data=leave.data||leave,left=leaveBalanceCharge(data,restart);
+   let days=round(Math.min(consumed,left));
+   if(days<=0)continue;
+   const date=String(data.start||'');
+   const at=annualLeave(employee.hire_date,date&&date<asOf?date:asOf);
+   const bucket=Math.min(years.length-1,Math.max(0,(at?.years||1)-1));
+   const ordered=[years[bucket],...years.slice(0,bucket),...years.slice(bucket+1)];
+   for(const row of ordered){if(days<=0)break;const previous=days;days=use(row,days);consumed=round(consumed-(previous-days));}
+  }
+  for(const row of years)if(consumed>0)consumed=use(row,consumed);
  }
  const actual=Math.max(0,round(total.remaining||0)),bucketTotal=round(years.reduce((n,y)=>n+y.remaining,0));
  // An opening balance may not identify a service year; never manufacture history.

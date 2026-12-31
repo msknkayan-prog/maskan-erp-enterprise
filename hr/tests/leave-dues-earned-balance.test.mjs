@@ -104,3 +104,16 @@ test('each completed service year has its own entitlement and one settlement, wi
  assert.throws(()=>allocateTravelTicketYears({ticket_count:1,ticket_years:['2022-04-01'],travel_amount:1500},tickets));
  assert.deepEqual(allocateTravelTicketYears({ticket_count:1,ticket_years:['2023-04-01'],travel_amount:1500},tickets),['2023-04-01']);
 });
+test('annual cash settlement uses the year associated with actual leave dates and older carryover only for excess',()=>{
+ const employee={hire_date:'2021-04-01'};
+ const starts=['2022-04-30','2023-04-11','2024-07-12','2025-01-04','2025-07-13','2025-08-02','2026-04-19','2026-07-19','2026-12-12'];
+ const days=[2,11,7,3,7,15,2,15,1];
+ const leaves=starts.map((start,i)=>({id:String(i),status:'historical_consumed',data:{start,days:days[i],paid_days:days[i],unpaid_days:0,leave_type:'annual',balance_deducted:true}}));
+ const a=annualSettlementYears(employee,leaves,'2027-01-01');
+ assert.deepEqual(a.years.map(y=>y.remaining),[18,10,11,0,3,22.5]);
+ assert.deepEqual(a.years.map(y=>y.consumed),[3,11,10,21,18,0]);
+ const settled={...employee,leave_payment_ledger:[{dues_id:'one',source:'balance_settlement',balance_settlement_year:'2022-04-01',balance_settlement_as_of:'2027-01-01',balance_settlement_days:18}]};
+ const b=annualSettlementYears(settled,leaves,'2027-01-01');
+ assert.deepEqual(b.years.map(y=>y.remaining),[0,10,11,0,3,22.5]);
+ assert.equal(b.years[0].paid,true);
+});
