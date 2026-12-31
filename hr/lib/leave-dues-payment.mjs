@@ -90,7 +90,8 @@ export function leaveDuesPreparationQueue(records){
    if(related.length!==1)continue;
    const dues=related[0],d=dues.data||{};
    if(d._deleted||d._archived||d.paid_at||d.payment_reference||d.payment_receipt)continue;
-   if(leave.leave_dues_eligibility?.payroll_review_required||leave.leave_dues_eligibility?.payable_wage_days===0&&!Number(d.travel_amount||0)&&!Number(d.ticket_count||0)&&!Number(d.other_amount||0))continue;
+   const returnedFromFinance=dues.status==='draft'&&Boolean(d.dues_approval?.finance_return_reason);
+   if(!returnedFromFinance&&(leave.leave_dues_eligibility?.payroll_review_required||leave.leave_dues_eligibility?.payable_wage_days===0&&!Number(d.travel_amount||0)&&!Number(d.ticket_count||0)&&!Number(d.other_amount||0)))continue;
    if(dues.status==='draft'||dues.status==='projects_director')output.push({leave,dues,phase:dues.status==='draft'?'draft':'director'});
    continue;
   }
@@ -172,4 +173,10 @@ export function leaveDuesPayrollReview(row,parent){
 export function availableLeaveSettlementYears(account,tickets,forwarded=new Set(),draft=null){
  const available=new Set(tickets?.available_years||[]);
  return (account?.years||[]).filter(y=>y.completed&&!y.paid&&!forwarded.has(y.date)&&(available.has(y.date)||draft?.status==='draft'&&draft.data?.settlement_year===y.date));
+}
+
+// Only the assigned finance actor may return an unpaid statement; a paid receipt remains immutable.
+export function canFinanceReturnLeaveDues(row,assignedFinance=false){
+ const d=row?.data||{};
+ return Boolean(assignedFinance&&row?.module==='leave_dues'&&['finance','approved','finance_approved'].includes(row.status)&&!d._deleted&&!d._archived&&!d.paid_at&&!d.payment_reference&&!d.payment_receipt);
 }

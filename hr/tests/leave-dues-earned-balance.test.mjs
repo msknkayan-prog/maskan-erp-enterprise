@@ -317,3 +317,17 @@ test('annual review lists every sponsored employee with preserved previous-year 
  const paid={id:'p',module:'leave_dues',company:'A',status:'paid',data:{leave_id:'l',employee_id:'s',net:500,days:5}};
  assert.equal(annualClaimReviewRows([...records,leave,paid],[employee],today).find(r=>r.year==='2024-01-01').taken,0);
 });
+
+import {canFinanceReturnLeaveDues,splitLeaveDuesFinanceRows,leaveDuesPreparationQueue} from '../lib/leave-dues-payment.mjs';
+test('assigned finance can return only unpaid leave dues and GM retains returned zero-wage statements for correction',()=>{
+ const due={id:'d',module:'leave_dues',company:'A',status:'finance',data:{leave_id:'l',employee_id:'e',days:2,net:200}};
+ for(const status of ['finance','approved','finance_approved'])assert.equal(canFinanceReturnLeaveDues({...due,status},true),true);
+ for(const status of ['draft','paid','rejected','cancelled'])assert.equal(canFinanceReturnLeaveDues({...due,status},true),false);
+ assert.equal(canFinanceReturnLeaveDues(due,false),false);
+ assert.equal(canFinanceReturnLeaveDues({...due,data:{...due.data,payment_reference:'P1'}},true),false);
+ const parent={id:'l',module:'leave',company:'A',status:'approved',data:{employee_id:'e',leave_type:'annual',days:2},leave_dues_eligibility:{payable_wage_days:0,payroll_review_required:true}};
+ const returned={...due,status:'draft',data:{...due.data,dues_approval:{finance_return_reason:'راجع إثبات الصرف'}}};
+ assert.equal(splitLeaveDuesFinanceRows([returned]).finance.length,0);
+ assert.equal(leaveDuesPreparationQueue([parent,returned])[0]?.dues.id,'d');
+ assert.equal(leaveDuesPreparationQueue([parent,{...returned,data:due.data}]).length,0);
+});
