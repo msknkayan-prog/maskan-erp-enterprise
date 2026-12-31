@@ -85,3 +85,22 @@ test('tickets reserve approved requests and consume only once when paid, includi
  const accounts=buildTravelTicketAccounts([{id:'e',module:'employees',data:e},...leaves.map(r=>({...r,module:'leave',data:{...r.data,employee_id:'e'}})),...dues.map(r=>({...r,module:'leave_dues'}))],'2026-12-31');
  assert.equal(accounts.byEmployee.get('e').used,2);assert.equal(accounts.byLeave.get('reserved').available_for_request,3);
 });
+
+import {annualSettlementYears} from '../lib/leave-annual-settlement.mjs';
+import {allocateTravelTicketYears} from '../lib/leave-travel-tickets.mjs';
+import {employeeLeaveBalanceSummary} from '../lib/modules.mjs';
+test('each completed service year has its own entitlement and one settlement, without paying old days again',()=>{
+ const employee={hire_date:'2021-04-01'};
+ const past=[{id:'h',status:'historical_consumed',data:{start:'2022-04-30',end:'2022-05-09',days:10,paid_days:10,unpaid_days:0,leave_type:'annual',balance_deducted:true}}];
+ const date='2027-01-01',a=annualSettlementYears(employee,past,date);
+ assert.equal(a.years[0].date,'2022-04-01');assert.equal(a.years[0].earned,21);assert.equal(a.years[0].remaining,11);
+ assert.equal(a.years[4].earned,21);assert.equal(a.years[5].completed,false);assert.equal(a.years[5].date,'2027-04-01');
+ const paid={...employee,leave_payment_ledger:[{dues_id:'s1',source:'balance_settlement',balance_settlement_as_of:date,balance_settlement_year:'2022-04-01',balance_settlement_days:11,ticket_count:1,ticket_years:['2022-04-01'],leave_id:'h'}]};
+ const b=annualSettlementYears(paid,past,date);
+ assert.equal(b.years[0].paid,true);assert.equal(b.years[0].remaining,0);assert.equal(b.years[1].remaining,21);assert.equal(employeeLeaveBalanceSummary(paid,past,date).settled,11);
+ assert.equal(employeeLeaveBalanceSummary(paid,past,'2026-12-31').settled,0);
+ const tickets=travelTicketBalance(paid,past,[],date);
+ assert.equal(tickets.year_schedule[0].status,'used');
+ assert.throws(()=>allocateTravelTicketYears({ticket_count:1,ticket_years:['2022-04-01'],travel_amount:1500},tickets));
+ assert.deepEqual(allocateTravelTicketYears({ticket_count:1,ticket_years:['2023-04-01'],travel_amount:1500},tickets),['2023-04-01']);
+});

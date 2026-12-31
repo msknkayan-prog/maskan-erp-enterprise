@@ -101,20 +101,31 @@ export function employeeLeaveBalanceSummary(data,approvedLeaves=[],today=saudiDa
  const accrued=data?.leave_restart_date?entitled:data?.contract_expiry_mode!=='manual'&&data?.leave_balance_mode==='manual'?Number(data.manual_leave_entitlement||0):service?.accrued??null;
  const opening=data?.opening_leave_confirmed==='yes'&&!data?.leave_restart_date?Number(data.opening_leave||0):0;
  const complete=Boolean(service);
- return {...status,asOf,hire_date:data?.hire_date||'',annual:service?.annual??null,opening,complete,accrued,entitled,used,reserved,remaining,available:remaining===null?null:status.firstYear&&status.policy!=='allow_early'?0:Math.max(0,Math.floor(remaining+1e-8))};
+ return {...status,asOf,settled: settledLeaveDays(data,asOf),hire_date:data?.hire_date||'',annual:service?.annual??null,opening,complete,accrued,entitled,used,reserved,remaining,available:remaining===null?null:status.firstYear&&status.policy!=='allow_early'?0:Math.max(0,Math.floor(remaining+1e-8))};
 }
 // A settlement date starts a new balance without changing original service.
+export function settledLeaveDays(data,at=leaveAccrualAsOf(data)){
+ const seen=new Set();let total=0;
+ for(const item of Array.isArray(data?.leave_payment_ledger)?data.leave_payment_ledger:[]){
+  const key=item.dues_id,day=String(item.balance_settlement_as_of||'');
+  if(!key||seen.has(key)||!day||day>at||data.leave_restart_date&&day<data.leave_restart_date)continue;
+  const days=Number(item.balance_settlement_days);if(!Number.isFinite(days)||days<0)continue;
+  seen.add(key);total+=days;
+ }
+ return Math.round(total*100)/100;
+}
 export function leaveEntitlement(data,at=leaveAccrualAsOf(data)){
  const service=annualLeave(data.hire_date,at);
+ const settled=settledLeaveDays(data,at);
  if(data.leave_restart_date){
   if(!service)return null;
   const baseline=annualLeave(data.hire_date,data.leave_restart_date);
   if(!baseline)return null;
-  return Math.max(0,Math.round((service.accrued-baseline.accrued)*100)/100);
+  return Math.max(0,Math.round((service.accrued-baseline.accrued-settled)*100)/100);
  }
- if(data.contract_expiry_mode!=='manual'&&data.leave_balance_mode==='manual')return Number(data.manual_leave_entitlement||0);
+ if(data.contract_expiry_mode!=='manual'&&data.leave_balance_mode==='manual')return Number(data.manual_leave_entitlement||0)-settled;
  if(!service&&data.opening_leave_confirmed!=='yes')return null;
- return (service?.accrued||0)+(data.opening_leave_confirmed==='yes'?Number(data.opening_leave||0):0);
+ return (service?.accrued||0)+(data.opening_leave_confirmed==='yes'?Number(data.opening_leave||0):0)-settled;
 }
 export function leaveBalanceCharge(data,restart=''){
  if(data._deleted||isFullyPaidLeave(data.leave_type)||!(data.balance_deducted??(!data.leave_type||data.leave_type==='annual')))return 0;

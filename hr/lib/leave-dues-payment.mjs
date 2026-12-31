@@ -42,7 +42,7 @@ export function leaveDuesReceipt({row,details,leave,employee,reference,reference
  const documentNo=String(details.document_no||row.id);
  return {receipt_no:'LDR-'+documentNo.replace(/^LDU-/,''),dues_id:row.id,document_no:documentNo,leave_id:details.leave_id,company:row.company,
   employee_id:employee.id,employee_name:String(employee.data?.name||details.employee_snapshot?.name||''),employee_number:String(employee.data?.code||details.employee_snapshot?.code||''),leave_start:leave.start||'',leave_end:leave.end||'',days:Number(details.days||0),
-  salary_basis:Number(details.salary_basis||0),ticket_count:Number(details.ticket_count??(Number(details.travel_amount)>0?1:0)),travel_amount:Number(details.travel_amount||0),other_amount:Number(details.other_amount||0),deductions:Number(details.deductions||0),amount,method,reference,reference_kind,paid_at:now,paid_by:actor,director_by:details.dues_approval?.director_by||'',finance_by:details.dues_approval?.finance_by||''};
+  salary_basis:Number(details.salary_basis||0),ticket_count:Number(details.ticket_count??(Number(details.travel_amount)>0?1:0)),ticket_years:details.ticket_years||[],...(details.source==='balance_settlement'?{source:details.source,settlement_as_of:details.settlement_as_of,settlement_year:details.settlement_year,service_year_start:details.service_year_start}:{}),travel_amount:Number(details.travel_amount||0),other_amount:Number(details.other_amount||0),deductions:Number(details.deductions||0),amount,method,reference,reference_kind,paid_at:now,paid_by:actor,director_by:details.dues_approval?.director_by||'',finance_by:details.dues_approval?.finance_by||''};
 }
 
 // Register stages are disjoint. Administrative/draft records and inconsistent
@@ -72,16 +72,18 @@ export function leaveDuesPreparationQueue(records){
  const key=(company,id)=>JSON.stringify([company,String(id||'')]);
  const statements=new Map(),settledLeaveIds=new Set();
  for(const row of records||[]){
-  if(row?.module==='employees'&&Array.isArray(row.data?.leave_payment_ledger))for(const entry of row.data.leave_payment_ledger)if(entry?.leave_id)settledLeaveIds.add(String(entry.leave_id));
-  if(row?.module!=='leave_dues'||!row.data?.leave_id)continue;
+  if(row?.module==='employees'&&Array.isArray(row.data?.leave_payment_ledger))for(const entry of row.data.leave_payment_ledger)if(entry?.leave_id&&entry.source!=='balance_settlement')settledLeaveIds.add(String(entry.leave_id));
+  if(row?.module!=='leave_dues'||!row.data?.leave_id||row.data?.source==='balance_settlement')continue;
   const k=key(row.company,row.data.leave_id);
   if(!statements.has(k))statements.set(k,[]);
   statements.get(k).push(row);
  }
  const output=[];
+ for(const due of records||[])if(due?.module==='leave_dues'&&due.data?.source==='balance_settlement'&&due.status==='draft'&&!due.data._deleted&&!due.data._archived){const leave=records.find(r=>r.module==='leave'&&r.id===due.data.leave_id&&['approved','historical_consumed'].includes(r.status));if(leave)output.push({leave,dues:due,phase:'draft'});}
  for(const leave of records||[]){
-  if(leave?.module!=='leave'||leave.status!=='approved'||leave.data?._deleted||leave.data?._archived||leave.data?.paid_at||leave.data?.payment_reference||leave.data?.payment_receipt||settledLeaveIds.has(String(leave.id)))continue;
+  if(leave?.module!=='leave'||!['approved','historical_consumed'].includes(leave.status)||leave.data?._deleted||leave.data?._archived||leave.data?.paid_at||leave.data?.payment_reference||leave.data?.payment_receipt||settledLeaveIds.has(String(leave.id)))continue;
   const related=statements.get(key(leave.company,leave.id))||[];
+  if(leave.status==='historical_consumed')continue;
   if(related.length){
    // Never requeue an already-paid, forwarded, rejected or historical duplicate.
    // A conflicting link remains available in the original register for manual review.
@@ -110,7 +112,7 @@ export function leaveDuesFinanceActionState({row,parent,eligibilityPaid,relatedC
   result.print=Boolean(canPrint&&d.paid_at&&d.payment_reference);
   return result;
  }
- if(!parent||parent.status!=='approved'||parent.id!==d.leave_id||parent.company!==row.company||parent.data?._deleted||parent.data?._archived){result.reason='يجب أن يكون طلب الإجازة المرتبط معتمدًا';return result;}
+ if(!parent||!(parent.status==='approved'||d.source==='balance_settlement'&&parent.status==='historical_consumed')||parent.id!==d.leave_id||parent.company!==row.company||parent.data?._deleted||parent.data?._archived){result.reason='يجب أن يكون طلب الإجازة المرتبط معتمدًا';return result;}
  if(relatedCount!==1||priorPayment||d.paid_at||d.payment_reference||d.payment_receipt||parent.data?.paid_at||parent.data?.payment_reference||parent.data?.payment_receipt){result.reason='راجع وجود بيان مكرر أو صرف سابق قبل المتابعة';return result;}
  if(eligibilityPaid==null||!Number.isFinite(Number(eligibilityPaid))||d.days==null||Number(d.days)!==Number(eligibilityPaid)){result.reason='راجع عدد الأيام المؤهلة قبل التعميد أو الصرف';return result;}
  if(d.net==null||String(d.net).trim()===''||!Number.isFinite(Number(d.net))||Number(d.net)<0){result.reason='راجع صافي المستحقات قبل التعميد';return result;}
