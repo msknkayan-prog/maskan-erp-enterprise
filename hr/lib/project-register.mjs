@@ -16,6 +16,7 @@ export const projectRegisterFields=[
  {key:'project_status',label:'حالة المشروع'},
  {key:'manager_name',label:'اسم مدير المشروع'},
  {key:'site_engineer',label:'مهندس الموقع'},
+ {key:'city',label:'المدينة'},
  {key:'address',label:'موقع المشروع'},
  {key:'active_employee_count',label:'الموظفون النشطون'},
  {key:'monthly_salary_total',label:'إجمالي الرواتب الشهرية للموظفين النشطين'},

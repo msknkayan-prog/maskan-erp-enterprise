@@ -99,3 +99,38 @@ test('customer project linking is shown only in Projects and Costs with existing
  assert.match(component,/!company\|\|r\.company===company/);
  assert.match(component,/if\(!canEdit\|\|!customer\|\|busy\|\|!pending\.length\)return/);
 });
+
+import {projectDetailsDraft,projectDetailsChanges,projectDetailsSavePayload,projectDetailsFields} from '../lib/project-details-edit.mjs';
+test('project detail editor edits customer and city independently, with immutable project identity and financial linkage',()=>{
+ const p={id:'original-project',module:'projects',status:'draft',company:'مسكن الكيان',revision:13,code:'1012',data:{name:'البندرية',code:'1012',main_customer:'عميل قديم',city:'الرياض',project_status:'قائم',manager_email:'responsible@example.test',director_email:'director@example.test',_shared_companies:['مسكن الكيان','رياح الإعمار'],_contract_reference:'ref',latitude:'24.5'}};
+ const before=JSON.stringify(p),draft=projectDetailsDraft(p);
+ assert.deepEqual(projectDetailsChanges(p,draft),{});
+ const payload=projectDetailsSavePayload(p,{...draft,main_customer:'عميل جديد',city:'الخبر',project_manager_name:'مدير المشروع',code:'9999',manager_email:'other@example.test',director_email:'other@example.test',id:'other',company:'شركة أخرى'});
+ assert.equal(payload.id,p.id);assert.equal(payload.company,p.company);assert.equal(payload.revision,p.revision);
+ assert.equal(payload.data.code,'1012');assert.equal(payload.data.main_customer,'عميل جديد');assert.equal(payload.data.city,'الخبر');
+ assert.equal(payload.data.manager_email,p.data.manager_email);assert.equal(payload.data.director_email,p.data.director_email);
+ assert.deepEqual(payload.data._shared_companies,p.data._shared_companies);assert.equal(payload.data._contract_reference,'ref');assert.equal(payload.data.latitude,'24.5');
+ assert.equal(JSON.stringify(p),before);
+ assert.throws(()=>projectDetailsSavePayload({...p,status:'paid'},draft));
+ assert.throws(()=>projectDetailsSavePayload({...p,data:{...p.data,_archived:true}},draft));
+ assert.throws(()=>projectDetailsSavePayload(p,{...draft,name:' '}));
+});
+test('both schema layers persist editable city and customer using existing validation',()=>{
+ for(const m of [front,back]){
+  const data=m.normalize('projects',{company,data:{name:'مشروع',code:'1012',main_customer:'عميل',city:'الخبر',contract_no:'C-01',work_scope:'mep'}});
+  assert.equal(data.city,'الخبر');assert.equal(data.main_customer,'عميل');assert.equal(data.contract_no,'C-01');
+  assert.equal(m.modules.projects.fields.some(f=>f.key==='city'),true);
+ }
+ assert.equal(projectDetailsFields.some(f=>f.key==='code'||f.key==='manager_email'||f.key==='director_email'),false);
+});
+test('new project selector exposes metadata editor and saves by existing project ID, not a new record',()=>{
+ const source=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const component=source.slice(source.indexOf('function UnifiedProjectList('),source.indexOf('function CustomerProjectRegister('));
+ assert.match(component,/تعديل بيانات المشروع/);
+ assert.match(component,/حفظ جميع بيانات المشروع/);
+ assert.match(component,/projectDetailsFields\.map/);
+ assert.match(component,/onSaveDetails\(projectDetailsSavePayload\(renameTarget,renameDraft\)\)/);
+ assert.match(component,/canEdit&&user\?\.role==='admin'&&permission\(user,'projects','edit'\)/);
+ assert.match(component,/p\.data\?\.city/);
+ assert.match(source,/onSaveDetails=\{async\(payload\)=>\{await post\(payload\);await refresh\(\)\}\}/);
+});
