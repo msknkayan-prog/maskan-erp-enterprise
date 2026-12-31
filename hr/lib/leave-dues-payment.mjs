@@ -166,3 +166,10 @@ export function leaveDuesPayrollReview(row,parent){
  if(e.paid_via_salary>0&&Number(row.data.days)!==e.payable_wage_days)return {reason:'أجور مدفوعة مع الراتب — بيان يحتاج تصحيح',covered:e.payable_wage_days===0&&!Number(row.data.travel_amount||0)&&!Number(row.data.ticket_count||0)&&!Number(row.data.other_amount||0),paidDays:e.paid_via_salary,payable:e.payable_wage_days,months:e.payroll_paid_months||[]};
  return null;
 }
+
+// Only completed, unforwarded service years with an available ticket may be prepared
+// from a historical consumed request. Unused leave days never become payable here.
+export function availableLeaveSettlementYears(account,tickets,forwarded=new Set(),draft=null){
+ const available=new Set(tickets?.available_years||[]);
+ return (account?.years||[]).filter(y=>y.completed&&!y.paid&&!forwarded.has(y.date)&&(available.has(y.date)||draft?.status==='draft'&&draft.data?.settlement_year===y.date));
+}
