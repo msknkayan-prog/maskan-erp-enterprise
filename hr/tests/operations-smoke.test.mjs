@@ -1629,9 +1629,9 @@ test('leave and advance forms show calculated return, ticket and installment pre
 test('leave request grid and editor show days, accrued entitlement and projected remaining balance',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const css=readFileSync(new URL('../app/globals.css',import.meta.url),'utf8');
- for(const token of ['عدد أيام الإجازة','الرصيد المستحق','الرصيد المتبقي بعد الطلب','leaveBalanceFor','leave-balance-summary','المستحق حتى اليوم','المتوقع بعد اعتماد الطلب','المسودات لا تخصم'])assert.ok(ui.includes(token),token);
- assert.match(ui,/x.status==='approved'/);
- assert.match(ui,/alreadyApproved/);
+ for(const token of ['عدد أيام الإجازة','المستحق بتاريخ الإجازة','المستهلك سابقًا','المتبقي قبل الطلب','المتبقي بعد الطلب','leaveBalanceFor','leave-balance-summary','رصيد الموظف الحالي','المسودات لا تخصم'])assert.ok(ui.includes(token),token);
+ assert.match(ui,/leaveRequestBalanceSummary/);
+ assert.match(ui,/stored\?\.leave_request_balance/);
  assert.match(css,/\.leave-balance-summary/);
 });
 
@@ -2290,7 +2290,7 @@ test('employee leave entitlement and contract expiration honor explicit automati
 test('manual leave entitlement is honored consistently in UI and backend final-approval balance check',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const server=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
- assert.match(ui,/const entitled=leaveEntitlement\(d\)/);
+ assert.match(ui,/employeeLeaveBalanceSummary\(employee.data,history,today\)/);
  assert.match(server,/const entitled=leaveEntitlement\(e,start&&start<saudiDate\(\)\?start:saudiDate\(\)\)/);
  assert.match(server,/const available=leaveEntitlement\(e,details.start&&details.start<saudiDate\(\)\?details.start:saudiDate\(\)\)/);
  assert.match(server,/leaveBalanceCharge\(details,restart\)/);
