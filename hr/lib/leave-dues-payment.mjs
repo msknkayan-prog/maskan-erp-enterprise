@@ -125,3 +125,32 @@ export function leaveDuesFinanceActionState({row,parent,eligibilityPaid,relatedC
  if(['draft','projects_director'].includes(row.status))result.reason='البيان بانتظار إعداد المدير العام وإحالته للمالية';
  return result;
 }
+
+// This is a work-queue projection, not deletion of leave records or financial statements.
+const liveSettlement=row=>row?.module==='leave_dues'&&row.data?.source==='balance_settlement'&&!row.data?._deleted&&!row.data?._archived;
+export const isForwardedLeaveSettlement=row=>Boolean(liveSettlement(row)&&['finance','approved','finance_approved','paid'].includes(row.status));
+export const annualWageReviewNeedsGm=review=>Boolean(review&&['required','returned','reconciled'].includes(review.state));
+export function forwardedLeaveSettlementYears(records,employeeId){
+ return new Set((records||[]).filter(r=>isForwardedLeaveSettlement(r)&&r.data.employee_id===employeeId&&r.data.settlement_year).map(r=>r.data.settlement_year));
+}
+export function gmLeaveSettlementHiddenIds(records){
+ const hidden=new Set(),sentParents=new Set(),pendingParents=new Set();
+ const key=(company,id)=>JSON.stringify([company,String(id||'')]);
+ for(const row of records||[]){
+  if(row?.module!=='leave_dues'||row.data?._deleted||row.data?._archived||!row.data?.leave_id)continue;
+  const parentKey=key(row.company,row.data.leave_id);
+  if(isForwardedLeaveSettlement(row)){
+   hidden.add(row.id);sentParents.add(parentKey);
+  }else if(['draft','returned','projects_director'].includes(row.status)){
+   pendingParents.add(parentKey);
+  }
+ }
+ for(const row of records||[]){
+  if(row?.module!=='leave'||!['approved','historical_consumed'].includes(row.status))continue;
+  const parentKey=key(row.company,row.id),review=row.annual_wage_reconciliation;
+  // A returned/new draft remains actionable. The documentary year-close action also
+  // stays in its own queue after finance reconciliation; never remove it from data.
+  if(!pendingParents.has(parentKey)&&(sentParents.has(parentKey)||['finance','closed'].includes(review?.state)))hidden.add(row.id);
+ }
+ return hidden;
+}

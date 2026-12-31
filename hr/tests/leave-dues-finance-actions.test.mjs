@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {leaveDuesAdministrativeApproval,leaveDuesFinanceActionState,leaveDuesPaymentReference,leaveDuesReceipt} from '../lib/leave-dues-payment.mjs';
+import {leaveDuesAdministrativeApproval,leaveDuesFinanceActionState,leaveDuesPaymentReference,leaveDuesReceipt,gmLeaveSettlementHiddenIds,annualWageReviewNeedsGm,forwardedLeaveSettlementYears,splitLeaveDuesFinanceRows} from '../lib/leave-dues-payment.mjs';
 const finance='finance@example.test',director='director@example.test',at='2026-12-08T10:07:34.665Z';
 const parent={id:'leave-1',module:'leave',company:'A',status:'approved',data:{approval_tracking:{projects_director:{actor:director,at}}}};
 const row={id:'dues-1',module:'leave_dues',company:'A',status:'finance',data:{leave_id:parent.id,days:21,net:6000,awaiting_leave_approval:false}};
@@ -30,4 +30,35 @@ test('optional manual references use a stable internal reference, not a bank num
  const ref=leaveDuesPaymentReference(row,'');
  const receipt=leaveDuesReceipt({row:{...row,status:'finance_approved'},details:row.data,leave:{},employee:{id:'e',data:{}},...ref,method:'bank',actor:finance,now:at});
  assert.equal(receipt.reference_kind,'internal'); assert.equal(receipt.reference,'LDP-dues-1');
+});
+
+test('GM handoff hides the forwarded settlement and its original leave, not Finance rows or other employee leaves',()=>{
+ const history={...parent,status:'historical_consumed'};
+ const another={...history,id:'leave-2'};
+ const due={...row,data:{...row.data,source:'balance_settlement',employee_id:'employee-1',settlement_year:'2026-12-31'}};
+ for(const status of ['finance','approved','finance_approved','paid']){
+  const statement={...due,status,data:{...due.data,...(status==='paid'?{paid_at:at,payment_reference:'REF'}:{})}};
+  const records=[history,another,statement];
+  assert.deepEqual([...gmLeaveSettlementHiddenIds(records)].sort(),[history.id,due.id].sort());
+  assert.equal(Object.values(splitLeaveDuesFinanceRows(records)).flat().includes(statement),true);
+  assert.deepEqual([...forwardedLeaveSettlementYears(records,'employee-1')],['2026-12-31']);
+ }
+});
+test('returned corrections are visible to GM; forwarded sibling stays hidden without hiding a legitimate outstanding draft',()=>{
+ const history={...parent,status:'historical_consumed'};
+ const due={...row,data:{...row.data,source:'balance_settlement',employee_id:'employee-1',settlement_year:'2026-12-31'}};
+ const returned={...due,status:'draft',data:{...due.data,dues_approval:{finance_return_reason:'تصحيح'}}};
+ assert.deepEqual([...gmLeaveSettlementHiddenIds([history,returned])],[]);
+ assert.deepEqual([...forwardedLeaveSettlementYears([returned],'employee-1')],[]);
+ const draft={...returned,id:'draft-other-year',data:{...returned.data,settlement_year:'2025-12-31'}};
+ assert.deepEqual([...gmLeaveSettlementHiddenIds([history,due,draft])],[due.id]);
+ assert.deepEqual([...gmLeaveSettlementHiddenIds([history,{...due,data:{...due.data,_deleted:true}}])],[]);
+ assert.deepEqual([...gmLeaveSettlementHiddenIds([history,row])],[]);
+});
+test('annual wage handoff disappears from GM work until Finance returns it or final year closure is needed',()=>{
+ for(const state of ['required','returned','reconciled'])assert.equal(annualWageReviewNeedsGm({state}),true);
+ for(const state of ['finance','closed']){
+  assert.equal(annualWageReviewNeedsGm({state}),false);
+  assert.deepEqual([...gmLeaveSettlementHiddenIds([{...parent,annual_wage_reconciliation:{state}}])],[parent.id]);
+ }
 });
