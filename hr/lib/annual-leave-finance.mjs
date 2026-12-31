@@ -1,0 +1,57 @@
+import {annualLeave,leaveBalanceCharge,saudiDate} from './modules.mjs';
+import {ticketAnniversary} from './leave-travel-tickets.mjs';
+const active=r=>r&&!r.data?._deleted&&!r.data?._archived;
+const valid=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
+const round=n=>Math.round(n*100)/100;
+export const annualDuesYear=(employee,leave,due)=>{
+ if(due?.data?.source==='balance_settlement')return valid(due.data.settlement_year)?due.data.settlement_year:'';
+ const start=leave?.data?.start,hire=employee?.data?.hire_date;
+ const year=valid(start)&&valid(hire)&&start>=hire?annualLeave(hire,start):null;
+ return year?ticketAnniversary(hire,Math.max(1,year.years)):'';
+};
+export const takenAnnualLeave=(leave,today=saudiDate())=>Boolean(active(leave)&&['approved','historical_consumed'].includes(leave.status)&&(!leave.data.leave_type||leave.data.leave_type==='annual')&&valid(leave.data.start)&&valid(leave.data.end)&&leave.data.start<=leave.data.end&&leave.data.start<=today&&(leave.data.end<today||valid(leave.data.actual_return)&&leave.data.actual_return<=today&&leave.data.actual_return>=leave.data.start&&(leave.data.return_record_id||leave.data.return_status==='completed')));
+const actualCalendarDays=(leave,today)=>{const d=leave.data,end=valid(d.actual_return)&&d.actual_return>=d.start&&d.actual_return<=today&&(d.return_record_id||d.return_status==='completed')?Math.min(Date.parse(d.end)+86400000,Date.parse(d.actual_return)):Date.parse(d.end)+86400000;return Math.max(0,(end-Date.parse(d.start))/86400000);};
+export const annualDuesBatchEligible=(employee,leave,due,today=saudiDate())=>Boolean(active(due)&&active(employee)&&active(leave)&&due.company===employee.company&&leave.company===employee.company&&leave.data.employee_id===employee.id&&(!due.data.employee_id||due.data.employee_id===employee.id)&&due.data.leave_id===leave.id&&annualDuesYear(employee,leave,due)&&(due.data.source==='balance_settlement'?Number(due.data.days)===0&&['approved','historical_consumed'].includes(leave.status):leave.status==='approved'&&takenAnnualLeave(leave,today)&&Number.isFinite(Number(due.data.days))&&Number(due.data.days)>=0&&Number(due.data.days)<=actualCalendarDays(leave,today))&&['finance','approved','finance_approved'].includes(due.status)&&!due.data.awaiting_leave_approval&&!due.data.paid_at&&!due.data.payment_reference&&!due.data.payment_receipt&&Number.isFinite(Number(due.data.net))&&Number(due.data.net)>=0);
+const evidence=r=>r?.status==='paid'||Boolean(r?.data?.paid_at||r?.data?.payment_reference||r?.data?.payment_receipt);
+export function annualDuesFinanceGroups(records=[],today=saudiDate()){
+ const employees=new Map(records.filter(r=>r.module==='employees'&&active(r)).map(r=>[r.id,r]));
+ const leaves=new Map(records.filter(r=>r.module==='leave'&&active(r)).map(r=>[r.id,r]));
+ const dues=records.filter(r=>r.module==='leave_dues'&&active(r)&&!['cancelled','rejected'].includes(r.status));
+ const byLeave=new Map();
+ for(const d of dues){const list=byLeave.get(d.data.leave_id)||[];list.push(d);byLeave.set(d.data.leave_id,list);}
+ const groups=new Map();
+ function yearFor(emp,year){
+  const key=JSON.stringify([emp.company,emp.id]);if(!groups.has(key))groups.set(key,{key,employee:emp,years:new Map()});
+  const g=groups.get(key);if(!g.years.has(year)){
+   const account=emp.employee_settlement_years?.years?.find(y=>y.date===year);
+   const ticket=emp.employee_ticket_summary?.year_schedule?.find(y=>y.date===year);
+   g.years.set(year,{year,from:account?.from||'',earned:account?.earned??null,unused:account?.remaining??null,ticketStatus:ticket?.status||'',items:[],paidDays:0,reviewDays:0,unverifiedDays:0,takenDays:0});
+  }
+  return g.years.get(year);
+ }
+ for(const l of leaves.values()){
+  const emp=employees.get(l.data.employee_id);if(!emp||emp.company!==l.company||!takenAnnualLeave(l,today))continue;
+  const year=annualDuesYear(emp,l,null);if(!year)continue;
+  const account=yearFor(emp,year),ordinary=(byLeave.get(l.id)||[]).filter(d=>d.data.source!=='balance_settlement');
+  const ledger=(emp.data.leave_payment_ledger||[]).find(x=>x.leave_id===l.id&&x.source!=='balance_settlement');
+  const prior=ordinary.find(evidence);
+  const taken=round(Math.min(Math.max(0,Number(l.data.days)||0),l.data.leave_payment==='unpaid'?0:leaveBalanceCharge(l.data,emp.data.leave_restart_date||'')));
+  if(ledger||prior||evidence(l)){
+   const paid=round(Math.min(taken,Math.max(0,Number(prior?.data.days??ledger?.days??taken)||0)));
+   account.paidDays=round(account.paidDays+paid);account.takenDays=round(account.takenDays+paid);continue;
+  }
+  if(ordinary.length===1&&annualDuesBatchEligible(emp,l,ordinary[0],today)){
+   const d=ordinary[0],days=Math.max(0,Number(d.data.days)||0);
+   account.items.push({kind:'due',leave:l,due:d,days});
+   account.reviewDays=round(account.reviewDays+days);account.takenDays=round(account.takenDays+days);
+  }
+  // No documented unpaid statement: do not list historical or unprepared records as debt.
+ }
+ for(const d of dues.filter(r=>r.data.source==='balance_settlement')){
+  const l=leaves.get(d.data.leave_id),emp=employees.get(d.data.employee_id||l?.data?.employee_id);if(!emp||!l||emp.company!==d.company)continue;
+  const year=annualDuesYear(emp,l,d);if(!year)continue;
+  const account=yearFor(emp,year);
+  if(!evidence(d)&&annualDuesBatchEligible(emp,l,d,today))account.items.push({kind:'due',leave:l,due:d,days:0,ticketOnly:true});
+ }
+ return [...groups.values()].map(g=>({...g,years:[...g.years.values()].filter(y=>y.items.length).sort((a,b)=>a.year.localeCompare(b.year)).map(y=>({...y,items:y.items.sort((a,b)=>String(a.leave.data.start).localeCompare(String(b.leave.data.start))),dueRows:y.items.filter(i=>i.kind==='due').map(i=>i.due),ticketValue:round(y.items.filter(i=>i.kind==='due').reduce((s,i)=>s+(Number(i.due.data.travel_amount)||0),0)),net:round(y.items.filter(i=>i.kind==='due').reduce((s,i)=>s+(Number(i.due.data.net)||0),0))}))})).filter(g=>g.years.length);
+}

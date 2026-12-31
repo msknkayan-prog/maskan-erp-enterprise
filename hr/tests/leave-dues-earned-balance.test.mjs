@@ -147,3 +147,54 @@ test('annual wage reconciliation gates only the last eligible return, preserves 
  h[1].data.actual_return='2022-08-04';assert.equal(annualWageReviews(emp,h,today).get('b').state,'required');assert.equal(annualWageReviews(emp,h,today).get('b').paid_days,8);
  h.push(leave('c','2023-01-03','2023-01-04',2,'2023-01-05'));assert.equal(annualWageReviews(emp,h,today).has('b'),false);assert.equal(annualWageReviews(emp,h,today).get('c').state,'required');
 });
+
+import {annualDuesFinanceGroups,annualDuesBatchEligible,annualDuesYear} from '../lib/annual-leave-finance.mjs';
+test('finance groups confirmed unpaid annual wages and approved tickets by employee and entitlement year, without historical guesses or duplicate paid days',()=>{
+ const employee={id:'e',module:'employees',company:'c',data:{hire_date:'2021-04-01',leave_payment_ledger:[{leave_id:'paid',dues_id:'dp',amount:1000}]},employee_settlement_years:{years:[{date:'2022-04-01',from:'2021-04-01',earned:21,remaining:8},{date:'2023-04-01',from:'2022-04-01',earned:21,remaining:14}]},employee_ticket_summary:{year_schedule:[{date:'2022-04-01',status:'reserved'}]}};
+ const l=(id,start,end,days,status='approved')=>({id,module:'leave',company:'c',status,data:{employee_id:'e',start,end,days,paid_days:days,leave_type:'annual',balance_deducted:true}});
+ const a=l('a','2022-05-01','2022-05-05',5),b=l('b','2023-05-01','2023-05-07',7),paid=l('paid','2022-08-01','2022-08-04',4),unknown=l('unknown','2022-10-01','2022-10-04',4,'historical_consumed'),unprepared=l('unprepared','2022-11-01','2022-11-03',3);
+ const d=(id,leave_id,days,net,status='finance',extra={})=>({id,module:'leave_dues',company:'c',status,revision:1,data:{employee_id:'e',leave_id,days,net,...extra}});
+ const da=d('da','a',5,500),db=d('db','b',7,700,'finance_approved'),dp=d('dp','paid',4,1000,'paid',{paid_at:'2022-08-05',payment_reference:'p'}),dt=d('dt','a',0,800,'finance',{source:'balance_settlement',settlement_year:'2022-04-01',ticket_count:1,ticket_years:['2022-04-01'],travel_amount:800});
+ const today='2027-01-01',groups=annualDuesFinanceGroups([employee,a,b,paid,unknown,unprepared,da,db,dp,dt],today);
+ assert.equal(groups.length,1);assert.deepEqual(groups[0].years.map(y=>y.year),['2022-04-01','2023-04-01']);
+ const first=groups[0].years[0];assert.equal(first.paidDays,4);assert.equal(first.reviewDays,5);assert.equal(first.unused,8);assert.equal(first.net,1300);assert.equal(first.ticketValue,800);
+ assert.deepEqual(first.dueRows.map(x=>x.id).sort(),['da','dt']);assert.deepEqual(groups[0].years[1].dueRows.map(x=>x.id),['db']);
+ assert.equal(annualDuesBatchEligible(employee,unknown,d('du','unknown',4,400),today),false);
+ assert.equal(annualDuesBatchEligible(employee,a,{...dt,data:{...dt.data,days:8}},today),false);
+ assert.equal(annualDuesBatchEligible(employee,a,{...da,data:{...da.data,paid_at:today}},today),false);
+ assert.equal(annualDuesBatchEligible(employee,a,{...da,company:'different'},today),false);
+ const early={...a,data:{...a.data,actual_return:'2022-05-03',return_record_id:'r'}};
+ assert.equal(annualDuesBatchEligible(employee,early,da,today),false);
+});
+
+import {readFileSync} from 'node:fs';
+import {stripTypeScriptTypes} from 'node:module';
+import {webcrypto} from 'node:crypto';
+import {leaveDuesReceipt} from '../lib/leave-dues-payment.mjs';
+import {entitlementRounding,validateEntitlementRounding} from '../lib/financial-entitlement-rounding.mjs';
+test('real annual batch handler approves and documents two statements together; stale and duplicate attempts roll back',async()=>{
+ const source=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8'),start=source.indexOf("if(body.action==='annual_leave_finance_batch'){"),end=source.indexOf('const mod=body.module;',start);
+ assert.ok(start>=0&&end>start);
+ const make=()=>{
+  const employee={id:'e',module:'employees',company:'c',status:'draft',revision:1,data:{hire_date:'2021-04-01',name:'Worker'}};
+  const leave=(id,start,end,days)=>({id,module:'leave',company:'c',status:'approved',revision:1,data:{employee_id:'e',start,end,days,paid_days:days,leave_type:'annual',balance_deducted:true}});
+  const a=leave('a','2022-05-01','2022-05-05',5),b=leave('b','2023-05-01','2023-05-07',7);
+  const due=(id,leave_id,days,amount)=>({id,module:'leave_dues',company:'c',status:'finance',revision:1,data:{employee_id:'e',leave_id,days,salary_basis:3000,ticket_count:0,ticket_years:[],travel_amount:0,other_amount:0,deductions:0,...entitlementRounding(amount)}});
+  const records=[employee,a,b,due('d1','a',5,500),due('d2','b',7,700)];let data=structuredClone(records);
+  const raw=r=>r&&({...r,data:JSON.stringify(r.data)});
+  const db={prepare(sql){return {bind(...args){return {sql,args,first:async()=>raw(data.find(r=>r.id===args[0]&&(!sql.includes("company=?")||r.company===args[1]))),all:async()=>({results:data.map(raw)})};},all:async()=>({results:data.map(raw)})};},transaction:async fn=>{const before=structuredClone(data);try{return await fn()}catch(e){data=before;throw e}},batch:async commands=>commands.map(({sql,args})=>{if(sql.startsWith('UPDATE records SET status=')){const row=data.find(r=>r.id===args[4]&&r.revision===args[5]&&r.status===args[6]);if(!row)return {meta:{changes:0}};row.status=args[0];row.data=JSON.parse(args[1]);row.revision++}else if(sql.startsWith('UPDATE records SET data=')){const row=data.find(r=>r.id===args[3]&&r.revision===args[4]);if(!row)return {meta:{changes:0}};row.data=JSON.parse(args[0]);row.revision++}return {meta:{changes:1}}})};
+  const actor={role:'finance',email:'finance@example.invalid',is_active:true};
+  const run=(body,u=actor)=>{const ctx={body,u,db,permission:()=>true,isRequestFinanceActor:x=>x.role==='finance',requestApprovalOwners:{finance:{email:actor.email,name:'Finance'}},visible:()=>true,parse:r=>({...r,data:JSON.parse(r.data)}),json:x=>x,now:'2027-01-01T00:00:00Z',mutation:'mutation',crypto:webcrypto,saudiDate:()=> '2027-01-01',annualDuesYear,annualDuesBatchEligible,annualSettlementYears,leaveDuesReceipt,validateEntitlementRounding,authoritativeLeaveDuesEligibility:async(_db,r)=>({paid:r.data.paid_days,unpaid:0}),authoritativeTravelTicketBalance:async()=>({earned:5,available_for_request:5,available_years:[]}),allocateTravelTicketYears};return new Function(...Object.keys(ctx),stripTypeScriptTypes('async function run(){'+source.slice(start,end)+'}',{mode:'strip'})+';return run();')(...Object.values(ctx))};
+  return {run,rows:()=>data};
+ };
+ const h=make(),items=[{id:'d1',revision:1},{id:'d2',revision:1}],body={action:'annual_leave_finance_batch',module:'leave_dues',decision:'finance_approve',items};
+ await assert.rejects(h.run(body,{role:'admin',email:'admin@example.invalid'}),/403/);
+ await assert.rejects(h.run({...body,items:[items[0],{id:'d2',revision:99}]}),/تغير/);
+ assert.equal(h.rows().find(r=>r.id==='d1').status,'finance');
+ const approved=await h.run(body);assert.equal(approved.count,2);assert.equal(approved.total,1200);
+ const pay={...body,decision:'pay',items:items.map(x=>({...x,revision:2})),method:'bank',reference:'PROOF-1'};
+ const result=await h.run(pay);assert.equal(result.total,1200);assert.equal(h.rows().filter(r=>r.status==='paid').length,2);
+ const employee=h.rows().find(r=>r.id==='e');assert.equal(employee.data.leave_payment_ledger.length,2);assert.equal(employee.data.leave_payment_ledger[0].batch_id,employee.data.leave_payment_ledger[1].batch_id);
+ await assert.rejects(h.run(pay),/تغير/);
+ assert.equal(h.rows().find(r=>r.id==='e').data.leave_payment_ledger.length,2);
+});
