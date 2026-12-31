@@ -112,6 +112,7 @@ export function leaveDuesFinanceActionState({row,parent,eligibilityPaid,relatedC
   result.print=Boolean(canPrint&&d.paid_at&&d.payment_reference);
   return result;
  }
+ if(d.source==='balance_settlement'&&Number(d.days)>0){result.reason='لا تصرف الأيام غير المستخدمة؛ تسوية الأجور المأخوذة وحفظ الرصيد من المسار المستقل';return result;}
  if(!parent||!(parent.status==='approved'||d.source==='balance_settlement'&&parent.status==='historical_consumed')||parent.id!==d.leave_id||parent.company!==row.company||parent.data?._deleted||parent.data?._archived){result.reason='يجب أن يكون طلب الإجازة المرتبط معتمدًا';return result;}
  if(relatedCount!==1||priorPayment||d.paid_at||d.payment_reference||d.payment_receipt||parent.data?.paid_at||parent.data?.payment_reference||parent.data?.payment_receipt){result.reason='راجع وجود بيان مكرر أو صرف سابق قبل المتابعة';return result;}
  if(eligibilityPaid==null||!Number.isFinite(Number(eligibilityPaid))||d.days==null||Number(d.days)!==Number(eligibilityPaid)){result.reason='راجع عدد الأيام المؤهلة قبل التعميد أو الصرف';return result;}

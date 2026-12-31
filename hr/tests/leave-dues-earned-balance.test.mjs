@@ -131,3 +131,19 @@ test('confirmed historical leaves may document a return but cannot create a retr
  assert.equal(historicalReturnRegister([returned])[0].completed,true);
  assert.equal(confirmedReturnDate(returned,'2026-01-03','2027-01-01'),false);
 });
+
+import {annualWageReviews,annualWageReviewProjection} from '../lib/annual-wage-reconciliation.mjs';
+test('annual wage reconciliation gates only the last eligible return, preserves unused days and does not pay again',()=>{
+ const emp={hire_date:'2021-04-01'},today='2027-01-01';
+ const leave=(id,start,end,days,actual)=>({id,status:'historical_consumed',data:{start,end,days,paid_days:days,leave_type:'annual',balance_deducted:true,actual_return:actual,return_status:'completed',return_record_id:'r'+id}});
+ const h=[leave('a','2022-04-30','2022-05-04',5,'2022-05-05'),leave('b','2022-08-01','2022-08-05',5,'2022-08-06')];
+ const before=annualSettlementYears(emp,h,today),r=annualWageReviews(emp,h,today);
+ assert.equal(r.has('a'),false);assert.equal(r.get('b').state,'required');assert.equal(r.get('b').paid_days,10);assert.equal(r.get('b').remaining,11);
+ const signature=r.get('b').signature;h[1].data.annual_wage_review={signature,submitted_at:'2027-01-01'};
+ assert.equal(annualWageReviews(emp,h,today).get('b').state,'finance');
+ h[1].data.annual_wage_review.finance_at='2027-01-01';assert.equal(annualWageReviews(emp,h,today).get('b').state,'reconciled');
+ h[1].data.annual_wage_review.finalized_at='2027-01-01';assert.equal(annualWageReviews(emp,h,today).get('b').state,'closed');
+ assert.deepEqual(annualSettlementYears(emp,h,today),before);assert.equal(emp.leave_payment_ledger,undefined);assert.equal(annualWageReviewProjection(r.get('b')).signature,undefined);
+ h[1].data.actual_return='2022-08-04';assert.equal(annualWageReviews(emp,h,today).get('b').state,'required');assert.equal(annualWageReviews(emp,h,today).get('b').paid_days,8);
+ h.push(leave('c','2023-01-03','2023-01-04',2,'2023-01-05'));assert.equal(annualWageReviews(emp,h,today).has('b'),false);assert.equal(annualWageReviews(emp,h,today).get('c').state,'required');
+});
