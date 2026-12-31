@@ -1420,7 +1420,8 @@ if(body.action==='prepare_annual_wage_claim'){
   const fare=ticket?Number(ticket.amount):0,description=ticket?String(ticket.description||'').trim():'';
   if(ticket&&(!Number.isFinite(fare)||fare<=0||fare>1e9||!description||description.length>1000))throw Error('أدخل قيمة التذكرة المستحقة ومرجعها');
   if(candidates.some(c=>c.draft&&(Number(c.draft.data.travel_amount||0)>0||Number(c.draft.data.ticket_count||0)>0)&&(!anchor||anchor.leave.id!==c.leave.id||Number(c.draft.data.ticket_count||1)>1||(c.draft.data.ticket_years||[]).some(y=>y!==year))))throw Error('توجد تذاكر في مسودات قائمة؛ راجع التذكرة والسنة دون حذف مستحق سابق');
-  const claimNo='LAC-'+year.slice(0,4)+'-'+crypto.randomUUID().slice(0,12).toUpperCase(),commands=[],prepared=[];
+  const priorClaimNumbers=new Set(candidates.map(c=>String(c.draft?.data?.annual_claim_no||'')));
+  const claimNo=priorClaimNumbers.size===1&&[...priorClaimNumbers][0]?[...priorClaimNumbers][0]:'LAC-'+year.slice(0,4)+'-'+crypto.randomUUID().slice(0,12).toUpperCase(),commands=[],prepared=[];
   for(const c of candidates){
    const l=await db.prepare("SELECT * FROM records WHERE module='leave' AND id=? FOR UPDATE").bind(c.leave.id).first<any>();
    if(!l||Number(l.revision)!==Number(c.leave.revision)||l.status!=='approved'||!visible(u,parse(l),all))throw Error('تغير طلب الإجازة؛ أعد المراجعة');
@@ -3078,7 +3079,9 @@ for(const field of (modules as any)[mod].fields){if((relationModules as any)[fie
  const ticketBalance=await authoritativeTravelTicketBalance(db,leave.employee_id,linked.id);
  data.ticket_years=allocateTravelTicketYears({...ticketInput,ticket_years:body.data?.ticket_years},ticketBalance);
  data.ticket_count=data.ticket_years.length;
- if(!old){const linkedExisting=await db.prepare("SELECT id FROM records WHERE module='leave_dues' AND company=? AND json_extract(data,'$.leave_id')=? AND COALESCE(data::jsonb->>'source','')<>'balance_settlement' LIMIT 1").bind(body.company,linked.id).first<any>();if(linkedExisting)throw Error('مستحقات هذه الإجازة مسجلة بالفعل؛ افتح السجل الحالي لتعديله');}
+ if(old&&(String(previous?.leave_id||'')!==String(linked.id)||old.company!==body.company))throw Error('لا يمكن تغيير طلب الإجازة أو الشركة في بيان مستحقات قائم؛ عدّل البيان نفسه');
+ const linkedExisting=await db.prepare("SELECT id FROM records WHERE module='leave_dues' AND company=? AND json_extract(data,'$.leave_id')=? AND COALESCE(data::jsonb->>'source','')<>'balance_settlement' AND id<>? LIMIT 1").bind(body.company,linked.id,old?.id||'').first<any>();
+ if(linkedExisting)throw Error('مستحقات هذه الإجازة مسجلة بالفعل؛ افتح السجل الحالي لتعديله');
  data.net=Math.round((data.salary_basis/30*data.days+data.travel_amount+data.other_amount-data.deductions)*100)/100;
 
 }}if(field.type==='advance'){if(linked.status!=='paid')throw Error('يجب توثيق صرف السلفة قبل تسجيل السداد');const linkedLoan=parse(linked),owner=linkedLoan.data.payroll_deduction_employee_id||linkedLoan.data.employee_id;const repaymentCompany=advanceRepaymentCompany(linkedLoan,owner,String(data.date||'').slice(0,7));if(!old&&body.company!==repaymentCompany)throw Error('سجل السداد على الشركة المحاسبية المستحقة في تاريخ السداد');data.employee_id=linkedLoan.data.employee_id;data.project_id=repaymentCompany===linkedLoan.company?linkedLoan.data.project_id||'':advanceCostAllocation(linkedLoan).project_id||'';const repayments=(await db.prepare("SELECT id,data FROM records WHERE module='repayments'").all()).results.map((r:any)=>({...JSON.parse(r.data),id:r.id})).filter((r:any)=>r.advance_id===linked.id&&r.id!==old?.id);if(data.amount+repayments.reduce((n:number,r:any)=>n+Number(r.amount||0),0)>Number(JSON.parse(linked.data).amount)+.001)throw Error('السداد يتجاوز الرصيد المتبقي');}if(field.type==='employee'&&mod==='payroll'){const e=JSON.parse(linked.data);data.salary=Number(e.salary??e.total_monthly_salary??0);data.basic=Number(e.basic??e.basic_salary??0);data.housing=Number(e.housing??e.housing_allowance??0);data.transport=Number(e.transport??e.transport_allowance??0);
