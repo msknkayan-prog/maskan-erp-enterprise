@@ -955,7 +955,7 @@ test('leave dues select employee then filter approved leave and populate salary 
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  assert.match(ui,/اختيار موظف مستحقات الإجازة/);
  assert.match(ui,/function applyLeaveToForm\(leaveId\)/);
- assert.match(ui,/next\.salary_basis=employee\?String\(employee\.data\.salary\|\|0\)/);
+ assert.match(ui,/next\.salary_basis=String\(leave\?\.data\?\.leave_salary_basis\?\?leave\?\.data\?\.employee_snapshot\?\.salary\?\?employee\?\.data\?\.salary\?\?0\)/);
  assert.match(ui,/next\.days=leave\?String\(leave\.data\.days\|\|0\)/);
  assert.match(ui,/r\.data\.employee_id===edit\.data\.employee_id/);
  assert.match(ui,/\['approved','paid'\]\.includes\(r\.status\)/);
