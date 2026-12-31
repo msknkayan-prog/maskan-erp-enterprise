@@ -265,3 +265,26 @@ test('historical preparation appears only for completed available unfunded ticke
  assert.deepEqual(availableLeaveSettlementYears({years},{}),[]);
  assert.deepEqual(availableLeaveSettlementYears({years},{},new Set(),{status:'draft',data:{settlement_year:'2024-01-01'}}).map(y=>y.date),['2024-01-01']);
 });
+
+import {annualClaimMonthLines,annualClaimCandidates,annualClaimLineAmount,validateAnnualClaimDues} from '../lib/annual-wage-claim.mjs';
+test('annual wage claim uses monthly historical salaries and excludes days paid via payroll',()=>{
+ const employee={id:'emp',module:'employees',company:'A',data:{name:'موظف',hire_date:'2024-01-01',salary:6000}};
+ const leave={id:'leave',module:'leave',company:'A',status:'approved',revision:1,data:{employee_id:'emp',leave_type:'annual',start:'2026-06-26',end:'2026-07-05',days:10},leave_dues_eligibility:{paid:10,payable_wage_days:5,payroll_paid_months:['2026-06']}};
+ const payroll={module:'payroll',status:'approved',data:{employee_id:'emp',month:'2026-07',salary:3000}};
+ const today='2027-01-01';
+ assert.deepEqual(annualClaimMonthLines(leave,leave.leave_dues_eligibility,today),[{month:'2026-07',days:5}]);
+ const c=annualClaimCandidates([employee,leave,payroll],employee,'2026-01-01',today);
+ assert.equal(c.length,1);assert.equal(c[0].lines[0].salary_reference,3000);
+ const lines=[{month:'2026-07',days:5,salary:3000}],amount=annualClaimLineAmount(lines,1800);
+ assert.equal(amount.wages,500);assert.equal(amount.net,2300);assert.equal(employee.data.salary,6000);
+ const details={annual_claim_no:'LAC-2026-1',annual_claim_lines:lines,days:5,travel_amount:1800,net:amount.net,entitlement_rounding:amount.entitlement_rounding,other_amount:0,deductions:0};
+ assert.doesNotThrow(()=>validateAnnualClaimDues(details,leave,leave.leave_dues_eligibility,today));
+ assert.throws(()=>validateAnnualClaimDues({...details,days:6},leave,leave.leave_dues_eligibility,today));
+ assert.throws(()=>validateAnnualClaimDues({...details,net:2400},leave,leave.leave_dues_eligibility,today));
+ assert.deepEqual(annualClaimCandidates([employee,leave,payroll,{module:'leave_dues',company:'A',status:'paid',data:{leave_id:'leave'}}],employee,'',today),[]);
+ assert.deepEqual(annualClaimCandidates([employee,{...leave,status:'historical_consumed'},payroll],employee,'',today),[]);
+ assert.deepEqual(annualClaimCandidates([employee,{...leave,leave_dues_eligibility:{...leave.leave_dues_eligibility,payroll_review_required:true}}],employee,'',today),[]);
+ const two=annualClaimLineAmount([{month:'2026-06',days:5,salary:3000},{month:'2026-07',days:5,salary:4500}],1800);
+ assert.equal(two.wages,1250);assert.equal(two.net,3050);
+ assert.deepEqual(annualClaimMonthLines(leave,{paid:10,payable_wage_days:10},today),[{month:'2026-06',days:5},{month:'2026-07',days:5}]);
+});

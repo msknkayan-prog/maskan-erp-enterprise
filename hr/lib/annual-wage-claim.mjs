@@ -1,0 +1,54 @@
+import {annualDuesYear,takenAnnualLeave} from './annual-leave-finance.mjs';
+import {parseLeaveHolidayDates,saudiDate} from './modules.mjs';
+import {entitlementRounding} from './financial-entitlement-rounding.mjs';
+const DAY=86400000;
+const active=r=>r&&!r.data?._deleted&&!r.data?._archived&&!r.data?.excluded;
+const money=n=>Math.round(n*100)/100;
+const validDate=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
+const separatePayment=r=>r?.status==='paid'||Boolean(r?.data?.paid_at||r?.data?.payment_reference||r?.data?.payment_receipt);
+export function annualClaimMonthLines(leave,eligibility,today=saudiDate()){
+ const d=leave?.data||{},paid=Number(eligibility?.paid),payable=Number(eligibility?.payable_wage_days??eligibility?.paid);
+ if(!takenAnnualLeave(leave,today)||leave.status!=='approved'||eligibility?.payroll_review_required||eligibility?.paid==null||!Number.isInteger(paid)||!Number.isInteger(payable)||payable<=0||paid<payable)return [];
+ const through=Math.min(Date.parse(d.end),Date.parse(today),validDate(d.actual_return)&&d.actual_return>=d.start&&d.actual_return<=today&&(d.return_record_id||d.return_status==='completed')?Date.parse(d.actual_return)-DAY:Infinity);
+ let excluded=new Set();
+ try{if(d.holiday_policy==='exclude')excluded=new Set(parseLeaveHolidayDates(d.holiday_dates,d.start,d.end));}catch{return []}
+ const already=new Set(eligibility.payroll_paid_months||[]),months=new Map();let elapsed=0;
+ for(let n=Date.parse(d.start);n<=through&&elapsed<paid;n+=DAY){
+  const date=new Date(n).toISOString().slice(0,10);if(excluded.has(date))continue;elapsed++;
+  const month=date.slice(0,7);if(!already.has(month))months.set(month,(months.get(month)||0)+1);
+ }
+ const lines=[...months].map(([month,days])=>({month,days}));
+ return lines.reduce((n,x)=>n+x.days,0)===payable?lines:[];
+}
+export function annualClaimSalaryReference(records=[],employeeId,month){
+ const rows=records.filter(r=>r.module==='payroll'&&active(r)&&!['cancelled','rejected'].includes(r.status)&&r.data.employee_id===employeeId&&r.data.month===month);
+ const values=[...new Set(rows.map(r=>Number(r.data.salary)).filter(n=>Number.isFinite(n)&&n>0))];
+ return values.length===1?values[0]:null;
+}
+export function annualClaimCandidates(records,employee,year='',today=saudiDate()){
+ if(!employee?.id||!active(employee))return [];
+ const leaves=records.filter(r=>r.module==='leave'&&r.company===employee.company&&r.data?.employee_id===employee.id&&active(r)&&r.status==='approved');
+ const dues=records.filter(r=>r.module==='leave_dues'&&active(r)&&r.company===employee.company&&!['rejected','cancelled'].includes(r.status));
+ const ledger=Array.isArray(employee.data.leave_payment_ledger)?employee.data.leave_payment_ledger:[];
+ return leaves.map(leave=>{
+  const y=annualDuesYear(employee,leave,null);if(!y||year&&y!==year||separatePayment(leave)||ledger.some(x=>x.leave_id===leave.id&&x.source!=='balance_settlement'))return null;
+  const related=dues.filter(r=>r.data.leave_id===leave.id&&r.data.source!=='balance_settlement');
+  if(related.length>1||related.some(r=>r.status!=='draft'||separatePayment(r)||Number(r.data.other_amount||0)!==0||Number(r.data.deductions||0)!==0))return null;
+  const lines=annualClaimMonthLines(leave,leave.leave_dues_eligibility,today);
+  if(!lines.length)return null;
+  return {leave,year:y,draft:related[0]||null,lines:lines.map(x=>({...x,salary_reference:annualClaimSalaryReference(records,employee.id,x.month)}))};
+ }).filter(Boolean).sort((a,b)=>a.leave.data.start.localeCompare(b.leave.data.start));
+}
+export function annualClaimLineAmount(lines,travel=0){
+ if(!Array.isArray(lines)||!lines.length||lines.some(x=>!/^\d{4}-(0[1-9]|1[0-2])$/.test(x.month)||!Number.isInteger(x.days)||x.days<=0||!Number.isFinite(x.salary)||x.salary<=0||x.salary>1e9)||new Set(lines.map(x=>x.month)).size!==lines.length)throw Error('راجع راتب كل شهر وأيامه المؤهلة');
+ const fare=Number(travel);if(!Number.isFinite(fare)||fare<0||fare>1e9)throw Error('راجع قيمة التذكرة');
+ const wages=money(lines.reduce((s,x)=>s+x.salary/30*x.days,0)),days=lines.reduce((s,x)=>s+x.days,0);
+ return {wages,days,salary_basis:money(lines.reduce((s,x)=>s+x.salary*x.days,0)/days),...entitlementRounding(money(wages+fare))};
+}
+export function validateAnnualClaimDues(details,leave,eligibility,today=saudiDate()){
+ if(!details.annual_claim_no)return;
+ const expected=annualClaimMonthLines(leave,eligibility,today),lines=details.annual_claim_lines;
+ if(!Array.isArray(lines)||expected.length!==lines.length||expected.some((x,i)=>x.month!==lines[i].month||x.days!==lines[i].days))throw Error('تغيرت أيام أجور المطالبة السنوية؛ أعد إعدادها للمراجعة');
+ const result=annualClaimLineAmount(lines,details.travel_amount);
+ if(result.days!==Number(details.days)||result.net!==Number(details.net)||Number(details.other_amount||0)!==0||Number(details.deductions||0)!==0||JSON.stringify(result.entitlement_rounding)!==JSON.stringify(details.entitlement_rounding??null))throw Error('بيان المطالبة السنوية غير متطابق مع تفصيل الأجور');
+}

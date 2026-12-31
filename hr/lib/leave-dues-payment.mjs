@@ -141,7 +141,7 @@ export function gmLeaveSettlementHiddenIds(records){
  for(const row of records||[]){
   if(row?.module!=='leave_dues'||row.data?._deleted||row.data?._archived||!row.data?.leave_id)continue;
   const parentKey=key(row.company,row.data.leave_id);
-  if(isForwardedLeaveSettlement(row)){
+  if(isForwardedLeaveSettlement(row)||row.data.annual_claim_no&&['finance','approved','finance_approved','paid'].includes(row.status)){
    hidden.add(row.id);sentParents.add(parentKey);
   }else if(['draft','returned','projects_director'].includes(row.status)){
    pendingParents.add(parentKey);
