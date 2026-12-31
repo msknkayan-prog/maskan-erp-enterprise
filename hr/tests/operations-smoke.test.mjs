@@ -4901,19 +4901,18 @@ test('consecutive approved Umrah and unpaid leave use the common actual return w
  const later=returnPeriodAttendance(umrah,'2026-12-12','2026-12',[umrah],null,[umrah,unpaid]);assert.equal(later.late_days,1);
 });
 
-test('leave register keeps complete visible rows and all actions in a horizontal scrollable layout',()=>{
+test('leave register groups related fields, keeps identity pinned and all actions available with horizontal scrolling on narrow screens',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const css=readFileSync(new URL('../app/globals.css',import.meta.url),'utf8');
  assert.match(ui,/module==='leave'\?'leave-register-scroll'/);
  assert.match(ui,/module==='leave'\?'leave-register-horizontal'/);
  assert.match(ui,/module==='leave'\?'row-actions leave-register-row-actions'/);
- assert.match(css,/\.leave-register-scroll\s*\{[^}]*overflow-x:\s*auto/);
- assert.match(css,/\.leave-register-scroll > \.leave-register-horizontal\s*\{[^}]*width:\s*max-content[^}]*min-width:\s*100%/);
- assert.match(css,/\.leave-register-horizontal :is\(th, td\)\s*\{[^}]*white-space:\s*nowrap/);
- assert.match(css,/\.leave-register-horizontal \.leave-request-actions\s*\{[^}]*flex-flow:\s*row nowrap/);
- assert.match(css,/\.leave-register-horizontal :is\(button, \.badge\)\s*\{[^}]*white-space:\s*nowrap/);
- assert.match(ui,/تعديل الإجازة المعتمدة/);
- assert.match(ui,/عرض المرفقات/);
+ assert.match(css,/\.leave-register-scroll\s*\{[^}]*overflow\s*:\s*auto/);
+ assert.match(css,/\.leave-register-scroll>\.leave-register-horizontal\s*\{[^}]*width:\s*100%[^}]*min-width:\s*1240px[^}]*table-layout:\s*fixed/);
+ assert.match(css,/\.leave-register-horizontal \.leave-identity-col\s*\{[^}]*position:sticky[^}]*inset-inline-start:0/);
+ assert.match(css,/\.leave-register-horizontal :is\(\.leave-register-row-actions,\.leave-request-actions\)\s*\{[^}]*flex-wrap:wrap/);
+ assert.match(css,/\.leave-register-horizontal \.badge\s*\{[^}]*white-space:normal/);
+ for(const label of ['المستحق بتاريخ الإجازة','المستهلك سابقًا','قبل الطلب','بعد الطلب','صرف المبلغ','تعديل الإجازة المعتمدة','عرض المرفقات','طباعة الطلب','مستحقات الإجازة'])assert.ok(ui.includes(label),label);
 });
 
 
