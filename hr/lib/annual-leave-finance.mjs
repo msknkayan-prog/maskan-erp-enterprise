@@ -1,5 +1,6 @@
 import {serviceYearWindow} from './service-year.mjs';
 import {leaveBalanceCharge,saudiDate} from './modules.mjs';
+import {isEditableLeaveDues} from './leave-dues-payment.mjs';
 const active=r=>r&&!r.data?._deleted&&!r.data?._archived;
 const valid=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
 const round=n=>Math.round(n*100)/100;
@@ -82,7 +83,7 @@ export function annualYearClaimPlan(records=[],employee,year,today=saudiDate()){
  const leaves=records.filter(r=>r.module==='leave'&&active(r)&&r.company===employee.company&&r.data.employee_id===employee.id);
  const linked=new Map(leaves.map(r=>[r.id,r]));
  const dues=records.filter(r=>r.module==='leave_dues'&&active(r)&&r.company===employee.company&&(r.data.employee_id===employee.id||linked.has(r.data.leave_id)));
- const yearly=dues.filter(r=>r.data.source==='balance_settlement'&&r.data.settlement_year===year),forwarded=yearly.some(r=>['finance','approved','finance_approved','paid'].includes(r.status)||evidence(r)),draft=yearly.find(r=>r.status==='draft');
+ const yearly=dues.filter(r=>r.data.source==='balance_settlement'&&r.data.settlement_year===year),forwarded=yearly.some(r=>['finance','approved','finance_approved','paid'].includes(r.status)||evidence(r)),draft=yearly.find(isEditableLeaveDues);
  const approved=leaves.filter(r=>['approved','historical_consumed'].includes(r.status)).sort((a,b)=>String(b.data.start||'').localeCompare(String(a.data.start||''))||String(a.id).localeCompare(String(b.id)));
  const anchor=draft?approved.find(r=>r.id===draft.data.leave_id):approved.find(r=>annualDuesYear(employee,r,null)===year)||approved[0];
  const tickets=employee.employee_ticket_summary||{},pending=leaves.some(r=>['draft','returned','project_manager','projects_director','hr','finance'].includes(r.status));
@@ -93,7 +94,7 @@ export function annualYearClaimPlan(records=[],employee,year,today=saudiDate()){
   if(leave.status!=='approved'||annualDuesYear(employee,leave,null)!==year||evidence(leave)||ledger.some(x=>x.leave_id===leave.id&&x.source!=='balance_settlement'))continue;
   const related=dues.filter(d=>d.data.leave_id===leave.id&&d.data.source!=='balance_settlement');if(related.length!==1)continue;
   const due=related[0],d=due.data,e=leave.leave_dues_eligibility;
-  if(!['draft','projects_director'].includes(due.status)||!e||e.payroll_review_required||!(Number(e.payable_wage_days)>0)||Number(d.days)!==Number(e.payable_wage_days)||Number(d.ticket_count||0)!==0||Number(d.travel_amount||0)!==0||Number(d.other_amount||0)!==0||!(Number(d.net)>0)||!annualDuesBatchEligible(employee,leave,{...due,status:'finance'},today))continue;
+  if(!(isEditableLeaveDues(due)||due.status==='projects_director')||!e||e.payroll_review_required||!(Number(e.payable_wage_days)>0)||Number(d.days)!==Number(e.payable_wage_days)||Number(d.ticket_count||0)!==0||Number(d.travel_amount||0)!==0||Number(d.other_amount||0)!==0||!(Number(d.net)>0)||!annualDuesBatchEligible(employee,leave,{...due,status:'finance'},today))continue;
   wages.push({leave,due,days:Number(d.days),net:Number(d.net)});
  }
  const historicalSalaries=[...new Set(approved.filter(r=>annualDuesYear(employee,r,null)===year).map(r=>Number(r.data.leave_salary_basis??r.data.employee_snapshot?.salary)).filter(n=>Number.isFinite(n)&&n>0))];

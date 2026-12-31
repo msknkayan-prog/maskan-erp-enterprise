@@ -45,6 +45,20 @@ export function leaveDuesReceipt({row,details,leave,employee,reference,reference
   salary_basis:Number(details.salary_basis||0),ticket_count:Number(details.ticket_count??(Number(details.travel_amount)>0?1:0)),ticket_years:details.ticket_years||[],...(details.source==='balance_settlement'?{source:details.source,settlement_as_of:details.settlement_as_of,settlement_year:details.settlement_year,service_year_start:details.service_year_start}:{}),travel_amount:Number(details.travel_amount||0),other_amount:Number(details.other_amount||0),deductions:Number(details.deductions||0),amount,method,reference,reference_kind,paid_at:now,paid_by:actor,director_by:details.dues_approval?.director_by||'',finance_by:details.dues_approval?.finance_by||''};
 }
 
+// Finance return is a correction of a previously approved leave, not a new draft.
+// Legacy drafts with recorded Finance rejection remain editable until migrated.
+export function isFinanceReturnedLeaveDues(row){
+ if(row?.module!=='leave_dues'||!['returned','draft'].includes(row.status))return false;
+ const d=typeof row.data==='string'?JSON.parse(row.data||'{}'):row.data||{},a=d.dues_approval||{};
+ return Boolean(String(a.finance_return_reason||'').trim()&&!a.finance_notified_at&&!d._deleted&&!d._archived&&!d.paid_at&&!d.payment_reference&&!d.payment_receipt);
+}
+export function isEditableLeaveDues(row){
+ return Boolean(row?.module==='leave_dues'&&(row.status==='draft'||isFinanceReturnedLeaveDues(row)));
+}
+export function returnedLeaveDuesForParent(records,parent){
+ if(!parent||parent.module!=='leave'||!['approved','historical_consumed'].includes(parent.status))return [];
+ return (records||[]).filter(r=>isFinanceReturnedLeaveDues(r)&&r.company===parent.company&&r.data?.leave_id===parent.id);
+}
 // Register stages are disjoint. Administrative/draft records and inconsistent
 // legacy records remain available in the complete register, never in a payment queue.
 export function leaveDuesFinanceStage(row){
@@ -79,7 +93,7 @@ export function leaveDuesPreparationQueue(records){
   statements.get(k).push(row);
  }
  const output=[];
- for(const due of records||[])if(due?.module==='leave_dues'&&due.data?.source==='balance_settlement'&&due.status==='draft'&&!due.data._deleted&&!due.data._archived){const leave=records.find(r=>r.module==='leave'&&r.id===due.data.leave_id&&['approved','historical_consumed'].includes(r.status));if(leave)output.push({leave,dues:due,phase:'draft'});}
+ for(const due of records||[])if(due?.module==='leave_dues'&&due.data?.source==='balance_settlement'&&isEditableLeaveDues(due)&&!due.data._deleted&&!due.data._archived){const leave=records.find(r=>r.module==='leave'&&r.id===due.data.leave_id&&r.company===due.company&&['approved','historical_consumed'].includes(r.status));if(leave)output.push({leave,dues:due,phase:isFinanceReturnedLeaveDues(due)?'returned':'draft'});}
  for(const leave of records||[]){
   if(leave?.module!=='leave'||!['approved','historical_consumed'].includes(leave.status)||leave.data?._deleted||leave.data?._archived||leave.data?.paid_at||leave.data?.payment_reference||leave.data?.payment_receipt||settledLeaveIds.has(String(leave.id)))continue;
   const related=statements.get(key(leave.company,leave.id))||[];
@@ -90,9 +104,9 @@ export function leaveDuesPreparationQueue(records){
    if(related.length!==1)continue;
    const dues=related[0],d=dues.data||{};
    if(d._deleted||d._archived||d.paid_at||d.payment_reference||d.payment_receipt)continue;
-   const returnedFromFinance=dues.status==='draft'&&Boolean(d.dues_approval?.finance_return_reason);
+   const returnedFromFinance=isFinanceReturnedLeaveDues(dues);
    if(!returnedFromFinance&&(leave.leave_dues_eligibility?.payroll_review_required||leave.leave_dues_eligibility?.payable_wage_days===0&&!Number(d.travel_amount||0)&&!Number(d.ticket_count||0)&&!Number(d.other_amount||0)))continue;
-   if(dues.status==='draft'||dues.status==='projects_director')output.push({leave,dues,phase:dues.status==='draft'?'draft':'director'});
+   if(isEditableLeaveDues(dues)||dues.status==='projects_director')output.push({leave,dues,phase:returnedFromFinance?'returned':dues.status==='draft'?'draft':'director'});
    continue;
   }
   const d=leave.data||{},total=Math.max(0,Number(d.days)||0);
@@ -125,7 +139,8 @@ export function leaveDuesFinanceActionState({row,parent,eligibilityPaid,relatedC
  result.pay=Boolean(canPay&&row.status==='finance_approved'&&!d.awaiting_leave_approval&&d.dues_approval?.finance_at&&d.dues_approval?.finance_by===financeEmail);
  result.print=Boolean(canPrint&&result.pay);
  if(row.status==='finance_approved'&&!result.pay&&canPay)result.reason='لا يوجد تعميد مالي موثق لهذا البيان؛ راجع السجل';
- if(['draft','projects_director'].includes(row.status))result.reason='البيان بانتظار إعداد المدير العام وإحالته للمالية';
+ if(isFinanceReturnedLeaveDues(row))result.reason='معاد من المالية — لدى المدير العام للتصحيح وإعادة الإحالة';
+ else if(['draft','projects_director'].includes(row.status))result.reason='البيان بانتظار إعداد المدير العام وإحالته للمالية';
  return result;
 }
 
@@ -172,7 +187,7 @@ export function leaveDuesPayrollReview(row,parent){
 // from a historical consumed request. Unused leave days never become payable here.
 export function availableLeaveSettlementYears(account,tickets,forwarded=new Set(),draft=null){
  const available=new Set(tickets?.available_years||[]);
- return (account?.years||[]).filter(y=>y.completed&&!y.paid&&!forwarded.has(y.date)&&(available.has(y.date)||draft?.status==='draft'&&draft.data?.settlement_year===y.date));
+ return (account?.years||[]).filter(y=>y.completed&&!y.paid&&!forwarded.has(y.date)&&(available.has(y.date)||(draft?.status==='draft'||isFinanceReturnedLeaveDues(draft))&&draft.data?.settlement_year===y.date));
 }
 
 // Only the assigned finance actor may return an unpaid statement; a paid receipt remains immutable.

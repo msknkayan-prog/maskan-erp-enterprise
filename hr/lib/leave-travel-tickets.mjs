@@ -1,5 +1,6 @@
 import {serviceAnniversary} from './service-year.mjs';
 import {annualLeave,leaveAccrualAsOf,saudiDate} from './modules.mjs';
+import {isFinanceReturnedLeaveDues} from './leave-dues-payment.mjs';
 
 export function leaveDuesTicketCount(data={}){
  const raw=data.ticket_count??data.payment_receipt?.ticket_count;
@@ -28,7 +29,7 @@ export function travelTicketBalance(employee={},leaves=[],dues=[],today=saudiDat
  for(const row of leaves)if(active(row)&&row.status==='historical_consumed'&&Array.isArray(row.data?.historical_ticket_years)&&row.data.historical_ticket_years.length)set(row.id,row.data.historical_ticket_years.length,true,row.data.historical_ticket_years,row.data.start||'');
  const approved=new Set(leaves.filter(r=>active(r)&&r.status==='approved').map(r=>r.id));
  for(const row of leaves)if(approved.has(row.id)&&row.data?.ticket==='yes')set(row.id,1,false,row.data.ticket_due_date&&earned!==null&&Array.from({length:earned},(_,i)=>ticketAnniversary(employee.hire_date,i+1)).includes(row.data.ticket_due_date)?[row.data.ticket_due_date]:[]);
- for(const row of dues){const d=row.data||{};if(active(row)&&(approved.has(d.leave_id)||d.source==='balance_settlement')&&['finance','approved','finance_approved','projects_director'].includes(row.status)){const key=claimKey(d,row.id);if(!claims.get(key)?.paid)claims.delete(key);set(key,leaveDuesTicketCount(d),false,datesOf(d));}}
+ for(const row of dues){const d=row.data||{};if(active(row)&&(approved.has(d.leave_id)||d.source==='balance_settlement')&&(['finance','approved','finance_approved','projects_director'].includes(row.status)||isFinanceReturnedLeaveDues(row))){const key=claimKey(d,row.id);if(!claims.get(key)?.paid)claims.delete(key);set(key,leaveDuesTicketCount(d),false,datesOf(d));}}
  let used=0,reserved=0;for(const claim of claims.values())if(claim.paid)used+=claim.count;else reserved+=claim.count;
  const own=claims.get(requestId),ownReservation=own&&!own.paid?own.count:0;
  const remaining=earned===null?null:Math.max(0,earned-used);

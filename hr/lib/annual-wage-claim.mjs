@@ -2,6 +2,7 @@ import {annualDuesYear,takenAnnualLeave} from './annual-leave-finance.mjs';
 import {parseLeaveHolidayDates,saudiDate} from './modules.mjs';
 import {annualSettlementYears} from './leave-annual-settlement.mjs';
 import {entitlementRounding} from './financial-entitlement-rounding.mjs';
+import {isEditableLeaveDues} from './leave-dues-payment.mjs';
 const DAY=86400000;
 const active=r=>r&&!r.data?._deleted&&!r.data?._archived&&!r.data?.excluded;
 const money=n=>Math.round(n*100)/100;
@@ -32,9 +33,9 @@ export function annualClaimCandidates(records,employee,year='',today=saudiDate()
  const dues=records.filter(r=>r.module==='leave_dues'&&active(r)&&r.company===employee.company&&!['rejected','cancelled'].includes(r.status));
  const ledger=Array.isArray(employee.data.leave_payment_ledger)?employee.data.leave_payment_ledger:[];
  return leaves.map(leave=>{
-  const y=annualDuesYear(employee,leave,null);if(!y||year&&y!==year||separatePayment(leave)||ledger.some(x=>x.leave_id===leave.id&&x.source!=='balance_settlement'))return null;
   const related=dues.filter(r=>r.data.leave_id===leave.id&&r.data.source!=='balance_settlement');
-  if(related.length>1||related.some(r=>r.status!=='draft'||separatePayment(r)||Number(r.data.other_amount||0)!==0||Number(r.data.deductions||0)!==0))return null;
+  const y=annualDuesYear(employee,leave,related.length===1?related[0]:null);if(!y||year&&y!==year||separatePayment(leave)||ledger.some(x=>x.leave_id===leave.id&&x.source!=='balance_settlement'))return null;
+  if(related.length>1||related.some(r=>!isEditableLeaveDues(r)||separatePayment(r)||Number(r.data.other_amount||0)!==0||Number(r.data.deductions||0)!==0))return null;
   const lines=annualClaimMonthLines(leave,leave.leave_dues_eligibility,today);
   if(!lines.length)return null;
   return {leave,year:y,draft:related[0]||null,lines:lines.map(x=>({...x,salary_reference:annualClaimSalaryReference(records,employee.id,x.month)}))};
