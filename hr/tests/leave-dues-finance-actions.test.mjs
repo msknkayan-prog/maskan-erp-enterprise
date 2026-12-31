@@ -62,3 +62,21 @@ test('annual wage handoff disappears from GM work until Finance returns it or fi
   assert.deepEqual([...gmLeaveSettlementHiddenIds([{...parent,annual_wage_reconciliation:{state}}])],[parent.id]);
  }
 });
+
+import {leaveDuesRegisterReceiptKind,leaveDuesRegisterIdentity} from '../lib/leave-dues-payment.mjs';
+test('read-only approved register distinguishes an approved preview from a paid receipt',()=>{
+ const approved={...row,status:'finance_approved',data:{...row.data,dues_approval:{finance_at:at,finance_by:finance}}};
+ assert.equal(leaveDuesRegisterReceiptKind(approved,finance),'approved');
+ assert.equal(leaveDuesRegisterReceiptKind(approved,'other@example.test'),'');
+ assert.equal(leaveDuesRegisterReceiptKind(row,finance),'');
+ assert.equal(leaveDuesRegisterReceiptKind({...row,status:'approved'},finance),'');
+ assert.equal(leaveDuesRegisterReceiptKind({...approved,status:'paid'},finance),'');
+ assert.equal(leaveDuesRegisterReceiptKind({...approved,status:'paid',data:{...approved.data,paid_at:at,payment_reference:'REF'}},finance),'paid');
+});
+test('employee name and number remain visible with recorded snapshot even if the related request is not accessible',()=>{
+ const saved={...row,data:{...row.data,employee_snapshot:{name:'موظف',code:'105',job:'مهندس'}}};
+ assert.deepEqual(leaveDuesRegisterIdentity(saved),{name:'موظف',number:'105',job:'مهندس',leaveNo:'—'});
+ const employee={data:{name:'الاسم الحالي',code:'106',job:'مشرف'}};
+ const paid={...saved,data:{...saved.data,payment_receipt:{employee_name:'الاسم وقت الصرف',employee_number:'105'}}};
+ assert.deepEqual(leaveDuesRegisterIdentity(paid,employee),{name:'الاسم وقت الصرف',number:'105',job:'مشرف',leaveNo:'—'});
+});

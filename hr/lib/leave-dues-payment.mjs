@@ -180,3 +180,15 @@ export function canFinanceReturnLeaveDues(row,assignedFinance=false){
  const d=row?.data||{};
  return Boolean(assignedFinance&&row?.module==='leave_dues'&&['finance','approved','finance_approved'].includes(row.status)&&!d._deleted&&!d._archived&&!d.paid_at&&!d.payment_reference&&!d.payment_receipt);
 }
+
+// A completed financial register is read-only. Pending approval is never a receipt.
+export function leaveDuesRegisterReceiptKind(row,financeEmail){
+ const d=row?.data||{},stage=leaveDuesFinanceStage(row);
+ if(stage==='paid')return 'paid';
+ if(stage==='approved'&&financeEmail&&d.dues_approval?.finance_at&&d.dues_approval?.finance_by===financeEmail)return 'approved';
+ return '';
+}
+export function leaveDuesRegisterIdentity(row,employee=null,parent=null){
+ const d=row?.data||{},receipt=d.payment_receipt||{},snapshot=d.employee_snapshot||{},person=employee?.data||{},leave=parent?.data||{},old=leave.employee_snapshot||{};
+ return {name:receipt.employee_name||person.name||snapshot.name||old.name||'—',number:receipt.employee_number||person.code||employee?.code||snapshot.code||old.code||'—',job:person.job||snapshot.job||old.job||'',leaveNo:leave.document_no||parent?.code||d.leave_document_no||snapshot.leave_document_no||'—'};
+}
