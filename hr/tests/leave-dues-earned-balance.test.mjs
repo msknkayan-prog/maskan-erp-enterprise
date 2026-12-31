@@ -191,10 +191,26 @@ test('real annual batch handler approves and documents two statements together; 
  await assert.rejects(h.run(body,{role:'admin',email:'admin@example.invalid'}),/403/);
  await assert.rejects(h.run({...body,items:[items[0],{id:'d2',revision:99}]}),/تغير/);
  assert.equal(h.rows().find(r=>r.id==='d1').status,'finance');
+ const partial=make();const firstApproval=await partial.run({...body,items:[items[0]]});assert.equal(firstApproval.total,500);assert.equal(partial.rows().find(r=>r.id==='d2').status,'finance');
+ const firstPay=await partial.run({...body,decision:'pay',items:[{id:'d1',revision:2}],method:'bank',reference:'PARTIAL-1'});assert.equal(firstPay.total,500);assert.equal(partial.rows().find(r=>r.id==='d2').status,'finance');assert.equal(partial.rows().find(r=>r.id==='e').data.leave_payment_ledger.length,1);
  const approved=await h.run(body);assert.equal(approved.count,2);assert.equal(approved.total,1200);
  const pay={...body,decision:'pay',items:items.map(x=>({...x,revision:2})),method:'bank',reference:'PROOF-1'};
  const result=await h.run(pay);assert.equal(result.total,1200);assert.equal(h.rows().filter(r=>r.status==='paid').length,2);
  const employee=h.rows().find(r=>r.id==='e');assert.equal(employee.data.leave_payment_ledger.length,2);assert.equal(employee.data.leave_payment_ledger[0].batch_id,employee.data.leave_payment_ledger[1].batch_id);
  await assert.rejects(h.run(pay),/تغير/);
  assert.equal(h.rows().find(r=>r.id==='e').data.leave_payment_ledger.length,2);
+});
+
+import {leaveBalanceValuation,selectedAnnualDues} from '../lib/annual-leave-finance.mjs';
+test('unused balance valuation is read-only, caps selection and requires a known salary',()=>{
+ assert.deepEqual(leaveBalanceValuation(12.5,3000,5),{balance:12.5,selected:5,fullValue:1250,selectedValue:500,unselected:7.5});
+ assert.equal(leaveBalanceValuation(12.5,3000,40).selectedValue,1250);
+ assert.equal(leaveBalanceValuation(12.5,3000,-2).selected,0);
+ assert.equal(leaveBalanceValuation(12.5,'',4),null);
+ assert.equal(leaveBalanceValuation(null,3000,3),null);
+});
+test('annual partial selection consolidates only explicitly selected eligible statements',()=>{
+ const rows=[{id:'a',status:'finance_approved',data:{days:5,net:500}},{id:'b',status:'finance',data:{days:7,net:700}},{id:'c',status:'paid',data:{days:3,net:300}}];
+ const s=selectedAnnualDues(rows,['a','a','c']);assert.equal(s.days,5);assert.equal(s.total,500);assert.equal(s.ready.length,1);assert.equal(s.waiting.length,0);
+ const all=selectedAnnualDues(rows,['a','b']);assert.equal(all.days,12);assert.equal(all.total,1200);assert.equal(all.waiting.length,1);
 });

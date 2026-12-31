@@ -55,3 +55,17 @@ export function annualDuesFinanceGroups(records=[],today=saudiDate()){
  }
  return [...groups.values()].map(g=>({...g,years:[...g.years.values()].filter(y=>y.items.length).sort((a,b)=>a.year.localeCompare(b.year)).map(y=>({...y,items:y.items.sort((a,b)=>String(a.leave.data.start).localeCompare(String(b.leave.data.start))),dueRows:y.items.filter(i=>i.kind==='due').map(i=>i.due),ticketValue:round(y.items.filter(i=>i.kind==='due').reduce((s,i)=>s+(Number(i.due.data.travel_amount)||0),0)),net:round(y.items.filter(i=>i.kind==='due').reduce((s,i)=>s+(Number(i.due.data.net)||0),0))}))})).filter(g=>g.years.length);
 }
+
+// Valuation only: unused leave remains a balance, never a payment instruction.
+export function leaveBalanceValuation(remaining,salary,requested=remaining){
+ const number=v=>v!==null&&v!==undefined&&String(v).trim()!==''&&Number.isFinite(Number(v))?Number(v):null;
+ const r=number(remaining),s=number(salary),d=number(requested);
+ if(r===null||r<0||s===null||s<=0||s>1e9)return null;
+ const balance=round(r),selected=d===null?0:round(Math.max(0,Math.min(balance,d)));
+ return {balance,selected,fullValue:round(balance*s/30),selectedValue:round(selected*s/30),unselected:round(balance-selected)};
+}
+export function selectedAnnualDues(dueRows=[],ids=[]){
+ const wanted=new Set(ids),seen=new Set();
+ const selected=dueRows.filter(d=>wanted.has(d.id)&&!seen.has(d.id)&&seen.add(d.id)&&['finance','approved','finance_approved'].includes(d.status));
+ return {selected,waiting:selected.filter(d=>['finance','approved'].includes(d.status)),ready:selected.filter(d=>d.status==='finance_approved'),days:round(selected.reduce((n,d)=>n+Number(d.data.days||0),0)),total:round(selected.reduce((n,d)=>n+Math.round(Number(d.data.net||0)*100),0)/100)};
+}
