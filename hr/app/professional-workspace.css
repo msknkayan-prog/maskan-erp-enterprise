@@ -695,20 +695,20 @@
 
 /* Separate the financial action queues from the administrative approval steps. */
 @media screen {
-  .app #workspace-content > nav[aria-label="مراحل مالية مستحقات الإجازات"] > button:not(:first-child) {
+  .app #workspace-content > nav[aria-label="مراحل مالية مستحقات الإجازات"] > button {
     background: #171717 !important;
     border-color: #171717 !important;
     color: #fff !important;
   }
-  .app #workspace-content > nav[aria-label="مراحل مالية مستحقات الإجازات"] > button:not(:first-child):hover {
+  .app #workspace-content > nav[aria-label="مراحل مالية مستحقات الإجازات"] > button:hover {
     background: #303030 !important;
   }
-  .app #workspace-content > nav[aria-label="مراحل مالية مستحقات الإجازات"] > button:not(:first-child)[aria-pressed="true"] {
+  .app #workspace-content > nav[aria-label="مراحل مالية مستحقات الإجازات"] > button[aria-pressed="true"] {
     background: #080808 !important;
     border-color: #080808 !important;
     box-shadow: inset 0 -3px #c9a96a !important;
   }
-  .app #workspace-content > nav[aria-label="مراحل مالية مستحقات الإجازات"] > button:not(:first-child) > span:last-child {
+  .app #workspace-content > nav[aria-label="مراحل مالية مستحقات الإجازات"] > button > span:last-child {
     background: #fff !important;
     border-color: #e5e5e5 !important;
     color: #080808 !important;
