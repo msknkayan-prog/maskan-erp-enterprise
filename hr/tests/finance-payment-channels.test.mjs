@@ -219,3 +219,14 @@ test('documented bank/cash history and final register show searchable linked ide
  const archive=view.slice(view.indexOf('const renderChannelTable='),view.indexOf('const renderChannelPrint='));
  assert.match(archive,/<th>رقم الإقامة \/ الهوية<\/th>/);assert.match(archive,/i.identityNumber\|\|'غير مسجل'/);
 });
+
+ test('finance execution edit accepts optional reason, routes all cash and preserves unconfirmed payout',()=>{
+ const source=readFileSync(new URL('../app/finance-disbursement.tsx',import.meta.url),'utf8');
+ assert.match(source,/const note=edit\.note\.trim\(\)\|\|/);
+ assert.match(source,/disabled=\{saving\|\|!preview\} onClick=\{saveExecutionSplit\}/);
+ assert.match(source,/setMode\(cashCents>0\?'cash':'bank'\)/);
+ assert.match(source,/bank:'0'/);
+ const row=mk(3350,2850),opts={identity:r=>({name:r.id,number:r.id}),approved:()=>true,eligible:()=>true};
+ const split=financeExecutionSplitPlan(row,0,'auto audit reason',actor,now),adjusted={...row,data:{...row.data,finance_execution_split:split}};
+ const g=financeWorkflowGroups([adjusted],opts);assert.equal(g.execution.bank.length,0);assert.equal(g.execution.cash[0].total,620000);assert.equal(adjusted.data.net,6200);assert.equal(adjusted.data.bank_amount,3350);assert.equal(adjusted.data.cash_amount,2850);assert.equal(hasFinanceChannelEvidence(adjusted),false);
+ });
