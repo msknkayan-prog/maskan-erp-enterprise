@@ -2590,7 +2590,9 @@ test('appointments, leave requests, return-to-work and leave dues share one HR w
  assert.ok(ui.includes("const leaveWorkspaceEntry=hrLeaveTabs.length?{key:'leave_workspace'"));
  assert.ok(ui.includes("g==='شؤون الموظفين'&&leaveWorkspaceEntry?[leaveWorkspaceEntry]:[]"));
  assert.ok(ui.includes("if(!hrLeaveTabs.some(([allowedKey])=>allowedKey===key))return;"));
- assert.ok(ui.includes("aria-label=\"تبويبات التعيين والمباشرة والإجازات\""));
+ assert.ok(ui.includes("aria-label=\"تبويبات التعيين والمباشرة والإجازات والمستحقات\""));
+ assert.ok(ui.includes("if(!financeLeaveNavigation)return;"));
+ assert.ok(ui.includes("className=\"panel leave-workspace-tabs\""));
  assert.ok(ui.includes("hrLeaveTabs.map(([key,label])=>"));
  assert.ok(ui.includes("leaveWorkspaceActive?leaveWorkspaceTitle:"));
  assert.ok(modules.includes("returns:{label:'المباشرة بعد الإجازة'"));
