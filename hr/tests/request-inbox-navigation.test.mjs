@@ -107,3 +107,11 @@ test('overview puts the executive summary immediately after the page heading, fo
  assert.match(css,/@media screen/);
  assert.ok(layout.includes("import './dashboard-compact.css';"));
 });
+
+test('executive metric cards use the charcoal finance palette and retain their colored icons',()=>{
+ const css=readFileSync(new URL('../app/dashboard-compact.css',import.meta.url),'utf8');
+ assert.match(css,/\.overview-metrics \.metric-tile \{\s*background:#1b1b1c!important;color:#ffffff!important/);
+ assert.match(css,/\.metric-tile :is\(\.metric-label,strong\) \{\s*color:#ffffff!important/);
+ assert.match(css,/\.metric-tile > small \{\s*color:#e4e1da!important/);
+ assert.match(css,/\.metric-tile \.metric-icon \{\s*background:var\(--tint\)!important;color:var\(--tone\)!important/);
+});

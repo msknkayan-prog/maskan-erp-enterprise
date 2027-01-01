@@ -74,6 +74,26 @@
   .app #workspace-content .executive-dashboard .metric-tile > strong {font-size:clamp(18px,1.5vw,23px)!important;line-height:1.2!important;overflow-wrap:anywhere;}
   .app #workspace-content .executive-dashboard .metric-tile > small {font-size:11px!important;line-height:1.35!important;overflow-wrap:anywhere;}
   .app #workspace-content .executive-dashboard .metric-tile.tone-notifications {--tone:#5c5683;--tint:#efedf6;}
+  /* Match the finance navigation palette without changing the status icon colors. */
+  .app #workspace-content .executive-dashboard .overview-metrics .metric-tile {
+    background:#1b1b1c!important;color:#ffffff!important;border-color:#4b4b4d!important;
+    box-shadow:none!important;
+  }
+  .app #workspace-content .executive-dashboard .overview-metrics .metric-tile:hover {
+    background:#343236!important;border-color:#c49b5e!important;
+  }
+  .app #workspace-content .executive-dashboard .overview-metrics .metric-tile:focus-visible {
+    outline:2px solid #c49b5e!important;outline-offset:2px!important;
+  }
+  .app #workspace-content .executive-dashboard .overview-metrics .metric-tile :is(.metric-label,strong) {
+    color:#ffffff!important;
+  }
+  .app #workspace-content .executive-dashboard .overview-metrics .metric-tile > small {
+    color:#e4e1da!important;
+  }
+  .app #workspace-content .executive-dashboard .overview-metrics .metric-tile .metric-icon {
+    background:var(--tint)!important;color:var(--tone)!important;
+  }
   .app #workspace-content .executive-dashboard .dashboard-fold-body .table-wrap {margin:0!important;max-width:100%;overflow-x:auto;border-radius:6px!important;}
   .app #workspace-content .executive-dashboard .dashboard-fold-body table :is(th,td) {
     min-height:0!important;height:auto!important;padding:4px 7px!important;line-height:1.35!important;font-size:12px!important;vertical-align:middle!important;
