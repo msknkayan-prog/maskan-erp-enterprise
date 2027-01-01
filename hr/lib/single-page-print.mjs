@@ -247,7 +247,7 @@ function compactPrintLogo(img){
 
 export async function prepareRecordPrintImages(paper, signal,{logoCache}={}) {
   if (!paper) throw Error('تعذر فتح نموذج الطباعة');
-  const labels = {logo:'شعار الشركة', stamp:'ختم الشركة', signature:'توقيع الاعتماد'};
+  const labels = {logo:'شعار الشركة', stamp:'ختم الشركة', signature:'توقيع الاعتماد',letterhead:'الترويسة الرسمية',letterfoot:'التذييل الرسمي'};
   const sources = new Map();
   const load = async (source, fallback,kind) => {
     const one=path=>(kind==='logo'?logoCache?.get(path):undefined)||readBrandImage(path,signal);
@@ -258,6 +258,7 @@ export async function prepareRecordPrintImages(paper, signal,{logoCache}={}) {
     return await one(fallback);
   };
   await Promise.all(Array.from(paper.querySelectorAll('img[data-print-brand]'), async img => {
+    if (img.src.startsWith('data:') && ['letterhead','letterfoot'].includes(img.dataset.printBrand)) { await img.decode(); return; }
     if (img.src.startsWith('data:') && img.complete && img.naturalWidth) return;
     const source = img.dataset.brandSource || img.getAttribute('src');
     if (!source) return;
@@ -330,3 +331,4 @@ export function printScopedRecord(target,record,options={}){
  target.addEventListener('afterprint',cleanup,{once:true});
  try{target.print();}catch(error){cleanup();throw error;}
 }
+

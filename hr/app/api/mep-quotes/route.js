@@ -1,3 +1,4 @@
+import {RIAH_QUOTE_KIND,RIAH_QUOTE_TITLE,isRiahCompany} from '../../../lib/riah-structure-quote.mjs';
 import {cookies} from 'next/headers';
 import {validQuoteSnapshot,quoteSnapshot} from '../../../lib/mep-estimator.mjs';
 export const dynamic='force-dynamic';
@@ -12,10 +13,12 @@ export async function GET(req){try{const token=await access(),company=companyKey
 export async function POST(req){try{if(req.headers.get('origin')!==new URL(req.url).origin)return reply({error:'مصدر الطلب غير صالح'},403);const token=await access(),company=companyKey(req);if(!token)return reply({error:'يرجى تسجيل الدخول'},401);if(!company)return reply({error:'اختر شركة محددة قبل إصدار العرض'},400);
 const raw=await req.text();if(new TextEncoder().encode(raw).length>1450000)return reply({error:'حجم عرض السعر أكبر من المسموح'},413);let input;try{input=JSON.parse(raw)}catch{return reply({error:'بيانات الطلب غير صالحة'},400);}if(!validQuoteSnapshot(input?.snapshot)||typeof input.requestKey!=='string'||!/^[a-zA-Z0-9-]{8,100}$/.test(input.requestKey))return reply({error:'راجع اسم الدراسة والسيناريو وبيانات الحصر'},400);
 const s=input.snapshot.scenario,p=input.snapshot.project,snapshot=quoteSnapshot(p,s);
+if(s.quoteKind===RIAH_QUOTE_KIND&&!isRiahCompany(company))return reply({error:'نموذج رياح الإعمار مخصص للشركة فقط'},403);
 const {url,headers}=query(token,company,complete);url.searchParams.delete('company');
-const body={company,request_key:input.requestKey,scenario_id:s.id,study_name:p.name,scenario_name:s.quoteKind==='concealed-hvac'?'عرض سعر التكييف المخفي':s.title,client_name:p.client||'',snapshot};
+const body={company,request_key:input.requestKey,scenario_id:s.id,study_name:p.name,scenario_name:s.quoteKind===RIAH_QUOTE_KIND?RIAH_QUOTE_TITLE:s.quoteKind==='concealed-hvac'?'عرض سعر التكييف المخفي':s.title,client_name:p.client||'',snapshot};
 const res=await fetch(url,{method:'POST',headers,body:JSON.stringify(body),cache:'no-store'});if(res.status===409){const existing=query(token,company,complete);existing.url.searchParams.set('request_key','eq.'+input.requestKey);const rows=await listResponse(await fetch(existing.url,{headers:existing.headers,cache:'no-store'}));if(rows.length===1)return reply({quote:rows[0],replayed:true});return reply({error:'تعارض في إصدار العرض'},409);}
 if(!res.ok)return reply({error:res.status===401?'انتهت جلسة الدخول':res.status===403?'الحساب غير مخول بإصدار العرض لهذه الشركة':'تعذر إصدار العرض؛ أعد المحاولة بنفس الطلب'},res.status===401?401:res.status===403?403:503);
 const rows=await res.json();return Array.isArray(rows)&&rows.length===1?reply({quote:rows[0]}):reply({error:'تعذر تأكيد الإصدار؛ أعد المحاولة'},503);
 }catch{return reply({error:'تعذر تأكيد إصدار العرض؛ أعد المحاولة دون تكرار الطلب'},503);}}
+
 

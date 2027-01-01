@@ -25,3 +25,22 @@ test('نموذج المخفي مستقل عن التكلفة المباشرة، 
  q.payments[0].percent=30;q.rows[4].unitPrice='';assert.ok(hvacQuoteError(q));
  delete s.quoteKind;const general=quoteSnapshot(p,s);assert.ok(validQuoteSnapshot(general));assert.equal(general.scenario.concealedDraft,undefined);assert.equal(general.amounts.post,totals(s).post);
 });
+
+
+import {RIAH_QUOTE_KIND,newRiahQuote,riahTotals,riahQuoteError,riahDraftOK,isRiahCompany} from '../lib/riah-structure-quote.mjs';
+test('رياح: العرض بسعر الوحدة دون كمية لا يعرض إجماليًا افتراضيًا',()=>{
+ const p=makeProject(0,false,catalog),s=p.scenarios[0],q=newRiahQuote();s.quoteKind=RIAH_QUOTE_KIND;s.riahDraft=q;p.name='مشروع تجريبي';p.client='عميل <script>';
+ assert.ok(riahDraftOK(q)); assert.equal(riahQuoteError(q),'');assert.equal(riahTotals(q).rate,160);assert.equal(riahTotals(q).rateWithVat,184);assert.equal(riahTotals(q).hasQuantity,false);
+ const snapshot=quoteSnapshot(p,s);assert.ok(validQuoteSnapshot(snapshot));
+ const html=buildMepQuotePrintHtml(snapshot,{company:'رياح الإعمار',printedAt:'2027-01-01'});
+ assert.ok(html.includes('عرض سعر مصنعية أعمال العظم بدون المواد'));assert.ok(html.includes('160.00'));assert.ok(html.includes('184.00'));assert.ok(html.includes('عرض سعر بالمتر فقط'));assert.ok(!html.includes('إجمالي الحصر قبل الضريبة'));assert.ok(html.includes('عميل &lt;script&gt;'));assert.ok(!html.includes('مركز تشافي'));assert.ok(html.includes('letterhead'));assert.ok(html.includes('letterfoot'));assert.ok(html.includes('1010880416'));assert.throws(()=>buildMepQuotePrintHtml(snapshot,{company:'مسكن الكيان'}));assert.equal(isRiahCompany('رياح الإعمار'),true);assert.equal(isRiahCompany('غير رياح الإعمار'),false);
+});
+test('رياح: التمتير، الفاضي مليان، الأسوار، ١.٥، الجسر المقلوب والمصعد، وضريبة كامل المصنعية',()=>{
+ const p=makeProject(0,false,catalog),s=p.scenarios[0],q=newRiahQuote();s.quoteKind=RIAH_QUOTE_KIND;s.riahDraft=q;p.client='عميل';
+ Object.assign(q.quantities,{builtArea:500,walls:60,tanks:20,cesspits:10,basements:100,invertedBeams:30});
+ q.elevatorPerimeter=8;q.elevatorHeight=10;
+ const t=riahTotals(q);assert.equal(t.billable,845);assert.equal(t.pre,135200);assert.equal(t.vat,20280);assert.equal(t.post,155480);
+ const snapshot=quoteSnapshot(p,s);assert.ok(validQuoteSnapshot(snapshot));assert.equal(snapshot.amounts.post,155480);const html=buildMepQuotePrintHtml(snapshot,{issued:{company:'رياح الإعمار',quote_number:31,issued_on:'2027-01-01'}});assert.ok(html.includes('155,480.00'));assert.ok(html.includes('MEP-2027-000031'));assert.ok(html.includes('الفاضي مليان'));
+ q.elevatorHeight='';assert.ok(riahQuoteError(q));assert.equal(validQuoteSnapshot(quoteSnapshot(p,s)),false);q.elevatorHeight=10;q.rate=-1;assert.equal(validQuoteSnapshot(quoteSnapshot(p,s)),false);q.rate=160;
+ delete s.quoteKind;assert.equal(quoteSnapshot(p,s).scenario.riahDraft,undefined);
+});
