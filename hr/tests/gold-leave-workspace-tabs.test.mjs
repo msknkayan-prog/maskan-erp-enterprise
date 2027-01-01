@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+test('leave navigation uses one gold horizontal bar for all permitted tabs and both settlement views',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const css=readFileSync(new URL('../app/globals.css',import.meta.url),'utf8');
+ const start=ui.indexOf('className="panel leave-workspace-tabs"'),end=ui.indexOf('</nav>',start),nav=ui.slice(start,end);
+ assert.ok(start>=0&&end>start);
+ assert.match(nav,/hrLeaveTabs.map/);
+ assert.match(nav,/financeLeaveNavigation&&/);
+ assert.match(nav,/سجل مستحقات الإجازات المعتمدة/);
+ assert.match(nav,/تسوية المستحقات السنوية/);
+ assert.match(nav,/openLeaveSettlementTab\(false\)/);
+ assert.match(nav,/openLeaveSettlementTab\(true\)/);
+ assert.match(ui,/openLeaveSettlementTab=annual=>\{if\(!financeLeaveNavigation\)return;/);
+ assert.match(nav,/aria-current/);
+ assert.match(css,/\.leave-workspace-tabs\.panel\{[^}]*flex-flow:row nowrap!important[^}]*overflow-x:auto!important/);
+ assert.match(css,/\.leave-workspace-tabs\.panel>button\{[^}]*background:#e1c184!important/);
+ assert.match(css,/\.leave-workspace-tabs\.panel>button\[aria-current=page\]\{background:#8f702f!important/);
+});
