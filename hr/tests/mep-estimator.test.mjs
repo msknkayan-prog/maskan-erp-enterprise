@@ -101,3 +101,17 @@ test('سلة التكييف: تضيف البند بسعره المرجعي دو�
  assert.equal(a.added.length,1);assert.equal(a.rows.at(-1).group,0);assert.equal(a.rows.at(-1).quantity,'');assert.equal(a.rows.at(-1).unitPrice,5200);assert.equal(a.skipped[0].reason,'unsupported');
  assert.equal(addHvacBasketRows(a.rows,[row]).skipped[0].reason,'duplicate');assert.ok(hvacQuoteError({...q,rows:a.rows}));
 });
+
+import {readFileSync as readNavigationSource} from 'node:fs';
+test('سلة الأسعار تحت التكاليف والأسعار في القائمة الرئيسية وبمسودة مشتركة',()=>{
+ const shell=readNavigationSource(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const estimator=readNavigationSource(new URL('../app/mep-estimator.jsx',import.meta.url),'utf8');
+ assert.ok(shell.includes("key:'technical_estimation',label:'التكاليف والأسعار'"));
+ assert.ok(shell.includes("key:'mep_price_basket',label:'سلة أسعار الأصناف'"));
+ assert.ok(shell.includes("active:module==='mep_estimator'&&mepWorkspacePane==='basket'"));
+ assert.ok(shell.includes("setMepWorkspacePane('basket');setModule('mep_estimator')"));
+ assert.ok(shell.includes("key={user.email+'|'+company} user={user} company={company} workspacePane={mepWorkspacePane} onWorkspacePaneChange={setMepWorkspacePane}"));
+ assert.ok(estimator.includes("onWorkspacePaneChange(open?'basket':'estimate')"));
+ assert.ok(estimator.includes('if(workspacePane===undefined)setLocalBasketOpen(false)'));
+ assert.ok(shell.includes("module==='mep_estimator'&&mepEstimatorAuthorized&&<MepEstimator"));
+});
