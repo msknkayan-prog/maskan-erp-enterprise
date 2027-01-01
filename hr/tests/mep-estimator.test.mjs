@@ -44,3 +44,14 @@ test('رياح: التمتير، الفاضي مليان، الأسوار، ١.�
  q.elevatorHeight='';assert.ok(riahQuoteError(q));assert.equal(validQuoteSnapshot(quoteSnapshot(p,s)),false);q.elevatorHeight=10;q.rate=-1;assert.equal(validQuoteSnapshot(quoteSnapshot(p,s)),false);q.rate=160;
  delete s.quoteKind;assert.equal(quoteSnapshot(p,s).scenario.riahDraft,undefined);
 });
+
+import {RIAH_MEP_KIND,newRiahMepQuote,riahMepDraftOK,riahMepQuoteError,riahMepTotals} from '../lib/riah-mep-quote.mjs';
+test('عرض رياح للسباكة والكهرباء: سعر الوحدة والعدد وشروط الورقة، قبل الضريبة، فصل الشركة وحماية النص',()=>{
+ const p=makeProject(0,false,catalog),s=p.scenarios[0],q=newRiahMepQuote();p.client='عميل <script>';p.name='مشروع تجريبي';p.validity='30 يومًا';s.quoteKind=RIAH_MEP_KIND;s.riahMepDraft=q;
+ assert.ok(riahMepDraftOK(q));assert.ok(riahMepQuoteError(q));assert.equal(validQuoteSnapshot(quoteSnapshot(p,s)),false);
+ Object.assign(q,{plumbingPrice:12000.25,electricPrice:8500.75,count:12});assert.deepEqual(riahMepTotals(q),{plumbing:12000.25,electric:8500.75,unitTotal:20501,count:12,pre:246012});assert.equal(riahMepQuoteError(q),'');
+ const snap=quoteSnapshot(p,s);assert.ok(validQuoteSnapshot(snap));assert.equal(snap.amounts.pre,246012);const html=buildMepQuotePrintHtml(snap,{issued:{company:'رياح الإعمار',quote_number:41,issued_on:'2027-01-01'}});
+ for(const v of ['MEP-2027-000041','شامل المواد','12,000.25','8,500.75','20,501','246,012','15 يومًا','غير شامل ضريبة القيمة المضافة','letterhead','letterfoot','watermark','موضع الختم والتوقيع','عميل &lt;script&gt;'])assert.ok(html.includes(v),v);
+ assert.ok(!html.includes('30 يومًا'));assert.ok(!html.includes('عميل <script>'));assert.throws(()=>buildMepQuotePrintHtml(snap,{company:'مسكن الكيان'}));
+ q.count=2.5;assert.equal(validQuoteSnapshot(quoteSnapshot(p,s)),false);q.count=12;q.plumbingPrice=-1;assert.equal(validQuoteSnapshot(quoteSnapshot(p,s)),false);q.plumbingPrice=0;delete s.quoteKind;assert.equal(quoteSnapshot(p,s).scenario.riahMepDraft,undefined);
+});

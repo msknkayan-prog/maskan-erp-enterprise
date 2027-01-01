@@ -1,3 +1,5 @@
+import {RIAH_MEP_KIND} from './riah-mep-quote.mjs';
+import {buildRiahMepPrint} from './riah-mep-print.mjs';
 import {RIAH_QUOTE_KIND} from './riah-structure-quote.mjs';
 import {buildRiahStructurePrint} from './riah-structure-print.mjs';
 import {HVAC_QUOTE_KIND} from './concealed-hvac-quote.mjs';
@@ -8,6 +10,7 @@ const val=v=>v===null||v===undefined||v===''?'—':esc(v);
 const amount=v=>v===null||v===undefined||v===''?'—':money(v);
 const names={plumbing:'السباكة',electric:'الكهرباء',hvac:'التكييف',material:'إجمالي المواد',labor:'تكلفة الفنيين والمساعدين',engineer:'تكلفة الإشراف الهندسي',pre:'الإجمالي قبل الضريبة',vat:'ضريبة مشتريات المواد',post:'الإجمالي شامل ضريبة المواد'};
 export function buildMepQuotePrintHtml(snapshot,{issued=null,issuer={},company='',printedAt='',includeAll=false}={}){
+ if(snapshot.scenario.quoteKind===RIAH_MEP_KIND)return buildRiahMepPrint(snapshot,{issued,company,printedAt,reference:referenceNumber(issued)});
  if(snapshot.scenario.quoteKind===RIAH_QUOTE_KIND)return buildRiahStructurePrint(snapshot,{issued,company,printedAt,reference:referenceNumber(issued)});
  if(snapshot.scenario.quoteKind===HVAC_QUOTE_KIND)return buildConcealedHvacPrint(snapshot,{issued,issuer,company,printedAt,reference:referenceNumber(issued)});
  const p=snapshot.project,s=snapshot.scenario,t=issued&&snapshot.amounts?snapshot.amounts:totals(s),map=costMap(s.items),zones=templates[s.type].zones;
