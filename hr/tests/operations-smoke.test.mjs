@@ -4512,7 +4512,7 @@ test('background refresh is throttled and authorized signature can be renewed fr
 
 test('excluded payroll rows are hidden from main register but retained for restoration',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('const visibleCyclePayroll=cyclePayroll.filter(r=>visibleCycleIds.has(r.data?.batch_id)&&cycleRowIncluded(r));'));assert.ok(ui.includes('const payrollManagedRows=payrollManagedBatch?cyclePayroll.filter'));assert.ok(ui.includes('!row.data?.excluded'));});
 
-test('employee status toolbar filters by exact status rather than substring',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('aria-label="فلتر حالة الموظف"'));const line=ui.split('\n').find(l=>l.startsWith('const employeeStatusLabel='));const label=new Function('employeeRegisterRead','rows','enumOptions',ui.split('\n').find(l=>l.startsWith('const hasSalaryHold='))+'\n'+line+'return employeeStatusLabel;')((r)=>r.data.employment_status,[],{employment:[['active','نشط'],['inactive','غير نشط']]});assert.equal(label({data:{employment_status:'active'}}),'نشط');assert.equal(label({data:{employment_status:'inactive'}}),'غير نشط');assert.equal(label({data:{employment_status:'active',salary_hold_active:true}}),'إيقاف الراتب');assert.ok(ui.includes("if(key==='employment_status')return employeeStatusLabel(r)===expected;"));});
+test('employee status toolbar filters by exact status rather than substring',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('aria-label="فلتر حالة الموظف"'));const line=ui.split('\n').find(l=>l.startsWith('const employeeStatusLabel='));const label=new Function('employeeRegisterRead','rows','enumOptions',ui.split('\n').find(l=>l.startsWith('const hasSalaryHold='))+'\n'+line+'return employeeStatusLabel;')((r)=>r.data.employment_status,[],{employment:[['active','نشط'],['inactive','غير نشط']]});assert.equal(label({data:{employment_status:'active'}}),'نشط');assert.equal(label({data:{employment_status:'inactive'}}),'غير نشط');assert.equal(label({data:{employment_status:'active',salary_hold_active:true}}),'إيقاف الراتب');assert.equal(label({data:{employment_status:'inactive',salary_hold_active:true}}),'غير نشط');assert.ok(ui.includes("if(key==='employment_status')return employeeStatusLabel(r)===expected||expected==='إيقاف الراتب'&&hasSalaryHold(r);"));});
 
 
 test('request register preserves the verified historical employee name when current company scope excludes employee',()=>{
@@ -4994,9 +4994,52 @@ test('unified return register keeps every distinct record and the approval/missi
  assert.equal(list.find(x=>x.key==='return:d').returnRecord.status,'draft');
  assert.equal(list.find(x=>x.key==='return:old').returnRecord.data.notes,'سبب التصحيح');
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- const section=ui.slice(ui.indexOf("{module==='returns'&&(()=>{const queue="),ui.indexOf("{module==='leave'&&!leaveFinancePane&&permittedWrite",ui.indexOf("{module==='returns'&&(()=>{const queue=")));
+ const section=ui.slice(ui.indexOf("{module==='returns'&&(()=>{const queue="),ui.indexOf("{module!=='payroll'&&module!=='returns'&&!leaveFinancePane&&<section",ui.indexOf("{module==='returns'&&(()=>{const queue=")));
  assert.equal((section.match(/<table\b/g)||[]).length,1);
  assert.ok(section.includes('unifiedReturnRows('));assert.ok(section.includes('requestFilesAccess(returnRecord).read'));
  assert.ok(section.includes('gmConfirmReturnsBulk(selectable)'));assert.ok(section.includes('فتح طلب الإجازة للاعتماد'));
  assert.ok(ui.includes("{module!=='payroll'&&module!=='returns'&&!leaveFinancePane&&<section"));
+});
+
+test('audited inactivation preserves only the already-open historical payroll month and never releases salary hold',async()=>{
+ const {employeeStatusAt}=await import('../lib/employee-inactive-cutoff.mjs');
+ const {eligibleForPayroll}=await import('../lib/paid-leave.mjs');
+ const preservation={from:'active',effective_date:'2027-01-01',months:['2026-12']};
+ const employee={id:'emp-protected',module:'employees',status:'inactive',data:{employment_status:'inactive',employee_status:'inactive',inactive_payroll_preservation:preservation}};
+ assert.equal(employeeStatusAt(employee,'2027-01-01'),'inactive');
+ assert.equal(employeeStatusAt(employee,'2026-12'),'active');
+ assert.equal(employeeStatusAt(employee,'2026-11'),'inactive');
+ assert.equal(employeeStatusAt(employee,'2027-01'),'inactive');
+ assert.equal(eligibleForPayroll(employee,new Set(),[employee],'2026-12'),true);
+ assert.equal(eligibleForPayroll(employee,new Set(),[employee],'2027-01'),false);
+ const held={...employee,data:{...employee.data,salary_hold_active:true}};
+ assert.equal(eligibleForPayroll(held,new Set(),[held],'2026-12'),false);
+ assert.equal(employeeStatusAt({...employee,data:{...employee.data,suspension_status_id:'s'}},'2026-12'),'inactive');
+ const server=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ assert.ok(server.includes('data.inactive_payroll_preservation=previous.inactive_payroll_preservation'));
+});
+
+test('unified leave register joins reviews to exact parents and preserves unmatched statements and statuses',async()=>{
+ const {unifyLeaveRegisterRows,leaveRegisterApprovalState,leaveRegisterFinancialStates}=await import('../lib/leave-dues-payment.mjs');
+ const leave=(id,status,company='A')=>({module:'leave',id,company,status,data:{}});
+ const due=(id,leave_id,status,company='A',data={})=>({module:'leave_dues',id,company,status,data:{leave_id,...data}});
+ const a=leave('a','approved'),b=leave('b','hr'),historic=leave('h','historical_consumed'),foreign=leave('a','approved','B');
+ const x=due('x','a','draft'),y=due('y','a','draft'),z=due('z','b','draft'),orphan=due('o','missing','draft'),cross=due('u','a','draft','B');
+ const merged=unifyLeaveRegisterRows([a,b,historic],[{leave:a,dues:x,phase:'draft'},{leave:a,dues:y,phase:'verify'},{leave:a,dues:x,phase:'draft'},{leave:b,dues:z,phase:'pending_leave'},{leave:null,dues:orphan,phase:'verify'},{leave:foreign,dues:cross,phase:'draft'}]);
+ assert.equal(merged.length,5);assert.equal(merged[0].reviewItems.length,2);assert.equal(merged[1].reviewItems.length,1);
+ assert.equal(merged[3].kind,'review');assert.equal(merged[4].leave.company,'B');
+ assert.equal(leaveRegisterApprovalState(a),'approved');assert.equal(leaveRegisterApprovalState(b),'pending');assert.equal(leaveRegisterApprovalState(historic),'historical');
+ assert.deepEqual(leaveRegisterFinancialStates(a,merged[0].reviewItems,[x,y]),['prepare','verify']);
+ assert.deepEqual(leaveRegisterFinancialStates(b,merged[1].reviewItems,[z]),['waiting_leave']);
+ assert.deepEqual(leaveRegisterFinancialStates(historic,[],[]),['historical']);
+ assert.deepEqual(leaveRegisterFinancialStates(a,[],[due('p','a','paid','A',{paid_at:'2026-12-31',payment_reference:'P'})]),['paid']);
+ assert.deepEqual(leaveRegisterFinancialStates(a,[],[due('f','a','finance')]),['finance']);
+ assert.deepEqual(leaveRegisterFinancialStates(a,[],[due('q','a','finance_approved')]),['finance_approved']);
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.ok(ui.includes("['advances','resignations'].includes(module)&&!leaveFinancePane&&<section className=\"panel request-approval-guide\""));
+ assert.ok(!ui.includes('aria-label="مستحقات الإجازات غير المعتمدة"'));
+ assert.ok(ui.includes('unifyLeaveRegisterRows(displayList,leaveRegisterReviewRows)'));
+ assert.ok(ui.includes('aria-label="فلتر حالة الإجازة"'));assert.ok(ui.includes('aria-label="فلتر حالة المستحقات"'));
+ assert.ok(ui.includes('leaveCompactReviewAction(item)'));
+ assert.ok(ui.includes('leaveCompactFinancialState(entry)'));
 });

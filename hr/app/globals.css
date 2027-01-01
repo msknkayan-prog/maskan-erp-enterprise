@@ -1778,3 +1778,48 @@ body{line-height:1.55}
     font-size:12px!important;font-variant-numeric:tabular-nums;line-height:1;
   }
 }
+
+/* Compact single leave register: approval and financial state are independent. */
+@media screen{
+ .app .workspace .records.leave-compact-register{margin-bottom:8px;min-width:0}
+ .app .workspace .leave-compact-register .panel-head{padding:6px 10px!important}
+ .app .workspace .leave-compact-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:6px 9px;border-bottom:1px solid #ded3bc}
+ .app .workspace .leave-compact-toolbar label{display:flex;align-items:center;gap:5px;font-size:11px;font-weight:700}
+ .app .workspace .leave-compact-toolbar select{width:auto;min-height:28px;padding:3px 7px;font-size:11px;max-width:100%}
+ .app .workspace .leave-compact-toolbar button{min-height:28px;padding:3px 8px;font-size:11px}
+ .app .workspace .leave-staff-picker{margin-inline-start:auto;min-width:0}
+ .app .workspace .leave-staff-picker>summary{cursor:pointer;font-size:11px;font-weight:800;color:#755610;border:1px solid #bca16b;border-radius:5px;padding:5px 9px;background:#fffaf0}
+ .app .workspace .leave-staff-picker[open]{flex:0 0 100%;margin-inline-start:0}
+ .app .workspace .leave-staff-picker[open]>summary{margin-bottom:5px}
+ .app .workspace .records.leave-compact-register .leave-register-scroll{max-height:72vh!important}
+ .app .workspace .records.leave-compact-register .leave-register-scroll>.leave-register-horizontal{min-width:1050px!important;width:100%!important;table-layout:fixed!important}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal :is(th,td){padding:4px 6px!important;line-height:1.3!important;font-size:11px!important;vertical-align:middle!important}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal th{background:#303032!important;padding:6px 5px!important}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal th:nth-child(1){width:17%}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal th:nth-child(2){width:16%}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal th:nth-child(3){width:13%}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal th:nth-child(4){width:13%}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal th:nth-child(5){width:13%}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal th:nth-child(6){width:12%}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal th:nth-child(7){width:16%}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal :is(.leave-identity-stack,.leave-details-stack){gap:1px!important}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal :is(.leave-identity-stack,.leave-details-stack)>strong{font-size:12px!important}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal :is(small,code){font-size:10px!important;line-height:1.3!important}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal code{font-variant-numeric:tabular-nums}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal .leave-balance-grid{gap:3px!important}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal .leave-balance-grid>div{padding:2px 3px!important;gap:1px!important;min-height:24px;border-radius:3px}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal .leave-balance-grid b{font-size:11px!important}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal .leave-payment-value{margin-bottom:3px!important;font-size:11px!important}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal .leave-payment-actions{gap:3px!important;align-items:stretch}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal button{font-size:10.5px!important;min-height:24px!important;padding:3px 5px!important;border-radius:4px!important;white-space:normal!important}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal .badge{font-size:10.5px!important;line-height:1.4!important;padding:3px 6px!important;white-space:normal!important}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal :is(.leave-request-actions,.leave-register-row-actions,.leave-stage-actions){display:flex!important;flex-wrap:wrap!important;gap:3px!important;margin:2px 0!important;align-items:center}
+ .app .workspace .records.leave-compact-register .leave-approval-summary,.app .workspace .records.leave-compact-register .leave-finance-status-stack{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0}
+ .app .workspace .records.leave-compact-register :is(.leave-approval-history,.leave-review-status){max-width:100%;font-size:10px}
+ .app .workspace .records.leave-compact-register .leave-approval-history summary{cursor:pointer;color:#846626;font-weight:700}
+ .app .workspace .records.leave-compact-register :is(.leave-approval-history,.leave-review-status) small{display:block;overflow-wrap:anywhere;line-height:1.4}
+ .app .workspace .records.leave-compact-register .leave-return-reason{display:block;color:#9a3034!important;overflow-wrap:anywhere}
+ .app .workspace .records.leave-compact-register .leave-review-only-row td{background:#fff9e8!important}
+ .app .workspace .records.leave-compact-register tr[data-leave-state="closed"] .approval-stage-td{background:#fff0ef!important}
+ .app .workspace .records.leave-compact-register tr[data-leave-state="returned"] .approval-stage-td{background:#fff5de!important}
+}

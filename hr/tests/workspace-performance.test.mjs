@@ -117,7 +117,7 @@ test('main register searches publish local drafts and render a limited employee 
  assert.match(ui,/setTimeout\(\(\)=>publish\(next\),120\)/);
  assert.match(ui,/baseList\.filter\(r=>registerSearchMatch\(r,searchWords\)\)/);
  assert.match(ui,/const displayList=module==='employees'\?list\.slice\(0,employeeVisibleLimit\):list/);
- assert.match(ui,/\{displayList\.map\(row=>/);
+ assert.match(ui,/module==='leave'\?leaveCompactEntries:displayList\.map\(row=>\(\{row\}\)\)/);
  assert.match(ui,/function exportRows\(\).*?list\.map\(r=>/s);
  assert.match(ui,/const tableRows=list\.map\(/);
 });

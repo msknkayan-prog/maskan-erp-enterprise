@@ -89,8 +89,10 @@ test('unapproved leave dues remain in leave register, including blocked, orphane
  assert.equal(isUnapprovedLeaveDuesRegisterRecord(forwarded),false);
  assert.deepEqual(notificationRequestRows({requests:[draft,blocked,returned,orphan,forwarded]}),[]);
  assert.deepEqual(notificationRequestRows({financeOwner:true,requests:[draft,blocked,returned,orphan,forwarded]}).map(i=>i.record.id),['forwarded']);
- assert.ok(ui.includes('aria-label="مستحقات الإجازات غير المعتمدة"'));
- assert.ok(ui.includes("module==='leave'&&!leaveFinancePane&&leavePreparationAccess"));
+ assert.ok(!ui.includes('aria-label="مستحقات الإجازات غير المعتمدة"'));
+ assert.ok(ui.includes('unifyLeaveRegisterRows(displayList,leaveRegisterReviewRows)'));
+ assert.ok(ui.includes('leaveCompactReviewAction(item)'));
+ assert.ok(ui.includes("module==='leave'&&leavePreparationAccess?leaveRegisterReviewAll.filter"));
  assert.ok(ui.includes("hrLeaveTabs.map(([key,label])=>{if(key==='leave_dues'&&financeLeaveNavigation)return null;"));
  assert.ok(ui.includes("e.kind!=='preparation'&&!(e.kind==='statement'&&isUnapprovedLeaveDuesRegisterRecord"));
 });
