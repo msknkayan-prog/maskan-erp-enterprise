@@ -15,6 +15,13 @@ export function deferredEmployeeInactive(employee){
 }
 export function employeeStatusAt(employee,dateOrMonth){
  const d=employee?.data||{},c=deferredEmployeeInactive(employee),status=d.employment_status||d.employee_status||'';
+ // Explicitly preserved, already-open payroll months keep their former active
+ // classification without making the employee active in today's register.
+ const preserved=d.inactive_payroll_preservation;
+ if(inactive(status)&&!d._archived&&!d._deleted&&!d.resignation_final&&!d.suspension_status_id&&
+    /^\d{4}-(0[1-9]|1[0-2])$/.test(String(dateOrMonth||''))&&
+    preserved&&active(preserved.from)&&validDate(preserved.effective_date)&&
+    dateOrMonth<preserved.effective_date.slice(0,7)&&Array.isArray(preserved.months)&&preserved.months.includes(dateOrMonth))return preserved.from;
  if(!c||!dateOrMonth||!/^\d{4}-\d{2}(?:-\d{2})?$/.test(dateOrMonth))return status;
  return dateOrMonth<c.effective_date.slice(0,dateOrMonth.length)?c.from:'inactive';
 }

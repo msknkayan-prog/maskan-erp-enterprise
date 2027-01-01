@@ -4512,7 +4512,7 @@ test('background refresh is throttled and authorized signature can be renewed fr
 
 test('excluded payroll rows are hidden from main register but retained for restoration',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('const visibleCyclePayroll=cyclePayroll.filter(r=>visibleCycleIds.has(r.data?.batch_id)&&cycleRowIncluded(r));'));assert.ok(ui.includes('const payrollManagedRows=payrollManagedBatch?cyclePayroll.filter'));assert.ok(ui.includes('!row.data?.excluded'));});
 
-test('employee status toolbar filters by exact status rather than substring',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('aria-label="فلتر حالة الموظف"'));const line=ui.split('\n').find(l=>l.startsWith('const employeeStatusLabel='));const label=new Function('employeeRegisterRead','rows','enumOptions',ui.split('\n').find(l=>l.startsWith('const hasSalaryHold='))+'\n'+line+'return employeeStatusLabel;')((r)=>r.data.employment_status,[],{employment:[['active','نشط'],['inactive','غير نشط']]});assert.equal(label({data:{employment_status:'active'}}),'نشط');assert.equal(label({data:{employment_status:'inactive'}}),'غير نشط');assert.equal(label({data:{employment_status:'active',salary_hold_active:true}}),'إيقاف الراتب');assert.ok(ui.includes("if(key==='employment_status')return employeeStatusLabel(r)===expected;"));});
+test('employee status toolbar filters by exact status rather than substring',()=>{const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');assert.ok(ui.includes('aria-label="فلتر حالة الموظف"'));const line=ui.split('\n').find(l=>l.startsWith('const employeeStatusLabel='));const label=new Function('employeeRegisterRead','rows','enumOptions',ui.split('\n').find(l=>l.startsWith('const hasSalaryHold='))+'\n'+line+'return employeeStatusLabel;')((r)=>r.data.employment_status,[],{employment:[['active','نشط'],['inactive','غير نشط']]});assert.equal(label({data:{employment_status:'active'}}),'نشط');assert.equal(label({data:{employment_status:'inactive'}}),'غير نشط');assert.equal(label({data:{employment_status:'active',salary_hold_active:true}}),'إيقاف الراتب');assert.equal(label({data:{employment_status:'inactive',salary_hold_active:true}}),'غير نشط');assert.ok(ui.includes("if(key==='employment_status')return employeeStatusLabel(r)===expected||expected==='إيقاف الراتب'&&hasSalaryHold(r);"));});
 
 
 test('request register preserves the verified historical employee name when current company scope excludes employee',()=>{
@@ -4999,4 +4999,22 @@ test('unified return register keeps every distinct record and the approval/missi
  assert.ok(section.includes('unifiedReturnRows('));assert.ok(section.includes('requestFilesAccess(returnRecord).read'));
  assert.ok(section.includes('gmConfirmReturnsBulk(selectable)'));assert.ok(section.includes('فتح طلب الإجازة للاعتماد'));
  assert.ok(ui.includes("{module!=='payroll'&&module!=='returns'&&!leaveFinancePane&&<section"));
+});
+
+test('audited inactivation preserves only the already-open historical payroll month and never releases salary hold',async()=>{
+ const {employeeStatusAt}=await import('../lib/employee-inactive-cutoff.mjs');
+ const {eligibleForPayroll}=await import('../lib/paid-leave.mjs');
+ const preservation={from:'active',effective_date:'2027-01-01',months:['2026-12']};
+ const employee={id:'emp-protected',module:'employees',status:'inactive',data:{employment_status:'inactive',employee_status:'inactive',inactive_payroll_preservation:preservation}};
+ assert.equal(employeeStatusAt(employee,'2027-01-01'),'inactive');
+ assert.equal(employeeStatusAt(employee,'2026-12'),'active');
+ assert.equal(employeeStatusAt(employee,'2026-11'),'inactive');
+ assert.equal(employeeStatusAt(employee,'2027-01'),'inactive');
+ assert.equal(eligibleForPayroll(employee,new Set(),[employee],'2026-12'),true);
+ assert.equal(eligibleForPayroll(employee,new Set(),[employee],'2027-01'),false);
+ const held={...employee,data:{...employee.data,salary_hold_active:true}};
+ assert.equal(eligibleForPayroll(held,new Set(),[held],'2026-12'),false);
+ assert.equal(employeeStatusAt({...employee,data:{...employee.data,suspension_status_id:'s'}},'2026-12'),'inactive');
+ const server=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ assert.ok(server.includes('data.inactive_payroll_preservation=previous.inactive_payroll_preservation'));
 });
