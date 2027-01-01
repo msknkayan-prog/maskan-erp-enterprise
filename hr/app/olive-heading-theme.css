@@ -229,7 +229,7 @@
    windows keep the champagne gold identity except Finance company registers.
    Do not recolour data or print. */
 @media screen {
-  .app .workspace :is(.payroll-workspace-v172,.finance-disbursement-workspace) {
+  .app .workspace :is(.payroll-workspace-v172,.finance-disbursement-workspace,.leave-workspace-tabs) {
     --maskan-payroll-window:#efd8a8;--maskan-payroll-window-hover:#e1bd81;--maskan-payroll-window-active:#c49b5e;--maskan-payroll-window-ink:#493920;--maskan-payroll-window-edge:#b58c4f;
     --maskan-payroll-nav-bg:#1b1b1c;--maskan-payroll-nav-hover:#343236;--maskan-payroll-nav-active:#080808;--maskan-payroll-nav-ink:#ffffff;--maskan-payroll-nav-edge:#4b4b4d;
   }
