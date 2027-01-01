@@ -76,3 +76,20 @@ test('returned and draft annual settlements use the same pending review label an
  assert.match(ui,/canPrepare&&editable\(d\)&&<button className="primary" disabled=\{saving\|\|busy\} onClick=\{\(\)=>open\(g,y,d\)\}/);
  assert.match(ui,/id:f\.due\?\.id,revision:f\.due\?\.revision/);
 });
+
+import {annualSettlementPreview} from '../lib/annual-settlement-preview.mjs';
+test('pending annual claims recalculate remaining days, historical salary, and ticket with payout rounding',()=>{
+ assert.deepEqual(annualSettlementPreview(20,7000,1800),{days:20,salary:7000,wages:4666.67,fare:1800,net:6467,entitlement_rounding:{policy:'nearest_riyal',net_before:6466.67,adjustment:0.33}});
+ assert.deepEqual(annualSettlementPreview(0,17000,1800),{days:0,salary:17000,wages:0,fare:1800,net:1800,entitlement_rounding:null});
+ assert.equal(annualSettlementPreview(19,10000,1800).net,8133);
+ assert.equal(annualSettlementPreview(10,10000,1800).net,5133);
+ assert.equal(annualSettlementPreview(11,10000,1800).net,5467);
+ assert.equal(annualSettlementPreview(20,7000,0).net,4667);
+ for(const invalid of ['',null,undefined,0,-1,NaN])assert.equal(annualSettlementPreview(20,invalid,1800),null);
+ assert.equal(annualSettlementPreview(20,7000,-1),null);
+ const ui=readFileSync(new URL('../app/annual-balance-settlement.tsx',import.meta.url),'utf8');
+ assert.match(ui,/canPrepare&&editable\(d\)&&y.currentClaims.length===1\?previewSummary\(y,d\)/);
+ assert.match(ui,/المستحق بعد الاحتساب/);
+ assert.match(ui,/المبلغ المسجل سابقًا/);
+ assert.match(ui,/صافي المطالبة المالية: \{formPreview\?num\(formPreview.net\)/);
+});
