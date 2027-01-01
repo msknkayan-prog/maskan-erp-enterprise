@@ -1,9 +1,12 @@
+import {HVAC_QUOTE_KIND} from './concealed-hvac-quote.mjs';
+import {buildConcealedHvacPrint} from './concealed-hvac-print.mjs';
 import {templates,totals,rowCost,costMap,groupedItems,money,referenceNumber} from './mep-estimator.mjs';
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;");
 const val=v=>v===null||v===undefined||v===''?'—':esc(v);
 const amount=v=>v===null||v===undefined||v===''?'—':money(v);
 const names={plumbing:'السباكة',electric:'الكهرباء',hvac:'التكييف',material:'إجمالي المواد',labor:'تكلفة الفنيين والمساعدين',engineer:'تكلفة الإشراف الهندسي',pre:'الإجمالي قبل الضريبة',vat:'ضريبة مشتريات المواد',post:'الإجمالي شامل ضريبة المواد'};
 export function buildMepQuotePrintHtml(snapshot,{issued=null,issuer={},company='',printedAt='',includeAll=false}={}){
+ if(snapshot.scenario.quoteKind===HVAC_QUOTE_KIND)return buildConcealedHvacPrint(snapshot,{issued,issuer,company,printedAt,reference:referenceNumber(issued)});
  const p=snapshot.project,s=snapshot.scenario,t=issued&&snapshot.amounts?snapshot.amounts:totals(s),map=costMap(s.items),zones=templates[s.type].zones;
  const reference=referenceNumber(issued),status=t.incomplete||t.review?'تقديري — قيد المراجعة':'تسعير تكلفة مباشرة — مكتمل حسابيًا';
  const logo=issuer.logoPath?'<img alt="شعار الشركة" data-print-brand="logo" data-brand-source="'+esc(issuer.logoPath)+'" data-fallback="'+esc(issuer.fallbackLogoPath||'')+'"/>':'<div></div>';
@@ -22,3 +25,4 @@ export function buildMepQuotePrintHtml(snapshot,{issued=null,issuer={},company='
  <h2>نطاق الأعمال والملاحظات</h2><p class="scope">${esc(s.scope)}</p><p class="scope">${esc(s.notes)}</p>${sections||'<p>لا توجد بنود مطابقة للنطاق.</p>'}
  <h2>الاعتماد والتوقيع / APPROVAL &amp; SIGNATURE</h2><div class="sign"><div>الإعداد<p>الاسم / التوقيع</p></div><div>المراجعة الفنية<p>الاسم / التوقيع</p></div><div>الاعتماد وختم الشركة<p>الختم / التوقيع</p></div></div><footer>${esc(companyName)} | ${esc(reference)} | تاريخ الطباعة ${esc(printedAt)} | تكلفة تقديرية مباشرة</footer></body></html>`;
 }
+

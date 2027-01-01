@@ -9,3 +9,19 @@ const child={code:'P-D001',componentOf:'P-001',trade:'سباكة',stage:'تأس�
 test('تفكيك المادة المجمعة يمنع ازدواج التكلفة ويحتفظ بتعديل القطع',()=>{const s=makeScenario(0,'',[...catalog,child]),parent=s.items.find(r=>r.code==='P-001'),piece=s.items.find(r=>r.code===child.code);assert.equal(totals(s).plumbing,900);assert.equal(totals(s).covered,1);assert.equal(rowCost(piece,costMap(s.items)).status,'ضمن البند المجمع');parent.detailMode=true;assert.equal(totals(s).plumbing,0);assert.equal(rowCost(piece,costMap(s.items)).status,'غير مكتمل');piece.qty=[4,5,0];piece.material=25;assert.equal(totals(s).plumbing,225);assert.equal(rowCost(parent,costMap(s.items)).status,'مفصل إلى قطع');parent.detailMode=false;assert.equal(totals(s).plumbing,900);assert.equal(piece.material,25);});
 test('ترقية الدليل تضيف القطع دون تعديل المدخلات المحفوظة',()=>{const p=makeProject(0,true,catalog);p.scenarios[0].items[0].material=144;const d={projects:[p]},m=reconcileCatalog(d,[...catalog,child]);assert.equal(m.changed,true);assert.equal(m.doc.projects[0].scenarios[0].items.find(r=>r.code==='P-001').material,144);assert.equal(m.doc.projects[0].scenarios[0].items.length,4);assert.ok(workspaceOK(m.doc));assert.equal(reconcileCatalog(m.doc,[...catalog,child]).changed,false);assert.equal(phaseOf(child),'مواد التأسيس');});
 test('مرجع العرض ثابت والطباعة بالعربية مع فصل المواد وحماية النص',()=>{const p=makeProject(0,false,[...catalog,child]);p.client='<img onerror=bad>';const snap=quoteSnapshot(p,p.scenarios[0]);assert.ok(validQuoteSnapshot(snap));const issued={quote_number:12,issued_on:'2027-01-01'};assert.equal(referenceNumber(issued),'MEP-2027-000012');const html=buildMepQuotePrintHtml(snap,{issued,issuer:{officialName:'الشركة',logoPath:'/logo.png'},includeAll:true});assert.ok(html.includes('MEP-2027-000012'));assert.ok(html.includes('مواد التأسيس'));assert.ok(html.includes('كوع 20 مم'));assert.ok(html.includes('ضمن البند المجمع'));assert.ok(html.includes('&lt;img onerror=bad&gt;'));assert.ok(!html.includes('<img onerror=bad>'));assert.ok(html.includes('data-brand-source="/logo.png"'));assert.ok(html.includes('1,185.00'));});
+
+
+import {HVAC_QUOTE_KIND,newHvacQuote,hvacTotals,hvacQuoteError} from '../lib/concealed-hvac-quote.mjs';
+test('نموذج المخفي مستقل عن التكلفة المباشرة، خالٍ من أسعار العميل المرجعي، وضريبته على إجمالي العرض',()=>{
+ const p=makeProject(0,false,catalog),s=p.scenarios[0],q=newHvacQuote();s.quoteKind=HVAC_QUOTE_KIND;s.concealedDraft=q;
+ assert.ok(q.rows.every(r=>r.quantity===0&&r.unitPrice===''));assert.ok(hvacQuoteError(q));
+ q.rows[0].quantity=2;q.rows[0].unitPrice=6500;q.rows[4].quantity=2;q.rows[4].unitPrice=2350;
+ assert.equal(hvacTotals(q).pre,17700);assert.equal(hvacTotals(q).vat,2655);assert.equal(hvacTotals(q).post,20355);
+ assert.equal(hvacQuoteError(q),'');assert.equal(validQuoteSnapshot(quoteSnapshot(p,s)),false);
+ p.client='عميل تجريبي';const snapshot=quoteSnapshot(p,s);assert.ok(validQuoteSnapshot(snapshot));
+ assert.equal(snapshot.amounts.post,20355);const html=buildMepQuotePrintHtml(snapshot,{issued:{quote_number:21,issued_on:'2027-01-01'},issuer:{officialName:'المعايير العصرية'},company:'المعايير العصرية'});
+ assert.ok(html.includes('MEP-2027-000021'));assert.ok(html.includes('عرض سعر أعمال التكييف المخفي'));assert.ok(html.includes('20,355.00'));assert.ok(html.includes('SMACNA'));assert.ok(!html.includes('شركة كالما'));assert.ok(!html.includes('المكيفات السبلت الجدارية (اختياري)'));assert.ok(html.includes('data:image/jpeg;base64,'));
+ q.payments[0].percent=29;assert.ok(hvacQuoteError(q));assert.equal(validQuoteSnapshot(quoteSnapshot(p,s)),false);
+ q.payments[0].percent=30;q.rows[4].unitPrice='';assert.ok(hvacQuoteError(q));
+ delete s.quoteKind;const general=quoteSnapshot(p,s);assert.ok(validQuoteSnapshot(general));assert.equal(general.scenario.concealedDraft,undefined);assert.equal(general.amounts.post,totals(s).post);
+});
