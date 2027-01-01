@@ -4,20 +4,45 @@ import {useState,useMemo} from 'react';
 import {unifiedDuesGroups,unifiedDuesExport,unifiedEntitlementPeriod} from '../lib/unified-leave-dues.mjs';
 const fmt=v=>v==null||v===''?'—':Number(v).toLocaleString('ar-SA',{maximumFractionDigits:2});
 const labels={all:'جميع الحالات',work:'تحتاج إجرائي',prepare:'إعداد المستحقات',returned:'معادة للمراجعة',finance:'لدى المالية',approved:'معتمدة للصرف',paid:'تم الصرف',review:'مراجعة الأجور',balance:'رصيد محفوظ',closed:'موثّقة / مغلقة'};
-const colors={prepare:'#f9efd9',returned:'#fbe3df',finance:'#f9efd9',approved:'#e2f2e8',paid:'#dcefe4',review:'#fbe3df',balance:'#f0f1f2',closed:'#e2f2e8'};
+const kindLabels={year:'رصيد سنة الاستحقاق',reconciliation:'توثيق الأجور',preparation:'طلب إجازة',statement:'بيان مستحقات'};
+function DateRange({value}){
+ const dates=String(value||'').split(' — ');
+ return dates.length===2?<div className="unified-dues-dates"><span><small>من</small><bdi dir="ltr">{dates[0]}</bdi></span><span><small>إلى</small><bdi dir="ltr">{dates[1]}</bdi></span></div>:<bdi dir="ltr">{value||'—'}</bdi>;
+}
+function MetricPair({items}){
+ return <dl className="unified-dues-metric">{items.map(([label,value,highlight])=><div key={label} className={highlight?'unified-dues-metric-total':''}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
+}
 export default function UnifiedLeaveDues({entries,initialFilter,search,onSearch,saving,canExport,canPrint,onExport,onPrint,onNew,onTemplate,batchControls}){
  const [filter,setFilter]=useState(initialFilter||'all'),[expanded,setExpanded]=useState({});
  const groups=useMemo(()=>unifiedDuesGroups(entries,filter,search),[entries,filter,search]);
  const count=groups.reduce((s,g)=>s+g.entries.length,0),show=g=>expanded[g.key]??true;
- const counts=Object.fromEntries(Object.keys(labels).map(key=>[key,unifiedDuesGroups(entries,key,search).reduce((n,g)=>n+g.entries.length,0)]));
+ const counts=useMemo(()=>Object.fromEntries(Object.keys(labels).map(key=>[key,unifiedDuesGroups(entries,key,search).reduce((n,g)=>n+g.entries.length,0)])),[entries,search]);
  return <section className="panel records unified-dues" dir="rtl" aria-label="سجل مستحقات الإجازات الموحد">
-  <div className="panel-head"><h2>سجل مستحقات الإجازات الموحد</h2><span>{groups.length} موظف · {count} بند</span></div>
-  <div className="unified-dues-toolbar"><input type="search" aria-label="بحث في سجل المستحقات الموحد" placeholder="اسم الموظف، الرقم، السنة أو رقم البيان" value={search} onChange={e=>onSearch(e.target.value)}/><select aria-label="تصفية حالة المستحقات" value={filter} onChange={e=>setFilter(e.target.value)}>{Object.entries(labels).map(([key,label])=><option key={key} value={key}>{label} ({counts[key]})</option>)}</select><button type="button" onClick={()=>setExpanded(Object.fromEntries(groups.map(g=>[g.key,true])))}>＋ فتح الكل</button><button type="button" onClick={()=>setExpanded(Object.fromEntries(groups.map(g=>[g.key,false])))}>− إغلاق الكل</button><div className="unified-dues-tools">{onNew&&<button type="button" className="primary" disabled={saving} onClick={onNew}>＋ إضافة بيان مستحقات</button>}{canExport&&<button type="button" disabled={!count} onClick={()=>onExport(unifiedDuesExport(groups))}>تصدير Excel</button>}{canPrint&&<button type="button" disabled={!count} onClick={()=>onPrint(unifiedDuesExport(groups))}>طباعة السجل</button>}{onTemplate&&<button type="button" onClick={onTemplate}>قالب Excel</button>}</div></div>
-  <div className="table-wrap"><table><thead><tr><th>الشركة / الموظف</th><th>سنة الاستحقاق</th><th>الطلب / البيان</th><th>الرصيد المحفوظ</th><th>أيام المستحقات</th><th>التذكرة (ر.س)</th><th>صافي البيان (ر.س)</th><th>تسوية السنة</th><th>حالة البيان</th><th>الإجراء</th></tr></thead>
-   {groups.map(g=><tbody key={g.key}><tr className="unified-dues-group"><td colSpan={10}><div className="unified-dues-groupbar"><button type="button" aria-expanded={show(g)} aria-label={(show(g)?'إغلاق ':'فتح ')+g.name} onClick={()=>setExpanded(p=>({...p,[g.key]:!show(g)}))}>{show(g)?'−':'+'}</button><strong>{g.name}</strong><span>{g.code||'—'} · {g.company} · {g.entries.length} بند</span>{batchControls?.(g)}</div></td></tr>
-    {show(g)&&g.entries.map(e=><tr key={e.key}><td><span className="unified-dues-sub">↳ {e.kind==='year'?'سنة الاستحقاق':e.kind==='reconciliation'?'توثيق الأجور':e.kind==='preparation'?'طلب إجازة':'بيان مستحقات'}</span></td><td dir="ltr">{unifiedEntitlementPeriod(e)}</td><td>{e.reference||'—'}{e.period&&<small dir="ltr">{e.period}</small>}{e.details}</td><td>{fmt(e.balance)}</td><td>{fmt(e.days)}</td><td>{e.ticketValue!=null?fmt(e.ticketValue):e.ticketLabel||'—'}</td><td><strong>{fmt(e.net)}</strong></td><td>{e.annualState||'—'}</td><td><span className="unified-dues-state" style={{background:colors[e.stage]||'#f0f1f2'}}>{e.duesState||labels[e.stage]||'—'}</span>{e.reason&&<small className="unified-dues-reason">{e.stage==='returned'?'سبب الإعادة: '+e.reason:e.reason}</small>}</td><td><div className="unified-dues-actions">{e.actions||<span>—</span>}</div></td></tr>)}
-   </tbody>)}
-   {!groups.length&&<tbody><tr><td colSpan={10} style={{textAlign:'center',padding:24}}>لا توجد بيانات مطابقة للحالة والبحث المحددين.</td></tr></tbody>}
-  </table></div><div className="footnote">الرصيد المحفوظ للموظف ليس مبلغًا واجب الصرف تلقائيًا. البيانات المحالة والمصروفة تعرض حسب حالتها دون تكرار أو إعادة احتساب.</div>
+  <div className="panel-head"><h2>سجل مستحقات الإجازات الموحد</h2><div className="unified-dues-count"><strong>{groups.length}</strong> موظف <i aria-hidden="true"/> <strong>{count}</strong> بند</div></div>
+  <div className="unified-dues-toolbar">
+   <div className="unified-dues-filters"><label className="unified-dues-search"><span>البحث</span><input type="search" aria-label="بحث في سجل المستحقات الموحد" placeholder="اسم الموظف، الرقم، السنة أو رقم البيان" value={search} onChange={e=>onSearch(e.target.value)}/></label>
+   <label className="unified-dues-filter"><span>الحالة</span><select aria-label="تصفية حالة المستحقات" value={filter} onChange={e=>setFilter(e.target.value)}>{Object.entries(labels).map(([key,label])=><option key={key} value={key}>{label} ({counts[key]})</option>)}</select></label>
+   <div className="unified-dues-display-controls"><button type="button" disabled={!count} onClick={()=>setExpanded(p=>({...p,...Object.fromEntries(groups.map(g=>[g.key,true]))}))}>＋ فتح الكل</button><button type="button" disabled={!count} onClick={()=>setExpanded(p=>({...p,...Object.fromEntries(groups.map(g=>[g.key,false]))}))}>− إغلاق الكل</button></div></div>
+   {(onNew||canExport||canPrint||onTemplate)&&<div className="unified-dues-tools">{onNew&&<button type="button" className="primary" disabled={saving} onClick={onNew}>＋ إضافة بيان مستحقات</button>}{canExport&&<button type="button" disabled={!count} onClick={()=>onExport(unifiedDuesExport(groups))}>تصدير Excel</button>}{canPrint&&<button type="button" disabled={!count} onClick={()=>onPrint(unifiedDuesExport(groups))}>طباعة السجل</button>}{onTemplate&&<button type="button" onClick={onTemplate}>قالب Excel</button>}</div>}
+  </div>
+  <div className="table-wrap unified-dues-scroll" role="region" aria-label="جدول المستحقات" tabIndex={0}><table className="unified-dues-table">
+   <colgroup><col className="ud-col-reference"/><col className="ud-col-year"/><col className="ud-col-days"/><col className="ud-col-money"/><col className="ud-col-annual"/><col className="ud-col-status"/><col className="ud-col-action"/></colgroup>
+   <thead><tr><th scope="col">الطلب / البيان</th><th scope="col">سنة الاستحقاق</th><th scope="col">الأيام</th><th scope="col">المبالغ (ر.س)</th><th scope="col">تسوية السنة</th><th scope="col">حالة البيان</th><th scope="col">الإجراء</th></tr></thead>
+   {groups.map(g=>{const isOpen=show(g),controls=batchControls?.(g);return <tbody key={g.key} className="unified-dues-employee"><tr className="unified-dues-group"><th colSpan={7} scope="rowgroup"><div className="unified-dues-groupbar">
+    <button className="unified-dues-toggle" type="button" aria-expanded={isOpen} aria-label={(isOpen?'إغلاق ':'فتح ')+g.name} onClick={()=>setExpanded(p=>({...p,[g.key]:!(p[g.key]??true)}))}>{isOpen?'−':'+'}</button>
+    <div className="unified-dues-identity"><strong>{g.name}</strong><span><bdi dir="ltr">{g.code||'—'}</bdi><i aria-hidden="true"/> {g.company}</span></div><span className="unified-dues-items">{g.entries.length} بند</span>{controls&&<div className="unified-dues-batch">{controls}</div>}
+   </div></th></tr>
+    {isOpen&&g.entries.map((e,index)=><tr key={e.key} className={'unified-dues-row '+(index%2?'ud-alt':'')+(index>0&&g.entries[index-1].year!==e.year?' ud-year-start':'')} data-kind={e.kind}>
+     <td className="ud-reference"><div className={'unified-dues-kind kind-'+e.kind}>{kindLabels[e.kind]||e.kind}</div><strong className="ud-document">{e.reference||'—'}</strong>{e.period&&<div className="ud-period"><DateRange value={e.period}/></div>}{e.details&&<div className="ud-document-details">{e.details}</div>}</td>
+     <td className="ud-year"><DateRange value={unifiedEntitlementPeriod(e)}/></td>
+     <td className="ud-days"><MetricPair items={[[ 'الرصيد',fmt(e.balance),false],['المستحق',fmt(e.days),true]]}/></td>
+     <td className="ud-money"><MetricPair items={[[ 'التذكرة',e.ticketValue!=null?fmt(e.ticketValue):e.ticketLabel||'—',false],['الصافي',fmt(e.net),true]]}/></td>
+     <td className="ud-annual">{e.annualState||'—'}</td>
+     <td className="ud-status"><span className={'unified-dues-state stage-'+(e.stage||'balance')}>{e.duesState||labels[e.stage]||'—'}</span>{e.reason&&<small className="unified-dues-reason">{e.stage==='returned'?'سبب الإعادة: '+e.reason:e.reason}</small>}</td>
+     <td className="ud-action"><div className="unified-dues-actions">{e.actions||<span className="ud-empty">—</span>}</div></td>
+    </tr>)}
+   </tbody>})}
+   {!groups.length&&<tbody><tr><td className="unified-dues-empty" colSpan={7}>لا توجد بيانات مطابقة للحالة والبحث المحددين.</td></tr></tbody>}
+  </table></div><div className="footnote unified-dues-footnote">الرصيد المحفوظ للموظف ليس مبلغًا واجب الصرف تلقائيًا. البيانات المحالة والمصروفة تعرض حسب حالتها دون تكرار أو إعادة احتساب.</div>
  </section>
 }

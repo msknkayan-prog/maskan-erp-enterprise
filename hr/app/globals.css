@@ -1607,24 +1607,80 @@ body{line-height:1.55}
  .client-finance .cf-unified-register .cf-contract-toolbar .cf-gold-toggle[aria-pressed=true]{background:#a88432;color:#fff;border-color:#8c6a27}
 }
 
-/* Unified leave dues: one register for all stages, with employee-level grouping. */
-.unified-dues{background:#fff;margin-bottom:14px}
-.unified-dues-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding:10px;border-bottom:1px solid #ddd}
-.unified-dues-toolbar input[type=search]{flex:1 1 230px;min-width:160px;max-width:390px}
-.unified-dues-toolbar select{width:auto;max-width:100%}
-.unified-dues-tools{display:flex;gap:6px;flex-wrap:wrap;margin-inline-start:auto}
-.unified-dues .table-wrap{overflow-x:auto;max-height:72vh}
-.unified-dues table{width:100%;min-width:1050px;table-layout:auto;border-collapse:collapse}
-.unified-dues thead th{position:sticky;top:0;z-index:2;background:#29292d;color:#fff;text-align:right;padding:9px 8px}
-.unified-dues td{vertical-align:middle;padding:7px 8px;white-space:normal;line-height:1.45}
-.unified-dues td small{display:block;white-space:normal;color:#575757;font-size:11px;margin-top:3px}
-.unified-dues .unified-dues-group td{background:#f3ebd9;border-top:1px solid #c6ac78;padding:6px 8px}
-.unified-dues-groupbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-.unified-dues-groupbar>button:first-child{background:#b89a5d;color:#171717;font-size:19px;font-weight:800;min-width:29px;min-height:29px;line-height:1;padding:2px 8px}
-.unified-dues-groupbar>span{font-size:12px;color:#615442}
-.unified-dues-state{display:inline-block;border-radius:5px;padding:4px 7px;font-size:12px;font-weight:700;color:#242421}
-.unified-dues td .unified-dues-reason{color:#982b30;max-width:215px}
-.unified-dues-actions{display:flex;flex-wrap:wrap;align-items:center;gap:5px;min-width:132px}
-.unified-dues-actions button{white-space:normal;line-height:1.45;padding:5px 8px;font-size:12px}
-.unified-dues-sub{color:#5e5e5e;font-size:11px}
-@media(max-width:800px){.unified-dues .table-wrap{max-height:none}.unified-dues-toolbar{align-items:stretch}.unified-dues-tools{margin-inline-start:0}}
+/* Unified leave dues — scoped register layout, preserving every field and action. */
+.app .unified-dues{--ud-ink:#262621;--ud-gold:#a9894d;--ud-line:#d8d6cf;min-width:0;max-width:100%;background:#fff;margin-bottom:14px;padding:0!important;border:1px solid #dedbd3;overflow:hidden}
+.app .unified-dues>.panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 16px!important;border-bottom:1px solid #dfd9cd;background:#fff}
+.app .unified-dues>.panel-head h2{font-size:18px!important;color:#242321;font-weight:800;line-height:1.4}
+.unified-dues-count{display:flex;align-items:center;gap:6px;white-space:nowrap;color:#5e5a50;font-size:13px}
+.unified-dues-count strong{font-weight:800;color:#242321;font-variant-numeric:tabular-nums}
+.unified-dues-count i,.unified-dues-identity i{display:inline-block;width:4px;height:4px;background:#a69a80;border-radius:50%;flex-shrink:0}
+.app .unified-dues-toolbar{display:flex;flex-direction:column;gap:10px;padding:12px 14px;background:#fff;border-bottom:1px solid var(--ud-line)}
+.app .unified-dues-filters{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
+.app .unified-dues-filters label{display:grid;gap:4px;color:#4b4943;font-size:12px!important;font-weight:700;min-width:0}
+.app .unified-dues-search{flex:1 1 300px;max-width:510px}
+.app .unified-dues-filter{flex:0 1 230px}
+.app .unified-dues-toolbar :is(input[type=search],select){width:100%!important;min-width:0!important;max-width:none!important;height:37px!important;padding:6px 10px!important;line-height:1.3!important;font-size:13px!important;background:#fff;border:1px solid #d4d0c5;border-radius:6px}
+.unified-dues-display-controls,.unified-dues-tools{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.app .unified-dues-toolbar button{min-height:35px!important;padding:6px 11px!important;font-size:13px!important;font-weight:700;line-height:1.25!important;white-space:nowrap}
+.unified-dues-tools{padding-top:9px;border-top:1px solid #f0ede6}
+.app .unified-dues .unified-dues-scroll{width:100%;max-width:100%;min-width:0;max-height:74vh;overflow:auto!important;overscroll-behavior:contain;scrollbar-width:auto;border:0;border-radius:0;background:#fff}
+.app .unified-dues .unified-dues-table{width:100%;min-width:990px!important;table-layout:fixed!important;border-collapse:separate!important;border-spacing:0!important;font-size:13px!important;line-height:1.45;color:var(--ud-ink)}
+.unified-dues-table .ud-col-reference{width:21%}.unified-dues-table .ud-col-year{width:13%}.unified-dues-table .ud-col-days{width:11%}.unified-dues-table .ud-col-money{width:12%}.unified-dues-table .ud-col-annual{width:12%}.unified-dues-table .ud-col-status{width:16%}.unified-dues-table .ud-col-action{width:15%}
+.app .unified-dues .unified-dues-table thead th{position:sticky!important;top:0!important;z-index:4!important;background:#272727!important;color:#fff!important;text-align:right!important;padding:12px 10px!important;border:0!important;border-inline-end:1px solid #494744!important;font-size:13px!important;font-weight:800!important;white-space:normal!important;line-height:1.35!important}
+.app .unified-dues .unified-dues-table thead th:last-child{border-inline-end:0!important}
+.app .unified-dues .unified-dues-table tbody tr.unified-dues-group>th{position:static!important;background:#f0e6ce!important;color:#2e291f!important;padding:9px 12px!important;border:0!important;border-top:3px solid #b59554!important;border-bottom:1px solid #cbb789!important;text-align:start!important;font-size:14px!important;white-space:normal!important;line-height:1.4!important}
+.app .unified-dues .unified-dues-table tbody.unified-dues-employee+tbody.unified-dues-employee tr.unified-dues-group>th{border-top:8px solid #fff!important;box-shadow:inset 0 2px 0 #b59554}
+.unified-dues-groupbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-height:40px}
+.app .unified-dues .unified-dues-toggle{background:#b99a5e!important;color:#201b11!important;border:1px solid #a08248!important;border-radius:7px!important;width:34px!important;min-width:34px!important;height:34px!important;min-height:34px!important;padding:0!important;font:bold 22px/1 Arial,sans-serif!important;flex:0 0 34px}
+.unified-dues-identity{display:grid;gap:2px;min-width:0}
+.unified-dues-identity>strong{font-size:16px;font-weight:800;color:#2c2519;overflow-wrap:anywhere}
+.unified-dues-identity>span{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12px;font-weight:600;color:#554a36}
+.unified-dues-items{border:1px solid #c9b789;border-radius:5px;padding:3px 9px;color:#50432b;font-size:12px;font-weight:700;white-space:nowrap;background:#faf6eb}
+.unified-dues-batch{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-inline-start:auto}
+.app .unified-dues .unified-dues-batch button{min-height:31px!important;font-size:12px!important;padding:5px 9px!important;line-height:1.3!important}
+.unified-dues-batch label{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700}
+.app .unified-dues .unified-dues-table tbody tr.unified-dues-row>td{position:static!important;vertical-align:middle!important;text-align:start!important;background:#fff!important;color:var(--ud-ink)!important;padding:10px 9px!important;white-space:normal!important;overflow-wrap:anywhere!important;word-break:normal!important;line-height:1.48!important;font-size:13px!important;border:0!important;border-inline-end:1px solid #e2e0db!important;border-bottom:1px solid #d7d6d0!important;max-width:none!important}
+.app .unified-dues .unified-dues-table tbody tr.unified-dues-row>td:last-child{border-inline-end:0!important}
+.app .unified-dues .unified-dues-table tbody tr.unified-dues-row.ud-alt>td{background:#f7f7f4!important}
+.app .unified-dues .unified-dues-table tbody tr.unified-dues-row.ud-year-start>td{border-top:2px solid #c6c2b7!important}
+.app .unified-dues .unified-dues-table tbody tr.unified-dues-row:hover>td,.app .unified-dues .unified-dues-table tbody tr.unified-dues-row:focus-within>td{background:#f7efdb!important}
+.app .unified-dues .unified-dues-table tbody tr.unified-dues-row>td.ud-reference{border-inline-start:3px solid #bbb8ae!important}
+.app .unified-dues .unified-dues-table tbody tr[data-kind=year]>td.ud-reference{border-inline-start-color:#ae8c4c!important}
+.app .unified-dues .unified-dues-table tbody tr[data-kind=reconciliation]>td.ud-reference{border-inline-start-color:#7c8e7e!important}
+.app .unified-dues .unified-dues-table tbody tr[data-kind=statement]>td.ud-reference{border-inline-start-color:#566d7b!important}
+.unified-dues-kind{font-size:11px;line-height:1.4;font-weight:800;color:#615038;margin-bottom:4px}
+.unified-dues-kind.kind-reconciliation{color:#425c47}.unified-dues-kind.kind-statement{color:#405b71}.unified-dues-kind.kind-preparation{color:#605e54}
+.ud-document{display:block;font-size:13px;line-height:1.4;font-weight:750;overflow-wrap:anywhere;unicode-bidi:plaintext}
+.ud-period,.ud-document-details{margin-top:5px}
+.app .unified-dues .ud-document-details details{font-size:11px;line-height:1.5}
+.app .unified-dues .ud-document-details summary{cursor:pointer;color:#735824;font-weight:700}
+.app .unified-dues .unified-dues-table td small{display:block;font-size:11px!important;white-space:normal!important;line-height:1.45!important;color:#5c5a54;margin:3px 0 0}
+.unified-dues-dates{display:grid;gap:3px}
+.unified-dues-dates>span{display:flex;align-items:baseline;justify-content:space-between;gap:5px;min-width:0}
+.app .unified-dues .unified-dues-dates small{margin:0;font-size:11px!important;white-space:nowrap!important;color:#65635b}
+.unified-dues-dates bdi{font-size:12px!important;font-weight:700;white-space:nowrap!important;font-variant-numeric:tabular-nums;letter-spacing:0}
+.ud-period .unified-dues-dates>span{justify-content:flex-start;gap:7px}
+.ud-period .unified-dues-dates bdi{font-size:11px!important;font-weight:500;color:#5b5b55}
+.unified-dues-metric{display:grid;gap:5px;margin:0}
+.unified-dues-metric>div{display:flex;align-items:baseline;justify-content:space-between;gap:4px}
+.unified-dues-metric dt{font-size:11px;line-height:1.35;color:#625f57;white-space:nowrap}
+.unified-dues-metric dd{margin:0;font-size:13px;font-weight:700;color:#30302a;font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:anywhere;text-align:end}
+.unified-dues-metric .unified-dues-metric-total{border-top:1px solid #e0ded7;padding-top:5px}
+.unified-dues-metric-total dd{font-weight:800;color:#272923}
+.ud-annual{font-weight:650}
+.unified-dues-state{display:block;width:fit-content;max-width:100%;padding:5px 7px;border:1px solid #d6d5cc;border-radius:5px;background:#f3f3ef;color:#41423a;font-size:12px;font-weight:750;line-height:1.5;overflow-wrap:anywhere}
+.unified-dues-state.stage-prepare,.unified-dues-state.stage-finance{background:#f6edda;border-color:#dfcc9f;color:#624912}
+.unified-dues-state.stage-returned,.unified-dues-state.stage-review{background:#fff0ed;border-color:#ddaaa2;color:#902f2b}
+.unified-dues-state.stage-approved,.unified-dues-state.stage-paid,.unified-dues-state.stage-closed{background:#e9f3eb;border-color:#bad5c0;color:#2d6740}
+.app .unified-dues .unified-dues-table td .unified-dues-reason{margin-top:6px;padding-inline-start:7px;border-inline-start:2px solid #c47d76;color:#8d2d2b!important;font-size:11px!important;font-weight:650;overflow-wrap:anywhere}
+.unified-dues-actions{display:flex;flex-wrap:wrap;gap:5px;align-items:center;min-width:0}
+.app .unified-dues .unified-dues-actions button{flex:1 1 auto;min-width:0!important;max-width:100%!important;min-height:33px!important;padding:6px 7px!important;border:1px solid #d4cbb9!important;font-size:12px!important;line-height:1.35!important;font-weight:700;white-space:normal!important;overflow-wrap:anywhere!important;background:#fff;color:#39342a}
+.app .unified-dues .unified-dues-actions button.primary{flex:1 0 100%;background:#b99a5e!important;border-color:#a48347!important;color:#221b0e!important}
+.app .unified-dues .unified-dues-actions button.danger-action{background:#fff4f2!important;border-color:#d9a19a!important;color:#932f2d!important}
+.app .unified-dues .unified-dues-actions button:disabled{opacity:.55;cursor:not-allowed}
+.app .unified-dues .unified-dues-actions input[type=checkbox],.app .unified-dues .unified-dues-batch input[type=checkbox]{width:17px!important;height:17px!important;flex:0 0 17px;accent-color:#9f8145}
+.app .unified-dues :is(button,summary,input,select):focus-visible{outline:2px solid #977439;outline-offset:2px}
+.app .unified-dues .unified-dues-empty{text-align:center!important;padding:25px!important;background:#fff!important;color:#645e51;font-weight:700}
+.app .unified-dues .unified-dues-footnote{padding:10px 14px;font-size:12px;color:#5c584e;background:#faf9f6;border-top:1px solid #e0ddd4;line-height:1.5}
+.unified-dues-scroll::-webkit-scrollbar{height:11px;width:10px}.unified-dues-scroll::-webkit-scrollbar-thumb{background:#ae9159;border:2px solid #f5f2e8;border-radius:7px}
+@media(max-width:800px){.app .unified-dues .unified-dues-scroll{max-height:68vh}.app .unified-dues-search,.app .unified-dues-filter{flex:1 1 100%;max-width:none}.unified-dues-display-controls{width:100%}.unified-dues-batch{margin-inline-start:0}.app .unified-dues>.panel-head{flex-wrap:wrap}.app .unified-dues-toolbar{padding:10px}.app .unified-dues .unified-dues-table{min-width:990px!important}}
