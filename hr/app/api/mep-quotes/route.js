@@ -2,6 +2,7 @@ import {RIAH_MEP_KIND,RIAH_MEP_TITLE} from '../../../lib/riah-mep-quote.mjs';
 import {RIAH_QUOTE_KIND,RIAH_QUOTE_TITLE,isRiahCompany} from '../../../lib/riah-structure-quote.mjs';
 import {cookies} from 'next/headers';
 import {validQuoteSnapshot,quoteSnapshot,quoteIssueError} from '../../../lib/mep-estimator.mjs';
+import {fetchPriceBasket,validBasketLinks} from '../../../lib/mep-price-basket.mjs';
 export const dynamic='force-dynamic';
 const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
 const metadata='quote_number,issued_on,company,study_name,scenario_name,client_name,scenario_id';
@@ -26,6 +27,7 @@ const saved=await listResponse(await fetch(draftUrl,{headers:existing.headers,ca
 const savedProject=saved.length===1?saved[0].payload?.projects?.find(p=>p.id===input.snapshot.project.id):null;
 const savedScenario=savedProject?.scenarios?.find(s=>s.id===input.snapshot.scenario.id);
 if(!savedScenario)return reply({error:'تغيرت الدراسة المحفوظة أو لم تحفظ؛ أعد المراجعة قبل الاعتماد'},409);
+if(!savedScenario.quoteKind||savedScenario.quoteKind===RIAH_MEP_KIND){const basket=await fetchPriceBasket(existing.headers);if(!validBasketLinks({projects:[{scenarios:[savedScenario]}]},basket))return reply({error:'تغير سعر مرتبط بسلة الأسعار؛ حدّث الدراسة واحفظها وراجعها قبل الاعتماد'},409);}
 const snapshot=quoteSnapshot(savedProject,savedScenario);
 const fail=quoteIssueError(snapshot);
 if(fail||canonical(snapshot)!==canonical(input.snapshot))return reply({error:fail||'تغير العرض بعد المراجعة؛ احفظه وراجعه مجددًا'},409);

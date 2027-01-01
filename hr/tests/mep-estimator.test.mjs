@@ -68,3 +68,50 @@ test('لا اعتماد لعرض التكلفة العامة غير المراج
  const html=buildMepQuotePrintHtml(blank,{company:'مسكن الكيان',includeAll:true});assert.ok(!html.includes('عميل قديم'));assert.ok(!html.includes('1,050.00'));
  s.items[0].reviewed=false;assert.ok(quoteIssueError(quoteSnapshot(p,s)));
 });
+
+import {addBasketRows,addHvacBasketRows,basketSelectionOK,catalogueUnitPrice} from '../lib/price-basket.mjs';
+import {enableBlankBasket,quotePricingScenario} from '../lib/mep-estimator.mjs';
+test('سلة الأسعار منفصلة: ينسخ السعر دون كمية أو اعتماد وتقتصر النسخة على المختار',()=>{
+ const p=makeProject(0,false,catalog);p.client='عميل';const s=enableBlankBasket(p.scenarios[0]);
+ assert.ok(workspaceOK({projects:[{...p,scenarios:[s]}]}));assert.ok(quoteIssueError(quoteSnapshot(p,s)));
+ const {rows,added}=addBasketRows([], [catalog[0]],undefined);s.quoteItems=rows;assert.deepEqual(added,['P-001']);
+ assert.equal(s.items.length,3);assert.equal(rows[0].material,100);assert.equal(rows[0].qty[0],'');assert.ok(!rows[0].reviewed);
+ assert.equal(quotePricingScenario(s).items.length,1);assert.ok(quoteIssueError(quoteSnapshot(p,s)));
+ Object.assign(rows[0],{qty:[4,0,0],material:120,reviewed:true});
+ const snap=quoteSnapshot(p,s);assert.equal(snap.scenario.fromPriceBasket,true);assert.equal(snap.scenario.items.length,1);assert.equal(snap.amounts.pre,480);assert.equal(quoteIssueError(snap),'');assert.equal(catalog[0].material,100);assert.equal(s.items[0].material,100);
+ assert.equal(addBasketRows(rows,[catalog[0]],undefined).skipped[0].reason,'duplicate');
+ const html=buildMepQuotePrintHtml(snap,{company:'مسكن الكيان',issued:{quote_number:51,issued_on:'2027-01-01'}});assert.ok(html.includes('480.00'));assert.ok(!html.includes('H-001'));assert.ok(!html.includes('E-001'));
+});
+test('سلة الأسعار: تمنع ازدواج المجمع والقطعة وتعرض الناقص بلا سعر وهمي',()=>{
+ const r=addBasketRows([], [catalog[0],child],undefined);
+ assert.equal(r.rows.length,1);assert.equal(r.skipped[0].reason,'overlap');
+ const reverse=addBasketRows([], [child,catalog[0]],undefined);assert.equal(reverse.rows.length,1);assert.equal(reverse.rows[0].sourceParent,'P-001');assert.equal(reverse.rows[0].componentOf,undefined);assert.ok(basketSelectionOK(reverse.rows));assert.equal(reverse.skipped[0].reason,'overlap');
+ assert.equal(catalogueUnitPrice(catalog[2]).price,'');assert.equal(catalogueUnitPrice(catalog[0]).price,100);
+ assert.equal(addBasketRows([], [catalog[2]],RIAH_MEP_KIND).skipped[0].reason,'unsupported');
+});
+test('عرض رياح من سلة الأسعار: تجميع المختار المراجع لوحدة واحدة فقط',()=>{
+ const p=makeProject(0,false,catalog);p.client='عميل';const s=enableBlankBasket(p.scenarios[0]);s.quoteKind=RIAH_MEP_KIND;s.riahMepDraft={...newRiahMepQuote(),count:3};
+ s.quoteItems=addBasketRows([],catalog,s.quoteKind).rows;
+ s.quoteItems.forEach(r=>Object.assign(r,{qty:[2,0,0],reviewed:true}));
+ const snap=quoteSnapshot(p,s);assert.equal(snap.amounts.plumbing,200);assert.equal(snap.amounts.electric,100);assert.equal(snap.amounts.pre,900);assert.equal(quoteIssueError(snap),'');
+ s.quoteItems[0].reviewed=false;assert.ok(quoteIssueError(quoteSnapshot(p,s)));
+});
+test('سلة التكييف: تضيف البند بسعره المرجعي دون كمية وتمنع تكرار الكود',()=>{
+ const row={...catalog[2],name:'مكيف مخفي ٣ طن',material:5000,labor:200};const q=newHvacQuote();const a=addHvacBasketRows(q.rows,[row,catalog[0]]);
+ assert.equal(a.added.length,1);assert.equal(a.rows.at(-1).group,0);assert.equal(a.rows.at(-1).quantity,'');assert.equal(a.rows.at(-1).unitPrice,5200);assert.equal(a.skipped[0].reason,'unsupported');
+ assert.equal(addHvacBasketRows(a.rows,[row]).skipped[0].reason,'duplicate');assert.ok(hvacQuoteError({...q,rows:a.rows}));
+});
+
+import {readFileSync as readNavigationSource} from 'node:fs';
+test('سلة الأسعار تحت التكاليف والأسعار في القائمة الرئيسية وبمسودة مشتركة',()=>{
+ const shell=readNavigationSource(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const estimator=readNavigationSource(new URL('../app/mep-estimator.jsx',import.meta.url),'utf8');
+ assert.ok(shell.includes("key:'technical_estimation',label:'التكاليف والأسعار'"));
+ assert.ok(shell.includes("key:'mep_price_basket',label:'سلة أسعار الأصناف'"));
+ assert.ok(shell.includes("active:module==='mep_estimator'&&mepWorkspacePane==='basket'"));
+ assert.ok(shell.includes("setMepWorkspacePane('basket');setModule('mep_estimator')"));
+ assert.ok(shell.includes("key={user.email+'|'+company} user={user} company={company} workspacePane={mepWorkspacePane} onWorkspacePaneChange={setMepWorkspacePane}"));
+ assert.ok(estimator.includes("onWorkspacePaneChange(open?'basket':'estimate')"));
+ assert.ok(estimator.includes('if(workspacePane===undefined)setLocalBasketOpen(false)'));
+ assert.ok(shell.includes("module==='mep_estimator'&&mepEstimatorAuthorized&&<MepEstimator"));
+});

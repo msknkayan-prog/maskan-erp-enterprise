@@ -6,3 +6,20 @@
 
 
 .mep-hvac-form{display:grid;gap:14px;margin:16px 0}.mep-hvac-form .mep-fields{grid-template-columns:1fr 1fr 2fr}.mep-quote-help{display:grid;gap:4px;border-right:3px solid var(--gold);padding:5px 10px}.mep-hvac-totals{grid-template-columns:repeat(3,minmax(0,1fr))}.mep-hvac-group{border:1px solid #dedcd4;border-radius:8px;padding:10px;background:#fff;min-width:0}.mep-hvac-group summary{font-weight:700;color:#383126;cursor:pointer;padding:7px 5px}.mep-hvac-group summary span{float:left;color:#896323;font-variant-numeric:tabular-nums}.mep-hvac-group>button{margin-top:8px}.mep-hvac-table{max-height:none}.mep-hvac-table table{min-width:680px;table-layout:fixed}.mep-hvac-table td:first-child,.mep-hvac-table th:first-child{width:44%}.mep-hvac-table td:nth-child(2){width:10%}.mep-hvac-table th{white-space:normal}.mep-hvac-table td input{min-width:0;width:100%}.mep-hvac-table td button{padding:6px;min-width:0}.mep-hvac-sections{display:grid;gap:12px;padding:8px}.mep-hvac-payment{display:grid;gap:8px;padding:6px}.mep-hvac-payment>div{display:grid;grid-template-columns:3fr 1fr 1fr;gap:10px;align-items:end}.mep-hvac-payment b{padding-bottom:10px;color:#826021}.mep-hvac-warning{color:#972b27!important;background:#fff0eb;border-right:3px solid #b7493d;padding:9px 12px;font-weight:600}@media(max-width:680px){.mep-hvac-form .mep-fields,.mep-hvac-totals{grid-template-columns:1fr}.mep-hvac-payment>div{grid-template-columns:2fr 1fr}.mep-hvac-payment b{grid-column:1/-1}}
+
+/* Independent price catalogue and selected quote lines. */
+.mep .mep-basket{border-top:3px solid var(--gold)}
+.mep .mep-basket-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:10px 0 16px}
+.mep .mep-basket-summary>div{background:#f8f7f3;border:1px solid #e0ded7;border-radius:8px;padding:12px;display:grid;gap:4px}
+.mep .mep-basket-summary b{font-size:23px;color:#292b29;font-variant-numeric:tabular-nums}
+.mep .mep-basket-note{padding:9px 12px;border-right:3px solid #b69954;background:#fff8e7;margin:8px 0}
+.mep .mep-price-table{min-width:900px}
+.mep .mep-price-table td small{display:block;font-size:12px;line-height:1.5;margin-top:4px;color:#626763}
+.mep .mep-price-table .mep-num{text-align:center;direction:ltr;white-space:nowrap;font-variant-numeric:tabular-nums}
+.mep .mep-price-table td:nth-child(3){min-width:260px}
+.mep .mep-price-table td button{white-space:nowrap}
+.mep .mep-line-table{min-width:1060px}
+.mep .mep-line-table td:first-child{min-width:230px}.mep .mep-line-table td:nth-child(3){min-width:0}
+.mep .mep-line-table input[type=number]{width:100px;min-width:85px}
+.mep .mep-selected-lines .mep-kpis{margin:10px 0 14px}.mep .mep-basket-empty{padding:25px;background:#f8f7f3;border:1px dashed #c9c3b5;text-align:center;border-radius:8px}
+@media(max-width:680px){.mep .mep-basket-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
