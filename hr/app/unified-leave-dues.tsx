@@ -19,7 +19,7 @@ function SalaryCell({entry:e,saving}){
 }
 function AmountCell({entry:e}){
  const r=e.salaryReview,p=r?.preview,preview=Boolean(p&&(e.net==null||r.changed||Number(e.net)!==p.net));
- const items=[...(p?[['أجر الأيام',fmt(p.wages),false]]:[]),['التذكرة',e.ticketValue!=null?fmt(e.ticketValue):e.ticketLabel||'—',false],[preview?'صافي متوقع':'الصافي',fmt(preview?p.net:e.net),true]];
+ const items=[...(p?[['أجر الأيام',fmt(p.wages),false]]:[]),['التذكرة',e.ticketValue!=null?fmt(e.ticketValue):e.ticketLabel||'—',false],[preview?'صافي متوقع':'الصافي',preview?fmt(p.net):fmt(e.net),true]];
  return <div className={preview?'ud-amount-preview':''}><MetricPair items={items}/>{preview&&<small>{e.net!=null?'صافي البيان المحفوظ: '+fmt(e.net):'قبل إضافة التذكرة والإضافات'}</small>}</div>;
 }
 export default function UnifiedLeaveDues({entries,initialFilter,search,onSearch,saving,canExport,canPrint,onExport,onPrint,onNew,onTemplate,batchControls}){
@@ -45,7 +45,7 @@ export default function UnifiedLeaveDues({entries,initialFilter,search,onSearch,
     {isOpen&&g.entries.map((e,index)=><tr key={e.key} className={'unified-dues-row '+(index%2?'ud-alt':'')+(index>0&&g.entries[index-1].year!==e.year?' ud-year-start':'')} data-kind={e.kind}>
      <td className="ud-reference"><div className={'unified-dues-kind kind-'+e.kind}>{kindLabels[e.kind]||e.kind}</div><strong className="ud-document">{String(e.reference||'—').split(' / ').map((ref,i)=><bdi key={i}>{ref}</bdi>)}</strong>{e.period&&<div className="ud-period"><DateRange value={e.period}/></div>}{e.details&&<div className="ud-document-details">{e.details}</div>}</td>
      <td className="ud-year"><DateRange value={unifiedEntitlementPeriod(e)}/></td>
-     <td className="ud-days"><MetricPair items={[[ 'الرصيد',fmt(e.balance),false],['المستحق',fmt(e.salaryReview?.editable?e.salaryReview.days:e.days),true]]}/></td>
+     <td className="ud-days"><MetricPair items={[[ 'الرصيد',fmt(e.balance),false],['المستحق',e.salaryReview?.editable?fmt(e.salaryReview.days):fmt(e.days),true]]}/></td>
      <td className="ud-salary"><SalaryCell entry={e} saving={saving}/></td>
      <td className="ud-money"><AmountCell entry={e}/></td>
      <td className="ud-status"><span className={'unified-dues-state stage-'+(e.stage||'balance')}>{e.duesState||labels[e.stage]||'—'}</span>{e.annualState&&e.annualState!=='—'&&e.annualState!==e.duesState&&<small className="ud-annual-summary">{e.annualState}</small>}{e.reason&&<small className="unified-dues-reason">{e.stage==='returned'?'سبب الإعادة: '+e.reason:e.reason}</small>}</td>
