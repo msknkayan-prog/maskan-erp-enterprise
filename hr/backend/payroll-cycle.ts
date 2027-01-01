@@ -8,6 +8,7 @@ import {approvedPaidLeaves,eligibleForPayroll,effectiveSuspensionEmployee,suspen
 import {operationalActor} from './gm-execution.mjs';
 import {financeSplitAmounts,financeNoticePending,financeNoticeCoversAll} from '../lib/finance-review.mjs';
 import {financeChannelPaymentPlan,hasFinanceChannelEvidence,financeExecutionSplitPlan,channelAmount} from '../lib/finance-payment-channels.mjs';
+import {canGenerateMonthlyPayroll} from '../lib/payroll-generation-access.mjs';
 import {financeWorkspaceAccess,financeDeductionAccess,financeNoticeSponsorCompany} from '../lib/finance-disbursement.mjs';
 import {financeDetailedNoticePdf,financePdfBase64} from '../lib/finance-detailed-notice-pdf.mjs';
 import {financeWhatsAppContacts,financeRecipientSettings,financeRecipientDefaultName,financeRecipientVersion} from '../lib/finance-whatsapp.mjs';
@@ -393,6 +394,8 @@ export async function POST(req){
   const requestedAction=String(body.action||'');
   const managerInputs=requestedAction==='manager_update_employee';
   const action=managerInputs?'update':requestedAction;
+  const generationAllowed=action==='generate'&&canGenerateMonthlyPayroll(u,permission);
+  if(action==='generate'&&!generationAllowed)return err('توليد مسير الرواتب من اختصاص المدير العام والإدارة المالية فقط',403);
   // Recipient numbers are read from the server-only Vault, never embedded in the public frontend or repository.
   const recipientSettingsName='maskan_finance_wa_recipients_v2';
   const loadNoticeContacts=async()=>db.readTransaction(async()=>{
@@ -438,8 +441,8 @@ export async function POST(req){
    if(restrictedDirectorPayroll(u)&&!managerHandoff&&!managerInputs)return err('هذه العملية تتطلب صلاحية اعتماد إدارة المشاريع العامة؛ استخدم مدخلات الموظف المخصص ومراجعته وإرساله',403);
   // Project managers submit only explicitly granted monthly inputs through ERP.
   // A separately designated finance actor retains its existing finance actions.
-  if(u.role==='project_manager'&&!managerHandoff&&!managerInputs&&!(isFinance(u)&&['finance_approve','approve_employee_finance','finance_approve_selected','finance_confirm_notice','finance_notice_pdf','finance_adjust_split','finance_schedule_options','finance_schedule_preview','finance_schedule_save','finance_pay','return','return_employee_finance','pay_employee_finance','finance_pay_channels'].includes(action)))return err('هذه العملية ليست ضمن صلاحيات مدير المشروع',403);
-  if(assignedEmployeeScopeRequired(u)&&!managerHandoff&&!managerInputs&&!(isFinance(u)&&['approve_employee_finance','finance_approve_selected','finance_confirm_notice','finance_notice_pdf','finance_adjust_split','finance_schedule_options','finance_schedule_preview','finance_schedule_save','return_employee_finance','pay_employee_finance','finance_pay_channels'].includes(action)))return err('إجراء المسير العام ليس ضمن تخصيص مدير المشروع',403);
+  if(u.role==='project_manager'&&!managerHandoff&&!managerInputs&&!generationAllowed&&!(isFinance(u)&&['finance_approve','approve_employee_finance','finance_approve_selected','finance_confirm_notice','finance_notice_pdf','finance_adjust_split','finance_schedule_options','finance_schedule_preview','finance_schedule_save','finance_pay','return','return_employee_finance','pay_employee_finance','finance_pay_channels'].includes(action)))return err('هذه العملية ليست ضمن صلاحيات مدير المشروع',403);
+  if(assignedEmployeeScopeRequired(u)&&!managerHandoff&&!managerInputs&&!generationAllowed&&!(isFinance(u)&&['approve_employee_finance','finance_approve_selected','finance_confirm_notice','finance_notice_pdf','finance_adjust_split','finance_schedule_options','finance_schedule_preview','finance_schedule_save','return_employee_finance','pay_employee_finance','finance_pay_channels'].includes(action)))return err('إجراء المسير العام ليس ضمن تخصيص مدير المشروع',403);
   const perms=typeof u.permissions==='string'?JSON.parse(u.permissions||'{}'):u.permissions||{};
   const restrictedSubmit=action==='submit'&&u.role==='administrative_assistant'&&perms['monthly_submit:approve']===true&&permission(u,'payroll_batches','view');
   if(!restrictedSubmit&&!(managerHandoff&&managerPayrollHandoffAccess(u,permission))&&!(managerInputs&&managerPayrollMonthlyEditKeys(u,permission).length)&&(!permission(u,'salary_data','view')||!permission(u,'payroll','view')))return err('غير مخول بالوصول إلى الرواتب',403);
@@ -450,7 +453,7 @@ export async function POST(req){
   const directorDecision=isProjectsDirector(u)&&permission(u,'payroll','approve')&&(['review_preview_open','review_preview_confirm','projects_approve','send_employee_finance','projects_bulk_send_finance','projects_stage_approve','projects_stage_selected','projects_review_stage_selected','projects_return_manager','projects_unstage','projects_basket_send_finance','projects_basket_approve_send','projects_manager_group_approve','projects_manager_group_reject','return'].includes(action)||singleSubmittedReview&&permission(u,'payroll_batches','approve'));
   const monthlyFields={overtime_hours:'monthly_overtime:edit',absence_days:'monthly_absence:edit',bonus:'monthly_bonus:edit',extra_allowance:'monthly_allowance:edit',deductions:'monthly_deductions:edit',unscheduled_advance_deduction:'monthly_deductions:edit'};
   const limitedUpdate=!managerInputs&&action==='update'&&isPrep(u)&&permission(u,'payroll','edit')&&Object.values(monthlyFields).some(k=>perms[k]===true);
-  if(!restrictedSubmit&&!managerHandoff&&!managerInputs&&costRestricted&&!financeDecision&&!directorDecision&&!limitedUpdate)return err('تعديل المسير مقيد بصلاحيات التكاليف',403);
+  if(!restrictedSubmit&&!managerHandoff&&!managerInputs&&costRestricted&&!financeDecision&&!directorDecision&&!limitedUpdate&&!generationAllowed)return err('تعديل المسير مقيد بصلاحيات التكاليف',403);
   const modern=true; // Enforce the current workflow for all clients.
   const prepAllowed=isPrep(u);
   const now=nowIso(),mutation=crypto.randomUUID();
@@ -1083,11 +1086,11 @@ export async function POST(req){
    });
   }
   if(action==='generate')return await db.transaction(async()=>{
-   if(!prepAllowed||!permission(u,'payroll','edit'))return err('غير مخول بالتوليد',403);
+   if(!generationAllowed)return err('توليد مسير الرواتب من اختصاص المدير العام والإدارة المالية فقط',403);
    const month=String(body.month||'');
    if(month!==monthKsa())throw Error('يسمح بإنشاء مسير للشهر الحالي فقط؛ لا يمكن إنشاء مسير لشهر سابق أو لاحق');
-   const requested=body.company==='__all__'?companies:[String(body.company||'')];
-   if(requested.some(co=>!companies.includes(co)||!allowed(u,co)))return err('الشركة خارج نطاق الصلاحيات',403);
+   const requested=body.company==='__all__'?companies.filter(co=>allowed(u,co)):[String(body.company||'')];
+   if(!requested.length||requested.some(co=>!companies.includes(co)||!allowed(u,co)))return err('الشركة خارج نطاق الصلاحيات',403);
    const all=(await db.prepare("SELECT * FROM records WHERE module='employees'").all()).results.map(parse);
    const existing=(await db.prepare("SELECT company,data FROM records WHERE module='payroll_batches'").all()).results.map(r=>({...r,data:JSON.parse(r.data)}));
    const advanceContext=await paidLoanContext();
