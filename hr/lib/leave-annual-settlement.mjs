@@ -12,7 +12,7 @@ export function annualSettlementYears(employee={},history=[],today=saudiDate(),a
  const baseline=restart?annualLeave(employee.hire_date,restart)?.accrued??0:0;
  const ledger=(Array.isArray(employee.leave_payment_ledger)?employee.leave_payment_ledger:[]).filter(x=>x.source==='balance_settlement'&&x.balance_settlement_as_of<=asOf&&(!restart||x.balance_settlement_as_of>=restart));
  const seen=new Set(),paid=new Map();
- for(const x of ledger){if(!x.dues_id||seen.has(x.dues_id))continue;seen.add(x.dues_id);const item=paid.get(x.balance_settlement_year)||{days:0};item.days=round(item.days+Math.max(0,Number(x.balance_settlement_days)||0));paid.set(x.balance_settlement_year,item);}
+ for(const x of ledger){if(!x.dues_id||seen.has(x.dues_id))continue;seen.add(x.dues_id);const item=paid.get(x.balance_settlement_year)||{days:0,financialDays:0,financialAmount:0};item.days=round(item.days+Math.max(0,Number(x.balance_settlement_days)||0));item.financialDays=round(item.financialDays+Math.max(0,Number(x.balance_financial_days)||0));item.financialAmount=round(item.financialAmount+Math.max(0,Number(x.balance_financial_amount)||0));paid.set(x.balance_settlement_year,item);}
  let consumed=round(Number(total.used||0)+Number(total.reserved||0)),years=[];
  for(let n=1;n<=service.years+1;n++){
   const from=ticketAnniversary(employee.hire_date,n-1),date=ticketAnniversary(employee.hire_date,n);
@@ -20,7 +20,7 @@ export function annualSettlementYears(employee={},history=[],today=saudiDate(),a
   const endAccrual=annualLeave(employee.hire_date,date<=asOf?date:asOf)?.accrued??0;
   const earned=round(Math.max(0,endAccrual-Math.max(startAccrual,baseline)));
   const documented=paid.get(date),settled=Number(documented?.days||0);
-  years.push({year:n,from,date,completed:date<=asOf,earned,consumed:0,settled,remaining:round(Math.max(0,earned-settled)),paid:Boolean(documented)});
+  years.push({year:n,from,date,completed:date<=asOf,earned,consumed:0,settled,financialSettledDays:Number(documented?.financialDays||0),financialSettledAmount:Number(documented?.financialAmount||0),remaining:round(Math.max(0,earned-settled)),paid:Boolean(documented)});
  }
  const use=(row,left)=>{const charge=round(Math.min(left,row.remaining));row.consumed=round(row.consumed+charge);row.remaining=round(row.remaining-charge);return round(left-charge);};
  if(allocation==='fifo'){for(const y of years)consumed=use(y,consumed);}

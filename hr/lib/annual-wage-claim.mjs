@@ -19,7 +19,7 @@ export function annualClaimMonthLines(leave,eligibility,today=saudiDate()){
   const date=new Date(n).toISOString().slice(0,10);if(excluded.has(date))continue;elapsed++;
   const month=date.slice(0,7);if(!already.has(month))months.set(month,(months.get(month)||0)+1);
  }
- const lines=[...months].map(([month,days])=>({month,days}));
+ const lines=[...months].map(([month,days])=>({month,days:days-Number(eligibility.prepaid_wage_month_days?.[month]||0)})).filter(x=>x.days>0);
  return lines.reduce((n,x)=>n+x.days,0)===payable?lines:[];
 }
 export function annualClaimSalaryReference(records=[],employeeId,month){

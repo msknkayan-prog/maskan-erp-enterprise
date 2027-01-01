@@ -69,7 +69,7 @@ async function authoritativeLeaveDuesEligibility(db:any,request:any,employeeOver
  const eligibility=leaveDuesEligibility(employee,request,history);
  if(eligibility.paid===null)throw Error('استكمل تاريخ المباشرة الفعلي وتاريخ الإجازة قبل احتساب المستحقات');
  const payroll=(await db.prepare("SELECT * FROM records WHERE (module='payroll' AND data::jsonb->>'employee_id'=?) OR (module='payroll_batches' AND id IN (SELECT data::jsonb->>'batch_id' FROM records WHERE module='payroll' AND data::jsonb->>'employee_id'=?))").bind(d.employee_id,d.employee_id).all()).results.map(r=>({...r,data:JSON.parse(r.data||'{}')}));
- return applyLeavePayrollWageCoverage(eligibility,request,buildLeavePayrollIndex(payroll),saudiDate());
+ return applyLeavePayrollWageCoverage(eligibility,request,buildLeavePayrollIndex(payroll),saudiDate(),employee,history);
 }
 async function authoritativeTravelTicketBalance(db:any,employeeId:string,leaveId:string,employeeOverride:any=null){
  const emp=employeeOverride||await db.prepare("SELECT data FROM records WHERE id=? AND module='employees'").bind(employeeId).first<any>();
@@ -369,7 +369,7 @@ const sourceRows=snapshot.registerRead.results.map(parse);const suspensionRows=s
  const assignmentCache=new WeakMap();
  const assignmentFor=(employee:any)=>{let assignment=assignmentCache.get(employee);if(!assignment){assignment=employeeManagerAssignment(employee,managerReviewDirectory);assignmentCache.set(employee,assignment);}return assignment;};
  const rows=all.filter((r:any)=>!r.data?._deleted&&(modules as any)[r.module]&&permittedRead(u,r.module)&&visible(u,r,all,false,payrollScope)).map((r:any)=>{
- if(r.module==='leave'){const employee=leaveEmployeeById.get(r.data?.employee_id);if(employee)r={...r,employee_leave_summary:employeeLeaveBalanceSummary(employee.data,approvedLeaveByEmployee.get(employee.id)||[],dashboardDate),leave_request_balance:leaveRequestBalanceSummary(employee.data,r,approvedLeaveByEmployee.get(employee.id)||[],dashboardDate),leave_dues_eligibility:permission(u,'salary_data','view')?applyLeavePayrollWageCoverage(leaveDuesEligibility(employee.data,r,leaveHistoryById.get(employee.id)||[],dashboardDate),r,leavePayrollIndex,dashboardDate):leaveDuesEligibility(employee.data,r,leaveHistoryById.get(employee.id)||[],dashboardDate),leave_actual_account:actualLeaveAccounts.byLeave.get(r.id)||null,leave_dues_admin_approval:leaveAdministrativeApprovals.get(r.id)||null,leave_ticket_balance:travelTicketAccounts.byLeave.get(r.id)||null,employee_settlement_years:annualSettlementAccounts.get(employee.id)||null,annual_wage_reconciliation:annualWageAccounts.get(r.id)||null};}
+ if(r.module==='leave'){const employee=leaveEmployeeById.get(r.data?.employee_id);if(employee)r={...r,employee_leave_summary:employeeLeaveBalanceSummary(employee.data,approvedLeaveByEmployee.get(employee.id)||[],dashboardDate),leave_request_balance:leaveRequestBalanceSummary(employee.data,r,approvedLeaveByEmployee.get(employee.id)||[],dashboardDate),leave_dues_eligibility:permission(u,'salary_data','view')?applyLeavePayrollWageCoverage(leaveDuesEligibility(employee.data,r,leaveHistoryById.get(employee.id)||[],dashboardDate),r,leavePayrollIndex,dashboardDate,employee.data,leaveHistoryById.get(employee.id)||[]):leaveDuesEligibility(employee.data,r,leaveHistoryById.get(employee.id)||[],dashboardDate),leave_actual_account:actualLeaveAccounts.byLeave.get(r.id)||null,leave_dues_admin_approval:leaveAdministrativeApprovals.get(r.id)||null,leave_ticket_balance:travelTicketAccounts.byLeave.get(r.id)||null,employee_settlement_years:annualSettlementAccounts.get(employee.id)||null,annual_wage_reconciliation:annualWageAccounts.get(r.id)||null};}
  if(r.module==='returns')r={...r,leave_actual_account:actualLeaveAccounts.byLeave.get(r.data?.leave_id)||null};
  if(r.module==='employees'&&(permittedRead(u,'leave')||permittedRead(u,'returns')))r={...r,leave_actual_accounts:actualLeaveAccounts.byEmployee.get(r.id)||null};
  if(r.module==='employees'){const hrFinance=hrEmployeeFinanceProjection(u,r);if(hrFinance!==null)r={...r,hr_employee_finance_summary:hrFinance};}
@@ -1416,9 +1416,9 @@ if(body.action==='set_annual_leave_salary_reference'){
   if(!annualSettlementSponsored(employee)||!visible(u,employee,all))throw Error('403');
   const history=all.filter(r=>r.module==='leave'&&r.data?.employee_id===employeeId);
   const account=annualSettlementYears(employee.data,history,saudiDate()),y=account.years.find(x=>x.date===year);
-  if(!y?.completed||y.paid)throw Error('اختر سنة خدمة مكتملة لم تتم تسويتها سابقًا');
+  if(!y?.completed||y.financialSettledDays>0)throw Error('اختر سنة خدمة مكتملة لم تتم تسويتها ماليًا سابقًا');
   const claims=all.filter(r=>r.module==='leave_dues'&&!r.data?._deleted&&!r.data?._archived&&!['rejected','cancelled'].includes(r.status)&&(r.data.employee_id===employeeId||history.some(l=>l.id===r.data.leave_id))&&(r.data.source==='balance_settlement'&&r.data.settlement_year===year||r.data.annual_claim_year===year&&r.data.annual_claim_no));
-  if(claims.some(r=>!isEditableLeaveDues(r)||r.data.paid_at||r.data.payment_reference||r.data.payment_receipt))throw Error('توجد مطالبة محالة أو مصروفة لهذه السنة؛ لا يمكن تعديل الراتب');
+  if(claims.some(r=>r.data.source==='balance_settlement'&&!(r.status==='paid'&&!Number(r.data.balance_financial_days||r.data.days||0))&&(!isEditableLeaveDues(r)||r.data.paid_at||r.data.payment_reference||r.data.payment_receipt)))throw Error('توجد مطالبة محالة أو مصروفة لهذه السنة؛ لا يمكن تعديل الراتب');
   const references={...employee.data.annual_leave_salary_references},reference={salary:Math.round(salary*100)/100,by:u.email,at:now};
   const previous=references[year]||null;references[year]=reference;
   const next={...employee.data,annual_leave_salary_references:references};
@@ -1432,7 +1432,7 @@ if(['prepare_independent_annual_settlement','independent_annual_settlement_workf
  const finance=isRequestFinanceActor(u)&&String(u.email||'').trim().toLowerCase()===requestApprovalOwners.finance.email&&permission(u,'leave_dues','approve');
  if(body.module!=='leave_dues'||u.is_active===false||!permission(u,'salary_data','view')||!permittedRead(u,'leave_dues')||(prepare?(!isRequestStageActor(u,'projects_director')||!permittedWrite(u,'leave_dues')||!permission(u,'leave_dues','approve')):(!finance||!['finance_approve','finance_return','pay'].includes(decision)||decision==='pay'&&!permission(u,'leave_dues','pay'))))throw Error('403');
  const first=body.id?await db.prepare("SELECT * FROM records WHERE module='leave_dues' AND id=?").bind(body.id).first<any>():null;
- if(body.id&&(!first||!parse(first).data.independent_year_settlement)||!prepare&&!first)throw Error('التسوية المستقلة غير موجودة');
+ if(body.id&&(!first||(!parse(first).data.independent_year_settlement&&!(prepare&&parse(first).data.source==='balance_settlement'&&isEditableLeaveDues(parse(first)))))||!prepare&&!first)throw Error('التسوية المستقلة غير موجودة');
  const employeeId=prepare?String(body.employee_id||''):String(parse(first).data.employee_id||'');
  if(!employeeId||prepare&&!Number.isSafeInteger(Number(body.employee_revision))||first&&!Number.isSafeInteger(Number(body.revision)))throw Error('بيانات المراجعة ناقصة');
  return await db.transaction(async()=>{
@@ -1442,25 +1442,31 @@ if(['prepare_independent_annual_settlement','independent_annual_settlement_workf
   if(!visible(u,employee,all)||!annualSettlementSponsored(employee))throw Error('التسوية متاحة فقط للموظفين على الكفالة');
   const raw=first?await db.prepare("SELECT * FROM records WHERE module='leave_dues' AND id=? FOR UPDATE").bind(first.id).first<any>():null;
   const prior=raw?parse(raw):null;
-  if(first&&(!raw||Number(raw.revision)!==Number(body.revision)||!prior.data.independent_year_settlement||prior.data.employee_id!==employeeId||raw.company!==employee.company||!visible(u,prior,all)))throw Error('تغيرت التسوية؛ حدّث الصفحة');
+  if(first&&(!raw||Number(raw.revision)!==Number(body.revision)||(!prior.data.independent_year_settlement&&!(prepare&&prior.data.source==='balance_settlement'&&isEditableLeaveDues(prior)))||prior.data.employee_id!==employeeId||raw.company!==employee.company||!visible(u,prior,all)))throw Error('تغيرت التسوية؛ حدّث الصفحة');
   const year=String(prepare?body.year:prior.data.settlement_year);
   if(!/^\d{4}-\d{2}-\d{2}$/.test(year)||prepare&&prior&&prior.data.settlement_year!==year)throw Error('سنة الاستحقاق غير صحيحة');
   const history=all.filter(r=>r.module==='leave'&&r.data?.employee_id===employeeId);
   const account=annualSettlementYears(employee.data,history,today),y=account.years.find(x=>x.date===year);
   const ledger=Array.isArray(employee.data.leave_payment_ledger)?employee.data.leave_payment_ledger:[];
   const active=all.filter(r=>r.module==='leave_dues'&&!r.data?._deleted&&!r.data?._archived&&!['cancelled','rejected'].includes(r.status)&&(r.data.employee_id===employeeId||history.some(l=>l.id===r.data.leave_id))&&r.data.source==='balance_settlement'&&r.data.settlement_year===year&&r.id!==raw?.id);
-  if(active.length||ledger.some(x=>x.source==='balance_settlement'&&x.balance_settlement_year===year||x.dues_id===raw?.id&&Boolean(raw)))throw Error('سبق إنشاء أو صرف تسوية السنة؛ لا يمكن تكرارها');
+  const priorPaidTickets=active.filter(r=>r.status==='paid'&&!Number(r.data.balance_financial_days||r.data.days||0)&&!r.data.financial_balance_settlement);
+  if(active.some(r=>!priorPaidTickets.includes(r))||ledger.some(x=>x.source==='balance_settlement'&&x.balance_settlement_year===year&&(Number(x.balance_settlement_days||0)>0||Number(x.balance_financial_days||0)>0)||x.dues_id===raw?.id&&Boolean(raw)))throw Error('سبق إنشاء أو صرف تسوية السنة؛ لا يمكن تكرارها');
   if(prior&&(prior.status==='paid'||prior.data.paid_at||prior.data.payment_reference||prior.data.payment_receipt||prior.data._deleted||prior.data._archived))throw Error('التسوية مصروفة أو مقفلة');
-  const claimKey='settlement::'+year,commands=[];
+  const claimKey='settlement:'+(prior?.data.leave_id||'')+':'+year,commands=[];
   let details:any,next:string,id=raw?.id||crypto.randomUUID();
   if(prepare){
-   if(!y?.completed||y.paid||account.reason||prior&&!isEditableLeaveDues(prior))throw Error('السنة غير مكتملة أو سبق تسويتها أو لا يمكن تعديلها');
+   if(!y?.completed||y.financialSettledDays>0||account.reason||prior&&!isEditableLeaveDues(prior))throw Error('السنة غير مكتملة أو سبق تسويتها أو لا يمكن تعديلها');
    const salary=Number(body.salary),travel=Number(body.travel_amount),evidence=String(body.evidence||'').trim();
-   if(!Number.isFinite(salary)||salary<=0||salary>1e9||!Number.isFinite(travel)||travel<=0||travel>1e9||body.confirmed_unpaid!==true||!evidence||evidence.length>1000)throw Error('حدد الراتب التاريخي والتذكرة وأثبت عدم الصرف');
+   const financialDays=Math.round(Math.max(0,y.remaining)*100)/100;
+   const wageAmount=Math.round(financialDays*salary/30*100)/100;
+   if(!Number.isFinite(salary)||salary<=0||salary>1e9||!Number.isFinite(travel)||travel<0||travel>1e9||body.confirmed_unpaid!==true||!evidence||evidence.length>1000||!Number.isFinite(wageAmount)||wageAmount+travel<=0||wageAmount+travel>1e9)throw Error('حدد الراتب التاريخي والمستحقات وأثبت عدم الصرف السابق');
+   if(Number(body.expected_balance_days)!==financialDays)throw Error('تغير رصيد السنة؛ أعد فتح البيان قبل الإحالة');
+   const ticketCount=travel>0?1:0;
+   if(prior&&Number(prior.data.travel_amount||0)>0&&ticketCount===0)throw Error('توجد تذكرة في البيان السابق؛ راجعها قبل الإحالة');
    const serial=raw?null:(await db.prepare("SELECT nextval('hr.project_code_seq')::text AS serial").first<any>())?.serial;
    if(!raw&&!/^\d{1,12}$/.test(String(serial)))throw Error('تعذر توليد رقم التسوية');
-   const ticketYears=allocateTravelTicketYears({ticket_count:1,ticket_years:[year],travel_amount:travel,ticket_description:evidence},await authoritativeTravelTicketBalance(db,employeeId,claimKey,employee.data));
-   details={...(prior?.data||{}),source:'balance_settlement',independent_year_settlement:true,leave_id:'',employee_id:employeeId,project_id:employee.data.project_id||'',document_no:prior?.data.document_no||'LDU-'+today.slice(0,4)+'-'+String(serial).padStart(6,'0'),settlement_year:year,service_year_start:y.from,settlement_as_of:today,balance_snapshot:{earned:y.earned,consumed:y.consumed,settled:y.settled,remaining:y.remaining},balance_reference_salary:salary,balance_estimated_value:Math.round(y.remaining*salary/30*100)/100,salary_basis:0,days:0,travel_amount:travel,ticket_count:1,ticket_years:ticketYears,ticket_description:'تذكرة سنة الخدمة '+year,other_amount:0,deductions:0,...entitlementRounding(travel),notes:evidence,confirmed_unpaid:true,employee_snapshot:{name:employee.data.name,code:employee.data.code},dues_approval:{director_by:u.email,director_at:now,director_name:'المدير العام',director_source:'independent_annual_settlement',prepared_by:u.email,prepared_at:now,finance_notified_at:now}};
+   const ticketYears=allocateTravelTicketYears({ticket_count:ticketCount,ticket_years:ticketCount?[year]:[],travel_amount:travel,ticket_description:evidence},await authoritativeTravelTicketBalance(db,employeeId,claimKey,employee.data));
+   details={...(prior?.data||{}),source:'balance_settlement',independent_year_settlement:true,financial_balance_settlement:true,legacy_leave_id:prior?.data.legacy_leave_id||prior?.data.leave_id||'',leave_id:'',employee_id:employeeId,project_id:employee.data.project_id||'',document_no:prior?.data.document_no||'LDU-'+today.slice(0,4)+'-'+String(serial).padStart(6,'0'),settlement_year:year,service_year_start:y.from,settlement_as_of:today,balance_snapshot:{earned:y.earned,consumed:y.consumed,settled:y.settled,remaining:y.remaining},balance_reference_salary:salary,balance_estimated_value:wageAmount,balance_financial_days:financialDays,balance_financial_amount:wageAmount,salary_basis:0,days:0,travel_amount:travel,ticket_count:ticketCount,ticket_years:ticketYears,ticket_description:ticketCount?'تذكرة سنة الخدمة '+year:'',other_amount:wageAmount,other_description:'مستحقات رصيد الإجازة السنوية مع حفظ الأيام',deductions:0,...entitlementRounding(wageAmount+travel),notes:evidence,confirmed_unpaid:true,employee_snapshot:{name:employee.data.name,code:employee.data.code},dues_approval:{director_by:u.email,director_at:now,director_name:'المدير العام',director_source:'independent_annual_settlement',prepared_by:u.email,prepared_at:now,finance_notified_at:now}};
    next='finance';
   }else{
    details={...prior.data};
@@ -1469,16 +1475,17 @@ if(['prepare_independent_annual_settlement','independent_annual_settlement_workf
     const reason=String(body.reason||'').trim();if(!reason||reason.length>1000)throw Error('أدخل سبب الإعادة');
     details.dues_approval={...details.dues_approval,finance_notified_at:'',finance_at:'',finance_by:'',finance_return_reason:reason,finance_return_at:now,finance_return_by:u.email};next='returned';
    }else{
-    if(body.confirmed!==true||!y?.completed||y.paid||Number(details.days)!==0||Number(details.ticket_count)!==1||Number(details.travel_amount)<=0||!validateEntitlementRounding(details)||Number(details.net)!==Number(entitlementRounding(Number(details.travel_amount)).net))throw Error('راجع بيانات التسوية وأكد عدم الصرف السابق');
+    const financial=details.financial_balance_settlement===true,days=Number(details.balance_financial_days||0),amount=Number(details.balance_financial_amount||0),fare=Number(details.travel_amount||0),count=Number(details.ticket_count||0);
+    if(body.confirmed!==true||!y?.completed||y.financialSettledDays>0||Number(details.days)!==0||![0,1].includes(count)||count!==(fare>0?1:0)||!validateEntitlementRounding(details)||Number(details.net)!==Number(entitlementRounding(amount+fare).net)||financial&&(days!==Math.round(y.remaining*100)/100||amount!==Math.round(days*Number(details.balance_reference_salary)/30*100)/100||Number(details.other_amount)!==amount)||!financial&&(count!==1||y.paid||amount!==0))throw Error('راجع بيانات التسوية وأكد عدم الصرف؛ إذا تغير رصيد الأيام أعد البيان للمراجعة');
     allocateTravelTicketYears(details,await authoritativeTravelTicketBalance(db,employeeId,claimKey,employee.data));
     if(decision==='finance_approve'){
      details.dues_approval={...details.dues_approval,finance_by:requestApprovalOwners.finance.email,finance_name:requestApprovalOwners.finance.name,finance_at:now};next='finance_approved';
     }else{
      const reference=String(body.reference||'').trim(),method=String(body.method||'');
      if(!reference||reference.length>200||!['bank','cash'].includes(method)||details.dues_approval?.finance_by!==requestApprovalOwners.finance.email||!details.dues_approval?.finance_at)throw Error('وثق اعتماد المالية ومرجع الدفعة الفعلية');
-     const receipt={...leaveDuesReceipt({row:raw,details,leave:{},employee,reference,reference_kind:'external',method,actor:u.email,now}),balance_snapshot:details.balance_snapshot,balance_reference_salary:details.balance_reference_salary};
+     const receipt={...leaveDuesReceipt({row:raw,details,leave:{},employee,reference,reference_kind:'external',method,actor:u.email,now}),balance_snapshot:details.balance_snapshot,balance_reference_salary:details.balance_reference_salary,balance_financial_days:Number(details.balance_financial_days||0),balance_financial_amount:Number(details.balance_financial_amount||0)};
      Object.assign(details,{payment_reference_kind:'external',payment_reference:reference,payment_method:method,paid_at:now,paid_by:u.email,payment_receipt:receipt,payment_receipt_no:receipt.receipt_no});next='paid';
-     const total=Number(details.net),newLedger={dues_id:id,leave_id:'',source:'balance_settlement',balance_settlement_year:year,balance_settlement_as_of:details.settlement_as_of,balance_settlement_days:0,days:0,amount:total,ticket_count:1,ticket_years:[year],travel_amount:details.travel_amount,reference,reference_kind:'external',method,receipt_no:receipt.receipt_no,entitlement_year:year,at:now,by:u.email};
+     const total=Number(details.net),newLedger={dues_id:id,leave_id:'',source:'balance_settlement',balance_settlement_year:year,balance_settlement_as_of:details.settlement_as_of,balance_settlement_days:0,balance_financial_days:Number(details.balance_financial_days||0),balance_financial_amount:Number(details.balance_financial_amount||0),days:0,amount:total,ticket_count:Number(details.ticket_count||0),ticket_years:details.ticket_years||[],travel_amount:details.travel_amount,reference,reference_kind:'external',method,receipt_no:receipt.receipt_no,entitlement_year:year,at:now,by:u.email};
      const employeeData={...employee.data,leave_payment_ledger:[...ledger,newLedger],leave_dues_paid_total:Math.round((Number(employee.data.leave_dues_paid_total||0)+total)*100)/100,last_leave_payment_amount:total,last_leave_payment_at:now,last_leave_payment_reference:reference};
      commands.push(db.prepare("UPDATE records SET data=?,revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=?").bind(JSON.stringify(employeeData),now,mutation,er.id,er.revision));
     }
@@ -1503,7 +1510,7 @@ if(body.action==='prepare_annual_wage_claim'){
   if(!visible(u,employee,all)||!annualSettlementSponsored(employee))throw Error('التسوية السنوية متاحة فقط للموظفين المسجلين على الكفالة');
   const history=all.filter(r=>r.module==='leave'&&r.data?.employee_id===employee.id&&r.company===employee.company);
   const payrollIndex=buildLeavePayrollIndex(all);
-  const projected=all.map(r=>history.some(l=>l.id===r.id)&&r.status==='approved'?{...r,leave_dues_eligibility:applyLeavePayrollWageCoverage(leaveDuesEligibility(employee.data,r,history),r,payrollIndex,today)}:r);
+  const projected=all.map(r=>history.some(l=>l.id===r.id)&&r.status==='approved'?{...r,leave_dues_eligibility:applyLeavePayrollWageCoverage(leaveDuesEligibility(employee.data,r,history),r,payrollIndex,today,employee.data,history)}:r);
   const candidates=annualClaimCandidates(projected,employee,year,today);
   if(candidates.length!==items.length||!candidates.length||candidates.some(c=>!items.some(i=>i.id===c.leave.id&&Number(i.revision)===Number(c.leave.revision)&&String(i.draft_id||'')===String(c.draft?.id||'')&&(!c.draft||Number(i.draft_revision)===Number(c.draft.revision)))))throw Error('تغيرت الطلبات المؤهلة؛ حدّث النموذج قبل الإحالة');
   const ticket=body.ticket,anchor=ticket?candidates.find(c=>c.leave.id===ticket.leave_id):null;

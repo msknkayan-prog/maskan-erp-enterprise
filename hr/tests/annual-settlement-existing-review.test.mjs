@@ -38,16 +38,32 @@ test('annual composer displays saved details, opens existing return editor and b
 test('annual salary reference preserves payroll and sends an existing settlement with its revision',()=>{
  const ui=readFileSync(new URL('../app/annual-balance-settlement.tsx',import.meta.url),'utf8'),erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
  assert.match(ui,/تعديل راتب السنة/);assert.match(ui,/set_annual_leave_salary_reference/);
- assert.match(ui,/existing_dues_id:f\.due\.id,existing_dues_revision:f\.due\.revision/);
- assert.match(ui,/returned_dues_id:f\.due\.id,returned_dues_revision:f\.due\.revision/);
- assert.match(ui,/balance_reference_salary:Number\(f\.salary\)/);
+ assert.match(ui,/id:f\.due\?\.id,revision:f\.due\?\.revision/);
+ assert.match(ui,/expected_balance_days:f\.year\.remaining/);
+ assert.match(erp,/financial_balance_settlement:true/);
  const action=erp.slice(erp.indexOf("if(body.action==='set_annual_leave_salary_reference')"),erp.indexOf("if(['prepare_independent_annual_settlement'"));
  assert.match(action,/permission\(u,'salary_data','view'\)/);
  assert.match(action,/Number\(raw\.revision\)!==Number\(body\.employee_revision\)/);
  assert.match(action,/annual_leave_salary_references:references/);
- assert.match(action,/claims\.some\(r=>!isEditableLeaveDues\(r\)/);
+ assert.match(action,/isEditableLeaveDues\(r\)/);
  assert.match(action,/payroll_unchanged:true/);
  assert.doesNotMatch(action,/module='payroll'|payment_ledger:|status='paid'/);
  assert.match(erp,/const days=0; \/\/ ticket-only/);
- assert.match(erp,/balance_estimated_value:Math\.round\(yearBalance\.remaining/);
+ assert.match(erp,/balance_settlement_days:0,balance_financial_days:Number\(details\.balance_financial_days/);
+});
+
+import {annualSettlementYears} from '../lib/leave-annual-settlement.mjs';
+import {leavePayrollWageCoverage} from '../lib/leave-payroll-wage-coverage.mjs';
+import {employeeLeaveBalanceSummary} from '../lib/modules.mjs';
+test('financial settlement keeps annual leave days and blocks payment again when they are later taken',()=>{
+ const base={hire_date:'2024-01-01',sponsorship:'yes'},date='2025-01-01';
+ const paid={...base,leave_payment_ledger:[{dues_id:'annual-1',source:'balance_settlement',balance_settlement_year:date,balance_settlement_as_of:'2025-01-02',at:'2025-01-02T12:00:00Z',balance_settlement_days:0,balance_financial_days:21,balance_financial_amount:2100}]};
+ const asOf='2025-01-02';
+ assert.equal(employeeLeaveBalanceSummary(paid,[],asOf).remaining,employeeLeaveBalanceSummary(base,[],asOf).remaining);
+ const y=annualSettlementYears(paid,[],asOf).years.find(y=>y.date===date);
+ assert.equal(y.remaining,21);assert.equal(y.financialSettledDays,21);assert.equal(y.financialSettledAmount,2100);
+ const leave={id:'leave-later',status:'approved',data:{employee_id:'emp',leave_type:'annual',start:'2025-01-08',end:'2025-01-12',days:5,paid_days:5,balance_deducted:true}};
+ const coverage=leavePayrollWageCoverage(leave,5,new Map(),'2025-01-12',paid,[]);
+ assert.equal(coverage.prepaid_wage_days,5);assert.equal(coverage.payable_wage_days,0);
+ assert.equal(employeeLeaveBalanceSummary(paid,[leave],'2025-01-12').remaining,employeeLeaveBalanceSummary(base,[leave],'2025-01-12').remaining);
 });
