@@ -1,7 +1,7 @@
 // @ts-nocheck
 'use client';
 import {useState,useMemo} from 'react';
-import {unifiedDuesGroups,unifiedDuesExport,unifiedEntitlementPeriod} from '../lib/unified-leave-dues.mjs';
+import {unifiedDuesGroups,unifiedDuesExport,unifiedEntitlementPeriod,unifiedDuesTakenDays} from '../lib/unified-leave-dues.mjs';
 const fmt=v=>v==null||v===''?'—':Number(v).toLocaleString('ar-SA',{maximumFractionDigits:2});
 const labels={all:'جميع الحالات',work:'تحتاج إجرائي',prepare:'إعداد المستحقات',returned:'معادة للمراجعة',finance:'لدى المالية',approved:'معتمدة للصرف',paid:'تم الصرف',review:'مراجعة الأجور',balance:'رصيد محفوظ',closed:'موثّقة / مغلقة'};
 const kindLabels={year:'رصيد سنة الاستحقاق',reconciliation:'توثيق الأجور',preparation:'طلب إجازة',statement:'بيان مستحقات'};
@@ -18,6 +18,11 @@ function SalaryCell({entry:e,saving}){
  return <div className="ud-salary-edit"><input type="number" inputMode="decimal" min="0.01" max="1000000000" step="0.01" value={r.value} disabled={saving} aria-label={'راتب الاحتساب '+e.reference} aria-invalid={!r.preview} onChange={ev=>r.onChange(ev.target.value)}/><small>{r.changed?'معاينة؛ تحفظ مع البيان':e.salarySource}</small>{r.changed&&<button type="button" disabled={saving} onClick={r.onReset}>استعادة</button>}{!r.preview&&<small className="ud-salary-error">راجع الراتب ومبلغ الخصومات</small>}</div>;
 }
 function AmountCell({entry:e}){
+ if(e.kind==='reconciliation')return <div className="ud-salary-read"><strong>{e.verifiedWages!=null?fmt(e.verifiedWages)+' ر.س':'لم يوثّق مبلغ الأجور'}</strong><small>{e.verifiedWages!=null?'مبلغ موثّق سابقًا — لا صرف جديد':'مراجعة إثبات الصرف؛ ليس بيانًا ماليًا'}</small></div>;
+ if(e.kind==='year'){
+  const p=e.yearWageEstimate;
+  return <div className={p?.wages!=null?'ud-amount-preview':''}><MetricPair items={[[ 'التذكرة',e.ticketValue!=null?fmt(e.ticketValue):e.ticketLabel||'—',false],['أجور تقديرية',p?.wages!=null?fmt(p.wages):'—',true]]}/><small>{e.days>0?(p?.wages!=null?'تقديري قبل التذكرة — يحتاج اعتماد':'راجع راتب الأشهر وإثبات عدم الصرف'):(e.ticketLabel&&e.ticketLabel!=='—'?'التذكرة تحدد عند إعداد البيان':'رصيد محفوظ؛ لا صرف عن أيام غير مستخدمة')}</small></div>;
+ }
  const r=e.salaryReview,p=r?.preview,preview=Boolean(p&&(e.net==null||r.changed||Number(e.net)!==p.net));
  const items=[...(p?[['أجر الأيام',fmt(p.wages),false]]:[]),['التذكرة',e.ticketValue!=null?fmt(e.ticketValue):e.ticketLabel||'—',false],[preview?'صافي متوقع':'الصافي',preview?fmt(p.net):fmt(e.net),true]];
  return <div className={preview?'ud-amount-preview':''}><MetricPair items={items}/>{preview&&<small>{e.net!=null?'صافي البيان المحفوظ: '+fmt(e.net):'قبل إضافة التذكرة والإضافات'}</small>}</div>;
@@ -45,7 +50,7 @@ export default function UnifiedLeaveDues({entries,initialFilter,search,onSearch,
     {isOpen&&g.entries.map((e,index)=><tr key={e.key} className={'unified-dues-row '+(index%2?'ud-alt':'')+(index>0&&g.entries[index-1].year!==e.year?' ud-year-start':'')} data-kind={e.kind}>
      <td className="ud-reference"><div className={'unified-dues-kind kind-'+e.kind}>{kindLabels[e.kind]||e.kind}</div><strong className="ud-document">{String(e.reference||'—').split(' / ').map((ref,i)=><bdi key={i}>{ref}</bdi>)}</strong>{e.period&&<div className="ud-period"><DateRange value={e.period}/></div>}{e.details&&<div className="ud-document-details">{e.details}</div>}</td>
      <td className="ud-year"><DateRange value={unifiedEntitlementPeriod(e)}/></td>
-     <td className="ud-days"><MetricPair items={[[ 'الرصيد',fmt(e.balance),false],['المستحق',e.salaryReview?.editable?fmt(e.salaryReview.days):fmt(e.days),true]]}/></td>
+     <td className="ud-days">{e.kind==='reconciliation'?<MetricPair items={[[ 'مأخوذة',fmt(unifiedDuesTakenDays(e)),true],['صرف جديد','—',false]]}/>:<MetricPair items={[[ 'الرصيد',fmt(e.balance),false],[e.kind==='statement'?'أيام البيان':'للمراجعة',e.salaryReview?.editable?fmt(e.salaryReview.days):fmt(e.days),true]]}/>}</td>
      <td className="ud-salary"><SalaryCell entry={e} saving={saving}/></td>
      <td className="ud-money"><AmountCell entry={e}/></td>
      <td className="ud-status"><span className={'unified-dues-state stage-'+(e.stage||'balance')}>{e.duesState||labels[e.stage]||'—'}</span>{e.annualState&&e.annualState!=='—'&&e.annualState!==e.duesState&&<small className="ud-annual-summary">{e.annualState}</small>}{e.reason&&<small className="unified-dues-reason">{e.stage==='returned'?'سبب الإعادة: '+e.reason:e.reason}</small>}</td>
@@ -53,6 +58,6 @@ export default function UnifiedLeaveDues({entries,initialFilter,search,onSearch,
     </tr>)}
    </tbody>})}
    {!groups.length&&<tbody><tr><td className="unified-dues-empty" colSpan={7}>لا توجد بيانات مطابقة للحالة والبحث المحددين.</td></tr></tbody>}
-  </table></div><div className="footnote unified-dues-footnote">الراتب المعدّل هنا يخص بيان الإجازة فقط. الصافي المتوقع معاينة تُحفظ عند إعداد البيان، ولا تغيّر راتب الموظف. الرصيد المحفوظ ليس مبلغًا واجب الصرف تلقائيًا؛ المحال والمصروف لا يعاد احتسابه.</div>
+  </table></div><div className="footnote unified-dues-footnote">الراتب المعدّل هنا يخص بيان الإجازة فقط. الصافي المتوقع معاينة تُحفظ عند إعداد البيان، ولا تغيّر راتب الموظف. الأيام المأخوذة للتوثيق تختلف عن أيام المطالبة المالية. الأرصدة المحفوظة ليست مبالغ واجبة الصرف تلقائيًا؛ المحال والمصروف لا يعاد احتسابه.</div>
  </section>
 }

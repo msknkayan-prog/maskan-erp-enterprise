@@ -49,3 +49,21 @@ test('unified register wires preview into existing statement editor without crea
  assert.ok(component.includes('onChange={ev=>r.onChange(ev.target.value)}/'));
  assert.equal((component.match(/<col className=/g)||[]).length,7);
 });
+
+import {annualReviewWageEstimate,unifiedDuesTakenDays,unifiedDuesPayableDays} from '../lib/unified-leave-dues.mjs';
+test('taken days for documentary reconciliation are never labeled or exported as fresh payable days',()=>{
+ const row={kind:'reconciliation',takenDays:22,days:null,verifiedWages:null,duesState:'أيام مأخوذة — تحتاج توثيق الصرف'};
+ assert.equal(unifiedDuesTakenDays(row),22);assert.equal(unifiedDuesPayableDays(row),null);
+ const saved=unifiedDuesExport([{entries:[row]}]);assert.equal(saved[1][7],'');assert.equal(saved[1][15],22);assert.equal(saved[1][9],'');
+ const statement={kind:'statement',days:21,net:3900};assert.equal(unifiedDuesTakenDays(statement),null);assert.equal(unifiedDuesPayableDays(statement),21);
+ assert.equal(unifiedDuesExport([{entries:[statement]}])[1][9],3900);
+});
+test('annual wage estimate uses monthly historical wages only, does not manufacture an amount for missing months or unused balance',()=>{
+ const candidates=[{lines:[{month:'2026-05',days:10,salary_reference:3000},{month:'2026-06',days:11,salary_reference:4500}]}];
+ const before=structuredClone(candidates);assert.deepEqual(annualReviewWageEstimate(candidates),{days:21,months:['2026-05','2026-06'],missingMonths:[],wages:2650});
+ assert.deepEqual(candidates,before);
+ assert.equal(annualReviewWageEstimate([{lines:[{month:'2026-05',days:21,salary_reference:null}]}]).wages,null);
+ assert.deepEqual(annualReviewWageEstimate([{lines:[{month:'2026-05',days:21,salary_reference:null}]}]).missingMonths,['2026-05']);
+ assert.equal(annualReviewWageEstimate([]).wages,null);
+ assert.equal(annualReviewWageEstimate([{lines:[{month:'2026-05',days:21,salary_reference:null}],draft:{data:{annual_claim_lines:[{month:'2026-05',days:21,salary:3000}]}}}]).wages,2100);
+});
