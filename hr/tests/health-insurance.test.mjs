@@ -38,7 +38,7 @@ test('stale revisions, duplicate employees, unconfirmed coverage and future/expi
 });
 test('policy panel is in iqama register and uses authenticated service with revision-bound transactional bulk update and audit',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8'),panel=readFileSync(new URL('../app/health-insurance-policies.tsx',import.meta.url),'utf8'),edge=readFileSync(new URL('../backend/health-insurance.ts',import.meta.url),'utf8'),proxy=readFileSync(new URL('../app/api/[service]/route.ts',import.meta.url),'utf8');
- const start=ui.indexOf("{module==='iqama_register'&&allowed.includes('employees')"),register=ui.slice(start,ui.indexOf("{(module==='overview'||assetWorkspaceActive)",start));
+ const start=ui.indexOf("{module==='iqama_register'&&allowed.includes('employees')"),register=ui.slice(start,ui.indexOf("{assetWorkspaceActive&&renderAssetRenewal(false)}",start));
  assert.match(register,/<HealthInsurancePolicies user=\{user\} company=\{company\}/);assert.match(register,/رقم بوليصة التأمين/);
  assert.match(panel,/healthInsuranceDefaultSelection/);assert.match(panel,/confirmed:apply&&confirmed/);assert.match(panel,/حفظ البوليصة فقط/);
  assert.match(proxy,/service==='health-insurance'\?'maskan-health-insurance'/);assert.match(edge,/sessionMember\(claims.session_id,auth.id,auth.email\)/);

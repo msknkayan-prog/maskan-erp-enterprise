@@ -83,11 +83,17 @@ test('all roles use notifications as the only sidebar entry for pending requests
  assert.match(ui,/module==='pending_requests'&&<section/);
 });
 
-test('overview puts the executive summary first, folds detail sections and isolates compact styles',()=>{
+test('overview puts the executive summary immediately after the page heading, folds detail sections and isolates compact styles',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const css=readFileSync(new URL('../app/dashboard-compact.css',import.meta.url),'utf8');
  const layout=readFileSync(new URL('../app/layout.tsx',import.meta.url),'utf8');
- const start=ui.indexOf('return <div dir="rtl" className="executive-dashboard">');
+ const main=ui.indexOf('<main id="workspace-content"');
+ const overview=ui.indexOf("{module==='overview'&&(()=>",main);
+ const assetNav=ui.indexOf("{assetWorkspaceActive&&assetTabs.length>0",main);
+ const headingEnd=ui.indexOf('</select></div></div>',main)+'</select></div></div>'.length;
+ assert.ok(main>=0&&overview>main&&assetNav>overview);
+ assert.equal(ui.slice(headingEnd,overview).trim(),'');
+ const start=ui.indexOf('return <div dir="rtl" className="executive-dashboard">',overview);
  const end=ui.indexOf("})()}",ui.indexOf('المؤشرات للعرض فقط',start));
  const page=ui.slice(start,end);
  assert.ok(start>=0&&end>start);

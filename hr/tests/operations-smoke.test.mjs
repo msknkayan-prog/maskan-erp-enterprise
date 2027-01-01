@@ -2678,7 +2678,8 @@ test('new HR records receive automatic immutable database-sequenced document num
 test('Dashboard navigation and compact executive layout do not expose recent activity',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const start=ui.indexOf("{module==='overview'&&(()=>{");
- const end=ui.indexOf("\\n{spec&&<>",start);
+ const end=ui.indexOf("{assetWorkspaceActive&&assetTabs.length>0",start);
+ assert.ok(end>start);
  const dashboard=ui.slice(start,end);
  assert.match(ui,/key:'overview',label:'لوحة التحكم',icon:LayoutDashboard,active:module==='overview',onClick:\(\)=>setModule\('overview'\)/);
  assert.match(ui,/aria-current=\{i.active\?'page':undefined\}/);

@@ -6,7 +6,7 @@ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
 const layout=readFileSync(new URL('../app/layout.tsx',import.meta.url),'utf8');
 const css=readFileSync(new URL('../app/notifications-compact.css',import.meta.url),'utf8');
 const start=ui.indexOf("{module==='notifications'&&notificationAccess");
-const page=ui.slice(start,ui.indexOf("{module==='overview'&&(()=>",start));
+const page=ui.slice(start,ui.indexOf("{module==='payroll_batches'",start));
 test('notifications display one three-column request table, with exactly one row action and no separate panels',()=>{
  assert.ok(start>=0);
  assert.ok(page.includes('className="panel notifications-workspace"'));
@@ -44,7 +44,8 @@ test('request rows preserve distinct financial statements and deduplicate shared
  assert.deepEqual(notificationRequestRows(),[]);
 });
 test('reminders remain on the overview rather than counting as requests',()=>{
- const overview=ui.slice(ui.indexOf("{module==='overview'&&(()=>",start));
+ const overviewStart=ui.indexOf("{module==='overview'&&(()=>");
+ const overview=ui.slice(overviewStart,ui.indexOf("{assetWorkspaceActive&&assetTabs.length>0",overviewStart));
  for(const name of ['<HealthInsuranceNotices','<PayrollSubmissionNotices','<DashboardFollowUp'])assert.ok(overview.includes(name),name);
  assert.ok(overview.includes('notices={[]} showApprovals={false}'));
 });
