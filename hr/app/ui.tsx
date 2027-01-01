@@ -3,6 +3,8 @@
 import AnnualWageClaim from './annual-wage-claim';
 import UnifiedLeaveDues from './unified-leave-dues';
 import FinanceLeaveDuesEdit from './finance-leave-dues-edit';
+import ReturnedLeaveSettlementReview from './returned-leave-settlement-review';
+import {isReturnedBalanceSettlement} from '../lib/returned-leave-settlement-review.mjs';
 import {canFinanceEditLeaveDues} from '../lib/finance-leave-dues-edit.mjs';
 import {annualReviewAction} from '../lib/unified-leave-dues.mjs';
 import {annualSettlementSponsored,annualClaimReviewRows} from '../lib/annual-wage-claim.mjs';
@@ -854,6 +856,7 @@ const [loanRegisterStatus,setLoanRegisterStatus]=useState('all'),[loanRegisterMe
 const [cycleProjectSearch,setCycleProjectSearch]=useState('');
 const [linkedFinance,setLinkedFinance]=useState(null);
 const [financeDuesEdit,setFinanceDuesEdit]=useState(null);
+const [returnedBalanceReview,setReturnedBalanceReview]=useState(null);
 const [leaveFinanceSelection,setLeaveFinanceSelection]=useState(null);
 useEffect(()=>{if(!['leave','leave_dues'].includes(module))setLeaveFinanceSelection(null)},[module]);
 const [leaveAttachmentRow,setLeaveAttachmentRow]=useState(null);
@@ -1876,10 +1879,11 @@ const leavePreparationRows=leaveFinanceAccess?leavePreparationAll.filter(item=>{
 const leaveFinancePendingCount=leaveFinanceStages.finance.length+leavePreparationRows.length;
 function openLeavePreparation(item){
  if(!canPrepareLeaveDues)return notify('إعداد المستحقات من اختصاص المدير العام فقط');
+ if(isReturnedBalanceSettlement(item.dues))return openLeaveFinanceRecord(item.dues,item.leave);
  if(isFinanceReturnedLeaveDues(item.dues)&&item.dues.data?.annual_claim_no){
   setLinkedFinance(null);setModule('leave_dues');setEdit({company:item.dues.company,requestCompanyFilter:item.dues.company,annualClaimMode:'year',data:{employee_id:item.dues.data.employee_id},annualClaimReview:item.dues});return;
  }
- if(item.dues)return openLeaveFinanceRecord(item.dues);
+ if(item.dues)return openLeaveFinanceRecord(item.dues,item.leave);
  setDuesPayment({method:'bank',reference:''});
  setLinkedFinance({kind:'leave_dues',parentId:item.leave.id,travel_amount:'0',other_amount:'0',deductions:'0',ticket_description:'',other_description:'',deduction_reason:'',payment_note:'',notes:''});
 }
@@ -1888,11 +1892,14 @@ function exportLeavePreparation(){
  const values=[['الشركة الكفيلة','شركة القيد','الموظف','الرقم الوظيفي','رقم طلب الإجازة','بداية الإجازة','نهاية الإجازة','الأيام المؤهلة للمراجعة','صافي بيان المستحقات (ر.س)','الحالة'],...leavePreparationRows.map(item=>{const d=leavePreparationDetails(item);return [companyDisplayName(managerEmployeeCompany(item.leave)),companyDisplayName(item.leave.company),d.name,d.number,d.requestNo,d.start,d.end,d.days??'',item.dues?.data?.net??'',leavePreparationStatus(item)]})];
  const url=URL.createObjectURL(new Blob([workbookBytes(values)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));const a=document.createElement('a');a.href=url;a.download='مستحقات_إجازات_تحتاج_التجهيز_'+saudiDate()+'.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-function openLeaveFinanceRecord(r){
- const d=leaveFinanceDetails(r);
- if(!d.leave)return notify('تعذر فتح طلب الإجازة المرتبط؛ راجع صلاحية الوصول أو بيانات الربط');
+function openLeaveFinanceRecord(r,parentOverride=null){
+ const d=leaveFinanceDetails(r),parent=d.leave||(parentOverride?.module==='leave'&&parentOverride.id===r.data?.leave_id&&parentOverride.company===r.company?parentOverride:null);
+ if(!parent)return notify('تعذر فتح طلب الإجازة المرتبط؛ راجع صلاحية الوصول أو بيانات الربط');
+ if(canPrepareLeaveDues&&isReturnedBalanceSettlement(r)){
+  setLinkedFinance(null);setFinanceDuesEdit(null);setEdit(null);setReturnedBalanceReview({row:r,parent,employeeName:d.employeeName});return;
+ }
  setDuesPayment({method:'bank',reference:''});
- setLinkedFinance({kind:'leave_dues',parentId:d.leave.id,balanceSettlement:r.data?.source==='balance_settlement',duesId:r.id,settlementYear:r.data?.settlement_year,travel_amount:String(r.data?.travel_amount??0),other_amount:String(r.data?.other_amount??0),deductions:String(r.data?.deductions??0),ticket_description:r.data?.ticket_description||'',other_description:r.data?.other_description||'',deduction_reason:r.data?.deduction_reason||'',payment_note:r.data?.payment_note||'',notes:r.data?.notes||''});
+ setLinkedFinance({kind:'leave_dues',parentId:parent.id,balanceSettlement:r.data?.source==='balance_settlement',duesId:r.id,settlementYear:r.data?.settlement_year,travel_amount:String(r.data?.travel_amount??0),other_amount:String(r.data?.other_amount??0),deductions:String(r.data?.deductions??0),ticket_description:r.data?.ticket_description||'',other_description:r.data?.other_description||'',deduction_reason:r.data?.deduction_reason||'',payment_note:r.data?.payment_note||'',notes:r.data?.notes||''});
 }
 function exportLeaveFinanceStage(){
  if(!leaveFinancePane||!permission(user||{},'leave_dues','export'))return;
@@ -3302,7 +3309,8 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
    details:<>{data.annual_claim_lines?.length>0&&<details><summary>تفصيل احتساب الراتب</summary>{data.annual_claim_lines.map(l=><small key={l.month}>{l.month}: {l.days} يوم × {money(l.salary)} ÷ 30 = {money(l.days*l.salary/30)} ر.س</small>)}</details>}{stage==='paid'&&<small>{data.payment_receipt_no||'سند سابق'} · {String(data.paid_at||'').slice(0,10)} {data.payment_reference||''}</small>}</>,
    actions:<>{batch&&!payroll&&<input type="checkbox" aria-label={'تحديد بيان '+d.duesNo} checked={annualDuesSelected.includes(r.id)} disabled={saving} onChange={e=>setAnnualDuesSelected(prev=>e.target.checked?[...new Set([...prev,r.id])]:prev.filter(id=>id!==r.id))}/>}
    {prep&&<button type="button" className="primary" disabled={saving} onClick={()=>openLeavePreparation(prep)}>{returned?'مراجعة المستحقات المعادة':'استكمال البيان وإحالته'}</button>}
-   {!prep&&canEditDraft&&<button type="button" className="primary" disabled={saving} onClick={()=>d.leave?openLeaveFinanceRecord(r):startEdit(r)}>فتح / تعديل</button>}
+   {!prep&&returned&&canPrepareLeaveDues&&d.leave&&<button type="button" className="primary" disabled={saving} onClick={()=>openLeavePreparation({dues:r,leave:d.leave})}>مراجعة المستحقات المعادة</button>}
+   {!prep&&!returned&&canEditDraft&&<button type="button" className="primary" disabled={saving} onClick={()=>d.leave?openLeaveFinanceRecord(r):startEdit(r)}>فتح / تعديل</button>}
    {payroll?.covered&&<button type="button" className="primary" disabled={saving} onClick={async()=>{if(!window.confirm('إقفال البيان لأن كامل أجوره صرفت مع مسير الراتب، دون دفع جديد؟'))return;setSaving(true);try{await post({action:'leave_dues_workflow',module:'leave_dues',id:r.id,revision:r.revision,decision:'payroll_covered'});await refresh();notify('تم إقفال البيان كمدفوع مع الراتب دون صرف جديد')}catch(err){notify(err.message)}finally{setSaving(false)}}}>إقفال كمدفوع بالراتب</button>}
    {!payroll&&canEditFinanceDues(r)&&<button type="button" className="primary" disabled={saving||!d.leave} onClick={()=>openFinanceDuesEdit(r)}>تعديل البيان</button>}
    {!payroll&&(financialStage==='finance'&&assignedDuesFinance||financialStage==='approved'&&canPay)&&<button type="button" className="primary" disabled={saving||!d.leave} onClick={()=>openLeaveFinanceRecord(r)}>{financialStage==='finance'?'فتح واعتماد المالية':'اعتماد الصرف وحفظ السند'}</button>}
@@ -4164,6 +4172,12 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
  </section></div>;
 })()}
 
+
+{returnedBalanceReview&&canPrepareLeaveDues&&<ReturnedLeaveSettlementReview key={returnedBalanceReview.row.id+':'+returnedBalanceReview.row.revision} row={returnedBalanceReview.row} parent={returnedBalanceReview.parent} employeeName={returnedBalanceReview.employeeName} saving={saving} onClose={()=>setReturnedBalanceReview(null)} onSubmit={async payload=>{
+ if(saving||!canPrepareLeaveDues)return;
+ const review=returnedBalanceReview,{net:previewNet,entitlement_rounding,...changes}=payload;
+ setSaving(true);try{const result=await post({action:'prepare_leave_balance_settlement',module:'leave',id:review.parent.id,revision:review.parent.revision,...changes});setReturnedBalanceReview(null);await refresh();notify('تم اعتماد إعادة إحالة البيان '+(result.document_no||review.row.data.document_no)+' إلى المالية بمبلغ '+money(result.net)+' ر.س؛ لم يتم الصرف.')}catch(err){notify(err.message||'تعذرت إعادة الإحالة؛ حدّث الصفحة وراجع السبب')}finally{setSaving(false)}
+ }}/>}
 
 {financeDuesEdit&&canEditFinanceDues(financeDuesEdit)&&<FinanceLeaveDuesEdit key={financeDuesEdit.id+':'+financeDuesEdit.revision} row={financeDuesEdit} employeeName={leaveFinanceDetails(financeDuesEdit).employeeName} saving={saving} onClose={()=>setFinanceDuesEdit(null)} onSave={async(changes,note)=>{
  if(saving||!canEditFinanceDues(financeDuesEdit))return;

@@ -3,6 +3,7 @@ import {hrProfileKeys,validateHrProfilePatch,employeeHireDateReviewFlags,hrEmplo
 import {leaveDuesSaveRoute,leaveDuesReceipt,leaveDuesAdministrativeApproval,leaveDuesPaymentReference,isFinanceReturnedLeaveDues,isEditableLeaveDues} from '../lib/leave-dues-payment.mjs';
 import {entitlementRounding,validateEntitlementRounding} from '../lib/financial-entitlement-rounding.mjs';
 import {canFinanceEditLeaveDues,calculateFinanceLeaveDuesEdit} from '../lib/finance-leave-dues-edit.mjs';
+import {isReturnedBalanceSettlement,returnedBalanceReviewChanges} from '../lib/returned-leave-settlement-review.mjs';
 import {createResignationSettlement,resignationSettlementWorkflow} from './resignation-settlement.mjs';
 import {managerMonthlyReviewReason} from '../lib/manager-payroll-inputs.mjs';
 import {isEmployeeSave,runEmployeeSave} from '../lib/employee-save-transport.mjs';
@@ -2266,8 +2267,19 @@ if(body.action==='amend_historical_leave'||body.action==='prepare_leave_balance_
   const year=String(body.settlement_year||'');
   if(open.some(r=>r.data.source==='balance_settlement'&&r.data.settlement_year===year&&r.status==='paid'))throw Error('تمت تسوية هذه السنة سابقًا');
   const activeYear=active.filter(r=>r.data.settlement_year===year);
+  if(activeYear.length>1)throw Error('توجد عدة بيانات لهذه السنة؛ لا يمكن إنشاء أو إعادة إحالة بيان مكرر');
   if(activeYear.some(r=>r.data.leave_id!==fresh.id||!isEditableLeaveDues(r)))throw Error('توجد تسوية قائمة لهذه السنة؛ راجع سجل المالية');
   const existing=activeYear[0]||null;
+  if(existing&&(existing.data.paid_at||existing.data.payment_reference||existing.data.payment_receipt))throw Error('سبق توثيق صرف هذا البيان؛ لا يمكن تعديله');
+  const requestedReturned=body.returned_dues_id!==undefined||body.returned_dues_revision!==undefined;
+  if(requestedReturned){
+   if(!existing||!isReturnedBalanceSettlement(existing)||String(existing.id)!==String(body.returned_dues_id)||!Number.isSafeInteger(Number(body.returned_dues_revision))||Number(existing.revision)!==Number(body.returned_dues_revision))throw Error('تغير البيان المعاد أو سنة الاستحقاق؛ حدّث الصفحة. لن ينشئ النظام بيانًا جديدًا');
+   if(Number(body.salary_basis)!==0)throw Error('تسوية السنة المعادة مقصورة على التذكرة المعتمدة');
+   returnedBalanceReviewChanges(existing,{fare:body.travel_amount,description:body.ticket_description,reason:body.reason,preserveDays:body.confirm_preserve_days===true});
+  }
+  const previousComponents=existing?{status:existing.status,revision:existing.revision,days:Number(existing.data.days||0),salary_basis:Number(existing.data.salary_basis||0),travel_amount:Number(existing.data.travel_amount||0),other_amount:Number(existing.data.other_amount||0),deductions:Number(existing.data.deductions||0),net:Number(existing.data.net||0)}:null;
+  const hasLegacyComponents=Boolean(previousComponents&&(previousComponents.days>0||previousComponents.other_amount!==0||previousComponents.deductions!==0));
+  if(hasLegacyComponents&&body.confirm_preserve_days!==true)throw Error('يتضمن البيان السابق أيامًا أو بنودًا أخرى؛ افتح مراجعة المستحقات المعادة وأكد حفظ الرصيد قبل إعادة إحالة قيمة التذكرة');
   const pendingLeaves=(await db.prepare("SELECT id FROM records WHERE module='leave' AND data::jsonb->>'employee_id'=? AND status IN ('draft','returned','project_manager','projects_director','hr','finance') AND COALESCE(data::jsonb->>'_deleted','false')<>'true' AND COALESCE(data::jsonb->>'_archived','false')<>'true'").bind(er.id).all()).results;
   if(pendingLeaves.length)throw Error('اعتمد أو أغلق طلبات الإجازات قيد الإجراء قبل تسوية السنة');
   const cutoff=saudiDate(),actual=await authoritativeBalanceSettlement(db,er.id,cutoff,employee);
@@ -2288,11 +2300,11 @@ if(body.action==='amend_historical_leave'||body.action==='prepare_leave_balance_
   if(!existing&&!/^\d{4,12}$/.test(String(serial)))throw Error('تعذر توليد رقم التسوية');
   const documentNo=existing?.data.document_no||'LDU-'+cutoff.slice(0,4)+'-'+String(serial).padStart(6,'0');
   const net=Math.round((Math.round(salary*100)/100/30*days+fare)*100)/100;
-  const details={...(existing?.data||{}),source:'balance_settlement',leave_id:fresh.id,employee_id:er.id,project_id:employee.project_id||'',document_no:documentNo,settlement_as_of:cutoff,settlement_year:year,service_year_start:yearBalance.from,days,salary_basis:Math.round(salary*100)/100,salary_reference:Number(employee.salary||0),travel_amount:fare,ticket_count:count,ticket_years:ticketYears,ticket_description:description,other_amount:0,deductions:0,...entitlementRounding(net),notes:reason,awaiting_leave_approval:false,dues_approval:{...(existing?.data?.dues_approval||{}),director_by:u.email,director_at:now,director_name:'المدير العام',director_source:'balance_settlement',director_leave_id:fresh.id,prepared_by:u.email,prepared_at:now,finance_notified_at:now},employee_snapshot:{name:employee.name,code:employee.code}};
+  const details={...(existing?.data||{}),source:'balance_settlement',leave_id:fresh.id,employee_id:er.id,project_id:employee.project_id||'',document_no:documentNo,settlement_as_of:cutoff,settlement_year:year,service_year_start:yearBalance.from,days,salary_basis:Math.round(salary*100)/100,salary_reference:Number(employee.salary||0),travel_amount:fare,ticket_count:count,ticket_years:ticketYears,ticket_description:description,other_amount:0,deductions:0,...entitlementRounding(net),notes:reason,awaiting_leave_approval:false,dues_approval:{...(existing?.data?.dues_approval||{}),director_by:u.email,director_at:now,director_name:'المدير العام',director_source:'balance_settlement',director_leave_id:fresh.id,prepared_by:u.email,prepared_at:now,finance_notified_at:now,...(existing&&isFinanceReturnedLeaveDues(existing)?{finance_at:null,finance_by:null,finance_name:null,referred_again_at:now,referred_again_by:u.email,referred_again_reason:reason}:{})},employee_snapshot:{name:employee.name,code:employee.code}};
   const update=existing?db.prepare("UPDATE records SET data=?,status='finance',revision=revision+1,updated_at=?,mutation=? WHERE id=? AND status=? AND revision=?").bind(JSON.stringify(details),now,mutation,id,existing.status,existing.revision):db.prepare("INSERT INTO records(id,module,company,code,data,status,revision,created_by,created_at,updated_at,mutation) VALUES(?,'leave_dues',?,?,?,'finance',1,?,?,?,?)").bind(id,fresh.company,fresh.id+':'+year,JSON.stringify(details),u.email,now,now,mutation);
-  const rs=await db.batch([update,db.prepare("UPDATE records SET revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=?").bind(now,mutation,er.id,er.revision),db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),u.email,id,'leave_balance_settlement_prepared',now,JSON.stringify({reason,days,settlement_year:year,years:ticketYears,cutoff,net:details.net}))]);
+  const rs=await db.batch([update,db.prepare("UPDATE records SET revision=revision+1,updated_at=?,mutation=? WHERE id=? AND revision=?").bind(now,mutation,er.id,er.revision),db.prepare("INSERT INTO audit(id,actor,record_id,action,at,details) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),u.email,id,'leave_balance_settlement_prepared',now,JSON.stringify({reason,days,settlement_year:year,years:ticketYears,cutoff,net:details.net,...(previousComponents?{previous:previousComponents,reused_statement:true,confirmed_preserve_days:body.confirm_preserve_days===true}:{}),actual_payment:false}))]);
   if(rs.some(r=>r.meta?.changes!==1))throw Error('تغيرت السجلات؛ أعد المحاولة');
-  return json({ok:true,id,status:'finance',days,settlement_year:year,ticket_years:ticketYears});
+  return json({ok:true,id,status:'finance',days,settlement_year:year,ticket_years:ticketYears,document_no:documentNo,net:details.net,reused_statement:Boolean(existing)});
  });
 }
 if(body.action==='amend_approved_leave'||body.action==='amend_pending_leave'){
