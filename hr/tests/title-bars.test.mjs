@@ -44,7 +44,7 @@ test('neutral screen table headers are compact, high-contrast and framed, leavin
 test('recruitment and leave workspace reduces screen header bands without changing the other workspaces or print',()=>{
  const pro=read('../app/professional-workspace.css'),ui=read('../app/ui.tsx');
  const compact=pro.slice(pro.indexOf('/* Compact recruiting, return-to-work and leave workspace.'));
- const scope='#workspace-content:has(> nav[aria-label="تبويبات التعيين والمباشرة والإجازات"])';
+ const scope='#workspace-content:has(> nav.leave-workspace-tabs)';
  assert.ok(compact.startsWith('/* Compact recruiting'));
  assert.ok(compact.includes(scope+' > .page-heading'));
  assert.ok(compact.includes(scope+' > .toolbar'));
@@ -55,7 +55,7 @@ test('recruitment and leave workspace reduces screen header bands without changi
  assert.match(compact,/grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
  assert.match(compact,/@media screen and \(max-width:760px\)/);
  assert.doesNotMatch(compact,/display\s*:\s*none|visibility\s*:\s*hidden|text-overflow\s*:\s*ellipsis|@media print/);
- assert.match(ui,/leaveWorkspaceActive&&<nav className="panel" dir="rtl" aria-label="تبويبات التعيين والمباشرة والإجازات"/);
+ assert.match(ui,/\(leaveWorkspaceActive\|\|unifiedLeaveDues\)&&<nav className="panel leave-workspace-tabs" dir="rtl"/);
  assert.ok(ui.includes('دورة الاعتماد والصلاحيات'));
  assert.ok(ui.includes('عرض الموظفين واختيار رفع الطلب'));
  assert.ok(ui.includes('طباعة النموذج الرسمي'));
