@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {notificationRequestRows,notificationFinancePhase} from '../lib/notification-request-rows.mjs';
+import {leaveDuesRegisterReviewQueue,isUnapprovedLeaveDuesRegisterRecord} from '../lib/leave-dues-payment.mjs';
 const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
 const layout=readFileSync(new URL('../app/layout.tsx',import.meta.url),'utf8');
 const css=readFileSync(new URL('../app/notifications-compact.css',import.meta.url),'utf8');
@@ -27,9 +28,8 @@ test('the header count uses the same deduplicated rows and requests preserve aut
   'requests:requestNotices',
   "financeOwner:Boolean(isRequestFinanceActor(user)&&String(user?.email||'').trim().toLowerCase()===requestApprovalOwners.finance.email)",
   'finance:financeLeaveDuesNotices.filter(r=>requestMatchesCompany(r,company,requestRecordIndex,companies))',
-  'preparations:leavePreparationAll.filter(item=>requestMatchesCompany(item.leave,company,requestRecordIndex,companies))',
   'const notificationCount=notificationRows.length',
-  'openLeavePreparation(item.preparation)','openLeaveFinanceRecord(r);return;',
+  'openLeavePreparation(item)','openLeaveFinanceRecord(r);return;',
   'setPayrollManageBatchId(r.id);setModule(\'payroll\')',
   "setModule(r.module);setEdit({...r,data:{...r.data}})",
   'leaveRequestActions({...edit,module})'
@@ -39,9 +39,9 @@ test('the header count uses the same deduplicated rows and requests preserve aut
 });
 test('request rows preserve distinct financial statements and deduplicate shared records across sources',()=>{
  const rec=(id,updated_at='2027-01-01')=>({id,updated_at});
- const leave=rec('leave'),finance=rec('dues1','2027-01-03'),returned=rec('dues2','2027-01-02'),regular=rec('regular','2027-01-04');
+ const leave={...rec('leave'),module:'leave',status:'project_manager'},finance={...rec('dues1','2027-01-03'),module:'leave_dues',status:'finance'},returned={...rec('dues2','2027-01-02'),module:'leave_dues',status:'returned'},regular=rec('regular','2027-01-04');
  const rows=notificationRequestRows({financeOwner:true,requests:[regular,finance,returned,leave,regular],finance:[finance],preparations:[{leave,dues:returned},{leave}]});
- assert.deepEqual(rows.map(x=>[x.record.id,x.kind]),[['regular','request'],['dues1','finance'],['dues2','preparation'],['leave','preparation']]);
+ assert.deepEqual(rows.map(x=>[x.record.id,x.kind]),[['regular','request'],['dues1','finance'],['leave','request']]);
  assert.deepEqual(notificationRequestRows(),[]);
 });
 test('reminders remain on the overview rather than counting as requests',()=>{
@@ -68,8 +68,7 @@ test('finance referrals disappear only from the submitting managers notification
  const completed=[rec('paid','leave_dues','paid'),rec('documented','leave_dues','finance_approved',{payment_receipt:{id:'receipt'}}),rec('paid-loan','advances','approved',{paid_at:'2027-01-01'}),rec('documented-deduction','scheduled_deductions','approved',{finance_approval_at:'2027-01-01'})];
  const snapshot=JSON.stringify(forwarded);
  const manager=notificationRequestRows({requests:[...forwarded,...completed,returned,reopened,pendingManager],finance:[forwarded[0]],preparations:[{leave:approvedLeave,dues:forwarded[0]},{leave:approvedLeave,dues:returned}]});
- assert.deepEqual(manager.map(i=>i.record.id).sort(),['manager','reopened','returned']);
- assert.equal(manager.find(i=>i.record.id==='returned').kind,'preparation');
+ assert.deepEqual(manager.map(i=>i.record.id).sort(),['manager']);
  const finance=notificationRequestRows({financeOwner:true,requests:[...forwarded,...completed],finance:[forwarded[0]],preparations:[{leave:approvedLeave,dues:forwarded[0]}]});
  assert.deepEqual(finance.map(i=>i.record.id).sort(),forwarded.map(i=>i.id).sort());
  assert.equal(finance.find(i=>i.record.id==='dues').kind,'finance');
@@ -77,4 +76,21 @@ test('finance referrals disappear only from the submitting managers notification
  assert.equal(notificationFinancePhase(approvedLeave),'');
  assert.equal(notificationFinancePhase(returned),'');
  assert.equal(notificationFinancePhase(reopened),'');
+});
+
+test('unapproved leave dues remain in leave register, including blocked, orphaned and returned statements',()=>{
+ const leaf=(id,status='approved')=>({id,company:'A',module:'leave',status,data:{leave_type:'annual',days:21}});
+ const due=(id,leave_id,status,data={})=>({id,company:'A',module:'leave_dues',status,data:{leave_id,...data}});
+ const ready=leaf('ready'),pending=leaf('pending','project_manager'),noStatement=leaf('none'),returnedLeaf=leaf('returned-parent'),sent=leaf('sent-parent'),historical=leaf('historical','historical_consumed');
+ const draft=due('draft','ready','draft'),blocked=due('blocked','pending','draft'),returned=due('returned','returned-parent','returned',{dues_approval:{finance_return_reason:'review'}}),orphan=due('orphan','missing','draft'),forwarded=due('forwarded','sent-parent','finance'),paid=due('paid','historical','paid',{paid_at:'2027-01-01'}),cancelled=due('cancelled','historical','cancelled');
+ const records=[ready,pending,noStatement,returnedLeaf,sent,historical,draft,blocked,returned,orphan,forwarded,paid,cancelled];
+ const result=leaveDuesRegisterReviewQueue(records);
+ assert.deepEqual(result.map(i=>[i.dues?.id||i.leave.id,i.phase]).sort(),[['blocked','pending_leave'],['draft','draft'],['none','prepare'],['orphan','verify'],['returned','returned']]);
+ assert.equal(isUnapprovedLeaveDuesRegisterRecord(forwarded),false);
+ assert.deepEqual(notificationRequestRows({requests:[draft,blocked,returned,orphan,forwarded]}),[]);
+ assert.deepEqual(notificationRequestRows({financeOwner:true,requests:[draft,blocked,returned,orphan,forwarded]}).map(i=>i.record.id),['forwarded']);
+ assert.ok(ui.includes('aria-label="مستحقات الإجازات غير المعتمدة"'));
+ assert.ok(ui.includes("module==='leave'&&!leaveFinancePane&&leavePreparationAccess"));
+ assert.ok(ui.includes("hrLeaveTabs.filter(([key])=>key!=='leave_dues'||!financeLeaveNavigation)"));
+ assert.ok(ui.includes("e.kind!=='preparation'&&!(e.kind==='statement'&&isUnapprovedLeaveDuesRegisterRecord"));
 });
