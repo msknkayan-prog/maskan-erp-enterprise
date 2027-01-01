@@ -71,12 +71,14 @@ test('header notification indicator is red for pending, green only for a verifie
  assert.match(css,/notification-status-button\[data-status="clear"\] \{\s*--notice-bg:#176c4a/);
 });
 
-test('all roles use notifications as the only sidebar entry for pending requests without losing review routes',()=>{
+test('all roles use the top notification button rather than duplicate sidebar entries, without losing review routes',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const nav=ui.slice(ui.indexOf('const navigationGroups=['),ui.indexOf('<div className="workspace"><header>'));
  assert.ok(nav.length>0);
  assert.doesNotMatch(nav,/key:'pending_requests'/);
- assert.match(nav,/notificationAccess\?\[\{key:'notifications'/);
+ assert.doesNotMatch(nav,/key:'notifications'/);
+ assert.match(nav,/'notifications','pending_requests'\]\.includes\(k\)/);
+ assert.match(ui,/className="notification-status-button"[\s\S]{0,600}setModule\('notifications'\)/);
  assert.match(ui,/\['طلبات تنتظر إجراء',outstandingApprovals,'لا تشمل المسودات',FileText,'notifications'\]/);
  assert.match(ui,/target==='notifications'\?\(setRequestNoticeOpen\(true\),setModule\('notifications'\)\)/);
  assert.match(ui,/const openNoticeInbox=/);
@@ -114,4 +116,24 @@ test('executive metric cards use the charcoal finance palette and retain their c
  assert.match(css,/\.metric-tile :is\(\.metric-label,strong\) \{\s*color:#ffffff!important/);
  assert.match(css,/\.metric-tile > small \{\s*color:#e4e1da!important/);
  assert.match(css,/\.metric-tile \.metric-icon \{\s*background:var\(--tint\)!important;color:var\(--tone\)!important/);
+});
+
+test('sidebar font is bundled and the refined menu keeps accessible RTL labels and gold selection',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const css=readFileSync(new URL('../app/sidebar-theme.css',import.meta.url),'utf8');
+ const layout=readFileSync(new URL('../app/layout.tsx',import.meta.url),'utf8');
+ for(const weight of ['Regular','Bold']){
+  const font=readFileSync(new URL('../public/fonts/NotoSansArabic-'+weight+'.woff',import.meta.url));
+  assert.equal(font.subarray(0,4).toString(),'wOFF');
+  assert.ok(font.length>50000);
+  assert.ok(css.includes('/fonts/NotoSansArabic-'+weight+'.woff'));
+ }
+ assert.match(readFileSync(new URL('../public/fonts/OFL-NotoSansArabic.txt',import.meta.url),'utf8'),/SIL OPEN FONT LICENSE/);
+ assert.match(css,/--sidebar-font:"Maskan Sidebar Arabic"/);
+ assert.match(css,/\.platform-sidebar :is\(button,input,a,span,small,b,strong\)/);
+ assert.match(css,/\.platform-sidebar .*?\.platform-nav-text \{\s*font-size:13px!important;line-height:1.5!important/);
+ assert.match(css,/\.nav\[data-nav-key\]\.active \{\s*background:#e8d1a3!important/);
+ assert.ok(layout.includes("import './sidebar-theme.css';"));
+ assert.match(ui,/aria-label="البحث في التبويبات المتاحة"/);
+ assert.match(ui,/aria-expanded=\{open\}/);
 });
