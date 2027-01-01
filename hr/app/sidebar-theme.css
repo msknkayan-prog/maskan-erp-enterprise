@@ -342,3 +342,58 @@
     }
   }
 }
+
+/* Header identity and logout: gold typography on an ivory card, red sign-out
+   action. The logo, layout semantics and authentication route are unchanged. */
+@media screen {
+  .app .platform-sidebar .platform-brand-row .brand {
+    background:#fffdf8!important;
+    border:1px solid #dfcda7!important;
+    border-radius:14px!important;
+    padding:10px 7px!important;
+    gap:7px!important;
+    box-shadow:0 2px 6px #8060230d!important;
+  }
+  .app .platform-sidebar .platform-brand-row .brand > div:last-child {
+    min-width:0;flex:1;text-align:center;
+  }
+  .app .platform-sidebar .platform-brand-row .brand b {
+    color:#805b1e!important;
+    font-weight:800!important;
+    font-size:13px!important;
+    line-height:1.5!important;
+  }
+  .app .platform-sidebar .platform-brand-row .brand small {
+    color:#83672f!important;
+    font-weight:600!important;
+    line-height:1.45!important;
+  }
+  .app .platform-sidebar .platform-brand-row .brand-mark {
+    background:#fff!important;
+    border:1px solid #e6d7b7!important;
+    border-radius:10px!important;
+  }
+  .app .platform-sidebar #platform-navigation .platform-logout {
+    background:#a92432!important;
+    color:#fff!important;
+    border:1px solid #911c29!important;
+    border-radius:18px!important;
+    min-height:36px!important;
+    font-weight:750!important;
+    box-shadow:none!important;
+  }
+  .app .platform-sidebar #platform-navigation .platform-logout :is(span,svg) {
+    color:#fff!important;
+  }
+  .app .platform-sidebar #platform-navigation .platform-logout:hover {
+    background:#881e29!important;
+    border-color:#771922!important;
+  }
+  .app .platform-sidebar #platform-navigation .platform-logout:focus-visible {
+    outline:2px solid #a92432!important;outline-offset:2px!important;
+  }
+  @media(max-width:720px) {
+    .app .platform-sidebar .platform-brand-row .brand {padding:7px!important;}
+    .app .platform-sidebar #platform-navigation .platform-logout {min-height:40px!important;}
+  }
+}

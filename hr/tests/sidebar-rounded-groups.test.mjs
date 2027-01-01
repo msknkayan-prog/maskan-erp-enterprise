@@ -18,3 +18,10 @@ test('navigation group cards use stable group keys without changing permission, 
  assert.match(css,/background:#e8d1a3!important/);
  assert.ok(css.includes('@media(max-width:720px)'));
 });
+
+test('sidebar identity is gold and logout is red without changing the authentication route',()=>{
+ assert.match(css,/\.platform-brand-row \.brand b\s*\{\s*color:#805b1e!important/);
+ assert.match(css,/\.platform-brand-row \.brand small\s*\{\s*color:#83672f!important/);
+ assert.match(css,/#platform-navigation \.platform-logout\s*\{\s*background:#a92432!important;\s*color:#fff!important/);
+ assert.ok(ui.includes('<form action="/api/auth/logout" method="post">'));
+});
