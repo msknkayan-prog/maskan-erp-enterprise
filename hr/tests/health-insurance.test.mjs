@@ -64,9 +64,9 @@ test('designated HR can see only company aggregates without acquiring company po
  assert.deepEqual(healthInsuranceNoticeCompanies({...official,email:'other@example.test'}),[]);
  assert.deepEqual(healthInsuranceNoticeCompanies({...hr,permissions:'{"employees:edit":false}'}),[a]);assert.equal(healthInsuranceAccess({...hr,permissions:'{"employees:edit":false}'}),false);
 });
-test('in-app expiry reminder count, navigation, and secure scoped aggregate service are wired and outside sponsorship cannot be selected',()=>{
+test('in-app expiry reminders remain on the dashboard, outside the request count, with secure scoped aggregate service',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8'),panel=readFileSync(new URL('../app/health-insurance-policies.tsx',import.meta.url),'utf8'),notices=readFileSync(new URL('../app/health-insurance-notices.tsx',import.meta.url),'utf8'),edge=readFileSync(new URL('../backend/health-insurance.ts',import.meta.url),'utf8');
- assert.match(ui,/notificationCount=requestNotices.length\+payrollUnsentNotices.length\+insuranceNotices.notices.length/);assert.match(ui,/<HealthInsuranceNotices state=\{insuranceNotices\}/);assert.match(ui,/setInsuranceNoticeVersion\(n=>n\+1\);return refresh\(false,true\)/);
+ assert.match(ui,/notificationCount=notificationRows.length/);assert.match(ui,/insuranceNotices.allowed&&\(insuranceNotices.loading\|\|insuranceNotices.error\|\|insuranceNotices.notices.some/);assert.match(ui,/<HealthInsuranceNotices state=\{insuranceNotices\}/);assert.match(ui,/setInsuranceNoticeVersion\(n=>n\+1\);return refresh\(false,true\)/);
  assert.match(notices,/\/api\/health-insurance\?action=notices/);assert.match(notices,/n.covered/);assert.match(notices,/setInterval\(load,120000\)/);
  assert.match(edge,/params.get\('action'\)==='notices'/);assert.match(edge,/healthInsuranceNoticeCompanies\(user\)/);assert.match(edge,/return json\(\{notices:healthInsurancePolicyReminders/);
  assert.match(panel,/snapshot.employees.filter\(e=>healthInsuranceSponsorMatches\(e,chosen\)\)/);assert.match(panel,/\(!activePeriod\|\|!employees.length\)&&<button/);
