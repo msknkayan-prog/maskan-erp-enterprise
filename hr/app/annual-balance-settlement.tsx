@@ -9,7 +9,7 @@ import {DEFAULT_TRAVEL_TICKET_FARE} from '../lib/travel-ticket-fare.mjs';
 const num=n=>Number(n||0).toLocaleString('ar-SA',{maximumFractionDigits:2});
 const editable=d=>isEditableLeaveDues(d)&&!d.data?.paid_at&&!d.data?.payment_reference&&!d.data?.payment_receipt;
 const active=r=>!r.data?._deleted&&!r.data?._archived&&!['rejected','cancelled'].includes(r.status);
-const statusLabel={finance:'لدى المالية للمراجعة',finance_approved:'معتمد للصرف',paid:'تم الصرف',returned:'معاد للمراجعة',draft:'مسودة',approved:'لدى المالية'};
+const statusLabel={finance:'لدى المالية للمراجعة',finance_approved:'معتمد للصرف',paid:'تم الصرف',returned:'بانتظار المراجعة',draft:'بانتظار المراجعة',approved:'لدى المالية'};
 export default function AnnualBalanceSettlement({rows,employees,today,canPrepare,canFinance,canPay,canPrint,saving,onSubmit,onWageReview,onLegacyReview,onPrint,companyName}){
  const [search,setSearch]=useState(''),[expanded,setExpanded]=useState({}),[allOpen,setAllOpen]=useState(false),[form,setForm]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const lock=useRef(false);
@@ -65,7 +65,7 @@ export default function AnnualBalanceSettlement({rows,employees,today,canPrepare
    {canPrepare&&y.available&&<button className="primary" disabled={saving||busy} onClick={()=>open(g,y)}>مراجعة التسوية وإرسالها للمالية</button>}
    {canPrepare&&y.wages.length>0&&<button disabled={saving||busy} onClick={()=>onWageReview(g.emp,y.date,y.reference?.salary)}>مراجعة أجور مأخوذة ({num(y.wages.reduce((n,c)=>n+c.lines.reduce((m,l)=>m+l.days,0),0))} يوم)</button>}
    {y.claim.map(d=>d.data.independent_year_settlement?<div key={d.id} style={{display:'flex',flexWrap:'wrap',gap:5,marginTop:4}}>
-    {canPrepare&&editable(d)&&<button disabled={saving||busy} onClick={()=>open(g,y,d)}>مراجعة وإرسال للمالية</button>}
+    {canPrepare&&editable(d)&&<button className="primary" disabled={saving||busy} onClick={()=>open(g,y,d)}>مراجعة وإرسال للمالية</button>}
     {canFinance&&['finance','finance_approved'].includes(d.status)&&<button disabled={saving||busy} onClick={()=>action(g,y,d,'finance_return')}>إعادة للمراجعة</button>}
     {canFinance&&d.status==='finance'&&<button className="primary" disabled={saving||busy} onClick={()=>action(g,y,d,'finance_approve')}>مراجعة واعتماد</button>}
     {canPay&&d.status==='finance_approved'&&<button className="primary" disabled={saving||busy} onClick={()=>action(g,y,d,'pay')}>توثيق الصرف</button>}

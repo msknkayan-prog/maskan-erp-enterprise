@@ -67,3 +67,12 @@ test('financial settlement keeps annual leave days and blocks payment again when
  assert.equal(coverage.prepaid_wage_days,5);assert.equal(coverage.payable_wage_days,0);
  assert.equal(employeeLeaveBalanceSummary(paid,[leave],'2025-01-12').remaining,employeeLeaveBalanceSummary(base,[leave],'2025-01-12').remaining);
 });
+
+
+test('returned and draft annual settlements use the same pending review label and existing review path',()=>{
+ const ui=readFileSync(new URL('../app/annual-balance-settlement.tsx',import.meta.url),'utf8');
+ assert.match(ui,/returned:'بانتظار المراجعة',draft:'بانتظار المراجعة'/);
+ assert.doesNotMatch(ui,/returned:'معاد للمراجعة'/);
+ assert.match(ui,/canPrepare&&editable\(d\)&&<button className="primary" disabled=\{saving\|\|busy\} onClick=\{\(\)=>open\(g,y,d\)\}/);
+ assert.match(ui,/id:f\.due\?\.id,revision:f\.due\?\.revision/);
+});
