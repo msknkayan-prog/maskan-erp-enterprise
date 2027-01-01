@@ -1694,7 +1694,7 @@ test('return-to-work register preserves completed records, actual dates and pend
 
 test('approved and HR-approved legacy leaves appear in return-to-work queue',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- for(const marker of ['الموظفون المطلوب تسجيل مباشرتهم من الإجازات المعتمدة','بانتظار تسجيل المباشرة','تسجيل المباشرة','leave.data.employee_id','return_record_id','leave.data.expected_return','setEdit({company:leave.company','آخر مباشرة من إجازة مسجلة',"availableReturnLeaves(rows,'').filter"])assert.ok(ui.includes(marker),marker);
+ for(const marker of ['سجل المباشرة بعد الإجازة الموحد','بانتظار تسجيل المباشرة','تسجيل المباشرة','leave.data.employee_id','return_record_id','leave.data.expected_return','setEdit({company:leave.company','آخر مباشرة من إجازة مسجلة',"availableReturnLeaves(rows,'').filter"])assert.ok(ui.includes(marker),marker);
  assert.match(ui,/employeeOnLeave\(r\)/);
  assert.match(ui,/actual_return:expected&&expected<=today\?expected:''/);
 });
@@ -4978,4 +4978,25 @@ test('finance handoff eligibility excludes the inactive, manually stopped, suspe
  for(const d of [{employment_status:'inactive'},{employment_status:'terminated'},{salary_hold_active:true},{suspension_status_id:'s'}]){const master={...emp,data:{...emp.data,...d}};assert.equal(financeHandoffActive(row,master,paid,[master],month),false);}
  for(const r of [{...row,data:{...row.data,excluded:true}},{...row,payroll_return_hold:{kind:'salary_stop'}},{...row,payroll_employee_eligible:false},{...row,payroll_suspension_due:true}])assert.equal(financeHandoffActive(r,emp,paid,[emp],month),false);
  const leave={...emp,data:{employment_status:'on_leave'}};assert.equal(financeHandoffActive(row,leave,new Set(['emp']),[leave],month),true);
+});
+
+test('unified return register keeps every distinct record and the approval/missing states in one table',async()=>{
+ const {returnToWorkRegister,historicalReturnRegister,unifiedReturnRows}=await import('../lib/return-to-work.mjs');
+ const leave=(id,status,employee_id)=>({id,module:'leave',company:'A',status,data:{employee_id,start:'2026-06-01',end:'2026-06-10'}});
+ const ret=(id,leave_id,status,actual_return)=>({id,module:'returns',company:'A',status,data:{leave_id,actual_return,notes:'سبب التصحيح'}});
+ const approved=leave('a','approved','e1'),pending=leave('p','hr','e2'),historical=leave('h','historical_consumed','e3');
+ const record=ret('r','a','completed','2026-06-11'),old=ret('old','','completed','2026-01-01'),draft=ret('d','','draft',''),extra=ret('extra','a','completed','2026-06-12');
+ const employees=[{id:'e2'},{id:'e4'}];
+ const records=[approved,pending,historical,record,old,draft,extra];
+ const list=unifiedReturnRows([...returnToWorkRegister(records),...historicalReturnRegister(records)],[pending],[record,old,draft,extra],employees);
+ assert.deepEqual(list.map(x=>x.key),['leave:a','leave:h','approval:p','return:old','return:d','return:extra','employee:e4']);
+ assert.equal(list[0].returnRecord.id,'r');assert.equal(list[0].actualReturn,'2026-06-11');
+ assert.equal(list.find(x=>x.key==='return:d').returnRecord.status,'draft');
+ assert.equal(list.find(x=>x.key==='return:old').returnRecord.data.notes,'سبب التصحيح');
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const section=ui.slice(ui.indexOf("{module==='returns'&&(()=>{const queue="),ui.indexOf("{module==='leave'&&!leaveFinancePane&&permittedWrite",ui.indexOf("{module==='returns'&&(()=>{const queue=")));
+ assert.equal((section.match(/<table\b/g)||[]).length,1);
+ assert.ok(section.includes('unifiedReturnRows('));assert.ok(section.includes('requestFilesAccess(returnRecord).read'));
+ assert.ok(section.includes('gmConfirmReturnsBulk(selectable)'));assert.ok(section.includes('فتح طلب الإجازة للاعتماد'));
+ assert.ok(ui.includes("{module!=='payroll'&&module!=='returns'&&!leaveFinancePane&&<section"));
 });
