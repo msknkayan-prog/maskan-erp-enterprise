@@ -84,3 +84,32 @@ export function historicalReturnRegister(records=[],company=''){
 export function confirmedReturnDate(leave,date,today=returnToday()){
  return Boolean((isReturnEligibleLeave(leave)||isHistoricalReturnEligibleLeave(leave))&&!leave.data?._archived&&validReturnDay(date)&&validReturnDay(leave.data?.start)&&date>=leave.data.start&&date<=today&&!leave.data?.return_record_id&&leave.data?.return_status!=='completed');
 }
+
+// Merge only the actual linked return ID; do not collapse unrelated historical
+// records or different requests belonging to the same employee.
+export function unifiedReturnRows(registered=[],pending=[],returnRecords=[],missingEmployees=[]){
+ const linked=new Set(),representedEmployees=new Set(),result=[];
+ for(const entry of registered){
+  const leave=entry.leave;
+  if(!leave?.id)continue;
+  if(entry.returnRecord?.id)linked.add(entry.returnRecord.id);
+  if(!entry.completed&&!leave.data?._archived&&leave.data?.employee_id)representedEmployees.add(leave.data.employee_id);
+  result.push({...entry,key:'leave:'+leave.id,kind:'leave'});
+ }
+ for(const leave of pending){
+  if(!leave?.id)continue;
+  if(leave.data?.employee_id)representedEmployees.add(leave.data.employee_id);
+  result.push({key:'approval:'+leave.id,kind:'approval',leave,completed:false,actualReturn:'',returnRecord:null});
+ }
+ for(const returnRecord of returnRecords){
+  if(!returnRecord?.id||returnRecord.data?._deleted||linked.has(returnRecord.id))continue;
+  linked.add(returnRecord.id);
+  result.push({key:'return:'+returnRecord.id,kind:'record',leave:null,returnRecord,completed:returnRecord.status==='completed',actualReturn:String(returnRecord.data?.actual_return||'')});
+ }
+ for(const employee of missingEmployees){
+  if(!employee?.id||representedEmployees.has(employee.id))continue;
+  representedEmployees.add(employee.id);
+  result.push({key:'employee:'+employee.id,kind:'missing',employee,leave:null,returnRecord:null,completed:false,actualReturn:''});
+ }
+ return result;
+}

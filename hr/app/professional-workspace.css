@@ -729,3 +729,27 @@
     font-weight: 800;
   }
 }
+
+/* Single post-leave register: compact paired fields and one approval toolbar. */
+.return-unified-panel{margin-bottom:12px}
+.return-unified-panel .panel-head{padding:8px 12px}
+.return-unified-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:7px 12px;border-bottom:1px solid #e4ddcf}
+.return-unified-toolbar label{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700}
+.return-unified-toolbar select{width:auto;min-width:210px;max-width:100%;min-height:30px;padding:3px 8px}
+.return-unified-toolbar button,.return-unified-table button{font-size:11px;min-height:27px;padding:3px 8px;white-space:normal}
+.return-unified-scroll{max-height:65vh;overflow:auto}
+.return-unified-table{width:100%;min-width:900px!important;table-layout:auto}
+.return-unified-table th{position:sticky;top:0;z-index:2;white-space:normal;text-align:right;font-size:11px;padding:6px 8px}
+.return-unified-table td{vertical-align:middle;padding:5px 8px;line-height:1.35;font-size:12px;white-space:normal}
+.return-unified-table td small,.return-unified-table td code{display:block;font-size:10px;line-height:1.4;color:#625d50}
+.return-unified-table .return-date-cell{white-space:nowrap;font-variant-numeric:tabular-nums}
+.return-unified-table .return-date-cell span{display:block}
+.return-unified-table input[type=date]{min-width:112px;width:112px;font-size:11px;padding:3px}
+.return-unified-table .return-select-cell{width:30px;text-align:center}
+.return-unified-table .return-row-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:135px}
+.return-unified-table .return-row-actions button{display:inline-flex;align-items:center;gap:4px}
+.return-unified-table .return-note summary{cursor:pointer;font-size:10px;color:#866725}
+.return-unified-table tr[data-return-status="approval"] td,.return-unified-table tr[data-return-status="missing"] td{background:#fff8e8}
+.return-unified-table .badge{white-space:normal;line-height:1.5;font-size:11px}
+.return-unified-panel .return-register-note,.return-unified-panel .return-empty{display:block;padding:7px 12px;color:#756b57}
+@media(max-width:768px){.return-unified-scroll{max-height:70vh}.return-unified-toolbar label{flex-wrap:wrap}.return-unified-toolbar select{min-width:180px}}
