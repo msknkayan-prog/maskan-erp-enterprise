@@ -34,3 +34,20 @@ test('annual composer displays saved details, opens existing return editor and b
  assert.match(erp,/isReturnedBalanceSettlement\(existing\)&&!requestedReturned/);
  assert.match(erp,/String\(existing.id\)!==String\(body.existing_dues_id\)/);
 });
+
+test('annual salary reference preserves payroll and sends an existing settlement with its revision',()=>{
+ const ui=readFileSync(new URL('../app/annual-balance-settlement.tsx',import.meta.url),'utf8'),erp=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
+ assert.match(ui,/تعديل راتب السنة/);assert.match(ui,/set_annual_leave_salary_reference/);
+ assert.match(ui,/existing_dues_id:f\.due\.id,existing_dues_revision:f\.due\.revision/);
+ assert.match(ui,/returned_dues_id:f\.due\.id,returned_dues_revision:f\.due\.revision/);
+ assert.match(ui,/balance_reference_salary:Number\(f\.salary\)/);
+ const action=erp.slice(erp.indexOf("if(body.action==='set_annual_leave_salary_reference')"),erp.indexOf("if(['prepare_independent_annual_settlement'"));
+ assert.match(action,/permission\(u,'salary_data','view'\)/);
+ assert.match(action,/Number\(raw\.revision\)!==Number\(body\.employee_revision\)/);
+ assert.match(action,/annual_leave_salary_references:references/);
+ assert.match(action,/claims\.some\(r=>!isEditableLeaveDues\(r\)/);
+ assert.match(action,/payroll_unchanged:true/);
+ assert.doesNotMatch(action,/module='payroll'|payment_ledger:|status='paid'/);
+ assert.match(erp,/const days=0; \/\/ ticket-only/);
+ assert.match(erp,/balance_estimated_value:Math\.round\(yearBalance\.remaining/);
+});

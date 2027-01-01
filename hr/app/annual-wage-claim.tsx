@@ -11,7 +11,7 @@ import {DEFAULT_TRAVEL_TICKET_FARE,travelTicketAmountOrDefault} from '../lib/tra
 const money=n=>Number(n||0).toLocaleString('ar-SA',{maximumFractionDigits:2});
 export default function AnnualWageClaim({rows,employees:employeeRows,today,saving,onSubmit,inline=false,canTicketOnly=true,companyName=e=>e.company,initialReview=null,onReviewSettlement=null}){
  const employees=useMemo(()=>employeeRows.filter(annualSettlementSponsored),[employeeRows]);
- const [yearSalary,setYearSalary]=useState(''),[reviewSearch,setReviewSearch]=useState('');
+ const [yearSalary,setYearSalary]=useState(String(initialReview?.data?.year_salary??'')),[reviewSearch,setReviewSearch]=useState('');
  const reviewRows=useMemo(()=>annualClaimReviewRows(rows,employees,today),[rows,employees,today]);
  const [expanded,setExpanded]=useState({}),[sending,setSending]=useState(false);
  const submitLock=useRef(false);
@@ -22,7 +22,7 @@ export default function AnnualWageClaim({rows,employees:employeeRows,today,savin
  const [open,setOpen]=useState(inline),[employeeId,setEmployeeId]=useState(initialReview?.data?.employee_id||''),[year,setYear]=useState(initialReview?.data?.annual_claim_year||''),[search,setSearch]=useState(''),[salary,setSalary]=useState(()=>Object.fromEntries((initialReview?.data?.annual_claim_lines||[]).map(x=>[x.month,String(x.salary)]))),[ticketId,setTicketId]=useState(null),[fare,setFare]=useState(null),[ticketNote,setTicketNote]=useState(null),[evidence,setEvidence]=useState(initialReview?.data?.annual_claim_evidence||''),[confirmed,setConfirmed]=useState(false),[error,setError]=useState('');
  const employee=employees.find(e=>e.id===employeeId),all=useMemo(()=>employee?annualClaimCandidates(rows,employee,'',today):[],[rows,employee,today]),plan=annualYearClaimPlan(rows,employee,year,today),review=reviewRows.find(r=>r.employee.id===employeeId&&r.year===year),years=[...new Set([...plan.years.map(y=>y.date),...all.map(c=>c.year)])].sort(),selected=all.filter(c=>c.year===year);
  const months=[...new Set(selected.flatMap(c=>c.lines.map(x=>x.month)))].sort().map(month=>({month,days:selected.flatMap(c=>c.lines).filter(l=>l.month===month).reduce((s,x)=>s+x.days,0),reference:selected.flatMap(c=>c.lines).find(l=>l.month===month)?.salary_reference}));
- const value=month=>salary[month]??months.find(x=>x.month===month)?.reference??'';
+ const value=month=>salary[month]??(initialReview?.data?.employee_id===employeeId&&initialReview?.data?.annual_claim_year===year&&Number(initialReview?.data?.year_salary)>0?String(initialReview.data.year_salary):months.find(x=>x.month===month)?.reference??'');
  const separateTicket=plan.settlements.length>0;
  const tickets=selected.filter(c=>!separateTicket&&c.leave.leave_ticket_balance?.available_years?.includes(year)),existing=selected.filter(c=>Number(c.draft?.data?.travel_amount||0)>0||Number(c.draft?.data?.ticket_count||0)>0);
  const selectedTicket=ticketId??(existing.length===1&&tickets.some(c=>c.leave.id===existing[0].leave.id)?existing[0].leave.id:'');
@@ -30,7 +30,7 @@ export default function AnnualWageClaim({rows,employees:employeeRows,today,savin
  const ticketFare=fare??(selectedTicket?travelTicketAmountOrDefault(1,existingTicket?.travel_amount):''),description=ticketNote??existingTicket?.ticket_description??'';
  const conflict=existing.length>1||existing.length===1&&selectedTicket!==existing[0].leave.id;
  let totals=null;try{if(selected.length&&months.every(x=>String(value(x.month)).trim()!==''&&Number(value(x.month))>0)&&(!selectedTicket||Number(ticketFare)>0)){totals=selected.map(c=>annualClaimLineAmount(c.lines.map(l=>({...l,salary:Number(value(l.month))})),selectedTicket===c.leave.id?Number(ticketFare):0)).reduce((s,x)=>({days:s.days+x.days,wages:s.wages+x.wages,net:s.net+x.net}),{days:0,wages:0,net:0})}}catch{}
- const [balanceSalary,setBalanceSalary]=useState('');
+ const [balanceSalary,setBalanceSalary]=useState(String(initialReview?.data?.year_salary??''));
  const estimate=leaveBalanceValuation(plan.account?.remaining,balanceSalary||plan.referenceSalary);
  const soloTicket=Boolean(!selected.length&&plan.ticketAvailable&&canTicketOnly&&ticketId===plan.anchor?.id),soloFareInput=fare??(soloTicket?travelTicketAmountOrDefault(1,plan.ticketDraft?.data?.travel_amount):''),soloFare=Number(soloFareInput),soloValid=soloTicket&&String(soloFareInput).trim()&&Number.isFinite(soloFare)&&soloFare>0&&soloFare<=1e9&&String(ticketNote??plan.ticketDraft?.data?.ticket_description??'').trim()&&confirmed;
  const wageValid=Boolean(totals&&confirmed&&evidence.trim()&&!conflict&&(!selectedTicket||description.trim()));
