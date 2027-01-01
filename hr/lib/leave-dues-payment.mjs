@@ -207,3 +207,23 @@ export function leaveDuesRegisterIdentity(row,employee=null,parent=null){
  const d=row?.data||{},receipt=d.payment_receipt||{},snapshot=d.employee_snapshot||{},person=employee?.data||{},leave=parent?.data||{},old=leave.employee_snapshot||{};
  return {name:receipt.employee_name||person.name||snapshot.name||old.name||'—',number:receipt.employee_number||person.code||employee?.code||snapshot.code||old.code||'—',job:person.job||snapshot.job||old.job||'',leaveNo:leave.document_no||parent?.code||d.leave_document_no||snapshot.leave_document_no||'—'};
 }
+
+// Register-only work list: preserve all unapproved statements, even when an
+// ineligible/ambiguous link prevents financial preparation. No new approval authority.
+export function isUnapprovedLeaveDuesRegisterRecord(row){
+ const d=row?.data||{};
+ return row?.module==='leave_dues'&&['draft','returned','project_manager','projects_director','hr','manager_review','projects_review'].includes(row.status)&&!d._deleted&&!d._archived&&!d.paid_at&&!d.payment_reference&&!d.payment_receipt;
+}
+export function leaveDuesRegisterReviewQueue(records,preparations=leaveDuesPreparationQueue(records)){
+ const output=preparations.filter(item=>item?.leave&&(!item.dues||isUnapprovedLeaveDuesRegisterRecord(item.dues)));
+ const seen=new Set(output.filter(item=>item.dues).map(item=>item.dues.id));
+ const parents=new Map((records||[]).filter(r=>r?.module==='leave'&&!r.data?._deleted&&!r.data?._archived).map(r=>[JSON.stringify([r.company,r.id]),r]));
+ for(const due of records||[]){
+  if(!due?.id||!isUnapprovedLeaveDuesRegisterRecord(due)||seen.has(due.id))continue;
+  const leave=parents.get(JSON.stringify([due.company,due.data?.leave_id]))||null;
+  const pending=leave&&['draft','returned','project_manager','projects_director','hr','finance'].includes(leave.status);
+  output.push({leave,dues:due,phase:pending?'pending_leave':'verify'});
+  seen.add(due.id);
+ }
+ return output;
+}
