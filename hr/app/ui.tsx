@@ -3252,6 +3252,8 @@ const payrollSubmissionNoticeAccess=canMonitorAllPayrollNotices||canMonitorOwnPa
 const payrollUnsentNotices=payrollSubmissionNoticeAccess?payrollSubmissionNotices({rows,month:ksaMonth,user,canMonitorAll:canMonitorAllPayrollNotices,canMonitorOwn:canMonitorOwnPayrollNotices,companyKey:canonicalCompany}):[];
 // Only actionable request records belong in the notification register. Operational reminders remain on the overview.
 const notificationRows=notificationRequestRows({
+ // Admin access to the original register is not a finance notification assignment.
+ financeOwner:Boolean(isRequestFinanceActor(user)&&String(user?.email||'').trim().toLowerCase()===requestApprovalOwners.finance.email),
  requests:requestNotices,
  finance:financeLeaveDuesNotices.filter(r=>requestMatchesCompany(r,company,requestRecordIndex,companies)),
  preparations:leavePreparationAll.filter(item=>requestMatchesCompany(item.leave,company,requestRecordIndex,companies))
