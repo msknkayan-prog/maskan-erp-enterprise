@@ -1,0 +1,58 @@
+// Prices are read from the protected database, never embedded in the public repository.
+const validUnits=n=>typeof n==='number'&&Number.isFinite(n)&&n>=.0001&&n<=1000000;
+const priceOf=r=>Number(r.price);
+export function basketRate(item,units=1){
+ if(!item||!validUnits(units)||!Number.isFinite(priceOf(item))||priceOf(item)<0)throw Error('سعر أو وحدة شراء غير صالحة');
+ const raw=priceOf(item)/(item.tax_basis==='شامل الضريبة'?1.15:1)/units;
+ return Math.round((raw+Number.EPSILON)*10000)/10000;
+}
+export const basketBasis=(item,units)=>'سلة الأسعار #'+item.id+' — '+item.name+' | '+units+' وحدة حصر/سعر مصدر | الضريبة: '+item.tax_basis+(item.conflict?' | سعر متكرر يحتاج مراجعة':'');
+export function linkBasketRow(row,item,units=1){
+ if(row.trade!==item.trade)throw Error('الصنف لا ينتمي لنفس التخصص');
+ return {...row,basketId:item.id,basketUnits:units,basketTaxBasis:item.tax_basis,material:basketRate(item,units),basis:basketBasis(item,units),reviewed:false};
+}
+export function unlinkBasketRow(row){
+ const {basketId,basketUnits,basketTaxBasis,...rest}=row;
+ return {...rest,basketManual:true,basis:'سعر يدوي — تم فصله عن السلة',reviewed:false};
+}
+export function catalogWithBasket(catalog,basket){
+ const map=new Map(basket.filter(b=>b.auto_code&&!b.conflict&&!b.unit_check).map(b=>[b.auto_code,b]));
+ return catalog.map(row=>{const b=map.get(row.code);const units=Number(b?.auto_units??1);return b&&((row.unit==='عدد'&&units===1)||(row.unit==='م.ط'&&units>1))?linkBasketRow(row,b,units):row;});
+}
+export function sourceBasketCatalog(basket,catalog){
+ const byCode=new Map(catalog.map(r=>[r.code,r]));
+ const source=basket.map(b=>{const match=byCode.get(b.auto_code);return linkBasketRow({code:'SRC-'+String(b.id).padStart(3,'0'),trade:b.trade,stage:b.stage,name:b.name,unit:Number(b.auto_units)>1?'ماسورة '+b.auto_units+' م':b.unit_check?'وحدة شراء (تحقق)':'عدد',material:'',labor:0,...(match?.componentOf?{componentOf:match.componentOf}:{}),qty:[['','',''],['',0,0],['','',0]]},b,1);});
+ return [...source,...catalog];
+}
+export function reconcileBasket(doc,basket,catalog,rawCatalog=[]){
+ const byId=new Map(basket.map(b=>[b.id,b])),defaults=new Map(catalog.filter(r=>r.basketId).map(r=>[r.code,r])),prior=new Map(rawCatalog.map(r=>[r.code,r]));let changed=false;
+ const syncRow=r=>{
+  if(r.basketId!==undefined){const b=byId.get(r.basketId);if(!b||!validUnits(r.basketUnits)||r.trade!==b.trade)return r;
+   const linked=linkBasketRow(r,b,r.basketUnits);
+   if(r.material===linked.material&&r.basis===linked.basis&&r.basketTaxBasis===linked.basketTaxBasis)return r;
+   changed=true;return linked;
+  }
+  const base=defaults.get(r.code);
+  if(base&&!r.basketManual&&(r.material===''||r.material==null||prior.has(r.code)&&r.material===prior.get(r.code).material)&&r.unit===base.unit&&r.name===base.name){changed=true;return linkBasketRow(r,byId.get(base.basketId),base.basketUnits);}
+  return r;
+ };
+ const projects=doc.projects.map(p=>({...p,scenarios:p.scenarios.map(s=>({...s,items:s.items.map(syncRow),...(Array.isArray(s.quoteItems)?{quoteItems:s.quoteItems.map(syncRow)}:{})}))}));
+ return {doc:changed?{...doc,projects}:doc,changed};
+}
+export function validBasketLinks(doc,basket){
+ const byId=new Map(basket.map(b=>[b.id,b]));
+ return doc.projects.every(p=>p.scenarios.every(s=>[...s.items,...(s.quoteItems||[])].every(r=>{
+  if(r.basketId===undefined)return r.basketUnits===undefined&&r.basketTaxBasis===undefined;
+  const b=byId.get(r.basketId);
+  if(!b||!validUnits(r.basketUnits)||r.trade!==b.trade)return false;
+  return r.material===basketRate(b,r.basketUnits)&&r.basketTaxBasis===b.tax_basis&&r.basis===basketBasis(b,r.basketUnits);
+ })));
+}
+export async function fetchPriceBasket(headers){
+ const url=new URL(process.env.SUPABASE_URL+'/rest/v1/maskan_mep_price_basket');
+ url.searchParams.set('select','id,name,price,trade,stage,unit_hint,unit_check,conflict,auto_code,suggest_code,tax_basis,auto_units');
+ url.searchParams.set('order','id.asc');url.searchParams.set('limit','1000');
+ const r=await fetch(url,{headers,cache:'no-store'});if(!r.ok)throw Error('تعذر تحميل سلة الأسعار المحمية');
+ const b=await r.json();if(!Array.isArray(b)||!b.length)throw Error('سلة الأسعار غير متاحة');
+ return b;
+}

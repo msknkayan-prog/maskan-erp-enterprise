@@ -10,14 +10,14 @@ export function catalogueUnitPrice(r){
  return {material,labor,price:material===''||labor===''?'':Math.round((material+labor)*100)/100};
 }
 export function catalogueQuoteRow(r){
- const {material,labor}=catalogueUnitPrice(r);
- return {code:r.code,sourceCode:r.code,sourceParent:r.componentOf||'',trade:r.trade,stage:r.stage,name:r.name,unit:r.unit,basis:r.basis||'',qty:['',0,0],material,labor,excluded:false,reviewed:false,note:''};
+ const {material:rounded,labor}=catalogueUnitPrice(r);const material=r.basketId!==undefined?r.material:rounded;
+ return {code:r.code,sourceCode:r.code,sourceParent:r.componentOf||'',trade:r.trade,stage:r.stage,name:r.name,unit:r.unit,basis:r.basis||'',qty:['',0,0],material,labor,...(r.basketId!==undefined?{basketId:r.basketId,basketUnits:r.basketUnits,basketTaxBasis:r.basketTaxBasis}:{}),excluded:false,reviewed:false,note:''};
 }
 const key=r=>r.sourceCode||r.code;
 const parent=r=>r.sourceParent||r.componentOf||'';
 export function basketConflict(existing,r){
  const c=key(r),p=parent(r);
- return existing.some(v=>key(v)===c)?'duplicate':existing.some(v=>parent(v)===c||p&&key(v)===p)?'overlap':'';
+ return existing.some(v=>key(v)===c||r.basketId!==undefined&&v.basketId===r.basketId)?'duplicate':existing.some(v=>parent(v)===c||p&&key(v)===p)?'overlap':'';
 }
 // A selected component is an independent line. Never charge a lump-sum parent and its components together.
 export function addBasketRows(rows,candidates,kind){
