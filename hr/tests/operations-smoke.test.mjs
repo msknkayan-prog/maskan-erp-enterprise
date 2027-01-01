@@ -5043,3 +5043,16 @@ test('unified leave register joins reviews to exact parents and preserves unmatc
  assert.ok(ui.includes('leaveCompactReviewAction(item)'));
  assert.ok(ui.includes('leaveCompactFinancialState(entry)'));
 });
+
+test('insurance and iqama register has no redundant heading or dashboard return band',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const start=ui.indexOf("{module==='iqama_register'&&allowed.includes('employees')&&(()=>{");
+ const end=ui.indexOf('{assetWorkspaceActive&&renderAssetRenewal(false)}',start);
+ const section=ui.slice(start,end);
+ assert.ok(start>=0&&end>start);
+ assert.ok(!section.includes('className="panel-head"'));
+ assert.ok(!section.includes('العودة إلى لوحة المؤشرات'));
+ assert.ok(section.includes('<HealthInsurancePolicies user={user} company={company}'));
+ assert.ok(section.includes('aria-label="فلتر حالة الإقامة"'));
+ assert.ok(section.includes('فتح بيانات الموظف'));
+});
