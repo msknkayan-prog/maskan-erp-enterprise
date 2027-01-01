@@ -1,0 +1,25 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const estimator=readFileSync(new URL('../app/mep-estimator.jsx',import.meta.url),'utf8');
+const basket=readFileSync(new URL('../app/price-basket.jsx',import.meta.url),'utf8');
+const css=readFileSync(new URL('../app/mep-estimator.css',import.meta.url),'utf8');
+test('price basket uses one compact study panel, top charcoal tabs and the unchanged selection workflow',()=>{
+ const start=estimator.indexOf('return <section className="mep"');
+ const markup=estimator.slice(start);
+ const tabs=markup.indexOf('className="mep-tabs mep-workspace-tabs"');
+ const study=markup.indexOf('className="mep-block mep-study-panel"');
+ const context=markup.indexOf('className="mep-basket-context"');
+ const result=markup.indexOf('<PriceBasket catalog={selectionCatalog}');
+ assert.ok(tabs>=0&&tabs<study&&study<context&&context<result);
+ assert.ok(markup.includes('onAdd={addFromPriceBasket}'));
+ assert.ok(markup.includes('onClick={issueQuote}'));
+ assert.ok(markup.includes('onClick={save}'));
+ assert.ok(markup.includes('aria-pressed={basketOpen}'));
+ assert.ok(basket.includes('onClick={()=>add(catalog.filter(r=>selectedSet.has(r.code)))}'));
+ assert.ok(basket.includes('visible.map(r=>'));
+ assert.match(css,/\.mep-workspace-tabs button\s*\{[\s\S]*?background:#303034!important/);
+ assert.match(css,/\.mep-basket-summary>div\s*\{[\s\S]*?background:#29292d!important/);
+ assert.match(css,/\.mep table th\s*\{[\s\S]*?background:#29292d!important/);
+ assert.ok(css.includes('@media(max-width:680px)'));
+});
