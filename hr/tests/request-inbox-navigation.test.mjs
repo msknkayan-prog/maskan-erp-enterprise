@@ -54,3 +54,19 @@ test('workspace applies the same stage filter to authorized rows and coalesces c
  assert.match(ui,/singleFlight\(inFlightMutations.current,'erp',body/);
  assert.match(ui,/signal\?execute\(\):singleFlight\(inFlightMutations.current,'payroll-cycle',payload/);
 });
+
+import {headerNotificationState} from '../lib/notification-status.mjs';
+test('header notification indicator is red for pending, green only for a verified zero, and unknown before synchronization',()=>{
+ assert.equal(headerNotificationState(6,{synced:true}),'pending');
+ assert.equal(headerNotificationState(1,{synced:true}),'pending');
+ assert.equal(headerNotificationState(0,{synced:true}),'clear');
+ assert.equal(headerNotificationState(0,{}),'checking');
+ assert.equal(headerNotificationState(0,{synced:true,loading:true}),'checking');
+ assert.equal(headerNotificationState(0,{synced:true,error:true}),'checking');
+ assert.equal(headerNotificationState(0,{synced:true,syncWarning:true}),'checking');
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const css=readFileSync(new URL('../app/globals.css',import.meta.url),'utf8');
+ assert.match(ui,/className="notification-status-button" data-status=\{notificationHeaderStatus\}/);
+ assert.match(css,/notification-status-button\[data-status="pending"\] \{\s*--notice-bg:#b4232c/);
+ assert.match(css,/notification-status-button\[data-status="clear"\] \{\s*--notice-bg:#176c4a/);
+});
