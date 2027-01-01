@@ -243,3 +243,102 @@
   .app .platform-sidebar .platform-brand-row .brand small {font-size:10px!important;}
   .app .platform-sidebar .platform-brand-row .platform-mobile-toggle {font-size:12.5px!important;}
 }
+
+/* Each navigation family is a single rounded card. Keep the black headings and
+   use restrained, readable category colors on the subordinate pill buttons. */
+@media screen {
+  .app .platform-sidebar #platform-navigation .platform-nav-group {
+    --nav-group-bg:#f2f4f7;
+    --nav-group-row:#e9edf2;
+    --nav-group-border:#cbd3dd;
+    --nav-group-accent:#5f7081;
+    --nav-group-hover:#dce5ee;
+    background:var(--nav-group-bg)!important;
+    border:1px solid var(--nav-group-border)!important;
+    border-radius:18px!important;
+    padding:4px!important;
+    margin:0 0 9px!important;
+    box-shadow:0 2px 5px #23232308!important;
+  }
+  .app .platform-sidebar #platform-navigation .platform-nav-group[data-nav-group="workspace"] {
+    --nav-group-bg:#edf4f9;--nav-group-row:#e3edf6;--nav-group-border:#bacddd;--nav-group-accent:#55738b;--nav-group-hover:#d5e5f2;
+  }
+  .app .platform-sidebar #platform-navigation .platform-nav-group[data-nav-group="شؤون الموظفين"] {
+    --nav-group-bg:#edf5f0;--nav-group-row:#e2efe7;--nav-group-border:#bbd5c4;--nav-group-accent:#507e64;--nav-group-hover:#d2e5d9;
+  }
+  .app .platform-sidebar #platform-navigation .platform-nav-group[data-nav-group="المالية"] {
+    --nav-group-bg:#faf4e5;--nav-group-row:#f5e9ca;--nav-group-border:#e0c990;--nav-group-accent:#93723b;--nav-group-hover:#eeddb1;
+  }
+  .app .platform-sidebar #platform-navigation .platform-nav-group[data-nav-group="الإدارة والإعدادات"] {
+    --nav-group-bg:#f2eff7;--nav-group-row:#eae3f2;--nav-group-border:#d4c6e3;--nav-group-accent:#7a6590;--nav-group-hover:#ded3ea;
+  }
+  .app .platform-sidebar #platform-navigation .platform-nav-group[data-nav-group="technical_estimation"] {
+    --nav-group-bg:#eaf5f5;--nav-group-row:#ddefef;--nav-group-border:#bad9da;--nav-group-accent:#417d80;--nav-group-hover:#cde5e6;
+  }
+  .app .platform-sidebar #platform-navigation .platform-nav-group[data-nav-group="client_finance"] {
+    --nav-group-bg:#f9f0eb;--nav-group-row:#f4e3d9;--nav-group-border:#dfc6b6;--nav-group-accent:#946446;--nav-group-hover:#ecd2c3;
+  }
+  .app .platform-sidebar #platform-navigation .platform-nav-group[data-nav-group="admin"] {
+    --nav-group-bg:#f0edf1;--nav-group-row:#e8e2e9;--nav-group-border:#d4c6d6;--nav-group-accent:#78647b;--nav-group-hover:#ddd2df;
+  }
+  .app .platform-sidebar #platform-navigation .platform-nav-group .platform-group-toggle,
+  .app .platform-sidebar #platform-navigation .platform-nav-group .platform-group-toggle[aria-expanded="true"] {
+    background:#222326!important;
+    color:#fff!important;
+    min-height:35px!important;
+    border-radius:999px!important;
+    border-end-start-radius:999px!important;
+    border-end-end-radius:999px!important;
+    padding:5px 10px!important;
+  }
+  .app .platform-sidebar #platform-navigation .platform-nav-group .platform-group-toggle:hover {
+    background:#35363a!important;
+  }
+  .app .platform-sidebar #platform-navigation .platform-nav-group .platform-group-toggle > small {
+    border-radius:999px!important;
+    background:var(--nav-group-row)!important;
+    color:#222326!important;
+    min-width:23px;
+    padding:2px 6px!important;
+  }
+  .app .platform-sidebar #platform-navigation .platform-nav-group .platform-nav-items {
+    padding:5px 0 0!important;
+    gap:4px!important;
+  }
+  .app .platform-sidebar #platform-navigation .platform-nav-group .platform-nav-items .nav[data-nav-key] {
+    min-height:35px!important;
+    margin:2px 0!important;
+    padding:5px 7px!important;
+    border:1px solid var(--nav-group-border)!important;
+    border-radius:18px!important;
+    background:var(--nav-group-row)!important;
+    color:#1c2125!important;
+    box-shadow:none!important;
+  }
+  .app .platform-sidebar #platform-navigation .platform-nav-group .platform-nav-items .nav[data-nav-key]:not(.active):hover {
+    background:var(--nav-group-hover)!important;
+    border-color:var(--nav-group-accent)!important;
+  }
+  .app .platform-sidebar #platform-navigation .platform-nav-group .platform-nav-items .nav[data-nav-key].active {
+    background:#e8d1a3!important;
+    border-color:#a67c38!important;
+    color:#211c13!important;
+    box-shadow:inset -3px 0 #ac843e!important;
+  }
+  .app .platform-sidebar #platform-navigation .platform-nav-group .platform-nav-items .nav[data-nav-key] > .platform-nav-count {
+    background:#ffffffbd!important;
+    border:1px solid var(--nav-group-border)!important;
+    border-radius:999px!important;
+    color:#25282b!important;
+  }
+  .app .platform-sidebar #platform-navigation .platform-nav-group .platform-nav-items .nav[data-nav-key].active > .platform-nav-count {
+    background:#fff8e9!important;
+    border-color:#c4a46b!important;
+  }
+  @media(max-width:720px) {
+    .app .platform-sidebar #platform-navigation .platform-nav-group {padding:5px!important;}
+    .app .platform-sidebar #platform-navigation .platform-nav-group .platform-nav-items .nav[data-nav-key] {
+      min-height:40px!important;margin:0!important;
+    }
+  }
+}
