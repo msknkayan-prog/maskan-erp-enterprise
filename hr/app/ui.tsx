@@ -86,6 +86,7 @@ import PerformanceReviews,{ReviewPermissions} from './performance-reviews';
 import {reviewRoles} from '../lib/performance-review.mjs';
 import {departmentChoices,normalizeReviewText} from '../lib/department-review.mjs';
 import DashboardFollowUp from './dashboard-follow-up';
+import {notificationRequestRows} from '../lib/notification-request-rows.mjs';
 import {payrollBatchNeedsAction,unpaidPayrollRows,financeApprovedUnpaidRows} from '../lib/dashboard-follow-up.mjs';
 import {fieldTerms,workspaceTerms} from '../lib/dashboard-follow-up.mjs';
 import {dashboardActiveEmployeeIds,dashboardActivePayrollRows} from '../lib/dashboard-payroll.mjs';
@@ -3242,7 +3243,35 @@ const canMonitorAllPayrollNotices=Boolean(generalProjectsPayrollApproval&&permis
 const canMonitorOwnPayrollNotices=Boolean(managerPayrollHandoffAccess(user,permission)&&user?.role!=='admin');
 const payrollSubmissionNoticeAccess=canMonitorAllPayrollNotices||canMonitorOwnPayrollNotices;
 const payrollUnsentNotices=payrollSubmissionNoticeAccess?payrollSubmissionNotices({rows,month:ksaMonth,user,canMonitorAll:canMonitorAllPayrollNotices,canMonitorOwn:canMonitorOwnPayrollNotices,companyKey:canonicalCompany}):[];
-const notificationCount=requestNotices.length+payrollUnsentNotices.length+insuranceNotices.notices.length+financeLeaveDuesNotices.length;
+// Only actionable request records belong in the notification register. Operational reminders remain on the overview.
+const notificationRows=notificationRequestRows({
+ requests:requestNotices,
+ finance:financeLeaveDuesNotices.filter(r=>requestMatchesCompany(r,company,requestRecordIndex,companies)),
+ preparations:leavePreparationAll.filter(item=>requestMatchesCompany(item.leave,company,requestRecordIndex,companies))
+});
+const notificationCount=notificationRows.length;
+function openNotificationRequest(item){
+ if(saving)return;
+ setRequestNoticeOpen(false);setEdit(null);setLinkedFinance(null);setLinkedEmployee(null);setFormError('');
+ const r=item.record;
+ if(item.kind==='preparation'){
+  setCompany(managerEmployeeCompany(item.preparation.leave));setSearch('');setLeaveFinanceSelection('all');setAnnualSettlementOpen(false);setModule('leave_dues');
+  openLeavePreparation(item.preparation);return;
+ }
+ if(item.kind==='finance'||r.module==='leave_dues'&&['approved','finance','finance_approved'].includes(r.status)){
+  setCompany(managerEmployeeCompany(r));setSearch('');setLeaveFinanceSelection(leaveDuesFinanceStage(r)||'all');setAnnualSettlementOpen(false);setModule('leave_dues');
+  openLeaveFinanceRecord(r);return;
+ }
+ setCompany(managerEmployeeCompany(r));
+ if(r.module==='payroll_batches'){
+  setPayrollMonth(r.data?.month||payrollMonth);setPayrollCompany(r.company);setPayrollManageBatchId(r.id);setModule('payroll');return;
+ }
+ if(r.module==='scheduled_deductions'||isAdvancePendingPayout(r)){
+  setSearch(r.code||'');setModule(r.module);return;
+ }
+ setSearch('');
+ setModule(r.module);setEdit({...r,data:{...r.data}});
+}
 const notificationHeaderStatus=headerNotificationState(notificationCount,{synced:Boolean(lastSync),loading,error:Boolean(error),syncWarning});
 const notificationHeaderLabel=notificationHeaderStatus==='checking'?'بانتظار التحقق من الإشعارات':notificationHeaderStatus==='clear'?'لا توجد إشعارات معلقة':notificationCount+' إشعارات معلقة';
 function openInsuranceNotice(item){setRequestNoticeOpen(false);setCompany(item.company);setSearch('');setIqamaFilter('');setInsurancePolicyOpenRequested(true);setModule('iqama_register');}
@@ -3551,41 +3580,21 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
  <div className="table-wrap"><table><thead><tr><th>الموظف</th><th>الرقم الوظيفي</th><th>رقم الإقامة / الهوية</th><th>شركة السجل</th><th>شركة العمل</th><th>انتهاء الإقامة</th><th>الأيام المتبقية للإقامة</th><th>حالة الإقامة</th><th>رقم بوليصة التأمين</th><th>بداية التأمين الصحي</th><th>انتهاء التأمين الصحي</th><th>حالة التأمين</th><th>الإجراء</th></tr></thead><tbody>{matches.map(r=>{const a=iqamaAlert(r.data?.iqama_expiry,iqamaDay),insurance=iqamaAlert(r.data?.health_insurance_expiry,iqamaDay),policy=healthInsuranceEmployeeProjection(r);return <tr key={r.id}><td>{r.data?.name||'—'}</td><td>{r.data?.code||r.code}</td><td>{r.data?.identity||'—'}</td><td>{companyDisplayName(r.company)}</td><td>{companyDisplayName(r.data?.working_company||r.company)}</td><td>{r.data?.iqama_expiry||'غير مسجل'}</td><td>{Number.isFinite(a.days)?a.days:'—'}</td><td><span style={{color:a.color,fontWeight:700}}>● {a.label}</span></td><td>{policy.policyNumber||'—'}</td><td>{policy.policyStart||'—'}</td><td>{r.data.health_insurance_expiry||'غير مسجل'}</td><td style={{color:insurance.color}}>{insurance.label}</td><td><button type="button" onClick={()=>{setIqamaFilter('');setModule('employees');openEmployee(r,true)}}>فتح بيانات الموظف</button></td></tr>})}</tbody></table>{!matches.length&&<p style={{padding:16}}>لا توجد إقامات مطابقة.</p>}</div></section>;
  })()}
 {(module==='overview'||assetWorkspaceActive)&&(()=>{const assetRows=scoped.filter(r=>isAssetWorkspaceModule(r.module)&&allowed.includes(r.module)&&!r.data?._deleted&&!r.data?._archived);const dateFields={vehicles:[['license_expiry','رخصة القيادة'],['insurance_expiry','التأمين'],['registration_expiry','الاستمارة'],['inspection_expiry','الفحص الدوري']],office_rents:[['end','انتهاء الإيجار'],['due_date','استحقاق الإيجار']]};const rents=assetRows.filter(r=>r.module==='office_rents');const balance=r=>Math.max(0,Math.round((Number(r.data.annual_amount||0)-Number(r.data.paid_amount||0))*100)/100);const due=assetRows.flatMap(r=>dateFields[r.module].filter(([key])=>r.data[key]&&(key!=='due_date'||balance(r)>0)).map(([key,label])=>({r,key,label,a:iqamaAlert(r.data[key],iqamaDay)}))).filter(x=>x.a.days<=30).sort((a,b)=>a.a.days-b.a.days);if(!assetTabs.length)return null;return <section className="panel" dir="rtl" style={{padding:16,marginBottom:16}}><div className="panel-head"><h2>متابعة التجديد والاستحقاق</h2>{module==='overview'&&<button type="button" onClick={()=>openAssetTab(assetTabs[0].key)}>{assetWorkspaceTitle}</button>}</div><p>{allowed.includes('vehicles')&&<>{assetRows.filter(r=>r.module==='vehicles').length} سيارة · </>}{allowed.includes('office_rents')&&<>{rents.length} عقد / فترة إيجار · </>}{due.filter(x=>x.a.days<0).length} منتهي أو متأخر · {due.filter(x=>x.a.days>=0).length} خلال 30 يومًا</p>{allowed.includes('office_rents')&&<p>الإيجار السنوي المسجل: <b>{money(rents.reduce((n,r)=>n+Number(r.data.annual_amount||0),0))} ر.س</b> · المسدد: <b>{money(rents.reduce((n,r)=>n+Number(r.data.paid_amount||0),0))} ر.س</b> · المتبقي: <b>{money(rents.reduce((n,r)=>n+balance(r),0))} ر.س</b></p>}{due.length?<div style={{overflowX:'auto'}}><table><thead><tr><th>الشركة</th><th>السجل</th><th>نوع التنبيه</th><th>التاريخ</th><th>الحالة</th></tr></thead><tbody>{due.map(({r,key,label,a})=><tr key={r.id+key}><td>{companyDisplayName(r.company)}</td><td>{r.data.name} · {r.data.code||r.data.contract_no}</td><td>{label}</td><td dir="ltr">{r.data[key]}</td><td style={{color:a.color,fontWeight:700}}>{a.label} · {a.days} يوم</td></tr>)}</tbody></table></div>:<p>لا توجد تواريخ مسجلة منتهية أو مستحقة خلال 30 يومًا.</p>}</section>})()}
-{module==='notifications'&&notificationAccess&&(()=>{
- const dashboardActiveIds=dashboardActiveEmployeeIds(rows,iqamaDay);
- const activeEmployeeRows=rows.filter(r=>r.in_manager_register!==false&&r.module==='employees'&&dashboardActiveIds.has(r.id)&&(!company||canonicalCompany(r.data?.working_company||r.company)===canonicalCompany(company)));
- return <div dir="rtl" className="notifications-workspace">
-  {assignedDuesFinance&&permittedRead(user||{},'leave_dues')&&permission(user||{},'salary_data','view')&&<section className="panel notification-finance-panel" aria-label="إشعارات مستحقات الإجازة للصرف">
-   <div className="notification-finance-title"><h2>مستحقات الإجازات — اعتماد وصرف</h2><span className="notification-count" aria-label="عدد البيانات">{financeLeaveDuesNotices.length}</span></div>
-   <div className="notification-finance-actions">
-    {['finance','approved'].map(stage=>{const items=financeLeaveDuesNotices.filter(r=>leaveDuesFinanceStage(r)===stage);return <button key={stage} type="button" onClick={()=>{setCompany('');setSearch('');setLeaveFinanceSelection(stage);setModule('leave_dues')}} className="notification-stage-button"><span>{leaveFinanceLabels[stage]}</span><span className="notification-count">{items.length+(stage==='finance'?leavePreparationAll.length:0)}</span></button>})}
-    <button type="button" className="notification-record-button" onClick={()=>{setCompany('');setSearch('');setLeaveFinanceSelection('paid');setModule('leave_dues')}}>سجل المستحقات والسندات</button>
-   </div>
-   {leavePreparationAll.length>0&&<p className="notification-panel-note">توجد {leavePreparationAll.length} طلبات إجازة معتمدة تحتاج تجهيز المستحقات أو تعميد المالية؛ لا يُعاد اعتماد المدير العام عند وجود اعتماده السابق.</p>}{!financeLeaveDuesNotices.length&&<p className="notification-panel-note">لا توجد بيانات مستحقات محالة للمالية للتعميد أو الصرف حاليًا.</p>}
-  </section>}
-  {canPrepareLeaveDues&&leavePreparationAll.length>0&&<section className="panel notification-inline-panel"><strong>مستحقات إجازات تحتاج إعداد المدير العام ({leavePreparationAll.length})</strong><button type='button' className='primary' onClick={()=>openFinanceLeaveStage('finance')}>فتح قائمة الإعداد</button></section>}
-  <HealthInsuranceNotices state={insuranceNotices} company={company} onOpen={openInsuranceNotice} onRefresh={()=>setInsuranceNoticeVersion(n=>n+1)}/>
-  {lastSync&&payrollSubmissionNoticeAccess&&<PayrollSubmissionNotices notices={payrollUnsentNotices} month={ksaMonth} monitorAll={canMonitorAllPayrollNotices} onOpen={openUnsentPayrollNotice}/>}
-  {lastSync&&<DashboardFollowUp key={JSON.stringify([user?.email,company])}
-  employees={activeEmployeeRows} today={iqamaDay} lastSync={lastSync} syncIssue={Boolean(error||syncWarning)}
-  records={scoped.filter(r=>(r.module==='leave'||r.module==='returns')&&(user?.role!=='project_manager'||pendingRecordIndex.get(r.data?.employee_id)?.in_manager_register===true))}
-  notices={requestNotices.filter(r=>(!company||managerEmployeeCompany(r)===canonicalCompany(company))&&permission(user||{},r.module,'approve')&&(user?.role!=='project_manager'||r.assigned_for_review!==false&&(!r.data?.employee_id||pendingRecordIndex.get(r.data.employee_id)?.in_manager_register===true)))}
-  showApprovals={accessiblePendingTypes.some(k=>permission(user||{},k,'approve'))} showReturns={allowed.includes('leave')&&allowed.includes('returns')} showInsurance={allowed.includes('employees')}
-  employeeName={pendingEmployeeName}
-  onNotice={r=>{if(r.module==='scheduled_deductions'){setCompany(managerEmployeeCompany(r));setModule('scheduled_deductions');setSearch(r.code||'')}else openNoticeInbox(r)}}
-  onReturn={permittedWrite(user||{},'returns')&&!saving ? (leave,expected)=>{
-    setFormError('');
-    setCompany(managerEmployeeCompany(leave));
-    setModule('returns');
-    setEdit({company:leave.company,data:{leave_id:leave.id,employee_id:leave.data.employee_id,
-      leave_start:leave.data.start,leave_end:leave.data.end,expected_return:expected,actual_return:'',notes:''}});
-  } : undefined}
-  onLeave={r=>{setCompany(managerEmployeeCompany(r));setModule('leave');setEdit({...r,data:{...r.data}})}}
-  onEmployee={r=>{setModule('employees');openEmployee(r,true)}}/>}
- {!lastSync&&<section className="panel notification-inline-panel">{loading?'جارٍ تحميل الإشعارات…':'تعذّر تحديث الإشعارات. استخدم التحديث لإعادة المحاولة.'}<button type="button" onClick={refresh}>تحديث</button></section>}
- {accessiblePendingTypes.length>0&&<section className="panel notification-quick-panel"><button className="notification-quick-toggle" type="button" aria-expanded={requestNoticeOpen} onClick={()=>setRequestNoticeOpen(v=>!v)}>{requestNoticeOpen?'إخفاء إجراءات الطلبات السريعة':'إجراءات الطلبات السريعة — حسب الشركة الكفيلة'}</button>{requestNoticeOpen&&<p>اعتماد الطلبات أو فتحها وفق صلاحياتك الحالية.</p>}{requestNoticeOpen&&<section dir="rtl" aria-label="إشعارات الطلبات الجديدة" className="notification-quick-list"><div className="notification-quick-heading"><strong>إشعارات الطلبات الجديدة</strong><button type="button" onClick={()=>setRequestNoticeOpen(false)} aria-label="إغلاق الإشعارات">×</button></div><p style={{fontSize:12,color:'#71654e'}}>الطلبات الواردة التي تتطلب إجراءً منك ضمن صلاحياتك · {company?companyDisplayName(company):'جميع الشركات المتاحة'}</p>{requestNotices.length===0?<p>لا توجد طلبات بانتظار إجرائك حاليًا.</p>:requestNotices.slice(0,30).map(r=><div key={r.id} className="notification-quick-row"><button type="button" onClick={()=>r.module==='scheduled_deductions'?(setRequestNoticeOpen(false),setCompany(managerEmployeeCompany(r)),setModule('scheduled_deductions')):openNoticeInbox(r)} className="notification-quick-open"><span className="notification-quick-identity"><strong>{modules[r.module]?.singular||modules[r.module]?.label} · {pendingEmployeeName(r)}</strong><small>{companyDisplayName(managerEmployeeCompany(r))} · {isAdvancePendingPayout(r)?'بانتظار الصرف':states[r.status]||cycleStatus[r.status]||r.status} · {r.code||''}</small></span><small className="notification-quick-date">{String(r.updated_at||r.created_at||'').slice(0,10)}</small></button><div className="notification-quick-actions">{r.module==='appointments'&&requestCanApprove(r)&&<button type="button" className="primary" disabled={saving} onClick={()=>{if(window.confirm('تأكيد الاعتماد النهائي للتعيين والمباشرة؟'))transition(r)}}>اعتماد التعيين والمباشرة</button>}{leaveRequestActions(r)}{terminationAction(r)}{warningActions(r)}</div></div>)}<button type="button" className="primary notification-quick-all" onClick={()=>openNoticeInbox(null)}>عرض جميع الطلبات قيد الإجراء</button></section>}</section>}
- </div>;
- })()}
+{module==='notifications'&&notificationAccess&&<section dir="rtl" className="panel notifications-workspace" aria-label="الطلبات التي تنتظر المراجعة والاعتماد">
+ <div className="table-wrap notification-register-table"><table><thead><tr><th scope="col">الطلب</th><th scope="col">نوع الطلب</th><th scope="col">الإجراء</th></tr></thead><tbody>
+ {notificationRows.map(item=>{
+  const r=item.record,prep=item.preparation,subject=prep?.leave||r;
+  const identity=pendingEmployeeName(subject),number=r.data?.document_no||r.code||subject.code||'';
+  const kind=prep||item.kind==='finance'?'مستحقات الإجازة':(modules[r.module]?.singular||modules[r.module]?.label||r.module);
+  return <tr key={item.key}>
+   <td><div className="notification-request-identity"><strong>{identity}</strong><small>{companyDisplayName(managerEmployeeCompany(subject))}{number?' · '+number:''}</small></div></td>
+   <td>{kind}</td>
+   <td><button type="button" className="primary notification-review-button" disabled={saving} onClick={()=>openNotificationRequest(item)} aria-label={'مراجعة واعتماد · '+identity+' · '+kind}>مراجعة واعتماد</button></td>
+  </tr>;
+ })}
+ {!notificationRows.length&&<tr><td colSpan={3} className="notification-register-empty">{!lastSync?(loading?'جارٍ تحميل الطلبات…':'تعذّر تحديث الطلبات. حدّث الصفحة لإعادة المحاولة.'):'لا توجد طلبات تنتظر المراجعة أو الاعتماد.'}</td></tr>}
+ </tbody></table></div>
+ </section>}
 {module==='overview'&&(()=>{
  const dashboardActiveIds=dashboardActiveEmployeeIds(rows,iqamaDay);
  const allDashboardEmployees=rows.filter(r=>r.in_manager_register!==false&&r.module==='employees'&&dashboardActiveIds.has(r.id));
@@ -3648,6 +3657,22 @@ const signedInName=managerAccountDisplayName(user?{...user,username:user.name,..
  const cellStyle={textAlign:'center',whiteSpace:'nowrap',padding:'8px 10px',verticalAlign:'middle',fontVariantNumeric:'tabular-nums',fontSize:13};
  return <section className="panel" dir="rtl" style={{padding:14}}><div className="panel-head"><div><h2>أعداد الموظفين حسب الوظيفة والشركة</h2><small>حسب التصنيف الوظيفي الموحد وشركة العمل · الموظفون النشطون فقط</small></div>{user?.role==='admin'&&permittedWrite(user||{},'employees')&&<button type="button" onClick={()=>setClassificationOpen(true)}>مركز التصنيفات الوظيفية</button>}</div><div className="table-wrap" style={{overflowX:'auto'}}><style>{'.executive-job-counts tbody td:not(:first-child), .executive-job-counts thead th:not(:first-child), .executive-job-counts tfoot th:not(:first-child) {text-align:center !important;vertical-align:middle !important;font-variant-numeric:tabular-nums;} .executive-job-counts tbody td:not(:first-child){min-width:48px;}'}</style><table className="executive-job-counts" style={{minWidth:'max-content',width:'100%'}}><thead><tr><th style={{whiteSpace:'nowrap',padding:'7px 9px'}}>الشركة</th><th style={cellStyle}>الإجمالي</th>{jobKeys.map(job=><th key={job} style={cellStyle}>{job}</th>)}</tr></thead><tbody>{companyKeys.map(co=>{const group=companyCounts.get(co);return <tr key={co||'__unknown__'}><td style={{whiteSpace:'nowrap',padding:'7px 9px'}}>{companyDisplayName(co)||'غير محدد'}</td><td style={{...cellStyle,fontWeight:700}}>{group.total}</td>{jobKeys.map(job=><td key={job} style={cellStyle}>{group.jobs.get(job)||0}</td>)}</tr>})}</tbody><tfoot><tr><th style={{textAlign:'right',padding:'8px 10px'}}>الإجمالي</th><th style={{...cellStyle,fontWeight:700}}>{activeEmployeeRows.length}</th>{jobKeys.map(job=><th key={job} style={{...cellStyle,fontWeight:700}}>{jobTotals.get(job)}</th>)}</tr></tfoot></table></div>{!companyKeys.length&&<p>لا توجد بيانات موظفين مطابقة.</p>}</section>
  })()}
+
+ {/* Operational reminders are dashboard information, not request notifications. */}
+ {insuranceNotices.allowed&&(insuranceNotices.loading||insuranceNotices.error||insuranceNotices.notices.some(n=>!company||canonicalCompany(n.company)===canonicalCompany(company)))&&<HealthInsuranceNotices state={insuranceNotices} company={company} onOpen={openInsuranceNotice} onRefresh={()=>setInsuranceNoticeVersion(n=>n+1)}/>}
+ {lastSync&&payrollSubmissionNoticeAccess&&payrollUnsentNotices.length>0&&<PayrollSubmissionNotices notices={payrollUnsentNotices} month={ksaMonth} monitorAll={canMonitorAllPayrollNotices} onOpen={openUnsentPayrollNotice}/>}
+ {lastSync&&(allowed.includes('employees')||allowed.includes('leave')&&allowed.includes('returns'))&&<DashboardFollowUp key={JSON.stringify([user?.email,company])}
+  employees={activeEmployeeRows} today={iqamaDay} lastSync={lastSync} syncIssue={Boolean(error||syncWarning)}
+  records={scoped.filter(r=>(r.module==='leave'||r.module==='returns')&&(user?.role!=='project_manager'||pendingRecordIndex.get(r.data?.employee_id)?.in_manager_register===true))}
+  notices={[]} showApprovals={false} showReturns={allowed.includes('leave')&&allowed.includes('returns')} showInsurance={allowed.includes('employees')}
+  employeeName={pendingEmployeeName}
+  onNotice={openNoticeInbox}
+  onReturn={permittedWrite(user||{},'returns')&&!saving ? (leave,expected)=>{
+    setFormError('');setCompany(managerEmployeeCompany(leave));setModule('returns');
+    setEdit({company:leave.company,data:{leave_id:leave.id,employee_id:leave.data.employee_id,leave_start:leave.data.start,leave_end:leave.data.end,expected_return:expected,actual_return:'',notes:''}});
+  } : undefined}
+  onLeave={r=>{setCompany(managerEmployeeCompany(r));setModule('leave');setEdit({...r,data:{...r.data}})}}
+  onEmployee={r=>{setModule('employees');openEmployee(r,true)}}/>}
 
  <section className="panel dashboard-company-summary" style={{padding:18,width:'100%',border:'1px solid #e3d7bc',borderRadius:13}}>
   <div className="panel-head" style={{display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:10,marginBottom:12}}>
