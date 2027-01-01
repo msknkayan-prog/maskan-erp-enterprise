@@ -80,3 +80,19 @@ test('employee name and number remain visible with recorded snapshot even if the
  const paid={...saved,data:{...saved.data,payment_receipt:{employee_name:'الاسم وقت الصرف',employee_number:'105'}}};
  assert.deepEqual(leaveDuesRegisterIdentity(paid,employee),{name:'الاسم وقت الصرف',number:'105',job:'مشرف',leaveNo:'—'});
 });
+
+import {readFileSync as readLayoutSource} from 'node:fs';
+test('unified leave register keeps seven readable columns, distinct financial fields, row actions, and employee grouping',()=>{
+ const ui=readLayoutSource(new URL('../app/unified-leave-dues.tsx',import.meta.url),'utf8');
+ const css=readLayoutSource(new URL('../app/globals.css',import.meta.url),'utf8');
+ assert.equal((ui.match(/<th scope="col">/g)||[]).length,7);
+ assert.equal((ui.match(/<col className="ud-col-/g)||[]).length,7);
+ assert.match(ui,/colSpan=\{7\} scope="rowgroup"/);
+ assert.match(ui,/fmt\(e\.balance\)/);assert.match(ui,/fmt\(e\.days\)/);
+ assert.match(ui,/fmt\(e\.ticketValue\)/);assert.match(ui,/fmt\(e\.net\)/);
+ assert.match(ui,/unifiedEntitlementPeriod\(e\)/);assert.match(ui,/e\.annualState/);assert.match(ui,/e\.duesState/);assert.match(ui,/e\.reason/);
+ assert.match(ui,/e\.actions/);assert.match(ui,/batchControls\?\.\(g\)/);assert.match(ui,/onExport\(unifiedDuesExport\(groups\)\)/);assert.match(ui,/onPrint\(unifiedDuesExport\(groups\)\)/);
+ assert.match(css,/unified-dues-table thead th\{position:sticky!important/);
+ assert.match(css,/unified-dues-row\.ud-alt>td\{background:#f7f7f4!important/);
+ assert.match(css,/unified-dues-row\.ud-year-start>td\{border-top:2px solid/);
+});
