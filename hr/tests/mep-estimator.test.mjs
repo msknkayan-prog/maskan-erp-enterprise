@@ -3,7 +3,7 @@ const catalog=[{code:'P-001',trade:'سباكة',stage:'تأسيس',name:'ماد�
 test('مواد وأجور وضريبة المواد فقط؛ فصل التكييف والناقص',()=>{const s=makeScenario(0,'',catalog);const t=totals(s);assert.equal(t.pre,1050);assert.equal(t.vat,135);assert.equal(t.post,1185);assert.equal(t.plumbing,900);assert.equal(t.electric,150);assert.equal(t.hvac,0);assert.equal(t.incomplete,1);s.items[2].qty=[1,0,0];s.items[2].material=1000;assert.equal(totals(s).hvac,1000);assert.equal(totals(s).post,2335);s.items[2].excluded=true;assert.equal(rowCost(s.items[2]).status,'غير منطبق');assert.equal(totals(s).post,1185);});
 test('النماذج الثلاثة مستقلة وقابلة للتصدير',()=>{const p=makeProject(0,true,catalog);assert.equal(p.scenarios.length,3);assert.ok(workspaceOK({projects:[p]}));p.scenarios[0].items[0].qty[0]=99;assert.equal(p.scenarios[1].items[0].qty[0],3);assert.ok(summaryRows(p).some(r=>r[0]==='التكييف'));assert.equal(exportRows(p.scenarios[2]).length,4);});
 
-import {costMap,phaseOf,reconcileCatalog,quoteSnapshot,validQuoteSnapshot,referenceNumber} from '../lib/mep-estimator.mjs';
+import {costMap,phaseOf,reconcileCatalog,quoteSnapshot,validQuoteSnapshot,referenceNumber,quoteIssueError,deriveRiahMepDraft,blankQuoteSnapshot} from '../lib/mep-estimator.mjs';
 import {buildMepQuotePrintHtml} from '../lib/mep-quote-print.mjs';
 const child={code:'P-D001',componentOf:'P-001',trade:'سباكة',stage:'تأسيس',name:'كوع 20 مم',unit:'عدد',material:'',labor:0,basis:'تفصيل',qty:[['','',''],['',0,0],['','',0]]};
 test('تفكيك المادة المجمعة يمنع ازدواج التكلفة ويحتفظ بتعديل القطع',()=>{const s=makeScenario(0,'',[...catalog,child]),parent=s.items.find(r=>r.code==='P-001'),piece=s.items.find(r=>r.code===child.code);assert.equal(totals(s).plumbing,900);assert.equal(totals(s).covered,1);assert.equal(rowCost(piece,costMap(s.items)).status,'ضمن البند المجمع');parent.detailMode=true;assert.equal(totals(s).plumbing,0);assert.equal(rowCost(piece,costMap(s.items)).status,'غير مكتمل');piece.qty=[4,5,0];piece.material=25;assert.equal(totals(s).plumbing,225);assert.equal(rowCost(parent,costMap(s.items)).status,'مفصل إلى قطع');parent.detailMode=false;assert.equal(totals(s).plumbing,900);assert.equal(piece.material,25);});
@@ -14,7 +14,7 @@ test('مرجع العرض ثابت والطباعة بالعربية مع فصل
 import {HVAC_QUOTE_KIND,newHvacQuote,hvacTotals,hvacQuoteError} from '../lib/concealed-hvac-quote.mjs';
 test('نموذج المخفي مستقل عن التكلفة المباشرة، خالٍ من أسعار العميل المرجعي، وضريبته على إجمالي العرض',()=>{
  const p=makeProject(0,false,catalog),s=p.scenarios[0],q=newHvacQuote();s.quoteKind=HVAC_QUOTE_KIND;s.concealedDraft=q;
- assert.ok(q.rows.every(r=>r.quantity===0&&r.unitPrice===''));assert.ok(hvacQuoteError(q));
+ assert.ok(q.rows.every(r=>r.quantity===''&&r.unitPrice===''));assert.ok(hvacQuoteError(q));
  q.rows[0].quantity=2;q.rows[0].unitPrice=6500;q.rows[4].quantity=2;q.rows[4].unitPrice=2350;
  assert.equal(hvacTotals(q).pre,17700);assert.equal(hvacTotals(q).vat,2655);assert.equal(hvacTotals(q).post,20355);
  assert.equal(hvacQuoteError(q),'');assert.equal(validQuoteSnapshot(quoteSnapshot(p,s)),false);
@@ -28,16 +28,16 @@ test('نموذج المخفي مستقل عن التكلفة المباشرة، 
 
 
 import {RIAH_QUOTE_KIND,newRiahQuote,riahTotals,riahQuoteError,riahDraftOK,isRiahCompany} from '../lib/riah-structure-quote.mjs';
-test('رياح: العرض بسعر الوحدة دون كمية لا يعرض إجماليًا افتراضيًا',()=>{
+test('رياح: قالب العظم فارغ ويمنع الإصدار قبل حصر الكميات ومراجعة السعر',()=>{
  const p=makeProject(0,false,catalog),s=p.scenarios[0],q=newRiahQuote();s.quoteKind=RIAH_QUOTE_KIND;s.riahDraft=q;p.name='مشروع تجريبي';p.client='عميل <script>';
- assert.ok(riahDraftOK(q)); assert.equal(riahQuoteError(q),'');assert.equal(riahTotals(q).rate,160);assert.equal(riahTotals(q).rateWithVat,184);assert.equal(riahTotals(q).hasQuantity,false);
- const snapshot=quoteSnapshot(p,s);assert.ok(validQuoteSnapshot(snapshot));
- const html=buildMepQuotePrintHtml(snapshot,{company:'رياح الإعمار',printedAt:'2027-01-01'});
- assert.ok(html.includes('عرض سعر مصنعية أعمال العظم بدون المواد'));assert.ok(html.includes('160.00'));assert.ok(html.includes('184.00'));assert.ok(html.includes('عرض سعر بالمتر فقط'));assert.ok(!html.includes('إجمالي الحصر قبل الضريبة'));assert.ok(html.includes('عميل &lt;script&gt;'));assert.ok(!html.includes('مركز تشافي'));assert.ok(html.includes('letterhead'));assert.ok(html.includes('letterfoot'));assert.ok(html.includes('1010880416'));assert.throws(()=>buildMepQuotePrintHtml(snapshot,{company:'مسكن الكيان'}));assert.equal(isRiahCompany('رياح الإعمار'),true);assert.equal(isRiahCompany('غير رياح الإعمار'),false);
+ assert.ok(riahDraftOK(q));assert.equal(q.rate,'');assert.ok(riahQuoteError(q));assert.equal(riahTotals(q).hasQuantity,false);
+ assert.ok(quoteIssueError(quoteSnapshot(p,s)));q.rate=160;assert.ok(riahQuoteError(q));
+ const blank=blankQuoteSnapshot(p,s),html=buildMepQuotePrintHtml(blank,{company:'رياح الإعمار'});
+ assert.ok(html.includes('عرض سعر مصنعية أعمال العظم بدون المواد'));assert.ok(!html.includes('160.00'));assert.ok(!html.includes('184.00'));assert.ok(!html.includes('عميل &lt;script&gt;'));assert.ok(html.includes('letterhead'));assert.ok(html.includes('letterfoot'));assert.throws(()=>buildMepQuotePrintHtml(blank,{company:'مسكن الكيان'}));
 });
 test('رياح: التمتير، الفاضي مليان، الأسوار، ١.٥، الجسر المقلوب والمصعد، وضريبة كامل المصنعية',()=>{
  const p=makeProject(0,false,catalog),s=p.scenarios[0],q=newRiahQuote();s.quoteKind=RIAH_QUOTE_KIND;s.riahDraft=q;p.client='عميل';
- Object.assign(q.quantities,{builtArea:500,walls:60,tanks:20,cesspits:10,basements:100,invertedBeams:30});
+ q.rate=160;Object.assign(q.quantities,{builtArea:500,walls:60,tanks:20,cesspits:10,basements:100,invertedBeams:30});
  q.elevatorPerimeter=8;q.elevatorHeight=10;
  const t=riahTotals(q);assert.equal(t.billable,845);assert.equal(t.pre,135200);assert.equal(t.vat,20280);assert.equal(t.post,155480);
  const snapshot=quoteSnapshot(p,s);assert.ok(validQuoteSnapshot(snapshot));assert.equal(snapshot.amounts.post,155480);const html=buildMepQuotePrintHtml(snapshot,{issued:{company:'رياح الإعمار',quote_number:31,issued_on:'2027-01-01'}});assert.ok(html.includes('155,480.00'));assert.ok(html.includes('MEP-2027-000031'));assert.ok(html.includes('الفاضي مليان'));
@@ -50,8 +50,21 @@ test('عرض رياح للسباكة والكهرباء: سعر الوحدة و�
  const p=makeProject(0,false,catalog),s=p.scenarios[0],q=newRiahMepQuote();p.client='عميل <script>';p.name='مشروع تجريبي';p.validity='30 يومًا';s.quoteKind=RIAH_MEP_KIND;s.riahMepDraft=q;
  assert.ok(riahMepDraftOK(q));assert.ok(riahMepQuoteError(q));assert.equal(validQuoteSnapshot(quoteSnapshot(p,s)),false);
  Object.assign(q,{plumbingPrice:12000.25,electricPrice:8500.75,count:12});assert.deepEqual(riahMepTotals(q),{plumbing:12000.25,electric:8500.75,unitTotal:20501,count:12,pre:246012});assert.equal(riahMepQuoteError(q),'');
- const snap=quoteSnapshot(p,s);assert.ok(validQuoteSnapshot(snap));assert.equal(snap.amounts.pre,246012);const html=buildMepQuotePrintHtml(snap,{issued:{company:'رياح الإعمار',quote_number:41,issued_on:'2027-01-01'}});
+ assert.ok(quoteIssueError(quoteSnapshot(p,s)));
+ const pl=s.items.find(r=>r.trade==='سباكة'),el=s.items.find(r=>r.trade==='كهرباء');
+ Object.assign(pl,{qty:[1,0,0],material:12000.25,labor:0,reviewed:true});Object.assign(el,{qty:[1,0,0],material:8500.75,labor:0,reviewed:true});
+ const snap=quoteSnapshot(p,s);assert.ok(validQuoteSnapshot(snap));assert.equal(quoteIssueError(snap),'');assert.equal(snap.amounts.pre,246012);const html=buildMepQuotePrintHtml(snap,{issued:{company:'رياح الإعمار',quote_number:41,issued_on:'2027-01-01'}});
  for(const v of ['MEP-2027-000041','شامل المواد','12,000.25','8,500.75','20,501','246,012','15 يومًا','غير شامل ضريبة القيمة المضافة','letterhead','letterfoot','watermark','موضع الختم والتوقيع','عميل &lt;script&gt;'])assert.ok(html.includes(v),v);
  assert.ok(!html.includes('30 يومًا'));assert.ok(!html.includes('عميل <script>'));assert.throws(()=>buildMepQuotePrintHtml(snap,{company:'مسكن الكيان'}));
- q.count=2.5;assert.equal(validQuoteSnapshot(quoteSnapshot(p,s)),false);q.count=12;q.plumbingPrice=-1;assert.equal(validQuoteSnapshot(quoteSnapshot(p,s)),false);q.plumbingPrice=0;delete s.quoteKind;assert.equal(quoteSnapshot(p,s).scenario.riahMepDraft,undefined);
+ q.count=2.5;assert.equal(validQuoteSnapshot(quoteSnapshot(p,s)),false);q.count=12;pl.reviewed=false;assert.ok(quoteIssueError(quoteSnapshot(p,s)));pl.reviewed=true;assert.equal(deriveRiahMepDraft(s).plumbingPrice,12000.25);delete s.quoteKind;assert.equal(quoteSnapshot(p,s).scenario.riahMepDraft,undefined);
+});
+
+
+test('لا اعتماد لعرض التكلفة العامة غير المراجع، والقالب لا يكرر بيانات المشروع أو الأسعار',()=>{
+ const p=makeProject(0,false,catalog),s=p.scenarios[0];p.client='عميل قديم';assert.ok(quoteIssueError(quoteSnapshot(p,s)));
+ s.items.forEach(r=>{if(r.trade==='تكييف')r.excluded=true;else r.reviewed=true;});
+ assert.equal(quoteIssueError(quoteSnapshot(p,s)),'');
+ const blank=blankQuoteSnapshot(p,s);assert.equal(blank.project.client,'');assert.ok(blank.scenario.items.every(r=>r.material===''&&r.labor===''&&r.qty.every(v=>v==='')));
+ const html=buildMepQuotePrintHtml(blank,{company:'مسكن الكيان',includeAll:true});assert.ok(!html.includes('عميل قديم'));assert.ok(!html.includes('1,050.00'));
+ s.items[0].reviewed=false;assert.ok(quoteIssueError(quoteSnapshot(p,s)));
 });

@@ -11,9 +11,10 @@ export function buildRiahStructurePrint(snapshot,{issued=null,company='',printed
  </style></head><body><button type="button" disabled>طباعة / حفظ PDF</button><main class="paper"><header><img class="letterhead" data-print-brand="letterhead" alt="شركة رياح الإعمار للمقاولات العامة — سجل تجاري 1010880416" src="${riahHeader}"></header><h1>${RIAH_QUOTE_TITLE}</h1>${!issued?'<div class="draft">مسودة للمعاينة — غير مرقمة</div>':''}
  <div class="meta"><div><b>مرجع العرض:</b> <bdi>${esc(reference)}</bdi></div><div><b>التاريخ:</b> <bdi>${esc(issued?.issued_on||printedAt||'—')}</bdi></div><div><b>المشروع:</b> ${esc(p.name||'—')}</div><div><b>الموقع:</b> ${esc(p.location||'—')}</div>${p.validity?`<div><b>صلاحية العرض:</b> ${esc(p.validity)}</div>`:''}</div>
  <p class="customer">السادة / ${esc(p.client||'................................')} المحترمين</p><p class="intro">نتشرف أن نقدم إليكم عرض سعر تنفيذ مصنعية أعمال العظم بدون المواد لمشروعكم الموضح أعلاه، حسب المخططات المرسلة إلينا من طرفكم.</p>
- <div class="rate"><div><span>سعر المصنعية للمتر قبل الضريبة</span><b>${money(t.rate)} ريال</b></div><div><span>ضريبة القيمة المضافة</span><b>${t.vatRate}%</b></div><div><span>سعر المتر شامل الضريبة</span><b>${money(t.rateWithVat)} ريال</b></div></div>
+ <div class="rate"><div><span>سعر المصنعية للمتر قبل الضريبة</span><b>${q.rate===''?'—':money(t.rate)} ريال</b></div><div><span>ضريبة القيمة المضافة</span><b>${t.vatRate}%</b></div><div><span>سعر المتر شامل الضريبة</span><b>${q.rate===''?'—':money(t.rateWithVat)} ريال</b></div></div>
  ${warning?`<p class="warning">${esc(warning)} — مسودة غير صالحة للإصدار</p>`:''}
  <h2>طريقة التمتير ونطاق الأعمال</h2><ul>${riahRules.map(r=>`<li>${esc(r)}</li>`).join('')}</ul><p class="small">سعر العرض غير شامل ضريبة القيمة المضافة (${t.vatRate}%).</p>${quantityTable}
  ${q.notes?`<h2>ملاحظات خاصة بالعرض</h2><p class="remarks">${esc(q.notes)}</p>`:''}
  <p class="closing">نأمل أن ينال عرضنا رضاكم، وتفضلوا بقبول فائق الاحترام.</p><div class="sign"><div></div><div><p><b>شركة رياح الإعمار للمقاولات العامة</b></p><p class="signatureline">الختم والتوقيع</p></div></div><footer class="foot"><img class="letterfooter" data-print-brand="letterfoot" alt="التذييل الرسمي لشركة رياح الإعمار — بيانات العنوان والتواصل" src="${riahFooter}"></footer></main></body></html>`;
 }
+

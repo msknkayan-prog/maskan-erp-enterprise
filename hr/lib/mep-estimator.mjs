@@ -1,6 +1,6 @@
-import {RIAH_MEP_KIND,riahMepTotals,riahMepQuoteError,riahMepDraftOK} from './riah-mep-quote.mjs';
-import {RIAH_QUOTE_KIND,riahTotals,riahQuoteError,riahDraftOK} from './riah-structure-quote.mjs';
-import {HVAC_QUOTE_KIND,hvacTotals,hvacQuoteError} from './concealed-hvac-quote.mjs';
+import {RIAH_MEP_KIND,riahMepTotals,riahMepQuoteError,riahMepDraftOK,newRiahMepQuote} from './riah-mep-quote.mjs';
+import {RIAH_QUOTE_KIND,riahTotals,riahQuoteError,riahDraftOK,newRiahQuote} from './riah-structure-quote.mjs';
+import {HVAC_QUOTE_KIND,hvacTotals,hvacQuoteError,newHvacQuote} from './concealed-hvac-quote.mjs';
 // Imported from تسعير_السباكة_والكهرباء_للفيلا_والشقق.xlsx (revision 1, 31-12-2026).
 export const templates=[
 {title:'فيلا 500 م²',area:500,basement:0,baths:9,rooms:'',zones:['الدور الأرضي','الدور الأول','الملحق'],description:'3 حمامات أرضي، 4 أول، 2 ملحق؛ إجمالي 500 م².'},
@@ -31,5 +31,38 @@ export function rescale(s,catalog=[]){const base=templates[s.type],ratio=((numbe
 export function exportRows(s){const zones=templates[s.type].zones,map=costMap(s.items);return [['الكود','التخصص','المرحلة','البند','الوحدة',...zones,'إجمالي الكمية','مواد/وحدة','أجور/وحدة','سعر الوحدة','إجمالي المواد','إجمالي الأجور','الإجمالي','أساس السعر','الحالة','ملاحظات'],...sortItems(s.items).map(r=>{const c=rowCost(r,map);return [r.code,r.trade,phaseOf(r),r.name,r.unit,...r.qty.slice(0,zones.length),c.qty,r.material,r.labor,c.unit,c.material,c.labor,c.total,r.basis,c.status,r.note];})];}
 export function summaryRows(p){return [['البيان',...p.scenarios.map(s=>s.title)],['المساحة الإجمالية م²',...p.scenarios.map(s=>totals(s).area)],['عدد الحمامات',...p.scenarios.map(s=>Number(s.baths)||0)],...Object.entries({plumbing:'السباكة',electric:'الكهرباء',hvac:'التكييف',material:'إجمالي المواد',labor:'أجور الفنيين والمساعدين',engineer:'الإشراف الهندسي',pre:'قبل الضريبة',vat:'ضريبة المواد',post:'شامل ضريبة المواد',perMeter:'ريال/م² قبل الضريبة',incomplete:'غير مكتمل',review:'يحتاج مراجعة',covered:'مدرج في بنود مجمعة'}).map(([key,label])=>[label,...p.scenarios.map(s=>Math.round(totals(s)[key]*100)/100)]),['نسبة الضريبة %',...p.scenarios.map(s=>Number(s.vat)||0)],['نطاق الأعمال',...p.scenarios.map(s=>s.scope)],['الملاحظات',...p.scenarios.map(s=>s.notes)]];}
 export function referenceNumber(row){return row?.quote_number&&row?.issued_on?'MEP-'+String(row.issued_on).slice(0,4)+'-'+String(row.quote_number).padStart(6,'0'):'مسودة غير مرقمة';}
-export function quoteSnapshot(p,s){const {concealedDraft,riahDraft,riahMepDraft,quoteKind,...base}=s;const concealed=quoteKind===HVAC_QUOTE_KIND,riah=quoteKind===RIAH_QUOTE_KIND,riahMep=quoteKind===RIAH_MEP_KIND;return {project:{id:p.id,name:p.name,projectId:p.projectId||'',client:p.client||'',location:p.location||'',validity:p.validity||''},scenario:concealed?{...base,quoteKind,concealedDraft}:riah?{...base,quoteKind,riahDraft}:riahMep?{...base,quoteKind,riahMepDraft}:base,amounts:concealed?hvacTotals(concealedDraft):riah?riahTotals(riahDraft):riahMep?riahMepTotals(riahMepDraft):totals(s)};}
+// Commercial summary is derived from the reviewed bill of quantities for ONE unit.
+export function reviewedTradePricing(s,trade){
+ const map=costMap(s.items),rows=s.items.filter(r=>r.trade===trade).map(r=>rowCost(r,map));
+ const pending=rows.filter(c=>c.status==='غير مكتمل'||c.status==='يحتاج مراجعة').length;
+ const amount=Math.round((rows.reduce((n,r)=>n+r.total,0)+Number.EPSILON)*100)/100;
+ return {pending,amount,ready:pending===0&&amount>0};
+}
+export function deriveRiahMepDraft(s){
+ const q=riahMepDraftOK(s.riahMepDraft)?s.riahMepDraft:newRiahMepQuote();
+ const p=reviewedTradePricing(s,'سباكة'),e=reviewedTradePricing(s,'كهرباء');
+ return {...q,plumbingPrice:p.ready?p.amount:'',electricPrice:e.ready?e.amount:''};
+}
+export function quoteIssueError(snapshot){
+ if(!validQuoteSnapshot(snapshot))return 'راجع بيانات العميل والمشروع والكميات والأسعار.';
+ const {project:p,scenario:s}=snapshot;
+ if(!p.client.trim())return 'أدخل اسم العميل قبل المراجعة.';
+ if(s.quoteKind===RIAH_MEP_KIND){
+  const q=deriveRiahMepDraft(s);
+  if(riahMepQuoteError(q)||q.plumbingPrice!==s.riahMepDraft.plumbingPrice||q.electricPrice!==s.riahMepDraft.electricPrice)return 'أكمل مراجعة بنود السباكة والكهرباء وعدد الوحدات قبل الاعتماد.';
+ }else if(!s.quoteKind){
+  const t=totals(s);
+  if(t.incomplete||t.review||!(t.pre>0))return 'أكمل تسعير ومراجعة جميع البنود المنطبقة قبل الاعتماد.';
+ }
+ return '';
+}
+export function quoteSnapshot(p,s){const {concealedDraft,riahDraft,riahMepDraft,quoteKind,...base}=s;const concealed=quoteKind===HVAC_QUOTE_KIND,riah=quoteKind===RIAH_QUOTE_KIND,riahMep=quoteKind===RIAH_MEP_KIND;return {project:{id:p.id,name:p.name,projectId:p.projectId||'',client:p.client||'',location:p.location||'',validity:p.validity||''},scenario:concealed?{...base,quoteKind,concealedDraft}:riah?{...base,quoteKind,riahDraft}:riahMep?{...base,quoteKind,riahMepDraft:deriveRiahMepDraft(s)}:base,amounts:concealed?hvacTotals(concealedDraft):riah?riahTotals(riahDraft):riahMep?riahMepTotals(deriveRiahMepDraft(s)):totals(s)};}
 export function validQuoteSnapshot(snapshot){const p=snapshot?.project,s=snapshot?.scenario;return !!(p&&s&&typeof p.id==='string'&&p.id.length<=160&&typeof p.name==='string'&&p.name.trim()&&p.name.length<=300&&typeof s.title==='string'&&s.title.trim()&&s.title.length<=300&&typeof s.id==='string'&&s.id.length<=160&&['client','location','validity','projectId'].every(k=>p[k]==null||typeof p[k]==='string'&&p[k].length<=300)&&workspaceOK({projects:[{id:p.id,name:p.name,scenarios:[s]}]})&&(!s.quoteKind||typeof p.client==='string'&&p.client.trim()&&(s.quoteKind===HVAC_QUOTE_KIND&&!hvacQuoteError(s.concealedDraft)||s.quoteKind===RIAH_QUOTE_KIND&&!riahQuoteError(s.riahDraft)||s.quoteKind===RIAH_MEP_KIND&&!riahMepQuoteError(s.riahMepDraft))));}
+
+
+// Static template preview has no client, project, historical quantities, amounts or reference.
+export function blankQuoteSnapshot(p,s){
+ const template={...s,title:'',area:'',basement:'',baths:'',rooms:'',items:s.items.map(r=>({...r,qty:r.qty.map(()=>''),material:'',labor:'',reviewed:false,excluded:false,note:''})),riahDraft:newRiahQuote(),riahMepDraft:newRiahMepQuote(),concealedDraft:newHvacQuote()};
+ const blank=quoteSnapshot({...p,name:'',client:'',location:'',validity:'',projectId:''},template);
+ return {...blank,template:true};
+}
