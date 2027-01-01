@@ -1755,3 +1755,26 @@ body{line-height:1.55}
 .app .leave-workspace-tabs::-webkit-scrollbar{height:5px}.app .leave-workspace-tabs::-webkit-scrollbar-thumb{border-radius:3px;background:#b99a5e}
 @media(max-width:850px){.app .leave-workspace-tabs.panel>button{flex:1 0 136px!important;font-size:12px!important}}
 }
+
+/* Live header notifications: red while action is needed, green only after a verified zero. */
+@media screen {
+  .app .workspace > header .account .notification-status-button {
+    --notice-bg:#f0f1f2;--notice-ink:#42464d;--notice-border:#d4d6da;--notice-badge:#666c74;
+    display:flex;align-items:center;gap:7px;white-space:nowrap;min-height:34px;
+    font-weight:800!important;background:var(--notice-bg)!important;color:var(--notice-ink)!important;
+    border:1px solid var(--notice-border)!important;border-radius:7px!important;box-shadow:none!important;
+  }
+  .app .workspace > header .account .notification-status-button[data-status="pending"] {
+    --notice-bg:#b4232c;--notice-ink:#fff;--notice-border:#9e1f27;--notice-badge:#8b171f;
+  }
+  .app .workspace > header .account .notification-status-button[data-status="clear"] {
+    --notice-bg:#176c4a;--notice-ink:#fff;--notice-border:#125b3d;--notice-badge:#0e5035;
+  }
+  .app .workspace > header .account .notification-status-button > svg {color:var(--notice-ink)!important;flex:none;}
+  .app .workspace > header .account .notification-status-button:hover {filter:brightness(.94);}
+  .app .workspace > header .account .notification-status-count {
+    display:inline-flex;align-items:center;justify-content:center;min-width:23px;height:23px;padding:0 6px;
+    border-radius:999px;background:#fff!important;color:var(--notice-badge)!important;font-weight:800!important;
+    font-size:12px!important;font-variant-numeric:tabular-nums;line-height:1;
+  }
+}
