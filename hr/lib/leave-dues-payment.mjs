@@ -227,3 +227,60 @@ export function leaveDuesRegisterReviewQueue(records,preparations=leaveDuesPrepa
  }
  return output;
 }
+
+// Join the review queue by company and leave ID, never by employee or name.
+// A statement without a visible parent stays in the same register as a
+// separate review row, rather than disappearing or exposing new controls.
+export function unifyLeaveRegisterRows(leaves=[],reviews=[]){
+ const key=(company,id)=>JSON.stringify([company,String(id)]);
+ const byParent=new Map(),result=[];
+ for(const row of leaves){
+  if(!row?.id||row.module!=='leave')continue;
+  const k=key(row.company,row.id);
+  if(byParent.has(k))continue;
+  const entry={key:'leave:'+k,kind:'leave',row,leave:row,reviewItems:[]};
+  byParent.set(k,entry);result.push(entry);
+ }
+ const seen=new Set();
+ for(const item of reviews){
+  if(!item?.leave&&!item?.dues)continue;
+  const d=item.dues,leave=item.leave;
+  const reviewKey=d?.id?'due:'+key(d.company,d.id):'prepare:'+key(leave.company,leave.id);
+  if(seen.has(reviewKey))continue;seen.add(reviewKey);
+  const k=leave?.id?key(leave.company,leave.id):null;
+  let entry=k?byParent.get(k):null;
+  if(!entry){
+   entry={key:'review:'+(k||reviewKey),kind:'review',row:null,leave:leave||null,reviewItems:[]};
+   if(k)byParent.set(k,entry);result.push(entry);
+  }
+  entry.reviewItems.push(item);
+ }
+ return result;
+}
+export function leaveRegisterApprovalState(leave){
+ if(!leave)return 'verify';
+ if(leave.status==='historical_consumed')return 'historical';
+ if(['approved','paid'].includes(leave.status))return 'approved';
+ if(['rejected','cancelled'].includes(leave.status))return 'closed';
+ if(leave.data?.return_review?.to===leave.status||leave.status==='returned')return 'returned';
+ return 'pending';
+}
+export function leaveRegisterFinancialStates(leave,reviewItems=[],dues=[]){
+ const labels=new Set();
+ for(const item of reviewItems)labels.add(item.phase==='returned'?'returned':item.phase==='verify'?'verify':item.phase==='pending_leave'?'waiting_leave':'prepare');
+ for(const due of dues){
+  if(due?.data?._deleted||due?.data?._archived)continue;
+  if(isFinanceReturnedLeaveDues(due)){labels.add('returned');continue;}
+  const review=reviewItems.find(item=>item.dues?.id===due.id);
+  if(review)continue;
+  const stage=leaveDuesFinanceStage(due);
+  if(stage==='paid')labels.add('paid');
+  else if(stage==='approved')labels.add('finance_approved');
+  else if(stage==='finance')labels.add('finance');
+  else if(['draft','projects_director'].includes(due.status))labels.add('prepare');
+  else if(['rejected','cancelled'].includes(due.status))labels.add('closed');
+  else labels.add('verify');
+ }
+ if(!labels.size)labels.add(leave?.status==='historical_consumed'?'historical':leave&&['rejected','cancelled'].includes(leave.status)?'closed':'none');
+ return [...labels];
+}
