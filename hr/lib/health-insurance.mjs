@@ -73,3 +73,16 @@ export function healthInsurancePolicyReminders({user,policies,employees,today=sa
  }
  return out.sort((a,b)=>a.daysRemaining-b.daysRemaining||a.company.localeCompare(b.company,'ar'));
 }
+
+// Count policy records, not covered employees. A failed or initial fetch is not a verified zero.
+export function healthInsuranceDashboardSummary(state,company=''){
+ const verified=Boolean(state?.allowed&&!state.loading&&!state.error);
+ const seen=new Set();let expired=0,upcoming=0;
+ if(state?.allowed)for(const notice of state.notices||[]){
+  if(!notice?.id||company&&canonicalCompany(notice.company)!==canonicalCompany(company)||!Number.isFinite(notice.daysRemaining)||notice.daysRemaining>30)continue;
+  const key=canonicalCompany(notice.company)+'|'+notice.id;
+  if(seen.has(key))continue;seen.add(key);
+  if(notice.daysRemaining<0)expired++;else upcoming++;
+ }
+ return {verified,expired,upcoming,total:expired+upcoming,expiry:verified?(expired?'expired':upcoming?'due-soon':'normal'):'normal'};
+}

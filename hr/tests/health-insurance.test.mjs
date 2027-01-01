@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {healthInsuranceAccess,healthInsuranceCompanies,healthInsuranceNoticeCompanies,healthInsurancePolicyReminders,normalizeHealthPolicy,healthPolicyEmployee,healthInsuranceDefaultSelection,healthInsuranceEmployeeProjection,healthInsurancePolicyPlan} from '../lib/health-insurance.mjs';
+import {healthInsuranceAccess,healthInsuranceCompanies,healthInsuranceNoticeCompanies,healthInsurancePolicyReminders,healthInsuranceDashboardSummary,normalizeHealthPolicy,healthPolicyEmployee,healthInsuranceDefaultSelection,healthInsuranceEmployeeProjection,healthInsurancePolicyPlan} from '../lib/health-insurance.mjs';
 const a='مسكن الكيان',b='رياح الاعمار';
 const admin={role:'admin',companies:'*',projects:'*',permissions:'{}'};
 const hr={role:'hr',companies:JSON.stringify([a]),projects:'*',permissions:'{}'};
@@ -66,8 +66,37 @@ test('designated HR can see only company aggregates without acquiring company po
 });
 test('in-app expiry reminders remain on the dashboard, outside the request count, with secure scoped aggregate service',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8'),panel=readFileSync(new URL('../app/health-insurance-policies.tsx',import.meta.url),'utf8'),notices=readFileSync(new URL('../app/health-insurance-notices.tsx',import.meta.url),'utf8'),edge=readFileSync(new URL('../backend/health-insurance.ts',import.meta.url),'utf8');
- assert.match(ui,/notificationCount=notificationRows.length/);assert.match(ui,/insuranceNotices.allowed&&\(insuranceNotices.loading\|\|insuranceNotices.error\|\|insuranceNotices.notices.some/);assert.match(ui,/<HealthInsuranceNotices state=\{insuranceNotices\}/);assert.match(ui,/setInsuranceNoticeVersion\(n=>n\+1\);return refresh\(false,true\)/);
+ assert.match(ui,/notificationCount=notificationRows.length/);assert.match(ui,/insuranceNotices.allowed&&<HealthInsuranceNotices/);assert.match(ui,/insuranceNotices.allowed\|\|lastSync/);assert.match(ui,/<HealthInsuranceNotices state=\{insuranceNotices\}/);assert.match(ui,/setInsuranceNoticeVersion\(n=>n\+1\);return refresh\(false,true\)/);
  assert.match(notices,/\/api\/health-insurance\?action=notices/);assert.match(notices,/n.covered/);assert.match(notices,/setInterval\(load,120000\)/);
  assert.match(edge,/params.get\('action'\)==='notices'/);assert.match(edge,/healthInsuranceNoticeCompanies\(user\)/);assert.match(edge,/return json\(\{notices:healthInsurancePolicyReminders/);
  assert.match(panel,/snapshot.employees.filter\(e=>healthInsuranceSponsorMatches\(e,chosen\)\)/);assert.match(panel,/\(!activePeriod\|\|!employees.length\)&&<button/);
+});
+
+test('dashboard insurance expiry counts company-scoped policy records, not covered employees, and never reports a false zero',()=>{
+ const expired={id:'p1',company:a,daysRemaining:-1,covered:100};
+ const today={id:'p2',company:b,daysRemaining:0,covered:50};
+ const soon={id:'p3',company:a,daysRemaining:30,covered:30};
+ const later={id:'p4',company:a,daysRemaining:31,covered:99};
+ const state={allowed:true,loading:false,error:'',notices:[expired,expired,today,soon,later,{id:'x',company:a,daysRemaining:NaN}]};
+ assert.deepEqual(healthInsuranceDashboardSummary(state),{verified:true,expired:1,upcoming:2,total:3,expiry:'expired'});
+ assert.deepEqual(healthInsuranceDashboardSummary(state,a),{verified:true,expired:1,upcoming:1,total:2,expiry:'expired'});
+ assert.deepEqual(healthInsuranceDashboardSummary(state,b),{verified:true,expired:0,upcoming:1,total:1,expiry:'due-soon'});
+ assert.equal(healthInsuranceDashboardSummary({...state,notices:[]}).expiry,'normal');
+ assert.equal(healthInsuranceDashboardSummary({...state,loading:true}).verified,false);
+ assert.equal(healthInsuranceDashboardSummary({...state,error:'network'}).expiry,'normal');
+ assert.equal(healthInsuranceDashboardSummary({...state,allowed:false}).total,0);
+});
+test('insurance expiry KPI uses the authorized notice feed, opens the existing follow-up and highlights dated records',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const css=readFileSync(new URL('../app/dashboard-compact.css',import.meta.url),'utf8');
+ const notices=readFileSync(new URL('../app/health-insurance-notices.tsx',import.meta.url),'utf8');
+ assert.match(ui,/healthInsuranceDashboardSummary\(insuranceNotices,company\)/);
+ assert.match(ui,/\['انتهاء بوليصات التأمين',policySummary.verified\?policySummary.total:'—'/);
+ assert.match(ui,/c\[4\]==='insurance_policies'&&insuranceNotices.allowed/);
+ assert.match(ui,/target==='insurance_policies'\?openDashboardPolicyNotices\(\)/);
+ assert.match(ui,/id="dashboard-policy-notices"/);
+ assert.match(ui,/data-expiry=\{target==='insurance_policies'\?policySummary.expiry:iqamaStatus==='expired'&&Number\(value\)>0\?'expired'/);
+ assert.match(notices,/data-expiry=\{n.daysRemaining<0\?'expired':'due-soon'\}/);
+ assert.match(css,/metric-tile\[data-expiry="expired"\] \{\s*background:#84252d/);
+ assert.match(css,/tr.expiry-row\[data-expiry="expired"\] > td/);
 });
