@@ -4662,10 +4662,12 @@ test('leave administrative actions protect pending versus linked and closed requ
  }
  for(const status of ['approved','paid','rejected','cancelled','completed'])assert.equal(leaveAdministrativeActions(hr,{module:'leave',status,data:{}}).reject,false);
 });
-test('leave administrative controls appear on notification, inbox, register and saved modal; director review is scoped and audited',()=>{
+test('leave administrative controls remain accessible from direct notification review, inbox, register and saved modal; director review is scoped and audited',()=>{
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
  const backend=readFileSync(new URL('../backend/erp.ts',import.meta.url),'utf8');
- assert.equal((ui.match(/\{leaveRequestActions\(r\)\}/g)||[]).length,2);
+ assert.equal((ui.match(/\{leaveRequestActions\(r\)\}/g)||[]).length,1);
+ assert.ok(ui.includes('onClick={()=>openNotificationRequest(item)}'));
+ assert.ok(ui.includes('setModule(r.module);setEdit({...r,data:{...r.data}})'));
  assert.match(ui,/leaveRequestActions\(row\)/);
  assert.match(ui,/leaveRequestActions\(\{\.\.\.edit,module\}\)[\s\S]*?<form onSubmit=\{save\}><fieldset/);
  assert.doesNotMatch(ui,/action:'reject_leave_request',module:'leave'/);

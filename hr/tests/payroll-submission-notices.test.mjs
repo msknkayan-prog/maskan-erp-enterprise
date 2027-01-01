@@ -63,7 +63,8 @@ test('actual notice card has an employee link, canonical name and grouped count,
  const html=renderToStaticMarkup(React.createElement(module.exports.PayrollSubmissionNotices,{notices:monitor(),month,monitorAll:true,onOpen:()=>{}}));
  assert.match(html,/رواتب لم تُرسل إلى إدارة المشاريع/);assert.match(html,/3 موظف/);assert.match(html,/فتح المسير/);assert.match(html,/موظف one/);assert.doesNotMatch(html,/اسم سابق|صافي الراتب/);
  const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
- assert.match(ui,/notificationCount=requestNotices.length\+payrollUnsentNotices.length/);
+ assert.match(ui,/notificationCount=notificationRows.length/);
+ assert.match(ui,/payrollSubmissionNoticeAccess&&payrollUnsentNotices.length>0&&<PayrollSubmissionNotices/);
  assert.match(ui,/setPayrollRegisterSearch\(item.employeeNumber\|\|item.employeeName\)/);
  assert.match(ui,/month:ksaMonth,user,canMonitorAll:canMonitorAllPayrollNotices/);
 });
