@@ -82,3 +82,22 @@ test('all roles use notifications as the only sidebar entry for pending requests
  assert.match(ui,/const openNoticeInbox=/);
  assert.match(ui,/module==='pending_requests'&&<section/);
 });
+
+test('overview puts the executive summary first, folds detail sections and isolates compact styles',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const css=readFileSync(new URL('../app/dashboard-compact.css',import.meta.url),'utf8');
+ const layout=readFileSync(new URL('../app/layout.tsx',import.meta.url),'utf8');
+ const start=ui.indexOf('return <div dir="rtl" className="executive-dashboard">');
+ const end=ui.indexOf("})()}",ui.indexOf('المؤشرات للعرض فقط',start));
+ const page=ui.slice(start,end);
+ assert.ok(start>=0&&end>start);
+ assert.match(page,/className="executive-dashboard">\s*<DashboardFold title="الملخص التنفيذي"[^\n]*defaultOpen/);
+ for(const name of ['أعداد الموظفين حسب الوظيفة والشركة','ملخص الشركات والموظفين والكفالة','ملخص رواتب كل شركة'])assert.ok(page.includes('<DashboardFold title="'+name+'"'),name);
+ assert.ok(page.includes('{renderAssetRenewal(true)}'));
+ assert.ok(ui.includes('{assetWorkspaceActive&&renderAssetRenewal(false)}'));
+ assert.doesNotMatch(ui,/\{\(module==='overview'\|\|assetWorkspaceActive\)&&/);
+ assert.match(ui,/function DashboardFold\([\s\S]{0,700}<details[\s\S]{0,400}<summary className="dashboard-fold-summary"/);
+ assert.match(css,/details\[open\] > \.dashboard-fold-summary \.dashboard-fold-mark::before/);
+ assert.match(css,/@media screen/);
+ assert.ok(layout.includes("import './dashboard-compact.css';"));
+});

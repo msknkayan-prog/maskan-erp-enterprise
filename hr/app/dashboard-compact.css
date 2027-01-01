@@ -1,0 +1,99 @@
+/* Compact, accessible executive dashboard. Screen only, scoped to the overview. */
+@media screen {
+  .app #workspace-content:has(> .executive-dashboard) {padding-block:8px 14px!important;}
+  .app #workspace-content:has(> .executive-dashboard) > .overview-heading {
+    min-height:0!important;display:flex!important;flex-flow:row wrap!important;align-items:center!important;
+    justify-content:space-between!important;gap:6px 12px!important;padding:6px 10px!important;
+    margin:0 0 7px!important;border-radius:7px!important;
+  }
+  .app #workspace-content:has(> .executive-dashboard) > .overview-heading h1 {font-size:19px!important;line-height:1.35!important;margin:0!important;padding:4px 10px!important;}
+  .app #workspace-content:has(> .executive-dashboard) > .overview-heading .workspace-term,
+  .app #workspace-content:has(> .executive-dashboard) > .overview-heading time {display:inline-block;margin:3px 0 0 8px!important;font-size:11.5px!important;}
+  .app #workspace-content:has(> .executive-dashboard) > .overview-heading .company-picker {display:flex;flex-flow:row wrap;align-items:center;gap:6px;min-width:0;width:auto;}
+  .app #workspace-content:has(> .executive-dashboard) > .overview-heading .company-picker label {margin:0!important;white-space:nowrap;}
+  .app #workspace-content:has(> .executive-dashboard) > .overview-heading .company-picker select {width:clamp(150px,17vw,235px);min-width:0;min-height:32px!important;padding:4px 8px!important;}
+  .app #workspace-content > .executive-dashboard {
+    display:grid;grid-template-columns:minmax(0,1fr);gap:7px!important;width:100%;
+    min-width:0;align-content:start;
+  }
+  .app #workspace-content .executive-dashboard > details.dashboard-fold {
+    box-sizing:border-box;width:100%;min-width:0;max-width:100%;padding:0!important;margin:0!important;
+    background:#fff!important;border:1px solid #dedbd5!important;border-radius:8px!important;
+    box-shadow:0 1px 3px #2c251707!important;
+  }
+  .app #workspace-content .executive-dashboard .dashboard-fold-summary {
+    cursor:pointer;list-style:none;display:flex!important;align-items:center;justify-content:space-between;
+    gap:8px;padding:6px 10px!important;min-height:38px!important;margin:0!important;
+    background:#fff!important;color:#171717!important;border-radius:7px!important;
+  }
+  .app #workspace-content .executive-dashboard .dashboard-fold-summary::-webkit-details-marker {display:none;}
+  .app #workspace-content .executive-dashboard .dashboard-fold-summary:hover {background:#f8f6f1!important;}
+  .app #workspace-content .executive-dashboard .dashboard-fold-summary:focus-visible {outline:2px solid #a58032!important;outline-offset:-2px!important;}
+  .app #workspace-content .executive-dashboard .dashboard-fold-heading {
+    display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-width:0;
+  }
+  .app #workspace-content .executive-dashboard .dashboard-fold-heading > strong {
+    font-size:14px!important;font-weight:800!important;line-height:1.35;color:#222!important;
+    border-inline-start:3px solid #c49b5e;padding-inline-start:7px;overflow-wrap:anywhere;
+  }
+  .app #workspace-content .executive-dashboard .dashboard-fold-heading > small {font-size:12px!important;color:#62666a!important;line-height:1.4;overflow-wrap:anywhere;}
+  .app #workspace-content .executive-dashboard .dashboard-fold-mark {
+    display:grid;place-items:center;flex:0 0 23px;width:23px;height:23px;
+    border-radius:5px;border:1px solid #c7ac78;background:#f6e6c6;color:#392e1b;
+    font-size:18px;font-weight:750;line-height:1;
+  }
+  .app #workspace-content .executive-dashboard .dashboard-fold-mark::before {content:"+";}
+  .app #workspace-content .executive-dashboard details[open] > .dashboard-fold-summary .dashboard-fold-mark::before {content:"−";}
+  .app #workspace-content .executive-dashboard details[open] > .dashboard-fold-summary {border-bottom:1px solid #e8e3d9!important;border-bottom-left-radius:0!important;border-bottom-right-radius:0!important;}
+  .app #workspace-content .executive-dashboard .dashboard-executive-summary .dashboard-fold-heading > strong {
+    background:#efd8a8;color:#332719!important;border-radius:5px;padding:4px 9px;border-inline-start:3px solid #c49b5e;
+  }
+  .app #workspace-content .executive-dashboard .dashboard-fold-body {min-width:0;padding:7px 9px 9px!important;}
+  .app #workspace-content .executive-dashboard .dashboard-inline-tools {
+    display:flex;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:5px 9px;
+    margin:0 0 6px!important;min-width:0;
+  }
+  .app #workspace-content .executive-dashboard .dashboard-inline-tools > small {font-size:11.5px!important;color:#62666a!important;}
+  .app #workspace-content .executive-dashboard .dashboard-inline-tools label {display:flex;align-items:center;gap:6px;margin:0!important;white-space:nowrap;}
+  .app #workspace-content .executive-dashboard .dashboard-inline-tools :is(button,select) {min-height:30px!important;padding:4px 7px!important;font-size:12px!important;line-height:1.3!important;}
+  .app #workspace-content .executive-dashboard .dashboard-inline-tools select {width:auto;}
+  .app #workspace-content .executive-dashboard .overview-metrics {
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))!important;
+    gap:5px!important;margin:0!important;
+  }
+  .app #workspace-content .executive-dashboard .overview-metrics .metric-tile {
+    min-height:78px!important;min-width:0;width:100%;padding:7px 8px!important;gap:3px!important;
+    border-radius:7px!important;grid-column:auto!important;align-content:start;
+  }
+  .app #workspace-content .executive-dashboard .metric-tile .metric-label {
+    gap:5px!important;display:flex;align-items:center;flex-wrap:nowrap;font-size:12.5px!important;line-height:1.35;
+    white-space:normal;overflow-wrap:anywhere;
+  }
+  .app #workspace-content .executive-dashboard .metric-icon {flex:none;width:24px;height:24px;border-radius:6px;}
+  .app #workspace-content .executive-dashboard .metric-icon svg {width:15px;height:15px;}
+  .app #workspace-content .executive-dashboard .metric-tile > strong {font-size:clamp(18px,1.5vw,23px)!important;line-height:1.2!important;overflow-wrap:anywhere;}
+  .app #workspace-content .executive-dashboard .metric-tile > small {font-size:11px!important;line-height:1.35!important;overflow-wrap:anywhere;}
+  .app #workspace-content .executive-dashboard .metric-tile.tone-notifications {--tone:#5c5683;--tint:#efedf6;}
+  .app #workspace-content .executive-dashboard .dashboard-fold-body .table-wrap {margin:0!important;max-width:100%;overflow-x:auto;border-radius:6px!important;}
+  .app #workspace-content .executive-dashboard .dashboard-fold-body table :is(th,td) {
+    min-height:0!important;height:auto!important;padding:4px 7px!important;line-height:1.35!important;font-size:12px!important;vertical-align:middle!important;
+  }
+  .app #workspace-content .executive-dashboard .dashboard-fold-body table thead th {
+    background:#343236!important;color:#fff!important;border-color:#696667!important;font-weight:750!important;
+  }
+  .app #workspace-content .executive-dashboard .dashboard-fold-body table tbody tr:nth-child(even) td {background:#f6f6f5!important;}
+  .app #workspace-content .executive-dashboard .dashboard-fold-body table tbody tr:hover td {background:#f5f0e7!important;}
+  .app #workspace-content .executive-dashboard .dashboard-fold-body p {margin:5px 0!important;line-height:1.4!important;}
+  .app #workspace-content .executive-dashboard .dashboard-fold-body > details {margin-top:5px!important;border:1px solid #e4ded3;border-radius:6px;padding:0 6px;}
+  .app #workspace-content .executive-dashboard .dashboard-fold-body > details > summary {padding:5px 2px!important;font-size:12px!important;font-weight:750;}
+  .app #workspace-content .executive-dashboard :is(.dashboard-reports,.dashboard-integrity) > :not(summary) {margin:6px 9px!important;}
+  .app #workspace-content .executive-dashboard > small {font-size:11px!important;padding-inline:4px;}
+  @media (max-width:720px) {
+    .app #workspace-content:has(> .executive-dashboard) > .overview-heading .company-picker {width:100%;}
+    .app #workspace-content:has(> .executive-dashboard) > .overview-heading .company-picker select {flex:1 1 150px;}
+    .app #workspace-content .executive-dashboard .dashboard-fold-summary {padding:6px 7px!important;}
+    .app #workspace-content .executive-dashboard .dashboard-fold-body {padding:6px!important;}
+    .app #workspace-content .executive-dashboard .overview-metrics {grid-template-columns:repeat(2,minmax(0,1fr))!important;}
+    .app #workspace-content .executive-dashboard .overview-metrics .metric-tile {padding:6px!important;}
+  }
+}
