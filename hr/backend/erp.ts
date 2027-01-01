@@ -33,6 +33,7 @@ import {annualDuesYear,annualDuesBatchEligible} from '../lib/annual-leave-financ
 import {annualClaimCandidates,annualClaimLineAmount,validateAnnualClaimDues,annualSettlementSponsored} from '../lib/annual-wage-claim.mjs';
 import {buildLeavePayrollIndex,applyLeavePayrollWageCoverage} from '../lib/leave-payroll-wage-coverage.mjs';
 import {buildTravelTicketAccounts,travelTicketBalance,validateTravelTicketCount,allocateTravelTicketYears} from '../lib/leave-travel-tickets.mjs';
+import {travelTicketAmountOrDefault} from '../lib/travel-ticket-fare.mjs';
 import {buildActualLeaveAccounts} from '../lib/leave-actual-account.mjs';
 import {operationalActor} from './gm-execution.mjs';
 import {env} from './runtime.ts';
@@ -1419,7 +1420,7 @@ if(body.action==='prepare_annual_wage_claim'){
   if(candidates.length!==items.length||!candidates.length||candidates.some(c=>!items.some(i=>i.id===c.leave.id&&Number(i.revision)===Number(c.leave.revision)&&String(i.draft_id||'')===String(c.draft?.id||'')&&(!c.draft||Number(i.draft_revision)===Number(c.draft.revision)))))throw Error('تغيرت الطلبات المؤهلة؛ حدّث النموذج قبل الإحالة');
   const ticket=body.ticket,anchor=ticket?candidates.find(c=>c.leave.id===ticket.leave_id):null;
   if(ticket&&!anchor)throw Error('اربط التذكرة بطلب مؤهل من نفس السنة');
-  const fare=ticket?Number(ticket.amount):0,description=ticket?String(ticket.description||'').trim():'';
+  const fare=ticket?Number(travelTicketAmountOrDefault(1,ticket.amount??anchor?.draft?.data?.travel_amount)):0,description=ticket?String(ticket.description||'').trim():'';
   if(ticket&&(!Number.isFinite(fare)||fare<=0||fare>1e9||!description||description.length>1000))throw Error('أدخل قيمة التذكرة المستحقة ومرجعها');
   if(candidates.some(c=>c.draft&&(Number(c.draft.data.travel_amount||0)>0||Number(c.draft.data.ticket_count||0)>0)&&(!anchor||anchor.leave.id!==c.leave.id||Number(c.draft.data.ticket_count||1)>1||(c.draft.data.ticket_years||[]).some(y=>y!==year))))throw Error('توجد تذاكر في مسودات قائمة؛ راجع التذكرة والسنة دون حذف مستحق سابق');
   const priorClaimNumbers=new Set(candidates.map(c=>String(c.draft?.data?.annual_claim_no||'')));
@@ -2289,7 +2290,7 @@ if(body.action==='amend_historical_leave'||body.action==='prepare_leave_balance_
   const yearBalance=actual.annual.years.find(y=>y.date===year);
   if(!yearBalance?.completed||yearBalance.paid)throw Error(actual.annual.reason||'اختر سنة خدمة مكتملة لم تتم تسويتها سابقًا');
   const days=0; // ticket-only: preserve all unused leave days
-  const wage=String(body.salary_basis??'').trim(),salary=Number(wage),fare=Number(body.travel_amount??0),description=String(body.ticket_description||'').trim().slice(0,4000);
+  const wage=String(body.salary_basis??'').trim(),salary=Number(wage),fare=Number(travelTicketAmountOrDefault(Number(body.expected_tickets??0),body.travel_amount??existing?.data?.travel_amount)),description=String(body.ticket_description||'').trim().slice(0,4000);
   if(!wage||!Number.isFinite(salary)||salary<0||salary>1e9||!Number.isFinite(fare)||fare<0||fare>1e9)throw Error('راجع الراتب وقيمة التذاكر');
   const ticketBalance=await authoritativeTravelTicketBalance(db,er.id,'settlement:'+fresh.id+':'+year,employee);
   const slot=ticketBalance.year_schedule.find(y=>y.date===year);
@@ -2865,6 +2866,11 @@ const allowRetroAdvance=mod==='advances'&&await validateAdvanceRetroMonth(db,Str
 if(mod==='leave'&&body.data?.leave_type==='annual'&&!['paid','unpaid'].includes(body.data.leave_payment))throw Error('اختر إجازة مدفوعة الأجر أو مخصومة من الراتب');
  if(mod==='scheduled_deductions'&&old&&!body.data?.deduction_type)body.data={...(body.data||{}),deduction_type:previous?.deduction_type||'unclassified'};
  const data={...(previous||{}),...normalize(mod,body,allowRetroAdvance)};
+ if(mod==='leave_dues'&&(body.data?.travel_amount==null||String(body.data.travel_amount).trim()==='')){
+  const chosen=body.data?.ticket_count??previous?.ticket_count??0;
+  const saved=previous&&Number(chosen)===Number(previous.ticket_count??0)?previous.travel_amount:undefined;
+  data.travel_amount=Number(travelTicketAmountOrDefault(chosen,saved));
+ }
  // A request-specific salary override is financial data, not a modification to the employee's wage.
  if(mod==='leave'){
   if(previous?.employee_id!==data.employee_id){delete data.leave_salary_basis;delete data.leave_salary_basis_by;delete data.leave_salary_basis_at;}
