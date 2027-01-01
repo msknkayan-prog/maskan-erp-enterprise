@@ -2268,10 +2268,13 @@ if(body.action==='amend_historical_leave'||body.action==='prepare_leave_balance_
   if(open.some(r=>r.data.source==='balance_settlement'&&r.data.settlement_year===year&&r.status==='paid'))throw Error('تمت تسوية هذه السنة سابقًا');
   const activeYear=active.filter(r=>r.data.settlement_year===year);
   if(activeYear.length>1)throw Error('توجد عدة بيانات لهذه السنة؛ لا يمكن إنشاء أو إعادة إحالة بيان مكرر');
-  if(activeYear.some(r=>r.data.leave_id!==fresh.id||!isEditableLeaveDues(r)))throw Error('توجد تسوية قائمة لهذه السنة؛ راجع سجل المالية');
+  if(activeYear.some(r=>r.data.leave_id!==fresh.id||!isEditableLeaveDues(r)))throw Error('توجد تسوية قائمة لهذه السنة ('+(activeYear[0]?.data?.document_no||'بيان مسجل')+')؛ افتح البيان الموجود من مراجعة التسوية ولا تنشئ مطالبة أخرى');
   const existing=activeYear[0]||null;
   if(existing&&(existing.data.paid_at||existing.data.payment_reference||existing.data.payment_receipt))throw Error('سبق توثيق صرف هذا البيان؛ لا يمكن تعديله');
   const requestedReturned=body.returned_dues_id!==undefined||body.returned_dues_revision!==undefined;
+  if(existing&&isReturnedBalanceSettlement(existing)&&!requestedReturned)throw Error('البيان '+existing.data.document_no+' معاد من المالية؛ افتح مراجعة البيان المعاد لإعادة إحالة نفس الرقم');
+  const requestedExisting=body.existing_dues_id!==undefined||body.existing_dues_revision!==undefined;
+  if(requestedExisting&&(!existing||String(existing.id)!==String(body.existing_dues_id)||!Number.isSafeInteger(Number(body.existing_dues_revision))||Number(existing.revision)!==Number(body.existing_dues_revision)))throw Error('تغيرت التسوية الموجودة؛ حدّث السجل. لن ينشئ النظام بيانًا جديدًا');
   if(requestedReturned){
    if(!existing||!isReturnedBalanceSettlement(existing)||String(existing.id)!==String(body.returned_dues_id)||!Number.isSafeInteger(Number(body.returned_dues_revision))||Number(existing.revision)!==Number(body.returned_dues_revision))throw Error('تغير البيان المعاد أو سنة الاستحقاق؛ حدّث الصفحة. لن ينشئ النظام بيانًا جديدًا');
    if(Number(body.salary_basis)!==0)throw Error('تسوية السنة المعادة مقصورة على التذكرة المعتمدة');

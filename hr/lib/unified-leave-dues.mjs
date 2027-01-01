@@ -4,8 +4,8 @@ import {isServiceDate,serviceYearWindow} from './service-year.mjs';
 export function annualReviewAction(review,plan,canTicketOnly=false){
  const canSend=Boolean(review&&!review.unallocated&&review.year&&(Number(review.taken)>0||canTicketOnly&&plan?.ticketAvailable));
  const forwarded=Boolean(review?.inFinance?.length);
- const locked=forwarded&&!canSend;
- return {canSend,forwarded,locked,canReview:Boolean(review?.year&&!review.unallocated&&!locked),stage:canSend?'prepare':forwarded?'finance':'balance'};
+ const returned=Boolean(plan?.returnedSettlement),locked=forwarded&&!canSend&&!returned;
+ return {canSend,forwarded,locked,canReview:Boolean(review?.year&&!review.unallocated&&!locked),stage:canSend?'prepare':returned?'returned':forwarded?'finance':'balance'};
 }
 // 'year' remains the exclusive service anniversary key for workflow and grouping.
 export function unifiedEntitlementPeriod(entry){

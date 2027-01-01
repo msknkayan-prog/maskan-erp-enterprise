@@ -2,7 +2,7 @@ import {annualDuesYear,takenAnnualLeave} from './annual-leave-finance.mjs';
 import {parseLeaveHolidayDates,saudiDate} from './modules.mjs';
 import {annualSettlementYears} from './leave-annual-settlement.mjs';
 import {entitlementRounding} from './financial-entitlement-rounding.mjs';
-import {isEditableLeaveDues} from './leave-dues-payment.mjs';
+import {isEditableLeaveDues,isFinanceReturnedLeaveDues} from './leave-dues-payment.mjs';
 const DAY=86400000;
 const active=r=>r&&!r.data?._deleted&&!r.data?._archived&&!r.data?.excluded;
 const money=n=>Math.round(n*100)/100;
@@ -68,13 +68,13 @@ export function annualClaimReviewRows(records,employees,today=saudiDate()){
   const dues=records.filter(r=>r.module==='leave_dues'&&r.company===employee.company&&active(r)&&!['cancelled','rejected'].includes(r.status)&&(r.data.employee_id===employee.id||byLeave.get(r.data.leave_id)?.data.employee_id===employee.id));
   const available=new Set(employee.employee_ticket_summary?.available_years||employee.employee_ticket_summary?.year_schedule?.filter(t=>t.status==='available').map(t=>t.date)||[]);
   const anchor=leaves.filter(l=>['approved','historical_consumed'].includes(l.status)&&takenAnnualLeave(l,today)).sort((a,b)=>String(b.data.start).localeCompare(String(a.data.start)))[0]||null;
-  const years=new Set([...account.years.filter(y=>y.completed&&(y.remaining>0||available.has(y.date))).map(y=>y.date),...candidates.map(c=>c.year),...leaves.filter(l=>['required','returned','reconciled'].includes(l.annual_wage_reconciliation?.state)).map(l=>l.annual_wage_reconciliation.year)]);
+  const years=new Set([...account.years.filter(y=>y.completed&&(y.remaining>0||available.has(y.date))).map(y=>y.date),...candidates.map(c=>c.year),...dues.filter(d=>d.data.source==='balance_settlement'&&isEditableLeaveDues(d)).map(d=>d.data.settlement_year).filter(Boolean),...leaves.filter(l=>['required','returned','reconciled'].includes(l.annual_wage_reconciliation?.state)).map(l=>l.annual_wage_reconciliation.year)]);
   for(const year of years){
    const balance=account.years.find(y=>y.date===year),items=candidates.filter(c=>c.year===year);
    const related=dues.filter(d=>annualDuesYear(employee,byLeave.get(d.data.leave_id),d)===year);
    const inFinance=related.filter(d=>['finance','approved','finance_approved'].includes(d.status)&&!separatePayment(d));
    const alreadyTicket=related.some(d=>Number(d.data.ticket_count||0)>0||Number(d.data.travel_amount||0)>0);
-   const ticketDraft=related.find(d=>d.data.source==='balance_settlement'&&d.status==='draft');
+   const ticketDraft=related.find(d=>d.data.source==='balance_settlement'&&isEditableLeaveDues(d)&&!isFinanceReturnedLeaveDues(d));
    const ticketAnchor=ticketDraft?leaves.find(l=>l.id===ticketDraft.data.leave_id):anchor;
    const ticketAvailable=Boolean(balance?.completed&&!balance.paid&&available.has(year)&&(!alreadyTicket||ticketDraft));
    result.push({employee,year,from:balance?.from||'',remaining:Number(balance?.remaining||0),taken:items.reduce((n,c)=>n+c.lines.reduce((s,l)=>s+l.days,0),0),candidates:items,inFinance,ticketAvailable,ticketAnchor:ticketAvailable?ticketAnchor:null,ticketDraft});
