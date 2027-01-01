@@ -70,3 +70,15 @@ test('header notification indicator is red for pending, green only for a verifie
  assert.match(css,/notification-status-button\[data-status="pending"\] \{\s*--notice-bg:#b4232c/);
  assert.match(css,/notification-status-button\[data-status="clear"\] \{\s*--notice-bg:#176c4a/);
 });
+
+test('all roles use notifications as the only sidebar entry for pending requests without losing review routes',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const nav=ui.slice(ui.indexOf('const navigationGroups=['),ui.indexOf('<div className="workspace"><header>'));
+ assert.ok(nav.length>0);
+ assert.doesNotMatch(nav,/key:'pending_requests'/);
+ assert.match(nav,/notificationAccess\?\[\{key:'notifications'/);
+ assert.match(ui,/\['طلبات تنتظر إجراء',outstandingApprovals,'لا تشمل المسودات',FileText,'notifications'\]/);
+ assert.match(ui,/target==='notifications'\?\(setRequestNoticeOpen\(true\),setModule\('notifications'\)\)/);
+ assert.match(ui,/const openNoticeInbox=/);
+ assert.match(ui,/module==='pending_requests'&&<section/);
+});
