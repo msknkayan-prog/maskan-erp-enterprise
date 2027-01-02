@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {foundationGroups,foundationSections,foundationShares,foundationParts,assignFoundation,moveFoundationQuantity,foundationBreakdown,validFoundationShares,foundationSectionText,foundationRollup,foundationReport,foundationFilterShare,foundationFilterQuantity,foundationNeedsAllocation,FOUNDATION_UNALLOCATED,foundationTableLayout} from '../lib/mep-foundation-sections.mjs';
-import {rowCost,totals,makeProject,workspaceOK,exportRows} from '../lib/mep-estimator.mjs';
+import {foundationGroups,foundationSections,foundationShares,foundationParts,assignFoundation,moveFoundationQuantity,foundationBreakdown,validFoundationShares,foundationSectionText,foundationRollup,foundationReport,foundationFilterShare,foundationFilterQuantity,foundationNeedsAllocation,FOUNDATION_UNALLOCATED,foundationTableLayout,foundationCandidateLists} from '../lib/mep-foundation-sections.mjs';
+import {rowCost,totals,makeProject,workspaceOK,exportRows,addEstimateBasketRows} from '../lib/mep-estimator.mjs';
 const pipe={code:'P-001',trade:'سباكة',stage:'تأسيس',name:'ماسورة حراري PPR تحويل قطر 25 مم',qty:[20,30,50],material:8,labor:2,unit:'م.ط',reviewed:true,basketId:7,basketUnits:1,description:'تحويل'};
 test('ordered foundation groups match the civil-services breakdown and electrical proposal',()=>{
  assert.deepEqual(foundationGroups('سباكة').map(x=>x.id),['upvc','ppr','pl-other']);
@@ -93,4 +93,37 @@ test('unallocated filter only renders shared allocation rows in the pricing tabl
  const rows=foundationTableLayout([split],'سباكة',FOUNDATION_UNALLOCATED).filter(e=>e.kind==='item');
  assert.equal(rows.length,1);assert.equal(rows[0].section,'ppr-common');
  assert.equal(rowCost(split).total*foundationShares(split)['ppr-common'],700);
+});
+
+test('potential foundation items are relevant to their system, available for reuse, and never duplicated against the basket or current section',()=>{
+ const already=assignFoundation(pipe,'ppr-hung-0'),newPipe={...pipe,code:'P-NEW',basketId:8,name:'ماسورة PPR قطر 40 مم'},duplicate={...pipe,code:'SRC-007',basketId:7},drain={...pipe,code:'P-DRAIN',basketId:9,name:'ماسورة صرف UPVC 110 مم'};
+ const options=foundationCandidateLists([already],[newPipe,duplicate,drain],[already],'سباكة');
+ assert.ok(options['ppr-hung-0'].some(c=>!c.existing&&c.row.code==='P-NEW'));
+ assert.ok(!options['ppr-hung-0'].some(c=>c.row.code===already.code));
+ assert.ok(!options['ppr-hung-0'].some(c=>c.row.code==='SRC-007'));
+ assert.ok(options['ppr-hung-1'].some(c=>c.existing&&c.row.code===already.code));
+ assert.ok(options['upvc-grade'].some(c=>c.row.code==='P-DRAIN'));
+ assert.ok(!options['upvc-grade'].some(c=>c.row.code==='P-NEW'));
+ assert.equal(foundationCandidateLists([already],[newPipe,drain],[already],'سباكة','40')['ppr-yard'].length,1);
+});
+test('main and sub-section folding independently preserves ordered rows and only renders candidates when open',()=>{
+ const row=assignFoundation(pipe,'ppr-hung-0'),potential={row:{...pipe,code:'NEW'},existing:false},candidates={'ppr-hung-0':[potential]};
+ const folded=foundationTableLayout([row],'سباكة','all',{groups:{ppr:false},sections:{},candidates});
+ assert.ok(folded.some(e=>e.kind==='group'&&e.group.id==='ppr'&&!e.open));
+ assert.ok(!folded.some(e=>e.kind==='section'&&e.group.id==='ppr'));
+ const closed=foundationTableLayout([row],'سباكة','ppr-hung-0',{sections:{'ppr-hung-0':false},candidates});
+ assert.deepEqual(closed.map(e=>e.kind),['group','section']);
+ const opened=foundationTableLayout([row],'سباكة','ppr-hung-0',{sections:{'ppr-hung-0':true},candidates});
+ assert.deepEqual(opened.map(e=>e.kind),['group','section','item','potential-heading','potential']);
+ assert.equal(opened.filter(e=>e.kind==='item').length,1);
+ assert.equal(rowCost(row).total,1000);
+});
+test('choosing a new suggested item adds a single blank-quantity line, preserving linked prices and old totals',()=>{
+ const p=makeProject(0,false,[{...pipe,qty:[[20,30,50],[10,0,0],[10,0,0]]}]),s=p.scenarios[0];
+ const next={...pipe,code:'P-NEW',basketId:8,name:'ماسورة PPR قطر 40 مم',qty:[['',0,0],['',0,0],['',0,0]]};
+ const selected=addEstimateBasketRows(s,[next]);assert.deepEqual(selected.added,['P-NEW']);
+ const items=selected.rows.map(r=>r.code==='P-NEW'?assignFoundation(r,'ppr-grade'):r);
+ assert.equal(items.length,2);assert.deepEqual(items.find(r=>r.code==='P-NEW').qty,['',0,0]);assert.equal(items.find(r=>r.code==='P-NEW').basketId,8);
+ assert.equal(totals({...s,items}).pre,totals(s).pre);
+ assert.equal(addEstimateBasketRows({...s,items},[next]).added.length,0);
 });

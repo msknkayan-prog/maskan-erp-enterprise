@@ -1,3 +1,4 @@
+import {basketConflict} from './price-basket.mjs';
 // Sections represent installation locations, not separate stock items or extra charges.
 const floorLabels=['سقف الأرضي','سقف الأول','سقف الملحق','سقف القبو (إن وجد)'];
 const floorSections=(prefix,label)=>floorLabels.map((floor,i)=>({id:prefix+'-'+i,label:label+' — '+floor}));
@@ -168,15 +169,46 @@ export function foundationSectionText(row){
  return Object.entries(foundationParts(row)).map(([k,q])=>sections.get(k)+(Object.keys(foundationShares(row)).length>1?' ('+q+')':'')).join('؛ ');
 }
 
-// Table-only layout: a split item has one allocation row per section but remains one stored price line.
-export function foundationTableLayout(rows,trade,active='all'){
+// Suggestions are catalogue references or existing lines, never new chargeable entries.
+export function foundationCandidateLists(rows,catalog,allItems,trade,search=''){
+ const groups=foundationGroups(trade),out=Object.fromEntries(groups.flatMap(g=>g.sections.map(x=>[x.id,[]]))),query=String(search||'').trim().toLowerCase();
+ const matches=r=>isFoundationRow(r)&&r.trade===trade&&(!query||[r.code,r.name,r.description,r.basis,r.unit].join(' ').toLowerCase().includes(query));
+ const seen=[];
+ const candidates=[...rows.filter(r=>matches(r)&&!r.excluded&&!r.detailMode).map(row=>({row,existing:true})),
+ ...catalog.filter(r=>matches(r)&&!basketConflict(allItems,r)).map(row=>({row,existing:false}))];
+ for(const c of candidates){
+  const r=c.row;
+  if(seen.some(v=>v.code===r.code||r.basketId!==undefined&&v.basketId===r.basketId))continue;
+  seen.push(r);
+  const suggested=defaultFoundationSection(r),group=groups.find(g=>g.sections.some(x=>x.id===suggested));
+  if(!group)continue;
+  // Generic materials may be needed in sibling installation locations. Specific items stay in their own section.
+  const targets=isSharedFoundationSection(suggested)?group.sections:group.sections.filter(x=>x.id===suggested);
+  const shares=c.existing?foundationShares(r):{};
+  for(const target of targets){if(!Object.hasOwn(shares,target.id))out[target.id].push(c);}
+ }
+ return out;
+}
+// Table-only layout: an allocated item keeps one stored price line. Potential rows are read-only until chosen.
+export function foundationTableLayout(rows,trade,active='all',view){
  const sections=foundationGroups(trade),result=[];
- for(const group of sections){
+ for(const [gi,group] of sections.entries()){
   const included=group.sections.filter(s=>active==='all'||(active===FOUNDATION_UNALLOCATED?isSharedFoundationSection(s.id):s.id===active));if(!included.length)continue;
-  result.push({kind:'group',group});
-  for(const section of included){
-   result.push({kind:'section',section,group});
-   for(const row of rows)if(isFoundationRow(row)&&Object.hasOwn(foundationShares(row),section.id))result.push({kind:'item',row,section:section.id});
+  const groupOpen=view?.groups?.[group.id]??true;
+  result.push({kind:'group',group,open:groupOpen,included});
+  if(!groupOpen)continue;
+  for(const [si,section] of included.entries()){
+   const actual=rows.filter(row=>isFoundationRow(row)&&Object.hasOwn(foundationShares(row),section.id)),candidates=view?.candidates?.[section.id]||[];
+   const open=view?(view.sections?.[section.id]??(active===section.id||Boolean(view.autoOpen&&(actual.length||candidates.length))||(active==='all'&&gi===0&&si===0))):true;
+   result.push({kind:'section',section,group,open,actualCount:actual.length,potentialCount:candidates.length});
+   if(!open)continue;
+   for(const row of actual)result.push({kind:'item',row,section:section.id});
+   if(candidates.length){
+    const limit=view?.limits?.[section.id]||6;
+    result.push({kind:'potential-heading',section,group,count:candidates.length});
+    for(const candidate of candidates.slice(0,limit))result.push({kind:'potential',candidate,section});
+    if(candidates.length>limit)result.push({kind:'potential-more',section,remaining:candidates.length-limit});
+   }else if(view&&!actual.length)result.push({kind:'section-empty',section});
   }
  }
  for(const row of rows)if(!isFoundationRow(row))result.push({kind:'item',row,section:null});
