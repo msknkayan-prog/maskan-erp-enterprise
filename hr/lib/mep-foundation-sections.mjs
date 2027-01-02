@@ -57,7 +57,7 @@ export const foundationGroups=trade=>groups[trade]||[];
 export const foundationSections=trade=>foundationGroups(trade).flatMap(g=>g.sections.map(s=>({...s,group:g.label})));
 export const isFoundationRow=row=>row?.stage==='تأسيس'&&foundationGroups(row.trade).length>0;
 export function defaultFoundationSection(row){
- const n=String(row.name||'').toLowerCase();
+ const n=[row.name,row.foundationMatchName].filter(Boolean).join(' ').toLowerCase();
  if(row.trade==='سباكة'){
   if(/تكاثف|تكثيف/.test(n))return 'pl-condensate';
   if(/سيفون مخفي|شاسيه|نقاط الصحي/.test(n))return 'pl-fixtures';
@@ -169,13 +169,56 @@ export function foundationSectionText(row){
  return Object.entries(foundationParts(row)).map(([k,q])=>sections.get(k)+(Object.keys(foundationShares(row)).length>1?' ('+q+')':'')).join('؛ ');
 }
 
-// Suggestions are catalogue references or existing lines, never new chargeable entries.
+// Edit one installation location, preserving all other assigned locations. Existing
+// unallocated quantity in the same system is consumed first, not charged a second time.
+export function setFoundationSectionQuantity(row,target,value,allocate){
+ if(!isFoundationRow(row)||!foundationSections(row.trade).some(s=>s.id===target)||typeof allocate!=='function')return row;
+ const parts=foundationParts(row),keys=Object.keys(parts);
+ if(value==='')return keys.length===1&&keys[0]===target?{...row,qty:allocate(row.qty,''),reviewed:false}:row;
+ const q=round(Number(value));
+ if(!Number.isFinite(q)||q<0||q>1e8)return row;
+ const previous=parts[target]||0;
+ if(q===previous&&Object.hasOwn(parts,target)&&row.qty.every(v=>v!==''&&v!=null))return row;
+ let increase=Math.max(0,round(q-previous));
+ const group=foundationGroups(row.trade).find(g=>g.sections.some(s=>s.id===target));
+ if(!isSharedFoundationSection(target))for(const s of group.sections){
+  if(!isSharedFoundationSection(s.id)||!(parts[s.id]>0)||increase<=0)continue;
+  const consumed=Math.min(increase,parts[s.id]);parts[s.id]=round(parts[s.id]-consumed);increase=round(increase-consumed);
+ }
+ parts[target]=q;
+ const entries=Object.entries(parts).filter(([,v])=>v>0),sum=round(entries.reduce((n,[,v])=>n+v,0));
+ return {...row,qty:allocate(row.qty,sum),foundationShares:sum>0?Object.fromEntries(entries.map(([k,v])=>[k,v/sum])):{[target]:1},reviewed:false};
+}
+// Order actual and possible pieces by their catalogue size and type, not by
+// supplier ID. Sizes are labels only; no diameter/unit or price conversion.
+const digits=s=>String(s||'').replace(/[٠-٩۰-۹]/g,n=>String(n.charCodeAt(0)-(n<='٩'?0x660:0x6f0)));
+export function foundationPieceOrder(row,section){
+ const n=digits(row.name).toLowerCase();
+ const match=n.match(/(\d+(?:[.,]\d+)?)\s*(?:[x×*]\s*\d+(?:[.,]\d+)?\s*)?(ملم|مم|ملي|مليمتر|mm|بوصة|بوصه|انش|إنش|inch|["″])/i);
+ const size=match?Number(match[1].replace(',','.')):Infinity,inches=match&&/بوص|انش|إنش|inch|["″]/i.test(match[2]);
+ const nominal=inches?size*25.4:size;
+ // 110 mm and 4 inch remain distinct size labels; only prioritise them in the riser example.
+ const priority=section==='upvc-riser'&&((!inches&&size===110)||(inches&&size===4))?0:1;
+ const type=/^(?:ماسور[ةه]|مواسير|انبوب|أنبوب|أنابيب|pipe|سلك|أسلاك|كابل|كابلات)/i.test(n)?0:/جلب[ةه]|جلب|سوكت|وصلة|coupling|كونكتور/.test(n)?1:/كوع|أكواع|elbow/.test(n)?2:/قسام|تيه|تي |tee|واي/.test(n)?3:/نقاص|مخفض|محول|reducer/.test(n)?4:/سدة|سدادة|غطاء/.test(n)?5:6;
+ return {priority,size:nominal,type,name:n};
+}
+export function compareFoundationPieces(a,b,section){
+ const x=foundationPieceOrder(a,section),y=foundationPieceOrder(b,section);
+ return x.priority-y.priority||(x.size===y.size?0:x.size<y.size?-1:1)||x.type-y.type||x.name.localeCompare(y.name,'ar')||String(a.code).localeCompare(String(b.code));
+}
 export function foundationCandidateLists(rows,catalog,allItems,trade,search=''){
  const groups=foundationGroups(trade),out=Object.fromEntries(groups.flatMap(g=>g.sections.map(x=>[x.id,[]]))),query=String(search||'').trim().toLowerCase();
- const matches=r=>isFoundationRow(r)&&r.trade===trade&&(!query||[r.code,r.name,r.description,r.basis,r.unit].join(' ').toLowerCase().includes(query));
- const seen=[];
+ const matches=r=>isFoundationRow(r)&&r.trade===trade&&(!query||[r.code,r.name,r.description,r.basis,r.unit,r.foundationMatchName].join(' ').toLowerCase().includes(query));
+ const seen=[],visibleCodes=new Set(rows.map(r=>r.code));
  const candidates=[...rows.filter(r=>matches(r)&&!r.excluded&&!r.detailMode).map(row=>({row,existing:true})),
- ...catalog.filter(r=>matches(r)&&!basketConflict(allItems,r)).map(row=>({row,existing:false}))];
+ ...catalog.filter(matches).flatMap(row=>{
+  const conflict=basketConflict(allItems,row);
+  if(conflict==='duplicate'){
+   const hidden=allItems.find(v=>v.code===row.code&&!visibleCodes.has(v.code)&&v.componentOf&&allItems.some(p=>p.code===v.componentOf&&!p.detailMode));
+   return hidden?[{row,existing:false,blocked:true}]:[];
+  }
+  return [{row,existing:false,blocked:conflict==='overlap'}];
+ })];
  for(const c of candidates){
   const r=c.row;
   if(seen.some(v=>v.code===r.code||r.basketId!==undefined&&v.basketId===r.basketId))continue;
@@ -187,9 +230,10 @@ export function foundationCandidateLists(rows,catalog,allItems,trade,search=''){
   const shares=c.existing?foundationShares(r):{};
   for(const target of targets){if(!Object.hasOwn(shares,target.id))out[target.id].push(c);}
  }
+ for(const [section,candidates] of Object.entries(out))candidates.sort((a,b)=>compareFoundationPieces(a.row,b.row,section));
  return out;
 }
-// Table-only layout: an allocated item keeps one stored price line. Potential rows are read-only until chosen.
+// Actual and potential pieces appear in one ordered list under each collapsible section.
 export function foundationTableLayout(rows,trade,active='all',view){
  const sections=foundationGroups(trade),result=[];
  for(const [gi,group] of sections.entries()){
@@ -199,16 +243,16 @@ export function foundationTableLayout(rows,trade,active='all',view){
   if(!groupOpen)continue;
   for(const [si,section] of included.entries()){
    const actual=rows.filter(row=>isFoundationRow(row)&&Object.hasOwn(foundationShares(row),section.id)),candidates=view?.candidates?.[section.id]||[];
-   const open=view?(view.sections?.[section.id]??(active===section.id||Boolean(view.autoOpen&&(actual.length||candidates.length))||(active==='all'&&gi===0&&si===0))):true;
+   const initial=gi===0&&(trade==='سباكة'?section.id==='upvc-riser':si===0);
+   const open=view?(view.sections?.[section.id]??(active===section.id||Boolean(view.autoOpen&&(actual.length||candidates.length))||(active==='all'&&initial))):true;
    result.push({kind:'section',section,group,open,actualCount:actual.length,potentialCount:candidates.length});
    if(!open)continue;
-   for(const row of actual)result.push({kind:'item',row,section:section.id});
-   if(candidates.length){
-    const limit=view?.limits?.[section.id]||6;
-    result.push({kind:'potential-heading',section,group,count:candidates.length});
-    for(const candidate of candidates.slice(0,limit))result.push({kind:'potential',candidate,section});
-    if(candidates.length>limit)result.push({kind:'potential-more',section,remaining:candidates.length-limit});
-   }else if(view&&!actual.length)result.push({kind:'section-empty',section});
+   const limit=view?.limits?.[section.id]||18;
+   const lines=[...actual.map(row=>({kind:'item',row,section:section.id})),...candidates.slice(0,limit).map(candidate=>({kind:'potential',candidate,section}))];
+   lines.sort((a,b)=>compareFoundationPieces(a.row||a.candidate.row,b.row||b.candidate.row,section.id));
+   result.push(...lines);
+   if(candidates.length>limit)result.push({kind:'potential-more',section,remaining:candidates.length-limit});
+   if(view&&!lines.length)result.push({kind:'section-empty',section});
   }
  }
  for(const row of rows)if(!isFoundationRow(row))result.push({kind:'item',row,section:null});
