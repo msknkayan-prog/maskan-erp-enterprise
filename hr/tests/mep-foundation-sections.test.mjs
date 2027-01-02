@@ -186,6 +186,22 @@ test('editable potential rows save local name, specification, unit, rates and op
  const renamed=applyStudyPricingEdits(pipe,{name:'اسم يدوي'});assert.deepEqual(foundationShares(renamed),foundationShares(pipe));
 });
 
+import {commitPotentialStudyRow} from '../lib/mep-estimator.mjs';
+test('related aggregate components can be locally edited or added without double charging',()=>{
+ const parent={...pipe,code:'P-PARENT',basketId:undefined,basketUnits:undefined,name:'بند صرف مجمع UPVC',qty:[2,0,0],material:100,labor:0};
+ const source={...pipe,code:'P-FITTING',basketId:undefined,basketUnits:undefined,componentOf:parent.code,name:'جلبة صرف UPVC 110 مم',qty:['',0,0]};
+ const s={id:'S',items:[parent],type:0};const before=totals(s).pre;
+ const added=commitPotentialStudyRow(s,{row:source,existing:false,blocked:true},'upvc-riser',3,{name:'جلبة معدلة',unit:'عدد',material:25,labor:5});
+ assert.equal(added.changed,true);const r=added.rows.find(v=>v.code===source.code);assert.equal(r.componentOf,parent.code);assert.equal(r.material,25);assert.equal(r.qty[0],3);assert.equal(totals({...s,items:added.rows}).pre,before);
+ const edited=commitPotentialStudyRow({...s,items:added.rows},{row:r,existing:true,blocked:true},'upvc-riser',4,{material:33});
+ assert.equal(edited.changed,true);assert.equal(totals({...s,items:edited.rows}).pre,before);
+ const independent={...r,componentOf:undefined,sourceParent:parent.code};
+ const existingParts={...s,items:[independent]};
+ const included=commitPotentialStudyRow(existingParts,{row:parent,existing:false,blocked:true},'upvc-riser',1,{material:150});
+ assert.equal(included.changed,true);assert.equal(included.rows.find(v=>v.code===parent.code).detailMode,true);
+ assert.equal(totals({...existingParts,items:included.rows}).pre,totals(existingParts).pre);
+});
+
 test('all covered pieces can be edited and saved without double charging the group',async()=>{
  const {commitPotentialStudyRow}=await import('../lib/mep-estimator.mjs');
  const parent={...pipe,code:'P-GROUP',basketId:undefined,name:'بند صرف UPVC مجمع',qty:[[10,0,0],[10,0,0],[10,0,0]]};

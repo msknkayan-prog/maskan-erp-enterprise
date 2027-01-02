@@ -26,10 +26,15 @@ export function catalogRow(r,index){return {code:r.code,trade:r.trade,stage:r.st
 // A takeoff mode is independent of the quote's source and of the selected trade.
 export const takeoffMode=s=>s?.takeoffMode==='manual'?'manual':'template';
 // Change only the editing mode. Do not regenerate quantities, remove rows or alter the offer reference.
-export function convertTakeoffToManual(s){
- if(!s||takeoffMode(s)==='manual')return s;
- return {...s,takeoffMode:'manual',manualTakeoffConverted:true};
+export function switchTakeoffMode(s,mode,catalog=[],company=''){
+ if(!s||!['template','manual'].includes(mode)||takeoffMode(s)===mode)return s;
+ if(mode==='manual')return {...s,takeoffMode:'manual',manualTakeoffConverted:true};
+ const {manualTakeoffConverted,...rest}=s;
+ // Only a genuinely empty manual study requires seeding. All existing data stays as entered.
+ const items=s.items.length?s.items:(s.serviceKey?makeServiceScenario(s.serviceKey,s.type,catalog,company,'template'):makeScenario(s.type,s.title,catalog,'template')).items.map(r=>({...r,qty:['',0,0],reviewed:false}));
+ return items.length?{...rest,takeoffMode:'template',items}:s;
 }
+export const convertTakeoffToManual=s=>switchTakeoffMode(s,'manual');
 export function isFixedTakeoffRow(s,r){
  if(takeoffMode(s)==='manual')return false;
  if(r.templateFixed===true)return true;
@@ -213,6 +218,8 @@ const executionCodes={'سباكة':'CUSTOM-EXEC-PLUMBING','كهرباء':'CUSTOM
 export function isExecutionRow(row){return executionCodes[row?.trade]===row?.code&&Boolean(row?.code);}
 // Keep the original BOQ untouched; optional execution is displayed separately.
 export function originalPricingRows(items){return takeoffDisplayRows(items).filter(r=>!isExecutionRow(r));}
+// Show saved components and aggregate headers as editable lines; rowCost still prevents duplicate charging.
+export const editablePricingRows=items=>items.filter(r=>!isExecutionRow(r));
 export function executionRows(s){
  const items=[...s.items];if(s.fromPriceBasket)return items;
  for(const trade of estimateBaseTrades(s).filter(t=>executionCodes[t])){

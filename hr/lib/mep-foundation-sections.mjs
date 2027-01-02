@@ -209,8 +209,8 @@ export function compareFoundationPieces(a,b,section){
 // Resolve a genuine parent/child relationship before permitting edits to covered pieces.
 export function foundationCandidateRelation(row,items){
  const key=r=>r.sourceCode||r.code, parentKey=row.componentOf||row.sourceParent;
- const parent=parentKey?items.find(r=>r.code!==row.code&&(r.code===parentKey||key(r)===parentKey)):null;
- const children=items.filter(r=>r.code!==row.code&&(r.componentOf===row.code||r.sourceParent===key(row)));
+ const parent=parentKey?items.find(r=>r.trade===row.trade&&r.code!==row.code&&(r.code===parentKey||key(r)===parentKey)):null;
+ const children=items.filter(r=>r.trade===row.trade&&r.code!==row.code&&(r.componentOf===row.code||r.sourceParent===key(row)));
  return {parent,children,blocked:Boolean(row.detailMode||parent&&(!parent.detailMode||parent.excluded)||children.length&&!parent)};
 }
 export function foundationCandidateLists(rows,catalog,allItems,trade,search='',filterRow=()=>true){

@@ -147,8 +147,8 @@ test('takeoff mode is chosen before first save and manual conversion preserves t
  assert.ok(estimator.includes('aria-label="نوع الحصر للدراسة الجديدة"'));
  assert.ok(estimator.includes("draftField('mode',e.target.value)"));
  assert.ok(!estimator.includes("onClick={()=>changeTakeoffMode('template')}"));
- assert.ok(estimator.includes('onClick={changeTakeoffToManual}'));
- assert.match(estimator,/convertTakeoffToManual\(s\)/);
+ assert.ok(estimator.includes('aria-label="تغيير نوع الحصر"'));
+ assert.match(estimator,/switchTakeoffMode\(s,mode,catalog,company\)/);
  assert.ok(estimator.includes('fixed=isFixedTakeoffRow(s,r)'));
  assert.ok(estimator.includes('className="mep-item-name-edit"'));
  assert.ok(estimator.includes("onChange={e=>updateRow(r.code,'name',e.target.value)}"));
@@ -160,7 +160,7 @@ test('compact takeoff displays one editable total quantity and clear item name w
  assert.ok(estimator.includes("['الكود','الصنف','الوصف / المواصفات','الوحدة','الكمية','مواد / وحدة','أجور / وحدة','سعر الوحدة المرجعي','سعر الوحدة (الدراسة)','الإجمالي','المراجعة','ملاحظة']"));
  assert.ok(estimator.includes('value={takeoffTotalQuantity(r.qty)}'));
  assert.ok(estimator.includes('qty:allocateTakeoffQuantity(r.qty,value)'));
- assert.ok(estimator.includes('originalPricingRows(estimateScenario.items)'));
+ assert.ok(estimator.includes('editablePricingRows(estimateScenario.items)'));
  assert.ok(!estimator.includes('onClick={()=>toggleDetail(r)}'));
  assert.ok(!estimator.includes("...zones,'الكمية'"));
  assert.ok(!estimator.includes('فصل السعر عن السلة'));
@@ -342,7 +342,7 @@ test('top pricing tabs open distinct project and issued quote registers with col
 });
 
 test('original plumbing and electric BOQ is preserved while optional execution and site services live in separate folded panels',()=>{
- assert.match(estimator,/displayRows=useMemo\(\(\)=>originalPricingRows\(estimateScenario.items\)/);
+ assert.match(estimator,/displayRows=useMemo\(\(\)=>editablePricingRows\(estimateScenario.items\)/);
  assert.match(estimator,/onClick=\{showOriginalPricingItems\}>عرض جميع البنود/);
  assert.match(estimator,/function showOriginalPricingItems\(\)\{setStage\('all'\);setReview\('all'\);setSearch\(''\);setFoundationFilter\('all'\)/);
  assert.match(estimator,/className="mep-fold mep-project-services mep-execution-extras"/);
@@ -419,6 +419,14 @@ test('actual and proposed detail rows have compact vertical spacing and a synchr
  assert.match(theme,/min-height:20px!important;height:20px!important;padding-block:1px!important/);
  assert.match(estimator,/className="mep-unit-column-filter" aria-label="فلتر الوحدة في الجدول"[^\n]*value=\{unitFilter\} onChange=\{e=>\{setUnitFilter\(e.target.value\);setLimit\(80\);\}\}/);
  assert.match(estimator,/className="mep-unit-column-filter"[^\n]*unitChoices.map\(unit=>/);
+});
+
+test('both takeoff modes share a saved selector and aggregate candidates remain editable',()=>{
+ assert.match(estimator,/aria-label="تغيير نوع الحصر" value=\{takeoffMode\(s\)\}[^\n]*changeTakeoffMode\(e.target.value\)/);
+ assert.match(estimator,/<option value="template">تلقائي<\/option><option value="manual">يدوي<\/option>/);
+ assert.match(estimator,/const enabled=canEdit&&\(existing\|\|canCreate\)/);
+ assert.match(estimator,/مرتبط ببند مجمع<\/span>\}<button type="button" className="mep-foundation-potential-action mep-save-inputs"/);
+ assert.match(estimator,/displayRows=useMemo\(\(\)=>editablePricingRows\(estimateScenario.items\)/);
 });
 
 test('covered candidates retain an editable draft save button and do not display an independent total',()=>{

@@ -614,3 +614,17 @@ test('missing offer dates default to Riyadh calendar day but saved dates and bla
  assert.equal(blankQuoteSnapshot(p,s).scenario.quoteDate,undefined);
  assert.equal(newPricingMetadata({unitCount:1,quoteDate:''}).quoteDate,riyadhQuoteDate());
 });
+
+import {switchTakeoffMode,editablePricingRows} from '../lib/mep-estimator.mjs';
+test('saved takeoff switches both directions without resetting edited prices, quantities or references',()=>{
+ const p=makeServiceProject('villa-mep',0,scopedTestCatalog),s=p.scenarios[0];
+ const manual=switchTakeoffMode(s,'manual',scopedTestCatalog);
+ manual.draftQuoteNumber='25';manual.draftQuoteYear='2027';manual.items=manual.items.map((r,i)=>i===0?{...r,name:'صنف مخصص',unit:'طقم',qty:[2,0,0],material:55}:r);
+ const auto=switchTakeoffMode(manual,'template',scopedTestCatalog);
+ assert.equal(takeoffMode(auto),'template');assert.equal(auto.manualTakeoffConverted,undefined);assert.equal(auto.id,manual.id);
+ assert.deepEqual(auto.items,manual.items);assert.equal(auto.draftQuoteNumber,'25');assert.equal(totals(auto).pre,totals(manual).pre);
+ assert.ok(workspaceOK({projects:[{...p,scenarios:[auto]}]}));
+ const empty=makeServiceScenario('villa-mep',0,scopedTestCatalog,'مسكن الكيان','manual'),seeded=switchTakeoffMode(empty,'template',scopedTestCatalog);
+ assert.ok(seeded.items.length);assert.ok(seeded.items.every(r=>r.qty[0]===''));assert.equal(totals(seeded).pre,0);
+ assert.equal(editablePricingRows([child,...executionRows(s)]).some(r=>r.code===child.code),true);
+});
