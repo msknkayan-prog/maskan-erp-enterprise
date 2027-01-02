@@ -238,3 +238,24 @@
 .app .workspace .mep .mep-fold>summary small{display:none}
 }
 }
+
+/* Readable line-by-line pricing with a distinct takeoff type switch. */
+@media screen{
+.app .workspace .mep .mep-takeoff-panel .mep-heading h3{font-size:16px!important;font-weight:850!important}
+.app .workspace .mep .mep-takeoff-panel .mep-heading p{font-size:13px!important;font-weight:650}
+.app .workspace .mep .mep-takeoff-panel .mep-heading button{font-size:13px!important;min-height:33px!important}
+.app .workspace .mep .mep-takeoff-mode{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:5px 0 8px;padding:7px 8px;border:1px solid #d8c59b;background:#faf6ec;border-radius:6px;min-width:0}
+.app .workspace .mep .mep-takeoff-mode b{font-size:14px;color:#382c19;margin-inline-end:3px}
+.app .workspace .mep .mep-takeoff-mode button{min-height:34px!important;padding:5px 11px!important;border:1px solid #d3b979!important;background:#f3e6c6!important;color:#382a13!important;font-size:13.5px!important;border-radius:18px!important;font-weight:800!important}
+.app .workspace .mep .mep-takeoff-mode button.selected{background:#29292d!important;border-color:#b59456!important;color:#fff!important}
+.app .workspace .mep .mep-takeoff-mode>small{font-size:12px!important;line-height:1.45;color:#4e4a40;flex:1 1 225px}
+.app .workspace .mep .mep-takeoff-panel .mep-estimate-trade-tabs button{font-size:14px!important;min-height:34px!important;font-weight:800!important}
+.app .workspace .mep .mep-takeoff-panel .mep-estimate-trade-tabs button small{font-size:12px!important;font-weight:700;color:inherit!important}
+.app .workspace .mep .mep-takeoff-panel .mep-reviews button{font-size:13px!important;font-weight:750!important}
+.app .workspace .mep .mep-takeoff-panel .mep-filters label{font-size:13px!important}
+.app .workspace .mep .mep-takeoff-panel .mep-items th{font-size:13px!important;font-weight:750!important}
+.app .workspace .mep .mep-takeoff-panel .mep-items td{font-size:13px!important}
+.app .workspace .mep .mep-takeoff-panel .mep-items :is(input:not([type=checkbox]),textarea){font-size:13px!important}
+.app .workspace .mep .mep-takeoff-panel .mep-items :is(input[readonly],textarea[readonly]){background:#f7f6f1!important;color:#292729!important;border-color:#e1dcd0!important}
+@media(max-width:600px){.app .workspace .mep .mep-takeoff-mode>small{flex-basis:100%}.app .workspace .mep .mep-takeoff-mode button{flex:0 1 auto}}
+}

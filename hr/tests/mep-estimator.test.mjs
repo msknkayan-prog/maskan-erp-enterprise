@@ -189,3 +189,27 @@ test('residential BOQ excludes unrelated existing items but restores explicitly 
  assert.equal(quotePricingScenario(riahExtra).items.some(r=>r.trade==='تكييف'),false);
  assert.ok(workspaceOK({projects:[{...p,scenarios:[riahExtra]}]}));
 });
+
+import {takeoffMode,isFixedTakeoffRow} from '../lib/mep-estimator.mjs';
+test('template takeoff fixes its item set while independent manual takeoff can be empty or add individual items',()=>{
+ const template=makeServiceProject('villa-mep',0,catalog,'مسكن الكيان','template');
+ const fixed=template.scenarios[0];
+ assert.equal(takeoffMode(fixed),'template');assert.ok(fixed.items.length>0);
+ assert.ok(fixed.items.every(r=>isFixedTakeoffRow(fixed,r)&&r.templateFixed===true));
+ const size=fixed.items.length;
+ const upgrade=reconcileCatalog({projects:[template]},[...catalog,{...catalog[0],code:'P-NEW'}]);
+ assert.equal(upgrade.changed,false);assert.equal(upgrade.doc.projects[0].scenarios[0].items.length,size);
+ const manual=makeServiceProject('villa-mep',0,catalog,'مسكن الكيان','manual'),draft=manual.scenarios[0];
+ assert.equal(takeoffMode(draft),'manual');assert.deepEqual(draft.items,[]);assert.ok(workspaceOK({projects:[manual]}));
+ assert.equal(reconcileCatalog({projects:[manual]},catalog).changed,false);assert.ok(quoteIssueError(quoteSnapshot(manual,draft)));
+ const added=addEstimateBasketRows(draft,[catalog[0]]);
+ const withLine={...draft,items:added.rows};
+ assert.equal(added.added.length,1);assert.equal(isFixedTakeoffRow(withLine,withLine.items[0]),false);
+ assert.ok(workspaceOK({projects:[{...manual,scenarios:[withLine]}]}));
+ assert.deepEqual(rescale({...withLine,area:800},catalog),withLine.items);
+ assert.equal(workspaceOK({projects:[{...template,scenarios:[{...fixed,items:[]}]}]}),false);
+ assert.equal(workspaceOK({projects:[{...manual,scenarios:[{...draft,takeoffMode:'other'}]}]}),false);
+ const structure=makeServiceScenario('villa-structure-material',3,catalog,'مسكن الكيان','manual');
+ assert.deepEqual(structure.items,[]);assert.ok(workspaceOK({projects:[{...manual,scenarios:[structure]}]}));
+ assert.ok(makeServiceScenario('villa-structure-material',3,catalog).items.every(r=>r.templateFixed===true));
+});

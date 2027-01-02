@@ -31,7 +31,7 @@ test('residential service navigator is above the study panel with ordered scoped
  assert.ok(estimator.includes('serviceGroups.map(group=>'));
  assert.ok(estimator.includes('onClick={()=>openService(service)}'));
  assert.ok(estimator.includes('x.scenarios.some(v=>v.serviceKey===serviceKey)'));
- assert.ok(estimator.includes('makeServiceProject(serviceKey,newType,catalog,company)'));
+ assert.ok(estimator.includes('makeServiceProject(serviceKey,newType,catalog,company,newTakeoffMode)'));
  assert.ok(estimator.includes('جميع الدراسات والعروض السابقة'));
  assert.ok(estimator.includes('allowedTrades={estimateDestination?'));
  assert.ok(css.includes('grid-template-columns:repeat(3,minmax(0,1fr))'));
@@ -144,3 +144,16 @@ test('automatic source links update material price and keep quantities unchanged
  assert.equal(catalogWithBasket(sampleCatalog,[{...row,superseded_by:99}])[0].material,10);
 });
 
+
+test('takeoff type is explicit on creation and alternate modes preserve the current scenario',()=>{
+ assert.ok(estimator.includes('aria-label="نوع الحصر للدراسة الجديدة"'));
+ assert.ok(estimator.includes("onClick={()=>changeTakeoffMode('template')}"));
+ assert.ok(estimator.includes("onClick={()=>changeTakeoffMode('manual')}"));
+ assert.ok(estimator.includes('addScenario(false,target,s.type)'));
+ assert.ok(estimator.includes('سيظل الحصر الحالي محفوظًا'));
+ assert.ok(estimator.includes('fixed=isFixedTakeoffRow(s,r)'));
+ assert.ok(estimator.includes('readOnly={fixed}'));
+ assert.ok(estimator.includes('onClick={()=>deleteTakeoffRow(r)}'));
+ assert.ok(estimator.includes('الحصر اليدوي فارغ'));
+ assert.ok(css.includes('mep-takeoff-mode button.selected'));
+});
