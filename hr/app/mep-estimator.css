@@ -768,3 +768,28 @@
   width:14px!important;height:14px!important;font-size:10px!important;line-height:1!important;
  }
 }
+
+/* Reduce the vertical density of actual and proposed BOQ items only. */
+@media screen {
+ .app .workspace .mep table.mep-hierarchical-pricing.mep-compact-items > tbody > tr:is(.mep-foundation-potential-row,:has(>td.mep-item-code)){
+  height:24px!important;min-height:0!important;
+ }
+ .app .workspace .mep table.mep-hierarchical-pricing.mep-compact-items > tbody > tr:is(.mep-foundation-potential-row,:has(>td.mep-item-code)) > td{
+  box-sizing:border-box!important;height:24px!important;min-height:0!important;padding-block:1px!important;line-height:1.2!important;vertical-align:middle!important;
+ }
+ .app .workspace .mep table.mep-hierarchical-pricing.mep-compact-items > tbody > tr:is(.mep-foundation-potential-row,:has(>td.mep-item-code)) :is(input:not([type=checkbox]),textarea,select):not(.mep-foundation-distribution *){
+  box-sizing:border-box!important;min-height:20px!important;height:20px!important;padding-block:1px!important;line-height:16px!important;
+ }
+ .app .workspace .mep table.mep-hierarchical-pricing.mep-compact-items > tbody > tr:is(.mep-foundation-potential-row,:has(>td.mep-item-code)) button:not(.mep-foundation-distribution *){
+  box-sizing:border-box!important;min-height:20px!important;height:auto!important;padding-block:1px!important;line-height:1.15!important;margin-block:0!important;
+ }
+ .app .workspace .mep table.mep-hierarchical-pricing.mep-compact-items > tbody > tr:is(.mep-foundation-potential-row,:has(>td.mep-item-code)) .mep-review-cell .mep-tag{
+  padding-block:0!important;line-height:1.2!important;
+ }
+ /* A synchronized unit selector in the existing unit heading, without a second row. */
+ .app .workspace .mep table.mep-hierarchical-pricing.mep-compact-items > thead .mep-unit-column-filter{
+  box-sizing:border-box!important;width:100%!important;min-width:0!important;min-height:20px!important;height:20px!important;
+  padding:0 2px!important;margin:0!important;font-size:10.5px!important;line-height:1.15!important;
+  background:#fff!important;color:#303034!important;border:1px solid #bdb8ad!important;border-radius:3px!important;cursor:pointer;
+ }
+}

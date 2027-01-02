@@ -405,9 +405,17 @@ test('manual item entry stays inside its pricing section and comparison column h
 });
 
 test('pricing group and phase headings are compact without shrinking item inputs or changing colors',()=>{
- const theme=css.slice(css.lastIndexOf('/* Compact only the foldable heading rows'));
+ const theme=css.slice(css.lastIndexOf('/* Compact only the foldable heading rows'),css.indexOf('/* Reduce the vertical density'));
  assert.match(theme,/tr\.mep-group:is\(\.mep-foundation-table-group,\.mep-foundation-table-section,\.mep-pricing-phase\) > td\{\s*box-sizing:border-box!important;height:24px!important;min-height:0!important;padding:1px 6px!important/);
  assert.match(theme,/tr\.mep-group:is\([^\n]+\) button\{\s*box-sizing:border-box!important;min-height:20px!important/);
  assert.match(theme,/\.mep-foundation-fold-sign\{\s*width:14px!important;height:14px!important/);
  assert.doesNotMatch(theme,/background:|\bcolor:|tr:not\(\.mep-group\)/);
+});
+
+test('actual and proposed detail rows have compact vertical spacing and a synchronized unit header filter',()=>{
+ const theme=css.slice(css.lastIndexOf('/* Reduce the vertical density'));
+ assert.match(theme,/tr:is\(\.mep-foundation-potential-row,:has\(>td\.mep-item-code\)\) > td\{\s*box-sizing:border-box!important;height:24px!important;min-height:0!important;padding-block:1px!important/);
+ assert.match(theme,/min-height:20px!important;height:20px!important;padding-block:1px!important/);
+ assert.match(estimator,/className="mep-unit-column-filter" aria-label="فلتر الوحدة في الجدول"[^\n]*value=\{unitFilter\} onChange=\{e=>\{setUnitFilter\(e.target.value\);setLimit\(80\);\}\}/);
+ assert.match(estimator,/className="mep-unit-column-filter"[^\n]*unitChoices.map\(unit=>/);
 });
