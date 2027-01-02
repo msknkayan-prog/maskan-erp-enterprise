@@ -316,10 +316,10 @@ test('project, client, district and city filters combine without crossing city a
 
 import {finishingPotentialCandidates} from '../lib/mep-estimator.mjs';
 const scopedTestCatalog=[...catalog,{...catalog[0],code:'P-TEST-FINISH',stage:'تشطيب',name:'توريد وتركيب صنبور'},{...catalog[1],code:'E-TEST-FOUND',stage:'تأسيس',name:'مواسير الكهرباء'},{...catalog[2],code:'H-TEST-FOUND',stage:'تأسيس',name:'مسارات النحاس'}];
-test('plumbing, combined MEP and HVAC expose independent foundation and supply-install studies with legacy full scope intact',()=>{
- for(const parent of ['villa-plumbing','apartment-plumbing','villa-mep','apartment-mep','hvac-split','hvac-concealed','hvac-package']){
+test('plumbing, electrical and combined MEP expose foundation and complete scopes, while historical HVAC supply-install remains scoped',()=>{
+ for(const parent of ['villa-plumbing','apartment-plumbing','villa-electric','apartment-electric','villa-mep','apartment-mep','hvac-split','hvac-concealed','hvac-package']){
   const options=serviceScopeOptions(parent);
-  assert.deepEqual(options.map(o=>o.label),['تأسيس فقط','توريد وتركيب']);
+  assert.deepEqual(options.map(o=>o.label),['تأسيس فقط',parent.startsWith('hvac')?'توريد وتركيب':'تأسيس وتوريد وتركيب']);
   for(const option of options){
    const p=makeServiceProject(option.key,option.types[0],scopedTestCatalog,'مسكن الكيان'),s=p.scenarios[0];
    assert.equal(s.serviceKey,option.key);
@@ -330,13 +330,13 @@ test('plumbing, combined MEP and HVAC expose independent foundation and supply-i
   }
   assert.ok(findMepService(parent));
  }
- assert.deepEqual(serviceScopeOptions('villa-electric'),[]);
+ assert.equal(serviceScopeOptions('villa-electric').length,2);
  assert.deepEqual(serviceScopeOptions('villa-structure-material'),[]);
  const foundations=makeServiceScenario('villa-plumbing-foundation',0,scopedTestCatalog);
  const supply=makeServiceScenario('villa-plumbing-supply-install',0,scopedTestCatalog);
  const expected=scopedTestCatalog.filter(r=>r.trade==='سباكة');
- assert.ok(foundations.items.every(r=>r.stage==='تأسيس'));assert.ok(supply.items.every(r=>r.stage!=='تأسيس'));
- assert.equal(foundations.items.length+supply.items.length,expected.length);
+ assert.ok(foundations.items.every(r=>r.stage==='تأسيس'));assert.ok(supply.items.some(r=>r.stage==='تأسيس')&&supply.items.some(r=>r.stage!=='تأسيس'));
+ assert.equal(supply.items.length,expected.length);
  const pre=makeServiceScenario('hvac-concealed-foundation',0,scopedTestCatalog),install=makeServiceScenario('hvac-concealed-supply-install',0,scopedTestCatalog);
  assert.equal(pre.quoteKind,undefined);assert.equal(install.quoteKind,HVAC_QUOTE_KIND);
  assert.ok(install.concealedDraft.rows.every(r=>r.group!==4));
@@ -348,7 +348,7 @@ test('scope validation prevents accidental cross-stage basket additions and pres
  const f=scopedTestCatalog.find(r=>r.trade==='سباكة'&&r.stage==='تأسيس'),q=scopedTestCatalog.find(r=>r.trade==='سباكة'&&r.stage!=='تأسيس');
  assert.ok(f&&q);
  assert.deepEqual(addEstimateBasketRows(foundation,[q]).added,[]);
- assert.deepEqual(addEstimateBasketRows(supply,[f]).added,[]);
+ assert.equal(addEstimateBasketRows(supply,[f]).added.length,1);
  assert.equal(addEstimateBasketRows(foundation,[f]).added.length,1);
  assert.equal(addEstimateBasketRows(supply,[q]).added.length,1);
  assert.deepEqual(finishingPotentialCandidates(foundation,[q],'سباكة'),[]);
@@ -360,9 +360,8 @@ test('a cross-stage component is independently priceable without an invalid miss
  const part={...scopedTestCatalog[0],code:'P-CROSS-PART',componentOf:'P-001',stage:'تشطيب',name:'غطاء صفاية'};
  const p=makeServiceProject('villa-plumbing-supply-install',0,[...scopedTestCatalog,part]);
  const separated=p.scenarios[0].items.find(r=>r.code===part.code);
- assert.equal(separated.componentOf,undefined);
- assert.equal(separated.sourceParent,'P-001');
- assert.match(separated.basis,/راجع عدم تضمين/);
+ assert.equal(separated.componentOf,'P-001');
+ assert.equal(separated.sourceParent,undefined);
  assert.ok(workspaceOK({projects:[p]}));
  const f=makeServiceProject('villa-plumbing-foundation',0,[...scopedTestCatalog,part]);
  assert.match(f.scenarios[0].items.find(r=>r.code==='P-001').basis,/راجع استبعاد/);
@@ -514,4 +513,38 @@ test('copy quote charges only effective detailed rows and does not resurrect sup
  const lump=s.items.find(r=>isExecutionRow(r)&&r.trade==='كهرباء');lump.qty=[1,0,0];lump.labor=600;lump.reviewed=true;
  const copy=editableQuoteCopy(s);assert.ok(!copy.quoteItems.some(r=>r.code==='E-001'));assert.ok(copy.quoteItems.some(r=>r.code===lump.code));
  assert.equal(totals(quotePricingScenario(copy)).pre,totals(estimatePricingScenario(s)).pre);
+});
+
+import {restoreFoundationCatalog,newPricingMetadata,riyadhQuoteDate,validPricingUnitCount,validPricingQuoteDate} from '../lib/mep-estimator.mjs';
+test('legacy supply-install MEP scope recovers complete foundation rows without modifying priced items or totals',()=>{
+ const p=makeServiceProject('villa-mep-supply-install',0,scopedTestCatalog),s=p.scenarios[0];
+ s.items=s.items.filter(r=>r.stage!=='تأسيس');
+ const prior=s.items.map(r=>({...r,qty:[...r.qty]})),pre=totals(s).pre;
+ const migrated=reconcileCatalog({projects:[p]},scopedTestCatalog);assert.ok(migrated.changed);
+ const restored=migrated.doc.projects[0].scenarios[0];
+ assert.ok(restored.items.some(r=>r.trade==='سباكة'&&r.stage==='تأسيس'));
+ assert.ok(restored.items.some(r=>r.trade==='كهرباء'&&r.stage==='تأسيس'));
+ assert.deepEqual(restored.items.filter(r=>r.stage!=='تأسيس'),prior);
+ assert.ok(restored.items.filter(r=>r.stage==='تأسيس').every(r=>r.qty[0]===''&&!r.reviewed));
+ assert.equal(totals(restored).pre,pre);assert.ok(workspaceOK(migrated.doc));
+ assert.equal(reconcileCatalog(migrated.doc,scopedTestCatalog).changed,false);
+ const manual={...s,takeoffMode:'manual'};
+ assert.equal(reconcileCatalog({projects:[{...p,scenarios:[manual]}]},scopedTestCatalog).changed,true);
+ const independent={...manual,serviceKey:'villa-mep'};assert.equal(reconcileCatalog({projects:[{...p,scenarios:[independent]}]},scopedTestCatalog).changed,false);
+ assert.ok(restoreFoundationCatalog(manual,scopedTestCatalog).items.some(r=>r.stage==='تأسيس'));
+});
+test('new pricing metadata validates Riyadh offer dates, persists count in draft and snapshot, and never multiplies BOQ costs',()=>{
+ const p=makeServiceProject('villa-plumbing-foundation',0,scopedTestCatalog),s=p.scenarios[0];
+ const pre=totals(s).pre;
+ assert.equal(riyadhQuoteDate(new Date('2027-01-01T22:30:00Z')),'2027-01-02');
+ assert.deepEqual(newPricingMetadata({unitCount:5,quoteDate:'2027-01-02'}),{unitCount:5,quoteDate:'2027-01-02'});
+ assert.equal(newPricingMetadata({unitCount:0,quoteDate:'2027-01-02'}),null);
+ assert.equal(newPricingMetadata({unitCount:1,quoteDate:'2027-02-29'}),null);
+ assert.equal(validPricingQuoteDate('2028-02-29'),true);assert.equal(validPricingUnitCount(1.5),false);
+ Object.assign(s,{unitCount:5,quoteDate:'2027-01-02'});
+ assert.ok(workspaceOK({projects:[p]}));assert.equal(totals(s).pre,pre);
+ const snap=quoteSnapshot(p,s);assert.equal(snap.scenario.unitCount,5);assert.equal(snap.scenario.quoteDate,'2027-01-02');
+ assert.equal(blankQuoteSnapshot(p,s).scenario.unitCount,undefined);assert.equal(blankQuoteSnapshot(p,s).scenario.quoteDate,undefined);
+ assert.ok(summaryRows(p).some(x=>x[0]==='عدد الوحدات'&&x[1]===5));assert.ok(summaryRows(p).some(x=>x[0]==='تاريخ العرض'&&x[1]==='2027-01-02'));
+ const html=buildMepQuotePrintHtml(snap);assert.match(html,/تاريخ العرض:<\/b> 2027-01-02/);assert.match(html,/عدد الوحدات:<\/b> 5/);
 });

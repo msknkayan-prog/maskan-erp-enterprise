@@ -16,8 +16,12 @@ export const serviceGroups=[
  ]}
 ];
 const scopeDefinitions=[{suffix:'foundation',label:'تأسيس فقط',workScope:'foundation'},{suffix:'supply-install',label:'توريد وتركيب',workScope:'supply-install'}];
-const hasScopedWork=service=>service.trades.includes('سباكة')||service.trades.includes('تكييف');
-const scopedServices=(group,service)=>hasScopedWork(service)?scopeDefinitions.map(scope=>({...service,key:service.key+'-'+scope.suffix,baseKey:service.key,workScope:scope.workScope,label:scope.label,group:group.label,title:group.label+' — '+service.label+' — '+scope.label})):[];
+const hasScopedWork=service=>service.trades.includes('سباكة')||service.trades.includes('كهرباء')||service.trades.includes('تكييف');
+const scopedServices=(group,service)=>hasScopedWork(service)?scopeDefinitions.map(scope=>{
+ const complete=scope.workScope==='supply-install'&&service.trades.some(t=>t==='سباكة'||t==='كهرباء');
+ const label=complete?'تأسيس وتوريد وتركيب':scope.label;
+ return {...service,key:service.key+'-'+scope.suffix,baseKey:service.key,workScope:complete?'complete':scope.workScope,label,group:group.label,title:group.label+' — '+service.label+' — '+label};
+}):[];
 
 // Keep original service IDs and full-scope studies intact. The choices below create separate studies.
 export function serviceScopeOptions(key){for(const group of serviceGroups){const parent=group.services.find(s=>s.key===key);if(parent)return scopedServices(group,parent);}return [];}

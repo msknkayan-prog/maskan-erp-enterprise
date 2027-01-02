@@ -348,3 +348,16 @@ test('original plumbing and electric BOQ is preserved while optional execution a
  assert.match(estimator,/estimateScenario.items.filter\(isExecutionRow\).map/);
  assert.match(estimator,/className="mep-fold mep-project-services">/);
 });
+
+test('draft and saved pricing metadata include editable unit count and quote date, and original foundation recovery',()=>{
+ assert.match(estimator,/unitCount:1,quoteDate:riyadhQuoteDate\(\)/);
+ assert.match(estimator,/pricingMeta=newPricingMetadata\(newDraft\)/);
+ assert.match(estimator,/\.\.\.v,\.\.\.pricingMeta/);
+ assert.match(estimator,/value=\{newDraft.quoteDate\} required/);
+ assert.match(estimator,/value=\{newDraft.unitCount\} required/);
+ assert.match(estimator,/value=\{s.quoteDate\|\|''\}/);
+ assert.match(estimator,/updateScenario\('unitCount',count\)/);
+ assert.match(estimator,/onClick=\{recoverFoundationItems\}>استعادة بنود التأسيس/);
+ assert.match(estimator,/restoreFoundationCatalog\(s,catalog\)/);
+ assert.match(estimator,/choice.workScope==='foundation'/);
+});
