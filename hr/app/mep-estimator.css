@@ -312,3 +312,27 @@
 .app .workspace .mep :is(.mep-compact-items,.mep-line-table) textarea.mep-item-spec{width:100%!important;min-height:35px!important;height:35px;resize:vertical;display:block;line-height:1.4!important;direction:rtl;text-align:right}
 .app .workspace .mep .mep-line-table{min-width:1240px}
 }
+
+
+/* Installation work breakdown — built over the existing protected quantity and pricing register. */
+.mep-foundation-nav{border:1px solid #e2d7b7;background:#fff;border-radius:10px;padding:12px;margin:12px 0;display:grid;gap:10px}
+.mep-foundation-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;color:#29292d}
+.mep-foundation-heading button{padding:6px 12px!important}
+.mep-foundation-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;align-items:start}
+.mep-foundation-group{border:1px solid #ddd8c8;border-radius:8px;overflow:hidden;background:#fff}
+.mep-foundation-group header{display:flex;justify-content:space-between;gap:8px;background:#b48d38;color:#fff;font-size:13px;font-weight:800;padding:9px 10px;align-items:center}
+.mep-foundation-group header span{font-size:11px;white-space:nowrap}
+.mep-foundation-group>div{display:grid;gap:0}
+.mep-foundation-group button{display:flex!important;justify-content:space-between;align-items:center;gap:8px;white-space:normal!important;text-align:right;width:100%!important;border:0!important;border-bottom:1px solid #f1ede4!important;border-radius:0!important;background:#fff!important;color:#29292d!important;padding:8px!important;font-size:12px!important}
+.mep-foundation-group button small{font-size:10px;white-space:nowrap;color:#6b6558}
+.mep-foundation-group button.selected{background:#f4e9c7!important;color:#222!important;box-shadow:inset -4px 0 #a47c2c!important}
+.mep-foundation-nav>small{color:#6b6558}
+.mep-foundation-distribution{margin-top:5px;font-size:11px;white-space:normal;text-align:right}
+.mep-foundation-distribution summary{cursor:pointer;color:#795916;font-weight:700;line-height:1.5}
+.mep-foundation-allocation{display:grid;gap:5px;background:#f8f5ed;padding:5px;border-radius:5px}
+.mep-foundation-allocation label{display:grid;gap:3px;font-size:11px}
+.mep-foundation-allocation select,.mep-foundation-allocation input{width:100%!important;min-width:0!important;font-size:11px!important}
+.mep-foundation-split{display:grid;gap:4px}
+.mep-foundation-split button{padding:4px!important;font-size:11px!important}
+.mep-foundation-part{display:block;color:#795916;font-size:11px;font-weight:700;white-space:normal}
+@media(max-width:680px){.mep-foundation-groups{grid-template-columns:1fr}.mep-foundation-heading{align-items:flex-start}}
