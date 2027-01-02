@@ -420,3 +420,12 @@ test('actual and proposed detail rows have compact vertical spacing and a synchr
  assert.match(estimator,/className="mep-unit-column-filter" aria-label="فلتر الوحدة في الجدول"[^\n]*value=\{unitFilter\} onChange=\{e=>\{setUnitFilter\(e.target.value\);setLimit\(80\);\}\}/);
  assert.match(estimator,/className="mep-unit-column-filter"[^\n]*unitChoices.map\(unit=>/);
 });
+
+test('covered candidates retain an editable draft save button and do not display an independent total',()=>{
+ const row=estimator.slice(estimator.indexOf('function FoundationPotentialRow'),estimator.indexOf('export default function MepEstimator'));
+ assert.match(row,/const enabled=canEdit&&\(existing\|\|canCreate\)/);
+ assert.match(row,/\{blocked&&<span className="mep-tag gray"/);
+ assert.match(row,/\{blocked\?'—':priced/);
+ assert.match(row,/disabled=\{!enabled\|\|!valid\|\|submitting\}/);
+ assert.doesNotMatch(estimator,/if\(!canEdit\|\|candidate.blocked/);
+});
