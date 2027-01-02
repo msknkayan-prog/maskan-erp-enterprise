@@ -196,7 +196,7 @@ test('payment claim print keeps company header and bank footer visible despite g
  assert.match(claim,/\.pc-logo :is\(img,canvas\)\{width:46mm;height:34mm;object-fit:contain/);
  assert.match(claim,/installSinglePagePrint\(window,\{record:paper.current,marginMm:12,centerHorizontally:true,suppressBrowserHeaders:true\}\)/);
  assert.match(print,/marginMm = 10/);
- assert.match(print,/@page \{ size: A4 [^\n]*margin: \$\{pageMargin\}mm;/);
+ assert.match(print,/@page \{ size: A4 [^\n]*margin: \$\{pageMargin\};/);
  assert.match(claim,/\.pc-paper \.pc-title\{[^}]*background:var\(--pc-green\)/);
  assert.match(claim,/\.pc-paper \.pc-total th,\.pc-paper \.pc-total td\{background:#dce9db/);
  assert.match(claim,/<header className="pc-letterhead">[\s\S]*?<div className="pc-title">مطالبة مالية/);
