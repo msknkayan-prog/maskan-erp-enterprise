@@ -492,3 +492,26 @@ test('director-created price basket rows preserve reference prices, work phase, 
  assert.equal(quote.rows[0].material,50);assert.ok(!applyCatalogOverrides(catalog,[{...record,deleted:true}]).some(r=>r.code===code));
  assert.equal(catalog.length,3);
 });
+
+import {editableQuoteCopy} from '../lib/mep-estimator.mjs';
+test('independent quote edit preserves original quantities and totals, shared expenses, VAT, and issued snapshot',()=>{
+ const p=makeProject(0,false,catalog),s=p.scenarios[0];p.client='عميل الاختبار';
+ const priced=estimatePricingScenario(s);for(const r of priced.items){r.reviewed=true;}
+ s.projectExpenses=[{id:'service-a',name:'إنارة الموقع',unit:'مقطوعية',qty:2,rate:100,taxable:true}];
+ const original=quoteSnapshot(p,s),originalJson=JSON.stringify(s),copy=editableQuoteCopy(s);
+ assert.equal(copy.quoteSource,'basket');assert.ok(copy.quoteItems.length>0);assert.equal(JSON.stringify(s),originalJson);
+ const before=quoteSnapshot(p,copy);assert.equal(before.amounts.pre,original.amounts.pre);assert.equal(before.amounts.vat,original.amounts.vat);
+ assert.ok(validQuoteSnapshot(before));assert.equal(quoteIssueError(before),'');
+ const first=copy.quoteItems[0];first.name='بند معدل للعميل';first.material=200;first.reviewed=true;copy.quoteVat=10;copy.quoteProjectExpenses[0].rate=50;
+ assert.equal(s.vat,15);assert.equal(s.projectExpenses[0].rate,100);assert.equal(JSON.stringify(s),originalJson);
+ const after=quoteSnapshot(p,copy);assert.ok(after.scenario.items.some(r=>r.name==='بند معدل للعميل'));assert.equal(after.scenario.vat,10);
+ assert.ok(buildMepQuotePrintHtml(after).includes('بند معدل للعميل'));assert.ok(buildMepQuotePrintHtml(after).includes('إنارة الموقع'));
+ assert.ok(!original.scenario.items.some(r=>r.name==='بند معدل للعميل'));assert.ok(validQuoteSnapshot(after));
+ const revision=editableQuoteCopy(original.scenario,s);assert.equal(quoteSnapshot(p,revision).amounts.pre,original.amounts.pre);
+});
+test('copy quote charges only effective detailed rows and does not resurrect suppressed technician labor',()=>{
+ const p=makeProject(0,false,catalog),s=p.scenarios[0];s.items=executionRows(s);
+ const lump=s.items.find(r=>isExecutionRow(r)&&r.trade==='كهرباء');lump.qty=[1,0,0];lump.labor=600;lump.reviewed=true;
+ const copy=editableQuoteCopy(s);assert.ok(!copy.quoteItems.some(r=>r.code==='E-001'));assert.ok(copy.quoteItems.some(r=>r.code===lump.code));
+ assert.equal(totals(quotePricingScenario(copy)).pre,totals(estimatePricingScenario(s)).pre);
+});
