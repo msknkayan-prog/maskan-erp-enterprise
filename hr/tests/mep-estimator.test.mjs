@@ -381,3 +381,16 @@ test('reserved quotation number is consistent in draft, official first issue and
  assert.equal(draftReference({draftQuoteNumber:'bad',draftQuoteYear:'2027'}),'');
  assert.ok(!workspaceOK({projects:[{...p,scenarios:[{...s,draftQuoteNumber:'bad'}]}]}));
 });
+
+import {pricingCustomerOptions,filterPricingCustomers} from '../lib/mep-estimator.mjs';
+test('pricing customer choices reuse approved project names, deduplicate aliases and exclude archived or unavailable projects',()=>{
+ const projects=[{module:'projects',data:{main_customer:'شركة مسكن الين'}},{module:'projects',data:{main_customer:'شركة مسكن ألين العقارية'}},{module:'projects',data:{main_customer:'شركة زات الإعمار للمقاولات'}},{module:'projects',data:{main_customer:'شركة تجريبية محذوفة',_deleted:true}},{module:'projects',data:{main_customer:'شركة تجريبية مؤرشفة',_archived:true}},{in_manager_register:false,data:{main_customer:'شركة تجريبية غير متاحة'}},{module:'employees',data:{main_customer:'اسم موظف لا يمثل عميلا'}}];
+ const list=pricingCustomerOptions(projects);
+ assert.equal(list.filter(x=>x==='شركة مسكن ألين العقارية').length,1);
+ assert.ok(list.includes('شركة زات الإعمار للمقاولات'));
+ assert.ok(!list.some(x=>x.includes('تجريبية')));assert.ok(!list.includes('اسم موظف لا يمثل عميلا'));
+ assert.deepEqual(filterPricingCustomers(list,'مسكن سيل'),['شركة مسكن ألين العقارية']);
+ assert.deepEqual(filterPricingCustomers(list,'زات الاعمار'),['شركة زات الإعمار للمقاولات']);
+ assert.deepEqual(filterPricingCustomers(list,'عميل جديد غير مسجل'),[]);
+ assert.equal(newStudyMetadata({projectName:'مشروع اختبار',client:'عميل جديد غير مسجل'}).client,'عميل جديد غير مسجل');
+});

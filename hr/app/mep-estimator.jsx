@@ -1,8 +1,8 @@
 // @ts-nocheck
 'use client';
 import {pricingPermission} from '../lib/mep-pricing-permissions.mjs';
-import {Fragment,useState,useEffect,useMemo,useRef} from 'react';
-import {makeProject,makeScenario,makeServiceProject,makeServiceScenario,templates,totals,rowCost,money,summaryRows,exportRows,rescale,workspaceOK,id,costMap,coveredBy,phaseOf,phases,trades,sortItems,reconcileCatalog,referenceNumber,quoteSnapshot,validQuoteSnapshot,deriveRiahMepDraft,quoteIssueError,blankQuoteSnapshot,isBasketQuote,enableBlankBasket,quotePricingScenario,estimatePricingScenario,estimateBaseTrades,estimateTradeOptions,addEstimateBasketRows,openServiceStudy,takeoffMode,isFixedTakeoffRow,takeoffTotalQuantity,allocateTakeoffQuantity,takeoffDisplayRows,finishingPotentialCandidates,withFinishingPotentialRows,commitPotentialStudyRow,profitPricing,draftReference,studyProjectName,studyDistrict,studyLocation,filterStudies,newStudyMetadata} from '../lib/mep-estimator.mjs';
+import {Fragment,useState,useEffect,useMemo,useRef,useId} from 'react';
+import {makeProject,makeScenario,makeServiceProject,makeServiceScenario,templates,totals,rowCost,money,summaryRows,exportRows,rescale,workspaceOK,id,costMap,coveredBy,phaseOf,phases,trades,sortItems,reconcileCatalog,referenceNumber,quoteSnapshot,validQuoteSnapshot,deriveRiahMepDraft,quoteIssueError,blankQuoteSnapshot,isBasketQuote,enableBlankBasket,quotePricingScenario,estimatePricingScenario,estimateBaseTrades,estimateTradeOptions,addEstimateBasketRows,openServiceStudy,takeoffMode,isFixedTakeoffRow,takeoffTotalQuantity,allocateTakeoffQuantity,takeoffDisplayRows,finishingPotentialCandidates,withFinishingPotentialRows,commitPotentialStudyRow,profitPricing,draftReference,studyProjectName,studyDistrict,studyLocation,filterStudies,newStudyMetadata,pricingCustomerOptions,filterPricingCustomers} from '../lib/mep-estimator.mjs';
 import {foundationGroups,foundationSections,isFoundationRow,foundationShares,foundationParts,foundationQuantity,foundationBreakdown,foundationSectionText,assignFoundation,moveFoundationQuantity,foundationRollup,foundationReport,foundationFilterShare,foundationFilterQuantity,foundationNeedsAllocation,FOUNDATION_UNALLOCATED,isSharedFoundationSection,foundationTableLayout,foundationCandidateLists,setFoundationSectionQuantity} from '../lib/mep-foundation-sections.mjs';
 import {serviceGroups,findMepService,serviceScopeOptions,serviceAllowsRow,serviceAllowsBasket} from '../lib/mep-service-navigation.mjs';
 import {multiSheetWorkbookBytes} from '../lib/sheets.mjs';
@@ -31,6 +31,37 @@ const num=e=>e.target.value===''?'':Math.max(0,Number(e.target.value));
 const costLabels={plumbing:'السباكة',electric:'الكهرباء',hvac:'التكييف',material:'المواد',labor:'الفنيون والمساعدون',engineer:'الإشراف الهندسي',pre:'قبل الضريبة',vat:'ضريبة المواد',post:'المبلغ المحسوب شامل الضريبة',perMeter:'التكلفة / م² قبل الضريبة'};
 const fmt=v=>typeof v==='number'?money(v):v;
 function download(bytes,name){const url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);}
+// Search and choose the shared customer name, or keep a manually entered new client.
+function PricingCustomerPicker({value='',onChange,options,disabled=false,required=false}){
+ const uid=useId(),inputId=uid+'-customer',listId=uid+'-customer-list',root=useRef(null),input=useRef(null);
+ const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[cursor,setCursor]=useState(-1);
+ const matches=useMemo(()=>filterPricingCustomers(options,query),[options,query]);
+ const active=cursor>=0&&cursor<matches.length?cursor:-1;
+ const close=()=>{setOpen(false);setCursor(-1);};
+ const choose=name=>{onChange(name);close();};
+ useEffect(()=>{if(disabled){setOpen(false);setCursor(-1);}},[disabled]);
+ useEffect(()=>{if(active>=0&&open)root.current?.querySelector('[data-customer-index="'+active+'"]')?.scrollIntoView({block:'nearest'});},[active,open]);
+ function keys(e){
+  if(e.key==='Escape'&&open){e.preventDefault();e.stopPropagation();close();return;}
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+   e.preventDefault();if(!open){setQuery('');setOpen(true);setCursor(e.key==='ArrowDown'?0:-1);return;}
+   if(matches.length)setCursor(index=>e.key==='ArrowDown'?(index+1)%matches.length:(index<=0?matches.length-1:index-1));return;
+  }
+  if(e.key==='Enter'&&open&&active>=0){e.preventDefault();choose(matches[active]);}
+ }
+ return <div className="mep-customer-picker" ref={root} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))close();}}>
+  <label htmlFor={inputId}>اسم العميل</label>
+  <div className="mep-customer-input">
+   <input ref={input} id={inputId} aria-label="اسم العميل" role="combobox" aria-autocomplete="list" aria-expanded={open} aria-controls={listId} aria-activedescendant={open&&active>=0?listId+'-'+active:undefined} autoComplete="off" required={required} maxLength={300} value={value??''} disabled={disabled} placeholder="ابحث باسم العميل أو اكتبه يدويًا" onFocus={()=>{setQuery(value||'');setOpen(true);setCursor(-1);}} onChange={e=>{onChange(e.target.value);setQuery(e.target.value);setOpen(true);setCursor(-1);}} onKeyDown={keys}/>
+   <button type="button" aria-label="عرض قائمة عملاء المشاريع والتكاليف" aria-expanded={open} aria-controls={listId} disabled={disabled} onPointerDown={e=>e.preventDefault()} onClick={()=>{if(open){close();}else{input.current?.focus();setQuery('');setCursor(-1);setOpen(true);}}}><span aria-hidden="true">{open?'▴':'▾'}</span></button>
+  </div>
+  {open&&!disabled&&<div className="mep-customer-dropdown" id={listId} role="listbox" aria-label="عملاء المشاريع والتكاليف">
+   <div className="mep-customer-options">{matches.map((name,i)=><button type="button" key={name} id={listId+'-'+i} data-customer-index={i} role="option" aria-selected={name===value} tabIndex={-1} className={i===active?'mep-customer-active':''} onPointerDown={e=>e.preventDefault()} onMouseEnter={()=>setCursor(i)} onClick={()=>choose(name)}>{name}</button>)}</div>
+   {!matches.length&&<p role="status">لا توجد نتائج مطابقة؛ يمكنك إدخال اسم عميل جديد.</p>}
+   {matches.length>0&&<small role="status">{matches.length} عميل متاح</small>}
+  </div>}
+ </div>;
+}
 function FoundationDistribution({row,disabled,onChange}){
  const groups=foundationGroups(row.trade),sections=foundationSections(row.trade),parts=foundationParts(row),shares=foundationShares(row),keys=Object.keys(shares);
  const [source,setSource]=useState(''),[target,setTarget]=useState(''),[amount,setAmount]=useState('');
@@ -70,6 +101,7 @@ function FoundationPotentialRow({candidate,section,canEdit,canCreate,laborOnly=f
  </tr>;
 }
 export default function MepEstimator({user,company,projects=[],profiles=[],workspacePane,onWorkspacePaneChange}){
+const customerChoices=useMemo(()=>pricingCustomerOptions(projects),[projects]);
 const mayEdit=pricingPermission(user,'edit'),mayCreate=pricingPermission(user,'create'),mayDelete=pricingPermission(user,'delete'),mayApprove=pricingPermission(user,'approve'),mayPrint=pricingPermission(user,'print'),mayExport=pricingPermission(user,'export');
 const [catalog,setCatalog]=useState([]),[basket,setBasket]=useState([]),[overrides,setOverrides]=useState([]),[catalogBusy,setCatalogBusy]=useState(false);const [doc,setDoc]=useState(()=>({projects:[makeProject(0,true)]})),[selected,setSelected]=useState(''),[scenario,setScenario]=useState(''),[mode,setMode]=useState('all'),[stage,setStage]=useState('all'),[review,setReview]=useState('all'),[search,setSearch]=useState(''),[newType,setNewType]=useState(0),[revision,setRevision]=useState(0),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[dirty,setDirty]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[ready,setReady]=useState(false),[compare,setCompare]=useState(false), [localBasketOpen,setLocalBasketOpen]=useState(false);
 const saveRequestRef=useRef(null),[savingLine,setSavingLine]=useState('');
@@ -353,7 +385,7 @@ return <section className="mep" dir="rtl" aria-label="حصر التكاليف و
  <form onSubmit={saveNewDraft}>
  <div className="mep-project mep-project-compact mep-draft-fields"><label>رقم العرض<input className="mep-quote-reference" readOnly value="يولد تلقائيًا عند الحفظ" aria-label="رقم العرض (تلقائي)"/></label>
  <label>اسم المشروع<input required maxLength={300} value={newDraft.projectName} disabled={!canCreate} onChange={e=>draftField('projectName',e.target.value)} placeholder="اسم المشروع"/></label>
- <label>اسم العميل<input required maxLength={300} value={newDraft.client} disabled={!canCreate} onChange={e=>draftField('client',e.target.value)} placeholder="اسم العميل / الجهة"/></label>
+ <PricingCustomerPicker key="new-draft-client" value={newDraft.client} options={customerChoices} required disabled={!canCreate} onChange={name=>draftField('client',name)}/>
  <label>الحي<input maxLength={150} value={newDraft.district} disabled={!canCreate} onChange={e=>draftField('district',e.target.value)} placeholder="اسم الحي"/></label>
  <label>المدينة<input maxLength={150} value={newDraft.location} disabled={!canCreate} onChange={e=>draftField('location',e.target.value)} placeholder="المدينة"/></label>
  <label>ربط بالمشروع المسجل<select value={newDraft.projectId} disabled={!canCreate} onChange={e=>linkStudyProject(e.target.value,true)}><option value="">دراسة مستقلة</option>{projects.map(x=><option value={x.id} key={x.id}>{x.data?.name||x.data?.project_name||x.id}</option>)}</select></label>
@@ -373,7 +405,7 @@ return <section className="mep" dir="rtl" aria-label="حصر التكاليف و
  <label>اسم المشروع<input maxLength={300} value={p.projectName??p.name} disabled={!canEdit} onChange={e=>updateProject('projectName',e.target.value)} placeholder="اسم المشروع"/></label>
  <label>اسم الدراسة<input maxLength={300} value={p.name} disabled={!canEdit} onChange={e=>updateProject('name',e.target.value)}/></label>
  <label>ربط بالمشروع المسجل<select value={p.projectId||''} disabled={!canEdit} onChange={e=>linkStudyProject(e.target.value)}><option value="">دراسة مستقلة</option>{p.projectId&&!projects.some(x=>x.id===p.projectId)&&<option value={p.projectId}>المرجع المحفوظ (غير ظاهر في النطاق الحالي)</option>}{projects.map(x=><option value={x.id} key={x.id}>{x.data?.name||x.data?.project_name||x.id} {x.data?.code?'· '+x.data.code:''}</option>)}</select></label>
- <label>اسم العميل<input maxLength={300} value={p.client||''} disabled={!canEdit} placeholder="اسم العميل / الجهة" onChange={e=>updateProject('client',e.target.value)}/></label>
+ <PricingCustomerPicker key={p.id+'-saved-client'} value={p.client||''} options={customerChoices} disabled={!canEdit} onChange={name=>updateProject('client',name)}/>
  <label>الحي<input maxLength={150} value={p.district??studyDistrict(p)} disabled={!canEdit} placeholder="اسم الحي" onChange={e=>updateProject('district',e.target.value)}/></label>
  <label>المدينة / الموقع<input maxLength={150} value={p.location||''} disabled={!canEdit} placeholder="المدينة" onChange={e=>updateProject('location',e.target.value)}/></label>
  </div>

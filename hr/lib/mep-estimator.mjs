@@ -1,3 +1,4 @@
+import {customerOptions,customerMatchesQuery} from './customer-names.mjs';
 import {validFoundationShares,foundationSectionText,isFoundationRow,foundationSections,assignFoundation,setFoundationSectionQuantity} from './mep-foundation-sections.mjs';
 import {findMepService,serviceType,serviceCatalog,serviceDraftRows,serviceAllowsTrade,serviceAllowsRow} from './mep-service-navigation.mjs';
 import {basketSelectionOK,basketKindAccepts,basketConflict,catalogueQuoteRow,MAX_QUOTE_LINES} from './price-basket.mjs';
@@ -70,6 +71,13 @@ export function filterStudies(list,{project='',client='',district='',city=''}={}
   const cityText=String(p.location||'').split(/[/،,|—]/).map(x=>x.trim()).filter(x=>x&&!/^حي(?:\s|$)/u.test(x)&&(!districtKey||lookupText(x)!==districtKey)).join(' / ');
   return matches(studyProjectName(p),name)&&matches(p.client,c)&&matches(p.district||knownDistrict||p.location,d)&&matches(cityText,town);
  });
+}
+// Reuse the Projects & Cost Centers customer registry. The caller passes only its visible project records.
+export function pricingCustomerOptions(projects=[]){
+ return customerOptions(projects.filter(p=>p&&p.in_manager_register!==false&&!p.data?._deleted&&!p.data?._archived&&(!p.module||p.module==='projects')).map(p=>p.data?.main_customer));
+}
+export function filterPricingCustomers(options=[],query=''){
+ return options.filter(name=>customerMatchesQuery(name,query));
 }
 export function newStudyMetadata(input={}){
  const trim=(key,max)=>String(input[key]??'').trim().slice(0,max);

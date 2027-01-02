@@ -281,3 +281,15 @@ test('quote reference is read-only; project and district are manual without a di
  const link=estimator.slice(estimator.indexOf('function linkStudyProject('),estimator.indexOf('async function saveNewDraft'));
  assert.ok(link.includes("updateProject('projectId',value)"));assert.ok(!link.includes('projectName'));assert.ok(!link.includes('district'));
 });
+
+test('customer selector searches scoped Projects & Cost Centers names in both new and saved studies while preserving manual typing',()=>{
+ assert.match(estimator,/const customerChoices=useMemo\(\(\)=>pricingCustomerOptions\(projects\),\[projects\]\)/);
+ assert.match(estimator,/PricingCustomerPicker key="new-draft-client" value=\{newDraft.client\} options=\{customerChoices\}/);
+ assert.match(estimator,/PricingCustomerPicker key=\{p.id\+'-saved-client'\} value=\{p.client\|\|''\} options=\{customerChoices\}/);
+ assert.match(estimator,/filterPricingCustomers\(options,query\)/);
+ assert.match(estimator,/onChange\(e.target.value\);setQuery\(e.target.value\)/);
+ assert.match(estimator,/role="combobox"/);assert.match(estimator,/role="listbox"/);
+ assert.match(estimator,/لا توجد نتائج مطابقة؛ يمكنك إدخال اسم عميل جديد/);
+ assert.ok(!estimator.includes('فلتر اسم الحي'));assert.ok(!estimator.includes('فلتر اسم المشروع'));
+ assert.match(css,/mep-customer-options\{display:grid;max-height:220px;overflow-y:auto/);
+});
