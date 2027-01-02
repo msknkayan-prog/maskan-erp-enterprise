@@ -10,7 +10,7 @@ test('price basket uses one compact study panel, top charcoal tabs and the uncha
  const tabs=markup.indexOf('className="mep-tabs mep-workspace-tabs"');
  const study=markup.indexOf('className="mep-block mep-study-panel"');
  const context=markup.indexOf('className="mep-basket-context"');
- const result=markup.indexOf('<PriceBasket catalog={selectionCatalog}');
+ const result=markup.indexOf('<PriceBasket catalog={scopedSelectionCatalog}');
  assert.ok(tabs>=0&&tabs<study&&study<context&&context<result);
  assert.ok(markup.includes('onAdd={addFromPriceBasket}'));
  assert.ok(markup.includes('onClick={issueQuote}'));
@@ -171,7 +171,7 @@ test('compact takeoff displays one editable total quantity and clear item name w
 
 test('finishing potential items use their own expandable control and remain inside the pricing table',()=>{
  assert.match(estimator,/stage===phases\[1\]/);
- assert.match(estimator,/finishingPotentialCandidates\(s,selectionCatalog,estimateMode,search\)/);
+ assert.match(estimator,/finishingPotentialCandidates\(s,scopedSelectionCatalog,estimateMode,search\)/);
  assert.match(estimator,/withFinishingPotentialRows\(basePricingTableRows,finishingCandidates\)/);
  assert.match(estimator,/entry.kind==='finishing-candidates'/);
  assert.match(estimator,/عرض أصناف محتملة إضافية/);
@@ -257,4 +257,14 @@ test('study search exposes all four compact filters and clears them together',()
  assert.match(estimator,/const clearStudyFilters=\(\)=>\{setProjectFilter\(''\);setClientFilter\(''\);setDistrictFilter\(''\);setCityFilter\(''\);\}/);
  assert.match(estimator,/onClick=\{clearStudyFilters\} disabled=\{!filtersActive\}/);
  assert.match(css,/mep-study-filters label\{flex:1 1 145px/);
+});
+
+test('applicable services independently fold two pricing scopes without opening a draft on their parent',()=>{
+ assert.match(estimator,/const choices=serviceScopeOptions\(service.key\)/);
+ assert.match(estimator,/aria-expanded=\{scopeExpanded\} aria-controls=\{scopePanel\}/);
+ assert.match(estimator,/className="mep-scope-options" hidden=\{!scopeExpanded\}/);
+ assert.match(estimator,/onClick=\{\(\)=>openService\(choice\)\}/);
+ assert.match(estimator,/draftService\?\.workScope==='supply-install'\?\[\]:foundationGroups/);
+ assert.match(estimator,/const scopedSelectionCatalog=useMemo/);
+ assert.match(css,/mep-scope-options\[hidden\]\{display:none!important\}/);
 });
