@@ -139,7 +139,7 @@ test('new service drafts stay separate and catalog refresh preserves their speci
  assert.equal(makeServiceScenario('villa-mep',0,catalog,'رياح الإعمار').riahMepDraft.unit,'فيلا');
  assert.equal(makeServiceScenario('apartment-structure-labor',1,catalog,'رياح الإعمار').quoteKind,RIAH_QUOTE_KIND);
  assert.equal(makeServiceScenario('hvac-concealed',0,catalog).quoteKind,HVAC_QUOTE_KIND);
- assert.equal(serviceAllowsBasket('villa-structure-material'),false);
+ assert.equal(serviceAllowsBasket('villa-structure-material'),true);assert.equal(serviceAllowsBasket('villa-structure-labor'),false);
 });
 test('scoped quote rejects mixed trade and labor-only materials; structural totals and print stay scoped',()=>{
  const p=makeServiceProject('villa-structure-material',0,catalog),s=p.scenarios[0];p.client='عميل';
