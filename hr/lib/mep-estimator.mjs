@@ -1,5 +1,5 @@
 import {validFoundationShares,foundationSectionText,isFoundationRow,foundationSections,assignFoundation,setFoundationSectionQuantity} from './mep-foundation-sections.mjs';
-import {findMepService,serviceType,serviceCatalog,serviceDraftRows,serviceAllowsTrade} from './mep-service-navigation.mjs';
+import {findMepService,serviceType,serviceCatalog,serviceDraftRows,serviceAllowsTrade,serviceAllowsRow} from './mep-service-navigation.mjs';
 import {basketSelectionOK,basketKindAccepts,basketConflict,catalogueQuoteRow,MAX_QUOTE_LINES} from './price-basket.mjs';
 import {applyStudyPricingEdits} from './mep-price-basket.mjs';
 import {RIAH_MEP_KIND,riahMepTotals,riahMepQuoteError,riahMepDraftOK,newRiahMepQuote} from './riah-mep-quote.mjs';
@@ -21,7 +21,7 @@ export const estimateTrades=[...trades,'عظم','أخرى'];
 export const phases=['مواد التأسيس','مواد التشطيب والتوريد','التركيب والعمالة','الاختبار والإشراف'];
 export function phaseOf(r){if(r.stage==='تأسيس')return phases[0];if(['تشطيب','توريد','قبو إضافي'].includes(r.stage))return phases[1];if(['تركيب','عمالة'].includes(r.stage))return phases[2];if(['اختبار','إشراف هندسي'].includes(r.stage))return phases[3];return r.labor>0&&!r.material?phases[2]:phases[1];}
 export function sortItems(items){return [...items].sort((a,b)=>estimateTrades.indexOf(a.trade)-estimateTrades.indexOf(b.trade)||phases.indexOf(phaseOf(a))-phases.indexOf(phaseOf(b))||a.code.localeCompare(b.code,'en',{numeric:true}));}
-export function catalogRow(r,index){return {code:r.code,trade:r.trade,stage:r.stage,name:r.name,unit:r.unit,material:r.material,labor:r.labor,basis:r.basis,qty:templates[index].manualQuantities?['',0,0]:[...r.qty[index]],...(r.componentOf?{componentOf:r.componentOf}:{}),...(r.basketId!==undefined?{basketId:r.basketId,basketUnits:r.basketUnits,basketTaxBasis:r.basketTaxBasis}:{}),excluded:false,reviewed:false,note:''};}
+export function catalogRow(r,index){return {code:r.code,trade:r.trade,stage:r.stage,name:r.name,unit:r.unit,material:r.material,labor:r.labor,basis:r.basis,qty:templates[index].manualQuantities?['',0,0]:[...r.qty[index]],...(r.componentOf?{componentOf:r.componentOf}:{}),...(r.sourceParent?{sourceParent:r.sourceParent}:{}),...(r.basketId!==undefined?{basketId:r.basketId,basketUnits:r.basketUnits,basketTaxBasis:r.basketTaxBasis}:{}),excluded:false,reviewed:false,note:''};}
 // A takeoff mode is independent of the quote's source and of the selected trade.
 export const takeoffMode=s=>s?.takeoffMode==='manual'?'manual':'template';
 export function isFixedTakeoffRow(s,r){
@@ -37,7 +37,14 @@ export function makeServiceScenario(key,index,catalog=[],company='',mode='templa
  const type=serviceType(key,index),s=makeScenario(type,service.title+(templates[type].manualQuantities?' — دور واحد':''),serviceCatalog(key,catalog),mode);
  s.serviceKey=key;s.scope='نطاق العرض: '+service.title+'. حسب البنود والكميات المعتمدة.';s.notes='الكميات والأسعار حسب الحصر الفعلي والمراجعة قبل الاعتماد.';
  if(service.manual&&mode!=='manual')s.items=serviceDraftRows(key).map(r=>({...r,templateFixed:true}));
- if(key==='hvac-concealed'){s.quoteKind=HVAC_QUOTE_KIND;s.concealedDraft=newHvacQuote();}
+ if(key==='hvac-concealed'||service.baseKey==='hvac-concealed'&&service.workScope==='supply-install'){
+  s.quoteKind=HVAC_QUOTE_KIND;s.concealedDraft=newHvacQuote();
+  if(service.workScope==='supply-install'){
+   const q=s.concealedDraft;
+   q.rows=q.rows.filter(r=>r.group!==4);
+   q.sections=q.sections.map((text,i)=>i===4?'المدة حسب جاهزية الموقع والأعمال التأسيسية المعتمدة، واستلام الدفعة الأولى واعتماد المخططات.':i===6?text+' أعمال التأسيس والتمديدات السابقة للتوريد خارج هذا العرض.':i===7?'أعمال التأسيس وتمديد النحاس ومسارات التحكم السابقة للتوريد والتركيب تسعر في مقايسة مستقلة ولا تشملها هذه التسعيرة.':text);
+  }
+ }
  if(service.laborOnly&&isRiahCompany(company)){s.quoteKind=RIAH_QUOTE_KIND;s.riahDraft=newRiahQuote();}
  if(key.endsWith('-mep')&&isRiahCompany(company)){s.quoteKind=RIAH_MEP_KIND;s.riahMepDraft={...newRiahMepQuote(),unit:templates[type].manualQuantities?'فيلا سكنية (دور)':type===0?'فيلا':'شقة'};}
  return s;
@@ -123,13 +130,13 @@ export function estimateBaseTrades(s){
  return ['سباكة','كهرباء'];
 }
 export function estimateAllowsExtra(s,r){
- if(!estimateTrades.includes(r.trade)||s.quoteKind===HVAC_QUOTE_KIND||s.quoteKind===RIAH_QUOTE_KIND||findMepService(s.serviceKey)?.laborOnly)return false;
+ if(!estimateTrades.includes(r.trade)||s.quoteKind===HVAC_QUOTE_KIND||s.quoteKind===RIAH_QUOTE_KIND||findMepService(s.serviceKey)?.laborOnly||findMepService(s.serviceKey)?.workScope)return false;
  const base=estimateBaseTrades(s);if(!base.some(t=>t==='سباكة'||t==='كهرباء')&&!(base.includes('عظم')&&r.trade==='أخرى'))return false;
  return r.addedFromBasket===true&&typeof r.sourceCode==='string'&&r.sourceCode.length>0||r.code.startsWith('CUSTOM-')&&r.basketId!==undefined;
 }
 export function estimatePricingScenario(s){
  if(s.fromPriceBasket)return s;
- const base=estimateBaseTrades(s),items=s.items.filter(r=>base.includes(r.trade)||estimateAllowsExtra(s,r));
+ const base=estimateBaseTrades(s),scope=findMepService(s.serviceKey)?.workScope,items=s.items.filter(r=>scope?serviceAllowsRow(s.serviceKey,r):base.includes(r.trade)||estimateAllowsExtra(s,r));
  if(items.length===s.items.length)return s;
  const active=new Set(items.map(r=>r.code));
  return {...s,items:items.map(r=>{if(!r.componentOf||active.has(r.componentOf))return r;const {componentOf,...rest}=r;return {...rest,sourceParent:componentOf};})};
@@ -143,7 +150,7 @@ export function addEstimateBasketRows(s,candidates){
  for(const r of candidates){
   const current={...s,items},active=estimatePricingScenario(current).items,prior=items.find(v=>v.code===r.code);
   const selected={...catalogueQuoteRow(r),addedFromBasket:true};
-  const reason=!basketKindAccepts(undefined,r)||!base.includes(r.trade)&&!estimateAllowsExtra(s,selected)?'unsupported':basketConflict(active,r)||(!prior&&items.length>=MAX_QUOTE_LINES?'limit':'');
+  const reason=!basketKindAccepts(undefined,r)||findMepService(s.serviceKey)?.workScope&&!serviceAllowsRow(s.serviceKey,r)||!base.includes(r.trade)&&!estimateAllowsExtra(s,selected)?'unsupported':basketConflict(active,r)||(!prior&&items.length>=MAX_QUOTE_LINES?'limit':'');
   if(reason){skipped.push({code:r.code,reason});continue;}
   // Preserve prior hidden quantities and prices if the same item is restored; all new lines start without quantities.
   if(prior)items=items.map(v=>v.code===r.code?{...v,sourceCode:r.code,addedFromBasket:true,reviewed:false,...(v.detailMode?{detailMode:false}:{})}:v);
@@ -156,7 +163,7 @@ export function addEstimateBasketRows(s,candidates){
 export function finishingPotentialCandidates(s,catalog,trade,search=''){
  const query=String(search||'').trim().toLowerCase(),base=estimateBaseTrades(s),result=[],seen=[];
  for(const row of catalog||[]){
-  if(row.trade!==trade||phaseOf(row)!==phases[1]||!basketKindAccepts(undefined,row))continue;
+  if(row.trade!==trade||phaseOf(row)!==phases[1]||!basketKindAccepts(undefined,row)||findMepService(s.serviceKey)?.workScope&&!serviceAllowsRow(s.serviceKey,row))continue;
   if(query&&![row.code,row.name,row.description,row.basis,row.unit].join(' ').toLowerCase().includes(query))continue;
   if(!base.includes(trade)&&!estimateAllowsExtra(s,{...catalogueQuoteRow(row),addedFromBasket:true}))continue;
   // A candidate already represented by the same code, basket ID or lump-sum parent is not additional.
@@ -175,7 +182,7 @@ export function addFinishingPotential(s,row,quantity){
 // Save one candidate into the study, with price overrides and an optional quantity.
 export function commitPotentialStudyRow(s,candidate,section,quantity,edits={},laborOnly=false){
  const rejected={rows:s.items,changed:false,added:[]};
- if(!candidate||candidate.blocked||!candidate.row)return rejected;
+ if(!candidate||candidate.blocked||!candidate.row||findMepService(s.serviceKey)?.workScope&&!serviceAllowsRow(s.serviceKey,candidate.row))return rejected;
  const source=candidate.row,foundation=section!=='finishing',q=quantity===''?null:Number(quantity);
  if(q!==null&&(!Number.isFinite(q)||q<0||q>1e8))return rejected;
  if(foundation?(!isFoundationRow(source)||!foundationSections(source.trade).some(x=>x.id===section)):phaseOf(source)!==phases[1])return rejected;
@@ -216,8 +223,9 @@ function validServiceScope(s){
  if(s.serviceKey===undefined)return true;
  const service=findMepService(s.serviceKey);if(!service||!service.types.includes(s.type))return false;
  if(service.laborOnly&&(s.quoteSource==='basket'||s.fromPriceBasket||s.quoteItems?.length))return false;
- if(Array.isArray(s.quoteItems)&&s.quoteItems.some(r=>!service.trades.includes(r.trade)))return false;
- if(s.serviceKey==='hvac-concealed')return s.quoteKind===HVAC_QUOTE_KIND;
+ if(Array.isArray(s.quoteItems)&&s.quoteItems.some(r=>!serviceAllowsRow(s.serviceKey,r)))return false;
+ if(service.workScope&&s.items?.some(r=>!serviceAllowsRow(s.serviceKey,r)))return false;
+ if(s.serviceKey==='hvac-concealed'||service.baseKey==='hvac-concealed'&&service.workScope==='supply-install')return s.quoteKind===HVAC_QUOTE_KIND;
  if(s.quoteKind===RIAH_QUOTE_KIND)return service.laborOnly===true;
  if(s.quoteKind===RIAH_MEP_KIND)return s.serviceKey.endsWith('-mep');
  return !s.quoteKind;
