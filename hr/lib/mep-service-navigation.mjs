@@ -17,7 +17,7 @@ export const serviceGroups=[
 ];
 export function findMepService(key){for(const group of serviceGroups){const service=group.services.find(s=>s.key===key);if(service)return {...service,group:group.label,title:group.label+' — '+service.label};}return null;}
 export const serviceAllowsTrade=(key,trade)=>!key||Boolean(findMepService(key)?.trades.includes(trade));
-export const serviceAllowsBasket=key=>!findMepService(key)?.trades.includes('عظم');
+export const serviceAllowsBasket=key=>!findMepService(key)?.laborOnly;
 export function serviceCatalog(key,catalog){const service=findMepService(key);return !service?catalog:service.manual?[]:catalog.filter(r=>service.trades.includes(r.trade));}
 export function serviceType(key,type){const service=findMepService(key);return service?.types.includes(type)?type:service?.types[0]??type;}
 export function serviceDraftRows(key){
