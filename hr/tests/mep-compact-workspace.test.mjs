@@ -46,3 +46,14 @@ test('each residential service group folds independently with a keyboard-accessi
  assert.match(css,/\.mep-service-group h4 \.mep-service-toggle\{[^}]*color:#fff!important/);
  assert.match(css,/\.mep-service-options\[hidden\]\{display:none!important\}/);
 });
+
+test('empty service has no separate panel; create, type selection and save remain in the navigator header',()=>{
+ assert.ok(!estimator.includes('className="mep-block mep-service-empty"'));
+ assert.ok(!estimator.includes('لا توجد دراسات محفوظة لهذا القسم'));
+ assert.ok(estimator.includes('!basketOpen&&activeService&&!serviceProjects.length?null'));
+ const header=estimator.slice(estimator.indexOf('mep-service-header-actions'),estimator.indexOf('className="mep-service-grid"'));
+ assert.ok(header.includes('activeService&&!serviceProjects.length'));
+ assert.ok(header.includes('activeService.types.length>1'));
+ assert.ok(header.includes('onClick={addProject}'));
+ assert.ok(header.includes('onClick={save}'));
+});
