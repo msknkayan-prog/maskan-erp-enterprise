@@ -8,11 +8,15 @@ const groups={
    {id:'upvc-riser',label:'الرايزرات — الصرف والتهوية'},
    ...floorSections('upvc-buried','المدفونة'),...floorSections('upvc-hung','المعلقة'),
    {id:'upvc-yard',label:'الأحواش والصرف الخارجي'},
+   {id:'upvc-storm',label:'صرف الأمطار والأسطح'},
+   {id:'upvc-inspection',label:'غرف التفتيش والتوصيل الخارجي'},
    {id:'upvc-common',label:'مواد UPVC مشتركة — لم توزع'}]},
   {id:'ppr',label:'PPR — التغذية بالمياه',sections:[
    {id:'ppr-yard',label:'تمديدات الأحواش والمناور والحدائق'},
+   {id:'ppr-grade',label:'التمديدات الأرضية والمدفونة'},
    {id:'ppr-riser',label:'الرايزرات'},
    ...floorSections('ppr-hung','المعلقة'),
+   {id:'ppr-fixtures',label:'نقاط التغذية داخل الحمامات والمطابخ'},
    {id:'ppr-roof-tank',label:'سطح الملحق العلوي — الخزان'},
    {id:'ppr-roof-pump',label:'سطح الملحق العلوي — المضخة'},
    {id:'ppr-roof-network',label:'سطح الملحق العلوي — الشبكة'},
@@ -22,7 +26,8 @@ const groups={
   {id:'pl-other',label:'تأسيس مكمل',sections:[
    {id:'pl-condensate',label:'صرف تكاثف التكييف'},
    {id:'pl-fixtures',label:'تأسيس نقاط الصحي والسيفون المخفي'},
-   {id:'pl-other',label:'أخرى / مواد مشتركة'}]}
+   {id:'pl-other',label:'أعمال تأسيس مكملة أخرى'},
+   {id:'pl-common',label:'مواد سباكة مشتركة — لم توزع'}]}
  ],
  'كهرباء':[
   {id:'el-conduits',label:'المواسير والعلب والتأسيس',sections:[
@@ -30,18 +35,21 @@ const groups={
    {id:'el-riser',label:'الرايزرات ومسارات التغذية الرأسية'},
    ...floorSections('el-slab','الأسقف المدفونة'),
    ...floorSections('el-hung','الأسقف المعلقة'),
-   {id:'el-wall-0',label:'الجدران — الأرضي'},{id:'el-wall-1',label:'الجدران — الأول'},{id:'el-wall-2',label:'الجدران — الملحق'},
+   {id:'el-wall-0',label:'الجدران — الأرضي'},{id:'el-wall-1',label:'الجدران — الأول'},{id:'el-wall-2',label:'الجدران — الملحق'},{id:'el-wall-3',label:'الجدران — القبو (إن وجد)'},
    {id:'el-yard',label:'الأحواش والواجهات والسطح'},
    {id:'el-conduit-common',label:'مواسير وعلب مشتركة — لم توزع'}]},
   {id:'el-wiring',label:'الأسلاك والكابلات',sections:[
    {id:'el-light',label:'دوائر الإنارة'},{id:'el-sockets',label:'دوائر الأفياش'},
-   {id:'el-power',label:'القوى والأحمال الخاصة'},{id:'el-feed',label:'التغذية الرئيسية والفرعية'},
+   {id:'el-power',label:'القوى والأحمال الخاصة'},
+   {id:'el-ac',label:'دوائر تغذية التكييف'},
+   {id:'el-mechanical',label:'دوائر السخانات والمضخات'},{id:'el-feed',label:'التغذية الرئيسية والفرعية'},
    {id:'el-wire-common',label:'أسلاك وكابلات مشتركة — لم توزع'}]},
   {id:'el-protection',label:'اللوحات والحماية والتأريض',sections:[
    {id:'el-panels',label:'اللوحات والقواطع والحماية'},
    {id:'el-earth',label:'التأريض'},
    {id:'el-low',label:'مسارات التيار الخفيف (حسب النطاق)'},
-   {id:'el-other',label:'أخرى وملحقات مشتركة'}]}
+   {id:'el-other',label:'أعمال تأسيس كهرباء أخرى'},
+   {id:'el-common',label:'ملحقات كهرباء مشتركة — لم توزع'}]}
  ]
 };
 export const foundationGroups=trade=>groups[trade]||[];
@@ -52,23 +60,28 @@ export function defaultFoundationSection(row){
  if(row.trade==='سباكة'){
   if(/تكاثف|تكثيف/.test(n))return 'pl-condensate';
   if(/سيفون مخفي|شاسيه|نقاط الصحي/.test(n))return 'pl-fixtures';
-  if(/(?:عمود|تهوية) (?:ال)?صرف|تهوية صرف|رايزر/.test(n))return 'upvc-riser';
-  if(/أمطار|مطر|صفاية سطح/.test(n))return 'upvc-yard';
-  if(/upvc|u-pvc|صرف|غراء pvc|منظف مواسير pvc/.test(n))return 'upvc-common';
-  if(/ppr|p-p-r|حراري|محبس عزل|خطوط المياه/.test(n))return 'ppr-common';
-  return 'pl-other';
+  const supply=/ppr|p-p-r|حراري|محبس عزل|خطوط المياه/.test(n),drain=/upvc|u-pvc|صرف|غراء pvc|منظف مواسير pvc/.test(n);
+  if(supply&&drain)return 'pl-common';
+  if(supply)return /رايزر|رايزرات|تغذية رأسية/.test(n)?'ppr-riser':'ppr-common';
+  if(/(?:عمود|تهوية) (?:ال)?صرف|تهوية صرف/.test(n)||drain&&/رايزر/.test(n))return 'upvc-riser';
+  if(/أمطار|مطر|صفاية سطح/.test(n))return 'upvc-storm';
+  if(/غرف[ةه]? التفتيش|منهول|manhole/.test(n))return 'upvc-inspection';
+  if(drain)return 'upvc-common';
+  return 'pl-common';
  }
  if(row.trade==='كهرباء'){
   if(/تأريض|تاريض|بار أرضي/.test(n))return 'el-earth';
   if(/لوحة|لوحات|قاطع|قواطع|حماية تسرب|rcbo|spd/.test(n))return 'el-panels';
-  if(/كابل تغذية/.test(n))return 'el-feed';
   if(/سلك.*إنارة/.test(n))return 'el-light';
   if(/سلك.*أفياش/.test(n))return 'el-sockets';
+  if(/(?:سلك|كابل).*تكييف/.test(n))return 'el-ac';
+  if(/(?:سلك|كابل).*(?:سخان|مضخة|دينمو)/.test(n))return 'el-mechanical';
+  if(/كابل تغذية/.test(n))return 'el-feed';
   if(/سلك.*قوى|سلك.*أحمال خاصة/.test(n))return 'el-power';
+  if(/اتصالات|داتا|تيار خفيف/.test(n))return 'el-low';
   if(/سلك|أسلاك|كابل|كابلات/.test(n))return 'el-wire-common';
   if(/ماسور|مواسير|علبة|علب|خرطوم|قسام|جلبة|كونكتور/.test(n))return 'el-conduit-common';
-  if(/اتصالات|داتا|تيار خفيف/.test(n))return 'el-low';
-  return 'el-other';
+  return 'el-common';
  }
  return '';
 }
@@ -90,20 +103,66 @@ export function foundationParts(row){
 }
 export function assignFoundation(row,target){
  if(!isFoundationRow(row)||!foundationSections(row.trade).some(s=>s.id===target))return row;
+ const current=foundationShares(row);if(row.foundationShares&&current[target]===1)return row;
  return {...row,foundationShares:{[target]:1},reviewed:false};
 }
 // Move a quantity without creating a new price line; a change of aggregate quantity scales the shares.
 export function moveFoundationQuantity(row,from,to,value){
- const parts=foundationParts(row),total=foundationQuantity(row),q=Number(value);
+ const parts=foundationParts(row),total=foundationQuantity(row),q=round(Number(value));
  if(from===to||!foundationSections(row.trade).some(s=>s.id===to)||!(total>0)||!Number.isFinite(q)||q<=0||q>(parts[from]||0)+1e-9)return row;
  parts[from]=Math.max(0,round(parts[from]-q));parts[to]=round((parts[to]||0)+q);
  const entries=Object.entries(parts).filter(([,v])=>v>0),sum=entries.reduce((s,[,v])=>s+v,0);
+ if(!(sum>0))return row;
  return {...row,foundationShares:Object.fromEntries(entries.map(([k,v])=>[k,v/sum])),reviewed:false};
 }
+const shared=new Set(['upvc-common','ppr-common','pl-common','el-conduit-common','el-wire-common','el-common']);
+export const FOUNDATION_UNALLOCATED='needs-allocation';
+export const isSharedFoundationSection=section=>shared.has(section);
+export const activeFoundationCost=c=>c.qty>0||c.status==='غير مكتمل';
+export function foundationFilterShare(row,filter){
+ const shares=foundationShares(row);
+ return filter===FOUNDATION_UNALLOCATED?Object.entries(shares).reduce((n,[k,v])=>n+(shared.has(k)?v:0),0):filter==='all'?1:shares[filter]||0;
+}
+export function foundationFilterQuantity(row,filter){
+ const parts=foundationParts(row);
+ return filter===FOUNDATION_UNALLOCATED?round(Object.entries(parts).reduce((n,[k,v])=>n+(shared.has(k)?v:0),0)):filter==='all'?foundationQuantity(row):parts[filter]||0;
+}
+export function foundationNeedsAllocation(row,cost){return isFoundationRow(row)&&activeFoundationCost(cost)&&foundationFilterShare(row,FOUNDATION_UNALLOCATED)>0;}
+const pendingCost=c=>c.status==='غير مكتمل'||c.status==='يحتاج مراجعة';
+const zeroSection=()=>({count:0,active:0,pending:0,material:0,labor:0,total:0});
 export function foundationBreakdown(rows,cost){
- const map={};for(const r of rows){if(!isFoundationRow(r))continue;const c=cost(r);for(const [key,share] of Object.entries(foundationShares(r))){const a=map[key]||{count:0,total:0};a.count++;a.total+=c.total*share;map[key]=a;}}
+ const map={};for(const r of rows){if(!isFoundationRow(r))continue;const c=cost(r);for(const [key,share] of Object.entries(foundationShares(r))){
+  const a=map[key]||zeroSection();a.count++;if(activeFoundationCost(c))a.active++;if(pendingCost(c))a.pending++;
+  a.material+=c.material*share;a.labor+=c.labor*share;a.total+=c.total*share;map[key]=a;
+ }}
  return map;
 }
+export function foundationRollup(rows,cost){
+ const out={active:0,unallocated:0,pending:0,material:0,labor:0,total:0,unallocatedCost:0,percent:0};
+ for(const r of rows){if(!isFoundationRow(r))continue;const c=cost(r);
+  out.material+=c.material;out.labor+=c.labor;out.total+=c.total;
+  if(activeFoundationCost(c)){out.active++;if(pendingCost(c))out.pending++;if(foundationNeedsAllocation(r,c)){out.unallocated++;out.unallocatedCost+=c.total*foundationFilterShare(r,FOUNDATION_UNALLOCATED);}}
+ }
+ out.percent=out.active?Math.round((out.active-out.unallocated)/out.active*100):0;
+ return out;
+}
+// Internal estimation report only; official quotations retain their existing layouts.
+export function foundationReport(rows,cost,trade){
+ const selected=rows.filter(r=>r.trade===trade&&isFoundationRow(r)),bySection=foundationBreakdown(selected,cost),rollup=foundationRollup(selected,cost);
+ const summary=[['المجموعة','القسم','بنود منطبقة / تحتاج حصرًا','مواد (ر.س)','أجور (ر.س)','الإجمالي قبل الضريبة','بنود تحتاج مراجعة','توزيع']];
+ const details=[['المجموعة','القسم','الكود','الصنف','الوصف / المواصفات','الوحدة','كمية القسم','مواد / وحدة','أجور / وحدة','إجمالي المواد','إجمالي الأجور','إجمالي القسم قبل الضريبة','حالة التسعير','حالة التوزيع','ملاحظات']];
+ for(const g of foundationGroups(trade))for(const section of g.sections){
+  const a=bySection[section.id]||zeroSection();
+  summary.push([g.label,section.label,a.active,a.material,a.labor,a.total,a.pending,isSharedFoundationSection(section.id)?'مشترك / يحتاج توزيع':'محدد']);
+  for(const r of selected){const c=cost(r),share=foundationFilterShare(r,section.id);if(!share||!activeFoundationCost(c))continue;
+   const q=foundationFilterQuantity(r,section.id);
+   details.push([g.label,section.label,r.code,r.name,r.description||'',r.unit,(!q&&c.status==='غير مكتمل')?'':q,r.material??'',r.labor??'',c.material*share,c.labor*share,c.total*share,c.status,isSharedFoundationSection(section.id)?'يحتاج توزيع':'محدد',r.note||'']);
+  }
+ }
+ summary.push(['إجمالي التأسيس','دون تكرار الأصناف',rollup.active,rollup.material,rollup.labor,rollup.total,rollup.pending,rollup.unallocated+' بند يتطلب توزيعًا']);
+ return {summary,details,rollup};
+}
+
 export function foundationSectionText(row){
  const sections=new Map(foundationSections(row.trade).map(s=>[s.id,s.label]));
  return Object.entries(foundationParts(row)).map(([k,q])=>sections.get(k)+(Object.keys(foundationShares(row)).length>1?' ('+q+')':'')).join('؛ ');

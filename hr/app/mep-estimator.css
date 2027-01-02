@@ -336,3 +336,30 @@
 .mep-foundation-split button{padding:4px!important;font-size:11px!important}
 .mep-foundation-part{display:block;color:#795916;font-size:11px;font-weight:700;white-space:normal}
 @media(max-width:680px){.mep-foundation-groups{grid-template-columns:1fr}.mep-foundation-heading{align-items:flex-start}}
+
+/* Compact foundation control desk — cost and allocation progress stay above collapsible groups. */
+.mep-foundation-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.mep-foundation-kpis>div,.mep-foundation-kpis>button{display:grid;gap:5px;text-align:right;background:#faf9f5!important;border:1px solid #e3dccd!important;border-radius:7px!important;padding:9px!important;min-width:0;color:#2c2923!important}
+.mep-foundation-kpis span{font-size:11px;line-height:1.4;font-weight:700}
+.mep-foundation-kpis b{font-size:17px;word-break:break-word;font-variant-numeric:tabular-nums}
+.mep-foundation-kpis b small{font-size:10px;font-weight:400}
+.mep-foundation-kpis .mep-foundation-grand{background:#303034!important;color:#fff!important;border-color:#303034!important}
+.mep-foundation-kpis .mep-foundation-pending{background:#fff8e7!important;border-color:#dcc28b!important}
+.mep-foundation-kpis .mep-foundation-pending.selected{box-shadow:inset -4px 0 #a67b2b!important}
+.mep-foundation-status{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:6px 0}
+.mep-foundation-progress{display:flex;align-items:center;gap:8px;color:#4b4639;font-weight:700;font-size:12px}
+.mep-foundation-progress progress{width:115px;height:7px;accent-color:#a58238}
+.mep-foundation-review{font-size:12px;color:#8b5e10;font-weight:700}
+.mep-foundation-group button.mep-foundation-group-toggle{display:flex!important;align-items:center;justify-content:space-between;background:#b48d38!important;color:#fff!important;padding:8px 10px!important;font-weight:800;font-size:13px!important}
+.mep-foundation-group-toggle>span:last-child{white-space:nowrap;font-size:11px}
+.mep-foundation-group-cost{display:flex!important;justify-content:space-between;gap:6px;background:#fbf8f0;color:#685b3d;font-size:11px;padding:7px 9px;border-bottom:1px solid #eee7d7}
+.mep-foundation-group-sections{display:grid;gap:0}
+.mep-foundation-group-sections button{align-items:flex-start!important}
+.mep-foundation-group-sections button>span{display:grid;gap:3px}
+.mep-foundation-group-sections button>b{font-size:11px;white-space:nowrap}
+.mep-foundation-group-sections button.mep-foundation-shared{background:#fff8e7!important}
+.mep-foundation-group-sections button.selected{background:#f0dfb0!important}
+.mep-foundation-unassigned{color:#a66514!important}
+.mep-foundation-hint{background:#fff8e7;border-right:3px solid #b48d38;padding:8px;border-radius:5px}
+@media(max-width:850px){.mep-foundation-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.mep-foundation-kpis b{font-size:15px}}
+@media(max-width:420px){.mep-foundation-kpis b{font-size:13px}.mep-foundation-heading .mep-actions{justify-content:flex-start;flex-wrap:wrap}.mep-foundation-progress progress{width:80px}}

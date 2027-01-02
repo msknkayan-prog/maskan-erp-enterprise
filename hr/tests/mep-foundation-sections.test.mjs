@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {foundationGroups,foundationSections,foundationShares,foundationParts,assignFoundation,moveFoundationQuantity,foundationBreakdown,validFoundationShares,foundationSectionText} from '../lib/mep-foundation-sections.mjs';
+import {foundationGroups,foundationSections,foundationShares,foundationParts,assignFoundation,moveFoundationQuantity,foundationBreakdown,validFoundationShares,foundationSectionText,foundationRollup,foundationReport,foundationFilterShare,foundationFilterQuantity,foundationNeedsAllocation,FOUNDATION_UNALLOCATED} from '../lib/mep-foundation-sections.mjs';
 import {rowCost,totals,makeProject,workspaceOK,exportRows} from '../lib/mep-estimator.mjs';
 const pipe={code:'P-001',trade:'سباكة',stage:'تأسيس',name:'ماسورة حراري PPR تحويل قطر 25 مم',qty:[20,30,50],material:8,labor:2,unit:'م.ط',reviewed:true,basketId:7,basketUnits:1,description:'تحويل'};
 test('ordered foundation groups match the civil-services breakdown and electrical proposal',()=>{
@@ -37,4 +37,38 @@ test('allocation persists in the regular study payload and export without changi
  const stored=JSON.parse(JSON.stringify({projects:[p]}));assert.ok(workspaceOK(stored));
  assert.equal(stored.projects[0].scenarios[0].items.length,1);
  const rows=exportRows(stored.projects[0].scenarios[0]);assert.equal(rows[0].at(-1),'قسم التأسيس');assert.match(rows[1].at(-1),/الأحواش/);
+});
+
+test('specialized optional foundation sections distinguish rainwater, PPR risers and specific electrical feeder loads',()=>{
+ assert.deepEqual(foundationShares({...pipe,name:'رايزر PPR 32 مم'}),{'ppr-riser':1});
+ assert.deepEqual(foundationShares({...pipe,name:'صفاية صرف أمطار'}),{'upvc-storm':1});
+ assert.deepEqual(foundationShares({...pipe,name:'غرفة التفتيش'}),{'upvc-inspection':1});
+ assert.deepEqual(foundationShares({...pipe,trade:'كهرباء',name:'كابل تغذية التكييف'}),{'el-ac':1});
+ assert.deepEqual(foundationShares({...pipe,trade:'كهرباء',name:'سلك مضخة'}),{'el-mechanical':1});
+ assert.deepEqual(foundationShares({...pipe,name:'سليف PPR وUPVC'}),{'pl-common':1});
+});
+test('unique active-item count and distribution review are independent from price review and zero quantities',()=>{
+ const split=moveFoundationQuantity(pipe,'ppr-common','ppr-yard',30);
+ const zero={...pipe,code:'P-ZERO',qty:[0,0,0],reviewed:false};
+ const missing={...pipe,code:'P-MISSING',qty:['',0,0],material:'',labor:'',reviewed:false};
+ const excluded={...pipe,code:'P-EXCLUDED',excluded:true};
+ const rows=[split,zero,missing,excluded],summary=foundationRollup(rows,rowCost);
+ assert.equal(summary.active,2);assert.equal(summary.unallocated,2);assert.equal(summary.pending,2);
+ assert.equal(summary.material,800);assert.equal(summary.labor,200);assert.equal(summary.total,1000);assert.equal(summary.unallocatedCost,700);
+ assert.equal(foundationFilterShare(split,FOUNDATION_UNALLOCATED),0.7);
+ assert.equal(foundationFilterQuantity(split,FOUNDATION_UNALLOCATED),70);
+ assert.equal(foundationNeedsAllocation(zero,rowCost(zero)),false);
+ assert.equal(foundationNeedsAllocation(missing,rowCost(missing)),true);
+ const fully=assignFoundation(split,'ppr-yard');assert.equal(foundationRollup([fully],rowCost).percent,100);
+ assert.equal(moveFoundationQuantity(split,'ppr-common','ppr-yard',0.0000001),split);
+});
+test('the internal foundation Excel report has one allocation line per section and reconciles materials, labor and total',()=>{
+ const split=moveFoundationQuantity(pipe,'ppr-common','ppr-yard',30);
+ const missing={...pipe,code:'P-MISSING',qty:['',0,0],material:'',labor:'',reviewed:false};
+ const result=foundationReport([split,missing,{...pipe,trade:'كهرباء',code:'E-X'}],rowCost,'سباكة');
+ const lines=result.details.slice(1);assert.equal(lines.length,3);
+ assert.equal(lines.reduce((n,r)=>n+r[9],0),800);assert.equal(lines.reduce((n,r)=>n+r[10],0),200);assert.equal(lines.reduce((n,r)=>n+r[11],0),1000);
+ assert.equal(lines.find(r=>r[2]==='P-MISSING')[6],'');
+ assert.equal(result.summary.at(-1)[5],1000);assert.equal(result.summary.at(-1)[2],2);
+ assert.equal(result.rollup.total,1000);
 });
