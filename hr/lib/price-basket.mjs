@@ -3,7 +3,7 @@ import {HVAC_QUOTE_KIND} from './concealed-hvac-quote.mjs';
 import {RIAH_QUOTE_KIND} from './riah-structure-quote.mjs';
 import {RIAH_MEP_KIND} from './riah-mep-quote.mjs';
 export const MAX_QUOTE_LINES=650;
-export const basketKindAccepts=(kind,r)=>kind===RIAH_QUOTE_KIND?false:kind===HVAC_QUOTE_KIND?r.trade==='تكييف':kind===RIAH_MEP_KIND?['سباكة','كهرباء'].includes(r.trade):['سباكة','كهرباء','تكييف'].includes(r.trade);
+export const basketKindAccepts=(kind,r)=>kind===RIAH_QUOTE_KIND?false:kind===HVAC_QUOTE_KIND?r.trade==='تكييف':kind===RIAH_MEP_KIND?['سباكة','كهرباء'].includes(r.trade):['سباكة','كهرباء','تكييف','عظم','أخرى'].includes(r.trade);
 const rate=v=>v===''||v==null||!Number.isFinite(Number(v))||Number(v)<0||Number(v)>1e8?'':Math.round(Number(v)*100)/100;
 export function catalogueUnitPrice(r){
  const material=rate(r.material),labor=rate(r.labor);
