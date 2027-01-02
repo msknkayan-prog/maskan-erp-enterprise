@@ -213,3 +213,23 @@ test('template takeoff fixes its item set while independent manual takeoff can b
  assert.deepEqual(structure.items,[]);assert.ok(workspaceOK({projects:[{...manual,scenarios:[structure]}]}));
  assert.ok(makeServiceScenario('villa-structure-material',3,catalog).items.every(r=>r.templateFixed===true));
 });
+
+import {takeoffTotalQuantity,allocateTakeoffQuantity,takeoffDisplayRows} from '../lib/mep-estimator.mjs';
+test('single takeoff quantity preserves prior distribution and totals; hiding included components never changes pricing',()=>{
+ assert.equal(takeoffTotalQuantity([3,4,2]),9);
+ assert.deepEqual(allocateTakeoffQuantity([3,4,2],9),[3,4,2]);
+ assert.deepEqual(allocateTakeoffQuantity([3,4,2],18),[6,8,4]);
+ assert.equal(takeoffTotalQuantity(allocateTakeoffQuantity([1,1,1],1)),1);
+ assert.equal(takeoffTotalQuantity(['',0,0]),'');
+ assert.deepEqual(allocateTakeoffQuantity(['',0,0],12),[12,0,0]);
+ assert.deepEqual(allocateTakeoffQuantity([5,4,3],''),['',0,0]);
+ const s=makeScenario(0,'',[...catalog,child]),parent=s.items.find(r=>r.code===child.componentOf);
+ const before=totals(s).pre;
+ assert.ok(takeoffDisplayRows(s.items).some(r=>r.code===parent.code));
+ assert.ok(!takeoffDisplayRows(s.items).some(r=>r.code===child.code));
+ assert.equal(totals(s).pre,before);
+ parent.detailMode=true;
+ assert.ok(!takeoffDisplayRows(s.items).some(r=>r.code===parent.code));
+ assert.ok(takeoffDisplayRows(s.items).some(r=>r.code===child.code));
+ assert.ok(s.items.some(r=>r.code===parent.code));
+});

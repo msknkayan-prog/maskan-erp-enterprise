@@ -59,6 +59,27 @@ export function reconcileCatalog(doc,catalog){let changed=false;const projects=d
 const emptyCost=status=>({qty:0,material:0,labor:0,total:0,unit:0,status});
 export function costMap(items){return new Map(items.map(r=>[r.code,r]));}
 export function coveredBy(row,items){if(!row.componentOf)return null;const p=items instanceof Map?items.get(row.componentOf):items?.find(r=>r.code===row.componentOf);return p&&!p.detailMode?p:p?.excluded?p:null;}
+// Single-quantity takeoff editor: keep legacy stored floor allocations when quantities are untouched.
+const roundTakeoffQty=v=>Math.round((v+Number.EPSILON)*1e6)/1e6;
+export function takeoffTotalQuantity(qty){
+ if(!Array.isArray(qty)||qty.length!==3||qty.some(v=>number(v)===null))return '';
+ return roundTakeoffQty(qty.reduce((sum,v)=>sum+(number(v)||0),0));
+}
+export function allocateTakeoffQuantity(qty,value){
+ if(value===''||value===null||value===undefined||number(value)===null)return ['',0,0];
+ const target=roundTakeoffQty(number(value)),old=Array.from({length:3},(_,i)=>number(qty?.[i])||0),sum=old.reduce((a,b)=>a+b,0);
+ if(Array.isArray(qty)&&qty.length===3&&qty.every(v=>number(v)!==null)&&takeoffTotalQuantity(qty)===target)return [...qty];
+ if(target===0||sum===0)return [target,0,0];
+ // Keep the existing allocation proportional; put the rounding residual in the final nonzero part.
+ const active=old.map((v,i)=>v>0?i:-1).filter(i=>i>=0),last=active[active.length-1],result=[0,0,0];let remaining=target;
+ for(const i of active){const v=i===last?remaining:Math.min(remaining,roundTakeoffQty(target*old[i]/sum));result[i]=v;remaining=roundTakeoffQty(remaining-v);}
+ return result;
+}
+export function takeoffDisplayRows(items){
+ const map=costMap(items);
+ // Previously priced individual components remain visible; included components and noncharging group headers do not.
+ return items.filter(r=>!r.detailMode&&!coveredBy(r,map));
+}
 export function rowCost(row,items){const parent=coveredBy(row,items);if(parent)return emptyCost(parent.excluded?'غير منطبق':'ضمن البند المجمع');if(row.excluded)return emptyCost('غير منطبق');if(row.detailMode)return emptyCost('مفصل إلى قطع');const qty=(row.qty||[]).reduce((s,v)=>s+(number(v)||0),0),qMissing=!row.qty?.length||row.qty.some(v=>number(v)===null),material=qty*(number(row.material)||0),labor=qty*(number(row.labor)||0),incomplete=!String(row.name||'').trim()||!String(row.unit||'').trim()||qMissing||qty>0&&(number(row.material)===null||number(row.labor)===null||material+labor===0);return {qty,material,labor,total:material+labor,unit:(number(row.material)||0)+(number(row.labor)||0),status:incomplete?'غير مكتمل':qty===0?'غير منطبق':row.reviewed?'تمت المراجعة':'يحتاج مراجعة'};}
 export function totals(s){let material=0,labor=0,engineer=0,plumbing=0,electric=0,hvac=0,structure=0,other=0,incomplete=0,review=0,covered=0;const map=costMap(s.items);for(const r of s.items){const c=rowCost(r,map);material+=c.material;if(r.stage==='إشراف هندسي')engineer+=c.labor;else labor+=c.labor;if(r.trade==='سباكة')plumbing+=c.total;else if(r.trade==='كهرباء')electric+=c.total;else if(r.trade==='تكييف')hvac+=c.total;else if(r.trade==='عظم')structure+=c.total;else if(r.trade==='أخرى')other+=c.total;if(c.status==='غير مكتمل')incomplete++;if(c.status==='يحتاج مراجعة')review++;if(c.status==='ضمن البند المجمع')covered++;}const pre=material+labor+engineer,vat=material*(number(s.vat)||0)/100,area=(number(s.area)||0)+(number(s.basement)||0);return {material,labor,engineer,plumbing,electric,hvac,...(s.items.some(r=>r.trade==='عظم')||findMepService(s.serviceKey)?.trades.includes('عظم')?{structure}:{}),...(s.items.some(r=>r.trade==='أخرى')?{other}:{}),pre,vat,post:pre+vat,incomplete,review,covered,area,perMeter:area?pre/area:0};}
 export function isBasketQuote(s){return s.quoteSource==='basket'&&(!s.quoteKind||s.quoteKind===RIAH_MEP_KIND);}

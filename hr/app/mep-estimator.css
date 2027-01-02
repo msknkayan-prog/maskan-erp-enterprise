@@ -259,3 +259,47 @@
 .app .workspace .mep .mep-takeoff-panel .mep-items :is(input[readonly],textarea[readonly]){background:#f7f6f1!important;color:#292729!important;border-color:#e1dcd0!important}
 @media(max-width:600px){.app .workspace .mep .mep-takeoff-mode>small{flex-basis:100%}.app .workspace .mep .mep-takeoff-mode button{flex:0 1 auto}}
 }
+
+/* Single aggregate-quantity register: item names first, compact rows, visible price provenance. */
+@media screen{
+.app .workspace .mep .mep-takeoff-scroll{max-width:100%;overflow:auto}
+.app .workspace .mep table.mep-compact-items{width:100%!important;min-width:1040px!important;table-layout:fixed!important;border-collapse:separate;border-spacing:0}
+.app .workspace .mep .mep-compact-items col.mep-col-code{width:7%}
+.app .workspace .mep .mep-compact-items col.mep-col-item{width:29%}
+.app .workspace .mep .mep-compact-items col.mep-col-unit{width:6%}
+.app .workspace .mep .mep-compact-items col.mep-col-qty{width:6%}
+.app .workspace .mep .mep-compact-items col.mep-col-material{width:10%}
+.app .workspace .mep .mep-compact-items col.mep-col-labor{width:7%}
+.app .workspace .mep .mep-compact-items col.mep-col-rate{width:7%}
+.app .workspace .mep .mep-compact-items col.mep-col-total{width:8%}
+.app .workspace .mep .mep-compact-items col.mep-col-review{width:11%}
+.app .workspace .mep .mep-compact-items col.mep-col-note{width:9%}
+.app .workspace .mep .mep-compact-items th{padding:6px 5px!important;font-size:13px!important;color:#fff!important;white-space:normal;line-height:1.4}
+.app .workspace .mep .mep-compact-items th:nth-child(2){text-align:right}
+.app .workspace .mep .mep-compact-items td{min-width:0!important;padding:4px 5px!important;vertical-align:middle!important;border-inline-end:1px solid #eceae5;line-height:1.35!important}
+.app .workspace .mep .mep-compact-items tbody tr:nth-child(odd):not(.mep-group){background:#fff!important}
+.app .workspace .mep .mep-compact-items tbody tr:nth-child(even):not(.mep-group){background:#f5f6f7!important}
+.app .workspace .mep .mep-compact-items tbody tr:not(.mep-group):hover{background:#f5eddc!important}
+.app .workspace .mep .mep-compact-items tbody tr.mep-missing td:first-child{box-shadow:inset -2px 0 #d68b82}
+.app .workspace .mep .mep-compact-items .mep-group td{color:#f3d381!important;background:#29292d!important;font-weight:800;padding:4px 8px!important;line-height:1.35}
+.app .workspace .mep .mep-compact-items .mep-item-code{font-size:12px!important;text-align:center;overflow-wrap:anywhere}
+.app .workspace .mep .mep-compact-items .mep-item-code b{font-size:12.5px!important;font-weight:750}
+.app .workspace .mep .mep-compact-items .mep-item-name{display:block;color:#242728;font-weight:700;font-size:13px;line-height:1.4;overflow-wrap:anywhere}
+.app .workspace .mep .mep-compact-items .mep-item-unit{text-align:center;font-size:12px!important;overflow-wrap:anywhere}
+.app .workspace .mep .mep-compact-items :is(input:not([type=checkbox]),textarea){width:100%!important;min-width:0!important;min-height:27px!important;height:27px;padding:3px 5px!important;font-size:12.5px!important;border-radius:4px!important;line-height:1.35!important}
+.app .workspace .mep .mep-compact-items input[type=number]{width:100%!important;min-width:0!important;text-align:center;direction:ltr;font-variant-numeric:tabular-nums}
+.app .workspace .mep .mep-compact-items input[readonly]{background:#f6f1e5!important;color:#3e3525!important;border-color:#d8caa9!important}
+.app .workspace .mep .mep-compact-items .mep-inline-note{height:27px;min-height:27px!important;resize:vertical;display:block}
+.app .workspace .mep .mep-compact-items .mep-num{font-size:12px!important;font-variant-numeric:tabular-nums;text-align:center;overflow-wrap:anywhere;white-space:normal}
+.app .workspace .mep .mep-compact-items .mep-line-total{font-size:13px!important;font-weight:800;color:#29292d}
+.app .workspace .mep .mep-compact-items .mep-mini-delete{display:block;margin:2px auto 0!important;min-height:19px!important;font-size:10px!important;padding:1px 5px!important;border:0!important;background:transparent!important}
+.app .workspace .mep .mep-compact-items .mep-price-source{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:2px 3px;margin-top:2px;color:#765e2d;font-size:10px!important;line-height:1.2}
+.app .workspace .mep .mep-compact-items .mep-price-source .mep-manual-rate{padding:1px 4px!important;min-height:18px!important;font-size:10px!important;line-height:1.2!important;color:#72531f!important;background:#faf2df!important;border:1px solid #dac99c!important;border-radius:4px!important;white-space:nowrap}
+.app .workspace .mep .mep-compact-items .mep-manual-source{color:#555f5b}
+.app .workspace .mep .mep-compact-items .mep-review-cell{text-align:center}
+.app .workspace .mep .mep-compact-items .mep-review-cell .mep-tag{font-size:11px!important;line-height:1.25;padding:2px 5px!important}
+.app .workspace .mep .mep-compact-items .mep-row-checks{display:flex;justify-content:center;flex-wrap:wrap;align-items:center;gap:2px 5px;margin-top:2px}
+.app .workspace .mep .mep-compact-items .mep-row-checks .mep-check{gap:3px!important;font-size:10.5px!important;line-height:1.2;margin:0!important;white-space:nowrap}
+.app .workspace .mep .mep-compact-items .mep-row-checks input[type=checkbox]{width:13px!important;height:13px!important;min-height:0!important;margin:0!important}
+.app .workspace .mep .mep-takeoff-panel .mep-reviews button[aria-pressed=true]{background:#29292d!important;color:#fff!important;border-color:#b79b58!important}
+}
