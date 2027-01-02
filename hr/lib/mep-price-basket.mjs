@@ -7,7 +7,7 @@ export function basketRate(item,units=1){
  const raw=priceOf(item)/(item.tax_basis==='شامل الضريبة'?1.15:1)/units;
  return Math.round((raw+Number.EPSILON)*10000)/10000;
 }
-export const basketBasis=(item,units)=>'سلة الأسعار #'+item.id+' — '+item.name+' | '+units+' وحدة حصر/سعر مصدر | الضريبة: '+item.tax_basis+(item.conflict?' | سعر متكرر يحتاج مراجعة':'')+(item.catalogOverride?.edited?' | تعديل الدليل: '+item.catalogOverride.unit+(item.catalogOverride.basis?' | '+item.catalogOverride.basis:''):'');
+export const basketBasis=(item,units)=>'سلة الأسعار #'+item.id+' — '+item.name+' | '+units+' وحدة حصر/سعر مصدر | الضريبة: '+item.tax_basis+(item.unit_check?' | '+item.unit_hint:'')+(item.suggest_code&&!item.auto_code?' | ربط مقترح: '+item.suggest_code:'')+(item.conflict?' | سعر متكرر يحتاج مراجعة':'')+(item.catalogOverride?.edited?' | تعديل الدليل: '+item.catalogOverride.unit+(item.catalogOverride.basis?' | '+item.catalogOverride.basis:''):'');
 export function linkBasketRow(row,item,units=1){
  if(row.trade!==item.trade)throw Error('الصنف لا ينتمي لنفس التخصص');
  return {...row,basketId:item.id,basketUnits:units,basketTaxBasis:item.tax_basis,material:basketRate(item,units),basis:basketBasis(item,units),reviewed:false};
@@ -17,12 +17,12 @@ export function unlinkBasketRow(row){
  return {...rest,basketManual:true,basis:'سعر يدوي — تم فصله عن السلة',reviewed:false};
 }
 export function catalogWithBasket(catalog,basket){
- const map=new Map(basket.filter(b=>!b.catalogOverride?.deleted&&b.auto_code&&!b.conflict&&!b.unit_check).map(b=>[b.auto_code,b]));
+ const map=new Map(basket.filter(b=>!b.catalogOverride?.deleted&&!b.superseded_by&&b.auto_code&&!b.conflict&&!b.unit_check).map(b=>[b.auto_code,b]));
  return catalog.map(row=>{const b=map.get(row.code);const units=Number(b?.auto_units??1);return b&&((row.unit==='عدد'&&units===1)||(row.unit==='م.ط'&&units>1))?linkBasketRow(row,b,units):row;});
 }
 export function sourceBasketCatalog(basket,catalog,overrides=[]){
  const byCode=new Map(catalog.map(r=>[r.code,r]));
- const source=basket.filter(b=>!b.catalogOverride?.deleted).map(b=>{const match=byCode.get(b.auto_code);return linkBasketRow({code:sourceCodeFor(b.id),trade:b.trade,stage:b.stage,name:b.name,unit:b.catalogOverride?.edited?b.catalogOverride.unit:Number(b.auto_units)>1?'ماسورة '+b.auto_units+' م':b.unit_check?'وحدة شراء (تحقق)':'عدد',material:'',labor:b.catalogOverride?.edited?(b.catalogOverride.labor??''):0,...(match?.componentOf?{componentOf:match.componentOf}:{}),qty:[['','',''],['',0,0],['','',0]]},b,1);});
+ const source=basket.filter(b=>!b.catalogOverride?.deleted&&!b.superseded_by).map(b=>{const match=byCode.get(b.auto_code||b.suggest_code);return linkBasketRow({code:sourceCodeFor(b.id),trade:b.trade,stage:b.stage,name:b.name,unit:b.catalogOverride?.edited?b.catalogOverride.unit:Number(b.auto_units)>1?'ماسورة '+b.auto_units+' م':b.unit_check?'وحدة شراء (تحقق)':'عدد',material:'',labor:b.catalogOverride?.edited?(b.catalogOverride.labor??''):0,...(match?.componentOf?{componentOf:match.componentOf}:{}),qty:[['','',''],['',0,0],['','',0]]},b,1);});
  return applyCatalogOverrides([...source,...catalog],overrides);
 }
 export function reconcileBasket(doc,basket,catalog,rawCatalog=[]){
@@ -51,7 +51,7 @@ export function validBasketLinks(doc,basket){
 }
 export async function fetchPriceBasket(headers,overrides){
  const url=new URL(process.env.SUPABASE_URL+'/rest/v1/maskan_mep_price_basket');
- url.searchParams.set('select','id,name,price,trade,stage,unit_hint,unit_check,conflict,auto_code,suggest_code,tax_basis,auto_units');
+ url.searchParams.set('select','id,name,price,trade,stage,unit_hint,unit_check,conflict,auto_code,suggest_code,tax_basis,auto_units,superseded_by');
  url.searchParams.set('order','id.asc');url.searchParams.set('limit','1000');
  const r=await fetch(url,{headers,cache:'no-store'});if(!r.ok)throw Error('تعذر تحميل سلة الأسعار المحمية');
  const b=await r.json();if(!Array.isArray(b)||!b.length)throw Error('سلة الأسعار غير متاحة');
