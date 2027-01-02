@@ -589,3 +589,20 @@
   outline:2px solid #b48d38!important;outline-offset:1px!important;
  }
 }
+
+/* Explicit draft saving in the existing review cell; preserve compact columns. */
+@media screen {
+ .app .workspace .mep .mep-hierarchical-pricing .mep-row-save{display:flex;flex-direction:column;align-items:center;gap:2px}
+ .app .workspace .mep .mep-hierarchical-pricing button.mep-save-inputs{
+  min-height:23px!important;padding:2px 5px!important;line-height:1.15!important;font-size:10.5px!important;
+  font-weight:750!important;border-radius:4px!important;white-space:normal!important;max-width:100%;margin:1px 0!important;
+ }
+ .app .workspace .mep .mep-hierarchical-pricing button.mep-save-inputs:not(:disabled){
+  background:#c49b5e!important;color:#241c10!important;border:1px solid #97743d!important;
+ }
+ .app .workspace .mep .mep-hierarchical-pricing button.mep-save-inputs:disabled{
+  background:#f5f6f7!important;color:#777!important;border:1px solid #ddd7cc!important;cursor:not-allowed;
+ }
+ .app .workspace .mep .mep-hierarchical-pricing .mep-row-save small{font-size:10px!important;line-height:1.2!important;white-space:normal!important}
+}
+
