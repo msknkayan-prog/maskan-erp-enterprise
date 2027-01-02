@@ -35,7 +35,7 @@ export function serviceAllowsRow(key,row){
  const service=findMepService(key);
  if(!service)return !key;
  if(!service.trades.includes(row.trade))return false;
- if(service.workScope==='foundation')return row.stage==='تأسيس';
+ if(service.workScope==='foundation')return row.stage==='تأسيس'||row.stage==='تركيب'&&(row.trade==='سباكة'&&row.code==='CUSTOM-EXEC-PLUMBING'||row.trade==='كهرباء'&&row.code==='CUSTOM-EXEC-ELECTRIC');
  if(service.workScope==='supply-install')return row.stage!=='تأسيس';
  return true;
 }
@@ -66,3 +66,4 @@ export function serviceDraftRows(key){
  const rows=service.trades[0]==='عظم'?(service.laborOnly?labor:structure):service.workScope==='foundation'?(base==='hvac-split'?splitFoundation:packageFoundation):base==='hvac-split'?(service.workScope==='supply-install'?[split[0],split[1],['اختبار وتشغيل مكيف سبليت','عدد']]:split):pack;
  return rows.map(([name,unit],i)=>({code:'CUSTOM-'+key+'-'+(i+1),trade:service.trades[0],stage:service.workScope==='foundation'?'تأسيس':i===0?'توريد':'تركيب',name,unit,material:service.laborOnly?0:'',labor:'',qty:['',0,0],basis:'حصر يدوي حسب المخططات؛ دون سعر افتراضي',excluded:false,reviewed:false,note:''}));
 }
+
