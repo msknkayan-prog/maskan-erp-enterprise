@@ -10,11 +10,26 @@ export function basketRate(item,units=1){
 export const basketBasis=(item,units)=>'سلة الأسعار #'+item.id+' — '+item.name+' | '+units+' وحدة حصر/سعر مصدر | الضريبة: '+item.tax_basis+(item.unit_check?' | '+item.unit_hint:'')+(item.suggest_code&&!item.auto_code?' | ربط مقترح: '+item.suggest_code:'')+(item.conflict?' | سعر متكرر يحتاج مراجعة':'')+(item.catalogOverride?.edited?' | تعديل الدليل: '+item.catalogOverride.unit+(item.catalogOverride.basis?' | '+item.catalogOverride.basis:''):'');
 export function linkBasketRow(row,item,units=1){
  if(row.trade!==item.trade)throw Error('الصنف لا ينتمي لنفس التخصص');
- return {...row,basketId:item.id,basketUnits:units,basketTaxBasis:item.tax_basis,material:basketRate(item,units),basis:basketBasis(item,units),reviewed:false};
+ const {basketRateOverride,...rest}=row;
+ return {...rest,basketId:item.id,basketUnits:units,basketTaxBasis:item.tax_basis,material:basketRate(item,units),basis:basketBasis(item,units),reviewed:false};
 }
 export function unlinkBasketRow(row){
- const {basketId,basketUnits,basketTaxBasis,...rest}=row;
+ const {basketId,basketUnits,basketTaxBasis,basketRateOverride,...rest}=row;
  return {...rest,basketManual:true,basis:'سعر يدوي — تم فصله عن السلة',reviewed:false};
+}
+// A negotiated material rate belongs to this study/quote only; keep the master reference intact.
+const validStudyRate=v=>v===''||typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1e8;
+export function setStudyMaterialRate(row,value){
+ if(!validStudyRate(value))return row;
+ return {...row,material:value,...(row.basketId!==undefined?{basketRateOverride:true}:{basketManual:true}),reviewed:false};
+}
+export function studyReferenceRate(row,basket){
+ const b=basket.find(v=>v.id===row.basketId);
+ return b&&validUnits(row.basketUnits)&&b.trade===row.trade?basketRate(b,row.basketUnits):undefined;
+}
+export function restoreStudyMaterialRate(row,basket){
+ const b=basket.find(v=>v.id===row.basketId);
+ return b&&validUnits(row.basketUnits)&&b.trade===row.trade?linkBasketRow(row,b,row.basketUnits):row;
 }
 export function catalogWithBasket(catalog,basket){
  const map=new Map(basket.filter(b=>!b.catalogOverride?.deleted&&!b.superseded_by&&b.auto_code&&!b.conflict&&!b.unit_check).map(b=>[b.auto_code,b]));
@@ -29,7 +44,8 @@ export function reconcileBasket(doc,basket,catalog,rawCatalog=[]){
  const byId=new Map(basket.map(b=>[b.id,b])),defaults=new Map(catalog.filter(r=>r.basketId).map(r=>[r.code,r])),prior=new Map(rawCatalog.map(r=>[r.code,r]));let changed=false;
  const syncRow=r=>{
   if(r.basketId!==undefined){const b=byId.get(r.basketId);if(!b||!validUnits(r.basketUnits)||r.trade!==b.trade)return r;
-   const linked=linkBasketRow(r,b,r.basketUnits);
+   const ref=linkBasketRow(r,b,r.basketUnits);
+   const linked=r.basketRateOverride===true?{...ref,material:r.material,basketRateOverride:true}:ref;
    if(r.material===linked.material&&r.basis===linked.basis&&r.basketTaxBasis===linked.basketTaxBasis)return r;
    changed=true;return linked;
   }
@@ -43,10 +59,10 @@ export function reconcileBasket(doc,basket,catalog,rawCatalog=[]){
 export function validBasketLinks(doc,basket){
  const byId=new Map(basket.map(b=>[b.id,b]));
  return doc.projects.every(p=>p.scenarios.every(s=>[...s.items,...(s.quoteItems||[])].every(r=>{
-  if(r.basketId===undefined)return r.basketUnits===undefined&&r.basketTaxBasis===undefined;
+  if(r.basketId===undefined)return r.basketUnits===undefined&&r.basketTaxBasis===undefined&&r.basketRateOverride!==true;
   const b=byId.get(r.basketId);
   if(!b||!validUnits(r.basketUnits)||r.trade!==b.trade)return false;
-  return r.material===basketRate(b,r.basketUnits)&&r.basketTaxBasis===b.tax_basis&&r.basis===basketBasis(b,r.basketUnits);
+  return (r.basketRateOverride===undefined||typeof r.basketRateOverride==='boolean')&&(r.basketRateOverride===true?validStudyRate(r.material):r.material===basketRate(b,r.basketUnits))&&r.basketTaxBasis===b.tax_basis&&r.basis===basketBasis(b,r.basketUnits);
  })));
 }
 export async function fetchPriceBasket(headers,overrides){
@@ -57,3 +73,4 @@ export async function fetchPriceBasket(headers,overrides){
  const b=await r.json();if(!Array.isArray(b)||!b.length)throw Error('سلة الأسعار غير متاحة');
  return applySourceOverrides(b,overrides??await fetchCatalogOverrides(headers));
 }
+

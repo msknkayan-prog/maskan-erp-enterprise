@@ -159,7 +159,7 @@ test('takeoff type is explicit on creation and alternate modes preserve the curr
 });
 
 test('compact takeoff displays one editable total quantity and clear item name without dismantling or floor columns',()=>{
- assert.ok(estimator.includes("['الكود','الصنف','الوحدة','الكمية','مواد / وحدة','أجور / وحدة','سعر الوحدة','الإجمالي','المراجعة','ملاحظة']"));
+ assert.ok(estimator.includes("['الكود','الصنف','الوصف / المواصفات','الوحدة','الكمية','مواد / وحدة','أجور / وحدة','سعر الوحدة','الإجمالي','المراجعة','ملاحظة']"));
  assert.ok(estimator.includes('value={takeoffTotalQuantity(r.qty)}'));
  assert.ok(estimator.includes('qty:allocateTakeoffQuantity(r.qty,value)'));
  assert.ok(estimator.includes('takeoffDisplayRows(estimateScenario.items)'));
@@ -168,5 +168,6 @@ test('compact takeoff displays one editable total quantity and clear item name w
  assert.ok(!estimator.includes('فصل السعر عن السلة'));
  assert.ok(estimator.includes('لن يتغير سعر الصنف في سلة الأسعار العامة'));
  assert.ok(estimator.includes('tradeReviewCounts.incomplete'));
- assert.ok(css.includes('mep-compact-items col.mep-col-item{width:29%}'));
+ assert.ok(css.includes('mep-compact-items col.mep-col-description{width:13%}'));
 });
+

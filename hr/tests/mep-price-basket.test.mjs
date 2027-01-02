@@ -36,3 +36,36 @@ test('manual base catalogue edits and deletion affect selectable rows without al
  assert.equal(applyCatalogOverrides(master,[{...o,deleted:true}]).some(r=>r.code==='P-1'),false);
  assert.equal(validateCatalogEdit({...o,action:'edit',material:0,labor:''}).material,0);
 });
+
+
+import {setStudyMaterialRate,studyReferenceRate,restoreStudyMaterialRate} from '../lib/mep-price-basket.mjs';
+import {exportRows,quoteSnapshot,validQuoteSnapshot} from '../lib/mep-estimator.mjs';
+import {buildMepQuotePrintHtml} from '../lib/mep-quote-print.mjs';
+test('study description and negotiated rate retain reference, survive refresh and stay independent',()=>{
+ const p=makeProject(0,true,catalogWithBasket(master,[item]));
+ const s=p.scenarios[0],r=row(s,'P-D1');row(s,'P-1').detailMode=true;
+ const updated=setStudyMaterialRate({...r,description:'نوع خاص <12> مم'},17.5);
+ s.items=s.items.map(v=>v.code===r.code?updated:v);
+ const doc={projects:[p]};assert.ok(workspaceOK(doc));assert.ok(validBasketLinks(doc,[item]));
+ assert.equal(updated.basketId,item.id);assert.equal(studyReferenceRate(updated,[item]),10);
+ assert.equal(totals(s).pre,52.5);assert.equal(row(p.scenarios[1],'P-D1').material,10);assert.equal(item.price,10);
+ const changed={...item,price:21};const next=reconcileBasket(doc,[changed],catalogWithBasket(master,[changed])).doc;
+ const kept=row(next.projects[0].scenarios[0],'P-D1');
+ assert.equal(kept.material,17.5);assert.equal(kept.description,'نوع خاص <12> مم');assert.equal(kept.basketRateOverride,true);
+ assert.equal(studyReferenceRate(kept,[changed]),21);assert.ok(validBasketLinks(next,[changed]));
+ const restored=restoreStudyMaterialRate(kept,[changed]);assert.equal(restored.material,21);assert.equal(restored.basketRateOverride,undefined);assert.equal(restored.description,kept.description);assert.equal(restored.reviewed,false);
+ assert.equal(setStudyMaterialRate(kept,-1),kept);
+ kept.material=-1;assert.equal(validBasketLinks(next,[changed]),false);kept.material=17.5;
+ const exported=exportRows(next.projects[0].scenarios[0]);assert.ok(exported[0].includes('الوصف / المواصفات'));assert.ok(exported.some(v=>v.includes('نوع خاص <12> مم')));
+ const snap=quoteSnapshot(next.projects[0],next.projects[0].scenarios[0]);assert.ok(validQuoteSnapshot(snap));const print=buildMepQuotePrintHtml(snap,{includeAll:true});assert.match(print,/نوع خاص &lt;12&gt; مم/);assert.doesNotMatch(print,/نوع خاص <12> مم/);
+ kept.description='x'.repeat(501);assert.equal(workspaceOK(next),false);
+});
+test('selected quote rate override is validated, not silently replaced on refresh',()=>{
+ const p=makeProject(0,false,catalogWithBasket(master,[item]));
+ const s=p.scenarios[0];s.quoteSource='basket';s.quoteItems=addBasketRows([],sourceBasketCatalog([item],catalogWithBasket(master,[item])).filter(r=>r.code==='SRC-001')).rows;
+ s.quoteItems[0]=setStudyMaterialRate({...s.quoteItems[0],description:'مقاس محدد',qty:[2,0,0]},8);
+ const doc={projects:[p]};assert.ok(workspaceOK(doc));assert.ok(validBasketLinks(doc,[item]));
+ const latest={...item,price:14};const next=reconcileBasket(doc,[latest],catalogWithBasket(master,[latest])).doc;
+ assert.equal(next.projects[0].scenarios[0].quoteItems[0].material,8);
+ assert.ok(validBasketLinks(next,[latest]));assert.equal(quoteSnapshot(next.projects[0],next.projects[0].scenarios[0]).amounts.pre,16);
+});

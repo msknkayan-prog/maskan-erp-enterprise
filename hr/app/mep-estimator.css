@@ -263,17 +263,17 @@
 /* Single aggregate-quantity register: item names first, compact rows, visible price provenance. */
 @media screen{
 .app .workspace .mep .mep-takeoff-scroll{max-width:100%;overflow:auto}
-.app .workspace .mep table.mep-compact-items{width:100%!important;min-width:1040px!important;table-layout:fixed!important;border-collapse:separate;border-spacing:0}
-.app .workspace .mep .mep-compact-items col.mep-col-code{width:7%}
-.app .workspace .mep .mep-compact-items col.mep-col-item{width:29%}
-.app .workspace .mep .mep-compact-items col.mep-col-unit{width:6%}
+.app .workspace .mep table.mep-compact-items{width:100%!important;min-width:1240px!important;table-layout:fixed!important;border-collapse:separate;border-spacing:0}
+.app .workspace .mep .mep-compact-items col.mep-col-code{width:6%}
+.app .workspace .mep .mep-compact-items col.mep-col-item{width:22%}
+.app .workspace .mep .mep-compact-items col.mep-col-unit{width:5%}
 .app .workspace .mep .mep-compact-items col.mep-col-qty{width:6%}
 .app .workspace .mep .mep-compact-items col.mep-col-material{width:10%}
 .app .workspace .mep .mep-compact-items col.mep-col-labor{width:7%}
 .app .workspace .mep .mep-compact-items col.mep-col-rate{width:7%}
 .app .workspace .mep .mep-compact-items col.mep-col-total{width:8%}
-.app .workspace .mep .mep-compact-items col.mep-col-review{width:11%}
-.app .workspace .mep .mep-compact-items col.mep-col-note{width:9%}
+.app .workspace .mep .mep-compact-items col.mep-col-review{width:10%}
+.app .workspace .mep .mep-compact-items col.mep-col-note{width:6%}
 .app .workspace .mep .mep-compact-items th{padding:6px 5px!important;font-size:13px!important;color:#fff!important;white-space:normal;line-height:1.4}
 .app .workspace .mep .mep-compact-items th:nth-child(2){text-align:right}
 .app .workspace .mep .mep-compact-items td{min-width:0!important;padding:4px 5px!important;vertical-align:middle!important;border-inline-end:1px solid #eceae5;line-height:1.35!important}
@@ -302,4 +302,13 @@
 .app .workspace .mep .mep-compact-items .mep-row-checks .mep-check{gap:3px!important;font-size:10.5px!important;line-height:1.2;margin:0!important;white-space:nowrap}
 .app .workspace .mep .mep-compact-items .mep-row-checks input[type=checkbox]{width:13px!important;height:13px!important;min-height:0!important;margin:0!important}
 .app .workspace .mep .mep-takeoff-panel .mep-reviews button[aria-pressed=true]{background:#29292d!important;color:#fff!important;border-color:#b79b58!important}
+}
+
+
+/* Project-specific description is distinct from the fixed catalogue name. */
+@media screen{
+.app .workspace .mep .mep-compact-items col.mep-col-description{width:13%}
+.app .workspace .mep .mep-spec-cell{min-width:140px}
+.app .workspace .mep :is(.mep-compact-items,.mep-line-table) textarea.mep-item-spec{width:100%!important;min-height:35px!important;height:35px;resize:vertical;display:block;line-height:1.4!important;direction:rtl;text-align:right}
+.app .workspace .mep .mep-line-table{min-width:1240px}
 }
