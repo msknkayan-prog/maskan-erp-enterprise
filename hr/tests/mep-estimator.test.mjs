@@ -628,3 +628,24 @@ test('saved takeoff switches both directions without resetting edited prices, qu
  assert.ok(seeded.items.length);assert.ok(seeded.items.every(r=>r.qty[0]===''));assert.equal(totals(seeded).pre,0);
  assert.equal(editablePricingRows([child,...executionRows(s)]).some(r=>r.code===child.code),true);
 });
+
+test('study-specific reference overrides persist, restore the published reference and never affect cost',()=>{
+ const master={...catalog[0],material:100,labor:30};
+ const project=makeProject(0,false,[master]),scenario=project.scenarios[0],row=scenario.items[0],refs=new Map([[master.code,master]]);
+ const updated=applyStudyPricingEdits(row,{referenceUnitPriceOverride:175});
+ assert.equal(updated.referenceUnitPriceOverride,175);
+ assert.equal(studyUnitPriceReference(updated,refs).value,175);
+ assert.equal(rowCost(updated).total,rowCost(row).total);
+ assert.equal(studyUnitPriceReference(row,refs).value,130);
+ assert.equal(applyStudyPricingEdits(updated,{referenceUnitPriceOverride:-1}).referenceUnitPriceOverride,175);
+ const restored=applyStudyPricingEdits(updated,{referenceUnitPriceOverride:undefined});
+ assert.equal(studyUnitPriceReference(restored,refs).value,130);
+ assert.equal(studyUnitPriceReference(applyStudyPricingEdits(updated,{referenceUnitPriceOverride:''}),refs).value,undefined);
+ const doc={projects:[{...project,scenarios:[{...scenario,items:[updated]}]}]};
+ assert.ok(workspaceOK(JSON.parse(JSON.stringify(doc))));
+ assert.equal(workspaceOK({projects:[{...project,scenarios:[{...scenario,items:[{...updated,referenceUnitPriceOverride:-7}]}]}]}),false);
+ const manual=createManualStudyRow(scenario,{code:'CUSTOM-reference',trade:'سباكة',stage:'تأسيس',name:'يدوي',unit:'عدد',qty:2,material:20,labor:5,referenceUnitPriceOverride:30});
+ assert.equal(manual.referenceUnitPriceOverride,30);assert.equal(rowCost(manual).total,50);
+});
+
+import {applyStudyPricingEdits} from '../lib/mep-price-basket.mjs';

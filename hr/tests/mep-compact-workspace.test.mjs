@@ -437,3 +437,11 @@ test('covered candidates retain an editable draft save button and do not display
  assert.match(row,/disabled=\{!enabled\|\|!valid\|\|submitting\}/);
  assert.doesNotMatch(estimator,/if\(!canEdit\|\|candidate.blocked/);
 });
+
+test('all actual and proposed pricing rows expose a local reference editor and new manual lines accept it',()=>{
+ assert.match(estimator,/aria-label=\{'سعر الوحدة المرجعي '\+row.code\}/);
+ assert.match(estimator,/onChange=\{value=>updateRow\(r.code,'referenceUnitPriceOverride',value\)\}/);
+ assert.match(estimator,/onChange=\{value=>change\('referenceUnitPriceOverride',value\)\}/);
+ assert.match(estimator,/rateField\('referenceUnitPriceOverride','سعر الوحدة المرجعي'\)/);
+ assert.match(estimator,/استعادة المرجع الأصلي/);
+});

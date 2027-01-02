@@ -20,6 +20,7 @@ export function unlinkBasketRow(row){
 }
 // A negotiated material rate belongs to this study/quote only; keep the master reference intact.
 const validStudyRate=v=>v===''||typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1e8;
+export const validStudyReferenceOverride=v=>v===undefined||validStudyRate(v);
 export function setStudyMaterialRate(row,value){
  if(!validStudyRate(value))return row;
  return {...row,material:value,...(row.basketId!==undefined?{basketRateOverride:true}:{basketManual:true}),reviewed:false};
@@ -33,6 +34,11 @@ export function applyStudyPricingEdits(row,edits={},laborOnly=false){
  // Renaming a piece must not reclassify its saved installation section.
  if(next.name!==row.name&&isFoundationRow(row))next.foundationShares=foundationShares(row);
  if(validStudyRate(edits.labor))next.labor=edits.labor;
+ // A comparison price is a local study override, independent of cost and the protected catalogue.
+ if(Object.hasOwn(edits,'referenceUnitPriceOverride')&&validStudyReferenceOverride(edits.referenceUnitPriceOverride)){
+  if(edits.referenceUnitPriceOverride===undefined)delete next.referenceUnitPriceOverride;
+  else next.referenceUnitPriceOverride=edits.referenceUnitPriceOverride;
+ }
  // A unit change requires a newly reviewed study rate and must not cause automatic price conversion.
  if(!laborOnly&&validStudyRate(edits.material)&&edits.material!==row.material)next=setStudyMaterialRate(next,edits.material);
  else if(!laborOnly&&next.unit!==row.unit&&next.basketId!==undefined&&validStudyRate(next.material))next=setStudyMaterialRate(next,next.material);
@@ -52,6 +58,7 @@ export function studyUnitRate(row,laborOnly=false){
  return material===undefined||labor===undefined?undefined:material+labor;
 }
 export function studyUnitPriceReference(row,catalog,basket=[],laborOnly=false){
+ if(row.referenceUnitPriceOverride!==undefined&&validStudyReferenceOverride(row.referenceUnitPriceOverride))return {kind:'manual',value:referenceAmount(row.referenceUnitPriceOverride)};
  const master=catalog instanceof Map?(catalog.get(row.sourceCode||row.code)||catalog.get(row.code)):catalog.find(v=>v.code===(row.sourceCode||row.code))||catalog.find(v=>v.code===row.code);
  // Do not imply comparability after a unit change.
  if(master&&pricingUnitKey(master.unit)!==pricingUnitKey(row.unit))return {kind:'different-unit'};
