@@ -185,3 +185,37 @@ test('editable potential rows save local name, specification, unit, rates and op
  const direct=applyStudyPricingEdits(line,{name:'اسم جديد',material:8});assert.equal(direct.basketId,800);assert.equal(direct.material,8);
  const renamed=applyStudyPricingEdits(pipe,{name:'اسم يدوي'});assert.deepEqual(foundationShares(renamed),foundationShares(pipe));
 });
+
+test('all covered pieces can be edited and saved without double charging the group',async()=>{
+ const {commitPotentialStudyRow}=await import('../lib/mep-estimator.mjs');
+ const parent={...pipe,code:'P-GROUP',basketId:undefined,name:'بند صرف UPVC مجمع',qty:[[10,0,0],[10,0,0],[10,0,0]]};
+ const child={...pipe,code:'P-CHILD',basketId:undefined,componentOf:parent.code,name:'جلبة صرف UPVC 110 مم',qty:[[5,0,0],[5,0,0],[5,0,0]]};
+ const fresh={...child,code:'P-NEW-CHILD',name:'كوع صرف UPVC 110 مم'};
+ const p=makeProject(0,false,[parent,child]),s=p.scenarios[0],before=totals(s).pre;
+ const candidates=foundationCandidateLists([s.items.find(r=>r.code===parent.code)],[child,fresh],s.items,'سباكة');
+ const stored=candidates['upvc-riser'].find(c=>c.row.code===child.code);
+ assert.ok(stored.existing&&stored.blocked);
+ const changed=commitPotentialStudyRow(s,stored,'upvc-riser',8,{name:'جلبة معدلة',material:99,note:'ملاحظة'});
+ assert.equal(changed.changed,true);
+ const edited=changed.rows.find(r=>r.code===child.code);
+ assert.equal(edited.material,99);assert.equal(edited.componentOf,parent.code);
+ assert.equal(totals({...s,items:changed.rows}).pre,before);
+ const candidate=candidates['upvc-riser'].find(c=>c.row.code===fresh.code);
+ const result=commitPotentialStudyRow({...s,items:changed.rows},candidate,'upvc-riser',4,{material:50});
+ assert.equal(result.changed,true);
+ assert.equal(result.rows.find(r=>r.code===fresh.code).componentOf,parent.code);
+ assert.equal(totals({...s,items:result.rows}).pre,before);
+ assert.ok(workspaceOK({projects:[{...p,scenarios:[{...s,items:result.rows}]}]}));
+ const after=foundationCandidateLists([result.rows.find(r=>r.code===parent.code)],[fresh],result.rows,'سباكة');
+ const saved=after['upvc-riser'].find(c=>c.row.code===fresh.code);assert.ok(saved.existing&&saved.blocked);assert.equal(saved.row.material,50);
+});
+test('editing a proposed lump sum while its components are individual lines keeps the proposal noncharging',async()=>{
+ const {commitPotentialStudyRow}=await import('../lib/mep-estimator.mjs');
+ const lump={...pipe,code:'P-GROUP',basketId:undefined,name:'بند صرف UPVC مجمع'};
+ const child={...pipe,code:'P-CHILD',basketId:undefined,sourceParent:lump.code,name:'جلبة صرف UPVC 110 مم',qty:[[2,0,0],[2,0,0],[2,0,0]]};
+ const p=makeProject(0,false,[child]),s=p.scenarios[0];
+ const r=commitPotentialStudyRow(s,{row:lump,existing:false,blocked:true},'upvc-riser',10,{material:120});
+ assert.equal(r.changed,true);assert.equal(r.rows.find(v=>v.code===lump.code).detailMode,true);
+ assert.equal(totals({...s,items:r.rows}).pre,totals(s).pre);
+ assert.ok(workspaceOK({projects:[{...p,scenarios:[{...s,items:r.rows}]}]}));
+});
