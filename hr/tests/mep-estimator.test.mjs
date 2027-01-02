@@ -276,3 +276,27 @@ test('profit margin is calculated from proposed selling price after cost, withou
  assert.ok(!summaryRows(p).some(r=>r[0]==='قيمة الربح المقترح قبل الضريبة'));
  s.profitMarginPercent=100;assert.ok(!workspaceOK({projects:[p]}));
 });
+
+
+import {newStudyMetadata,studyProjectName,studyDistrict,studyLocation,filterStudies} from '../lib/mep-estimator.mjs';
+test('new draft requires project and client, preserves separate study label, district and city',()=>{
+ assert.equal(newStudyMetadata({client:'عميل'}),null);
+ assert.equal(newStudyMetadata({projectName:'سديم 195'}),null);
+ const metadata=newStudyMetadata({name:'مقايسة السباكة',projectName:' سديم 195 ',client:' شركة زات الإعمار ',district:'حي الصفا',location:'الرياض'});
+ const p={...makeProject(0,false,catalog),...metadata};assert.ok(workspaceOK({projects:[p]}));
+ assert.equal(p.name,'مقايسة السباكة');assert.equal(studyProjectName(p),'سديم 195');assert.equal(studyDistrict(p),'حي الصفا');
+ assert.equal(studyLocation(p),'الرياض / حي الصفا');
+ const snapshot=quoteSnapshot(p,p.scenarios[0]);assert.equal(snapshot.project.name,'سديم 195');assert.equal(snapshot.project.district,'حي الصفا');assert.equal(snapshot.project.location,'الرياض / حي الصفا');
+ assert.ok(validQuoteSnapshot(snapshot));const blank=blankQuoteSnapshot(p,p.scenarios[0]);assert.equal(blank.project.name,'');assert.equal(blank.project.location,'');assert.equal(blank.project.district,undefined);
+ const unchanged=JSON.parse(JSON.stringify(p));assert.deepEqual(p,unchanged);
+});
+test('customer and district filters combine and support legacy location without mutating saved drafts',()=>{
+ const actual={name:'سديم 195',client:'شركة زات الإعمار',location:'الرياض / حي الصفا'};
+ const other={name:'مشروع آخر',client:'شركة أخرى',district:'حي الصفا',location:'الرياض'};
+ const third={name:'مشروع ثالث',client:'شركة زات الإعمار',district:'حي النرجس',location:'الرياض'};
+ const list=[actual,other,third];
+ assert.equal(studyDistrict(actual),'حي الصفا');assert.deepEqual(filterStudies(list,{client:'زات الاعمار',district:'الصفا'}),[actual]);
+ assert.deepEqual(filterStudies(list,{district:'الصفا'}),[actual,other]);assert.deepEqual(filterStudies(list,{client:'زات الإعمار'}),[actual,third]);
+ assert.deepEqual(filterStudies(list,{district:'حي غير موجود'}),[]);assert.equal(studyLocation(actual),'الرياض / حي الصفا');assert.equal(studyProjectName(actual),'سديم 195');assert.equal(actual.district,undefined);
+ assert.equal(studyLocation({...actual,district:'حي الصفا'}),'الرياض / حي الصفا');
+});

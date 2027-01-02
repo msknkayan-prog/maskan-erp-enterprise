@@ -31,7 +31,7 @@ test('residential service navigator is above the study panel with ordered scoped
  assert.ok(estimator.includes('serviceGroups.map(group=>'));
  assert.ok(estimator.includes('onClick={()=>openService(service)}'));
  assert.ok(estimator.includes('x.scenarios.some(v=>v.serviceKey===serviceKey)'));
- assert.ok(estimator.includes('makeServiceProject(serviceKey,newType,catalog,company,newTakeoffMode)'));
+ assert.ok(estimator.includes('makeServiceProject(serviceKey,newDraft.type,catalog,company,newDraft.mode)'));
  assert.ok(estimator.includes('جميع الدراسات والعروض السابقة'));
  assert.ok(estimator.includes('allowedTrades={estimateDestination?'));
  assert.ok(css.includes('grid-template-columns:repeat(3,minmax(0,1fr))'));
@@ -47,21 +47,21 @@ test('each residential service group folds independently with a keyboard-accessi
  assert.match(css,/\.mep-service-options\[hidden\]\{display:none!important\}/);
 });
 
-test('service tools appear only after selecting a pricing service, even with saved studies',()=>{
- assert.ok(!estimator.includes('className="mep-block mep-service-empty"'));
- assert.ok(!estimator.includes('لا توجد دراسات محفوظة لهذا القسم'));
- assert.ok(estimator.includes('!basketOpen&&activeService&&!serviceProjects.length?null'));
- const header=estimator.slice(estimator.indexOf('className="mep-heading"><h3>حصر التكاليف وعروض الأسعار'),estimator.indexOf('className="mep-service-grid"'));
- assert.ok(header.includes('{activeService&&<div className="mep-actions mep-service-header-actions"'));
- assert.ok(!header.includes('activeService&&!serviceProjects.length'));
- assert.ok(header.includes('activeService.types.map'));
- assert.ok(header.includes('onClick={addProject}'));
- assert.ok(header.includes('onClick={openStudies}'));
- assert.ok(header.includes('onClick={save}'));
- assert.ok(header.includes('جميع الدراسات والعروض السابقة'));
- assert.ok(estimator.includes("setServiceKey(service.key);setShowStudies(true)"));
- assert.ok(estimator.includes("function openStudies(){setServiceKey('');setShowStudies(true)"));
- assert.ok(estimator.includes('{basketOpen&&<><label>نوع الوحدة<select'));
+test('new draft entry belongs to the opened BOQ, not the service navigator',()=>{
+ const nav=estimator.slice(estimator.indexOf('className="mep-block mep-service-navigator"'),estimator.indexOf('className="mep-service-grid"'));
+ assert.ok(!nav.includes('onClick={addProject}'));assert.ok(nav.includes('onClick={openStudies}'));
+ const form=estimator.indexOf('aria-label="بيانات المسودة الجديدة"');
+ const table=estimator.indexOf('<h3>الحصر التفصيلي والأسعار');
+ assert.ok(form>0&&form<table);
+ assert.ok(estimator.includes('!basketOpen&&newDraft?'));
+ assert.ok(estimator.includes('onSubmit={saveNewDraft}'));
+ assert.ok(estimator.includes('حفظ كمسودة وبدء التسعير'));
+ assert.ok(estimator.includes('if(await saveStudy(next)){setDoc(next)'));
+ assert.ok(estimator.includes('if(result.created){setNewDraft('));
+ assert.ok(!estimator.includes('if(result.created){setDoc(result.doc)'));
+ assert.ok(estimator.includes('onClick={addProject}'));
+ assert.ok(estimator.includes('aria-label="فلاتر الدراسات"'));
+ assert.ok(estimator.includes('filterStudies(activeService?serviceProjects:doc.projects,{client:clientFilter,district:districtFilter})'));
 });
 
 test('compact service pills fit content and detailed BOQ has separate trade tabs',()=>{
@@ -92,27 +92,25 @@ test('technical estimation permissions are independent of project costs and fina
  assert.ok(shell.includes('pricingPermissionChoice(memberRole,memberPermissions,action)'));
 });
 
-test('unified study has one review and issue action, one scenario selector per workflow, and expandable optional sections',()=>{
+test('unified study retains one review and issue action without scenario or quote-options controls',()=>{
  assert.equal((estimator.match(/onClick=\{issueQuote\}/g)||[]).length,1);
  assert.equal((estimator.match(/onClick=\{reviewQuote\}/g)||[]).length,1);
  assert.ok(estimator.includes('mep-top mep-compact-toolbar'));
  assert.ok(estimator.includes('mep-project-compact'));
- assert.ok(estimator.includes('mep-study-controls'));
- assert.ok(!estimator.includes('className="mep-block mep-quote-panel"'));
- assert.ok(estimator.includes('<details className="mep-fold mep-quote-options">'));
- assert.ok(estimator.includes('<details className="mep-fold mep-scenario-settings">'));
+ assert.ok(!estimator.includes('السيناريو الحالي'));
+ assert.ok(!estimator.includes('<details className="mep-fold mep-quote-options">'));
+ assert.ok(!estimator.includes('<details className="mep-fold mep-scenario-settings">'));
+ assert.ok(estimator.includes('<details className="mep-fold mep-estimate-settings">'));
  assert.ok(estimator.includes('<details className="mep-fold mep-breakdown-fold">'));
  assert.ok(estimator.includes('<details className="mep-fold mep-contract-templates">'));
  assert.ok(estimator.indexOf('aria-label="ملخص التكاليف"')>estimator.indexOf('<h3>الحصر التفصيلي والأسعار'));
  assert.ok(estimator.includes("s.type===2&&<label>مساحة القبو"));
- assert.ok(estimator.includes("onClick={()=>addScenario(true)}"));
- assert.ok(estimator.includes("onClick={deleteScenario}"));
- assert.ok(estimator.includes("onClick={()=>previewQuote(true)}"));
+ assert.ok(!estimator.includes("onClick={()=>addScenario(true)}"));
+ assert.ok(!estimator.includes("onClick={deleteScenario}"));
+ assert.ok(estimator.includes('x.project.scenarios.length>1'));
  assert.ok(estimator.includes("onClick={showQuotes}"));
  assert.ok(estimator.includes('onClick={browseEstimate}'));
  assert.ok(estimator.includes('onClick={browseQuote}'));
- assert.ok(css.includes("grid-template-columns:repeat(auto-fit,minmax(130px,1fr))"));
- assert.match(css,/\.mep-fold\[open\]>summary::after\{content:'−'\}/);
 });
 
 import {openServiceStudy,makeProject,makeServiceProject,estimateTradeOptions,workspaceOK,addEstimateBasketRows,estimatePricingScenario,quotePricingScenario,totals} from '../lib/mep-estimator.mjs';
@@ -145,18 +143,16 @@ test('automatic source links update material price and keep quantities unchanged
 });
 
 
-test('takeoff type is explicit on creation and alternate modes preserve the current scenario',()=>{
+test('takeoff mode is chosen before first save and cannot create hidden alternate scenarios',()=>{
  assert.ok(estimator.includes('aria-label="نوع الحصر للدراسة الجديدة"'));
- assert.ok(estimator.includes("onClick={()=>changeTakeoffMode('template')}"));
- assert.ok(estimator.includes("onClick={()=>changeTakeoffMode('manual')}"));
- assert.ok(estimator.includes('addScenario(false,target,s.type)'));
- assert.ok(estimator.includes('سيظل الحصر الحالي محفوظًا'));
+ assert.ok(estimator.includes("draftField('mode',e.target.value)"));
+ assert.ok(!estimator.includes("onClick={()=>changeTakeoffMode('template')}"));
+ assert.ok(!estimator.includes("onClick={()=>changeTakeoffMode('manual')}"));
  assert.ok(estimator.includes('fixed=isFixedTakeoffRow(s,r)'));
  assert.ok(estimator.includes('className="mep-item-name-edit"'));
  assert.ok(estimator.includes("onChange={e=>updateRow(r.code,'name',e.target.value)}"));
  assert.ok(estimator.includes('onClick={()=>deleteTakeoffRow(r)}'));
  assert.ok(estimator.includes('الحصر اليدوي فارغ'));
- assert.ok(css.includes('mep-takeoff-mode button.selected'));
 });
 
 test('compact takeoff displays one editable total quantity and clear item name without dismantling or floor columns',()=>{
