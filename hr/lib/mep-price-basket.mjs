@@ -37,7 +37,7 @@ export function catalogWithBasket(catalog,basket){
 }
 export function sourceBasketCatalog(basket,catalog,overrides=[]){
  const byCode=new Map(catalog.map(r=>[r.code,r]));
- const source=basket.filter(b=>!b.catalogOverride?.deleted&&!b.superseded_by).map(b=>{const match=byCode.get(b.auto_code||b.suggest_code);return linkBasketRow({code:sourceCodeFor(b.id),trade:b.trade,stage:b.stage,name:b.name,unit:b.catalogOverride?.edited?b.catalogOverride.unit:Number(b.auto_units)>1?'ماسورة '+b.auto_units+' م':b.unit_check?'وحدة شراء (تحقق)':'عدد',material:'',labor:b.catalogOverride?.edited?(b.catalogOverride.labor??''):0,...(match?.componentOf?{componentOf:match.componentOf}:{}),qty:[['','',''],['',0,0],['','',0]]},b,1);});
+ const source=basket.filter(b=>!b.catalogOverride?.deleted&&!b.superseded_by).map(b=>{const match=byCode.get(b.auto_code||b.suggest_code);return linkBasketRow({code:sourceCodeFor(b.id),trade:b.trade,stage:b.stage,name:b.name,unit:b.catalogOverride?.edited?b.catalogOverride.unit:Number(b.auto_units)>1?'ماسورة '+b.auto_units+' م':b.unit_check?'وحدة شراء (تحقق)':'عدد',material:'',labor:b.catalogOverride?.edited?(b.catalogOverride.labor??''):0,...(match?.componentOf?{componentOf:match.componentOf}:{}),...(match?.name?{foundationMatchName:match.name}:{}),qty:[['','',''],['',0,0],['','',0]]},b,1);});
  return applyCatalogOverrides([...source,...catalog],overrides);
 }
 export function reconcileBasket(doc,basket,catalog,rawCatalog=[]){
@@ -73,4 +73,5 @@ export async function fetchPriceBasket(headers,overrides){
  const b=await r.json();if(!Array.isArray(b)||!b.length)throw Error('سلة الأسعار غير متاحة');
  return applySourceOverrides(b,overrides??await fetchCatalogOverrides(headers));
 }
+
 
