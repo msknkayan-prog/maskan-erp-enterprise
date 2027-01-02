@@ -728,3 +728,7 @@
 .app .workspace .mep .mep-takeoff-panel .mep-takeoff-inline-controls button{flex:0 0 auto!important;min-width:0!important;width:auto!important;min-height:31px!important;white-space:nowrap!important;line-height:1.2!important;padding:5px 11px!important;margin:0!important}
 .app .workspace .mep .mep-takeoff-panel .mep-takeoff-inline-controls .mep-estimate-trade-tabs button{border-radius:18px!important}
 .app .workspace .mep .mep-takeoff-inline-controls button:focus-visible{outline-offset:-2px}
+
+/* A single compact takeoff heading; supporting controls remain in the filter row. */
+.app .workspace .mep .mep-takeoff-panel>.mep-heading{align-items:center;gap:7px;margin-bottom:5px!important;padding-block:2px}
+.app .workspace .mep .mep-takeoff-panel>.mep-heading h3{margin:0!important;line-height:1.35}
