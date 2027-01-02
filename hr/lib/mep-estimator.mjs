@@ -26,10 +26,15 @@ export function catalogRow(r,index){return {code:r.code,trade:r.trade,stage:r.st
 // A takeoff mode is independent of the quote's source and of the selected trade.
 export const takeoffMode=s=>s?.takeoffMode==='manual'?'manual':'template';
 // Change only the editing mode. Do not regenerate quantities, remove rows or alter the offer reference.
-export function convertTakeoffToManual(s){
- if(!s||takeoffMode(s)==='manual')return s;
- return {...s,takeoffMode:'manual',manualTakeoffConverted:true};
+export function switchTakeoffMode(s,mode,catalog=[],company=''){
+ if(!s||!['template','manual'].includes(mode)||takeoffMode(s)===mode)return s;
+ if(mode==='manual')return {...s,takeoffMode:'manual',manualTakeoffConverted:true};
+ const {manualTakeoffConverted,...rest}=s;
+ // Only a genuinely empty manual study requires seeding. All existing data stays as entered.
+ const items=s.items.length?s.items:(s.serviceKey?makeServiceScenario(s.serviceKey,s.type,catalog,company,'template'):makeScenario(s.type,s.title,catalog,'template')).items.map(r=>({...r,qty:['',0,0],reviewed:false}));
+ return items.length?{...rest,takeoffMode:'template',items}:s;
 }
+export const convertTakeoffToManual=s=>switchTakeoffMode(s,'manual');
 export function isFixedTakeoffRow(s,r){
  if(takeoffMode(s)==='manual')return false;
  if(r.templateFixed===true)return true;
@@ -213,6 +218,8 @@ const executionCodes={'سباكة':'CUSTOM-EXEC-PLUMBING','كهرباء':'CUSTOM
 export function isExecutionRow(row){return executionCodes[row?.trade]===row?.code&&Boolean(row?.code);}
 // Keep the original BOQ untouched; optional execution is displayed separately.
 export function originalPricingRows(items){return takeoffDisplayRows(items).filter(r=>!isExecutionRow(r));}
+// Show saved components and aggregate headers as editable lines; rowCost still prevents duplicate charging.
+export const editablePricingRows=items=>items.filter(r=>!isExecutionRow(r));
 export function executionRows(s){
  const items=[...s.items];if(s.fromPriceBasket)return items;
  for(const trade of estimateBaseTrades(s).filter(t=>executionCodes[t])){
@@ -313,7 +320,7 @@ export function createManualStudyRow(s,input){
 }
 export function commitPotentialStudyRow(s,candidate,section,quantity,edits={},laborOnly=false){
  const rejected={rows:s.items,changed:false,added:[]};
- if(!candidate||candidate.blocked||!candidate.row||findMepService(s.serviceKey)?.workScope&&!serviceAllowsRow(s.serviceKey,candidate.row))return rejected;
+ if(!candidate||!candidate.row||findMepService(s.serviceKey)?.workScope&&!serviceAllowsRow(s.serviceKey,candidate.row))return rejected;
  const source=candidate.row,foundation=section!=='finishing',q=quantity===''?null:Number(quantity);
  if(q!==null&&(!Number.isFinite(q)||q<0||q>1e8))return rejected;
  if(foundation?(!isFoundationRow(source)||!foundationSections(source.trade).some(x=>x.id===section)):phaseOf(source)!==phases[1])return rejected;
@@ -330,7 +337,21 @@ export function commitPotentialStudyRow(s,candidate,section,quantity,edits={},la
   if(!s.items.some(r=>r.code===source.code))return rejected;
   return {rows:s.items.map(r=>r.code===source.code?patch(r):r),changed:true,added:[]};
  }
- if(basketConflict(s.items,source))return rejected;
+ const conflict=basketConflict(s.items,source);
+ if(conflict==='duplicate')return rejected;
+ if(conflict==='overlap'){
+  // Save related catalogue pieces locally, without adding a duplicate charge.
+  if(s.items.length>=650||!estimateBaseTrades(s).includes(source.trade))return rejected;
+  const key=r=>r.sourceCode||r.code, parentKey=r=>r.sourceParent||r.componentOf||'';
+  const parent=s.items.find(v=>key(v)===parentKey(source)&&!v.componentOf&&v.trade===source.trade);
+  const parts=s.items.filter(v=>parentKey(v)===key(source)&&v.trade===source.trade);
+  if(!parent&&!parts.length)return rejected;
+  let added={...catalogueQuoteRow(source),addedFromBasket:true};
+  if(parent)added={...added,componentOf:parent.code,sourceParent:parentKey(source)};
+  else added={...added,detailMode:true};
+  const rows=s.items.map(r=>!parent&&parts.includes(r)&&!r.componentOf&&!s.items.some(child=>child.componentOf===r.code)?{...r,componentOf:added.code}:r);
+  return {rows:sortItems([...rows,patch(added)]),changed:true,added:[added.code]};
+ }
  const result=addEstimateBasketRows(s,[source]);
  if(!result.added.length)return rejected;
  return {rows:result.rows.map(r=>result.added.includes(r.code)?patch(r):r),changed:true,added:result.added};

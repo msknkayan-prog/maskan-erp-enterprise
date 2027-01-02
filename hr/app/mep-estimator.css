@@ -799,3 +799,7 @@
 .app .workspace .mep .mep-takeoff-inline-controls button.mep-switch-manual{background:#c49b5e!important;color:#241c10!important;border:1px solid #97743d!important;font-weight:750}
 .app .workspace .mep .mep-takeoff-inline-controls button.mep-switch-manual:disabled{opacity:.55}
 .app .workspace .mep .mep-takeoff-inline-controls .mep-manual-mode-label{color:#342b1a;background:#f3ead1;border:1px solid #cbb781;font-weight:750;padding:5px 10px;border-radius:5px;font-size:11.5px}
+
+/* The saved takeoff can be switched in either direction from the compact toolbar. */
+.app .workspace .mep .mep-takeoff-inline-controls .mep-mode-select-label{display:flex;align-items:center;gap:5px;font-weight:750;font-size:11.5px;white-space:nowrap;color:#342b1a}
+.app .workspace .mep .mep-takeoff-inline-controls .mep-mode-select{width:100px;min-height:29px!important;padding:3px 7px!important;color:#342b1a;background:#f3ead1;border:1px solid #cbb781;border-radius:5px;font-weight:750}
