@@ -720,3 +720,11 @@
 
 /* Independent quote editor retains the compact register presentation. */
 .mep .mep-quote-item-name{width:100%;min-width:130px;font-weight:700;padding:4px 6px}.mep .mep-selected-lines .mep-line-table td{vertical-align:middle;padding:4px 6px}.mep .mep-quote-expenses{margin-top:9px}.mep .mep-edit-quote-btn{font-weight:700}.mep .mep-study-controls small{color:#69572f}
+
+/* One compact RTL control row for the trade and review-state filters. */
+.app .workspace .mep .mep-takeoff-panel .mep-takeoff-inline-controls{display:flex;flex-flow:row nowrap;align-items:center;justify-content:flex-start;gap:9px;margin:5px 0 8px;min-width:0;max-width:100%;overflow-x:auto;overflow-y:hidden;padding:2px 1px 4px;scrollbar-width:thin;direction:rtl}
+.app .workspace .mep .mep-takeoff-inline-controls :is(.mep-estimate-trade-tabs,.mep-reviews){display:flex!important;flex-flow:row nowrap!important;align-items:center;justify-content:flex-start;flex:0 0 auto!important;gap:5px!important;margin:0!important;min-width:max-content}
+.app .workspace .mep .mep-takeoff-inline-controls .mep-reviews{border-inline-start:1px solid #ded8c9;padding-inline-start:9px}
+.app .workspace .mep .mep-takeoff-panel .mep-takeoff-inline-controls button{flex:0 0 auto!important;min-width:0!important;width:auto!important;min-height:31px!important;white-space:nowrap!important;line-height:1.2!important;padding:5px 11px!important;margin:0!important}
+.app .workspace .mep .mep-takeoff-panel .mep-takeoff-inline-controls .mep-estimate-trade-tabs button{border-radius:18px!important}
+.app .workspace .mep .mep-takeoff-inline-controls button:focus-visible{outline-offset:-2px}
