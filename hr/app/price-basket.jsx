@@ -3,7 +3,7 @@
 import {useMemo,useState,useEffect} from 'react';
 import {unlinkBasketRow} from '../lib/mep-price-basket.mjs';
 import {catalogueUnitPrice,basketKindAccepts,basketConflict} from '../lib/price-basket.mjs';
-import {money,trades,phases,phaseOf,quotePricingScenario,totals,rowCost} from '../lib/mep-estimator.mjs';
+import {money,estimateTrades,phases,phaseOf,quotePricingScenario,totals,rowCost} from '../lib/mep-estimator.mjs';
 import {RIAH_MEP_KIND} from '../lib/riah-mep-quote.mjs';
 import {RIAH_QUOTE_KIND} from '../lib/riah-structure-quote.mjs';
 
@@ -41,11 +41,11 @@ export default function PriceBasket({catalog,allowedTrades,kind,purpose='quote',
   <div className="mep-actions"><button type="submit" className="primary" disabled={manageBusy||manageDisabled}>{manageBusy?'جارٍ الحفظ…':'حفظ التعديل'}</button><button type="button" disabled={manageBusy} onClick={()=>setEditing(null)}>إلغاء</button></div>
   </form></div>}
   <div className="mep-basket-summary"><div><small>كل البنود</small><b>{catalog.length}</b></div><div><small>أسعار مكتملة</small><b>{priced}</b></div><div><small>تحتاج تسعيرًا</small><b>{catalog.length-priced}</b></div><div><small>المختار للإضافة</small><b>{selected.length}</b></div></div>
-  {kind===RIAH_QUOTE_KIND&&<p className="mep-basket-note">نموذج العظم يعتمد طريقة التمتير وسعر المصنعية الخاص به؛ دليل السلة الحالي للسباكة والكهرباء والتكييف. اختر نموذجًا مناسبًا لإضافة هذه البنود.</p>}
+  {kind===RIAH_QUOTE_KIND&&<p className="mep-basket-note">نموذج العظم يعتمد طريقة التمتير وسعر المصنعية الخاص به؛ هذه السلة تشمل جميع التخصصات، لكن نموذج المصنعية لا يقبل أسعار المواد. اختر نموذجًا مناسبًا لإضافة هذه البنود.</p>}
   {kind===RIAH_MEP_KIND&&<p className="mep-basket-note">عرض رياح للسباكة والكهرباء يقبل تخصصي السباكة والكهرباء فقط. اختر الحصر لوحدة واحدة.</p>}
   <div className="mep-filters">
    <label>البحث في الدليل<input type="search" value={q} onChange={e=>setQ(e.target.value)} placeholder="اسم المادة أو الكود أو الماركة"/></label>
-   <label>التخصص<select value={trade} onChange={e=>setTrade(e.target.value)}><option value="all">كل التخصصات</option>{trades.map(x=><option key={x}>{x}</option>)}</select></label>
+   <label>التخصص<select value={trade} onChange={e=>setTrade(e.target.value)}><option value="all">كل التخصصات</option>{estimateTrades.map(x=><option key={x}>{x}</option>)}</select></label>
    <label>مرحلة الأعمال<select value={phase} onChange={e=>setPhase(e.target.value)}><option value="all">كل المراحل</option>{phases.map(x=><option key={x}>{x}</option>)}</select></label>
    <label>حالة التسعير<select value={price} onChange={e=>setPrice(e.target.value)}><option value="all">كل الأسعار</option><option value="priced">مسعر</option><option value="missing">يحتاج تسعيرًا</option></select></label>
   </div>
