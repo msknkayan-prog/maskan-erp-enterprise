@@ -479,3 +479,49 @@
 .mep .mep-profit-grid strong{font-size:16px;font-weight:800;white-space:normal;overflow-wrap:anywhere}
 .mep .mep-profit-grid .mep-profit-selling{background:#303740;color:white}
 @media(max-width:760px){.mep .mep-profit-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Pricing rows — same compact contract and claims register theme, screen only. */
+@media screen {
+ .app .workspace .mep{--mep-register-head:#303034;--mep-register-line:#ddd7cc;--mep-register-alt:#f5f6f7;--mep-register-gold:#c49b5e}
+ .app .workspace .mep :is(.mep-compact-items,.mep-line-table,.mep-price-table) > thead > tr > th{
+  background:var(--mep-register-head)!important;color:#fff!important;border-color:#575456!important;
+  font-size:11.5px!important;font-weight:750!important;line-height:1.3!important;
+  padding:5px 6px!important;vertical-align:middle!important;height:30px!important;
+ }
+ .app .workspace .mep :is(.mep-compact-items,.mep-line-table,.mep-price-table) > tbody > tr:not(.mep-group,.mep-total-row,.mep-finishing-potential-toggle,.mep-foundation-potential-heading,.mep-foundation-potential-more,.mep-foundation-section-empty) > td {
+  height:31px!important;padding:3px 6px!important;border:1px solid var(--mep-register-line)!important;
+  font-size:11.5px!important;line-height:1.35!important;vertical-align:middle!important;
+  background:#fff!important;
+ }
+ .app .workspace .mep :is(.mep-compact-items,.mep-line-table,.mep-price-table) > tbody > tr:not(.mep-group,.mep-total-row,.mep-finishing-potential-toggle,.mep-foundation-potential-heading,.mep-foundation-potential-more,.mep-foundation-section-empty):nth-child(even) > td{background:var(--mep-register-alt)!important}
+ .app .workspace .mep :is(.mep-compact-items,.mep-line-table,.mep-price-table) > tbody > tr:not(.mep-group,.mep-total-row,.mep-finishing-potential-toggle,.mep-foundation-potential-heading,.mep-foundation-potential-more,.mep-foundation-section-empty):hover > td{background:#f4ecdb!important}
+ .app .workspace .mep :is(.mep-compact-items,.mep-line-table,.mep-price-table) > tbody > tr.mep-group > td{border-color:#cbc9c5!important;padding:5px 7px!important}
+ .app .workspace .mep :is(.mep-compact-items,.mep-line-table,.mep-price-table) > tbody > tr.mep-group:not(.mep-foundation-table-overview,.mep-foundation-table-section) > td{
+  background:var(--mep-register-head)!important;color:#fff!important;
+ }
+ .app .workspace .mep .mep-hierarchical-pricing > tbody > tr.mep-foundation-table-section > td{
+  background:#e9ebee!important;color:#28282b!important;border-bottom:1px solid var(--mep-register-line)!important;
+ }
+ .app .workspace .mep .mep-hierarchical-pricing > tbody > tr.mep-foundation-table-overview > td{
+  background:#f5f6f7!important;color:#28282b!important;
+ }
+ .app .workspace .mep :is(.mep-compact-items,.mep-line-table,.mep-price-table) > tbody > tr.mep-total-row > td{
+  background:#e7e8ea!important;color:#28282b!important;font-weight:700!important;
+  border-color:var(--mep-register-line)!important;padding:5px 7px!important;
+ }
+ .app .workspace .mep :is(.mep-compact-items,.mep-line-table,.mep-price-table) .mep-item-name{font-size:12px!important;line-height:1.35!important;white-space:normal!important;overflow-wrap:anywhere}
+ .app .workspace .mep :is(.mep-compact-items,.mep-line-table,.mep-price-table) :is(.mep-num,td[dir=ltr]){font-size:11.5px!important;font-variant-numeric:tabular-nums}
+ .app .workspace .mep :is(.mep-compact-items,.mep-line-table,.mep-price-table) > tbody > tr:not(.mep-group) :is(input:not([type=checkbox]),textarea){
+  min-height:24px!important;height:24px;line-height:18px!important;padding:2px 4px!important;
+  font-size:11.5px!important;border-radius:4px!important;
+ }
+ .app .workspace .mep .mep-hierarchical-pricing :is(.mep-item-spec,.mep-inline-note){
+  min-height:24px!important;height:24px!important;resize:vertical!important;
+ }
+ .app .workspace .mep :is(.mep-compact-items,.mep-line-table,.mep-price-table) > tbody > tr:not(.mep-group) button{
+  min-height:24px!important;padding:2px 5px!important;font-size:11px!important;line-height:1.25!important;border-radius:4px!important;
+ }
+ .app .workspace .mep .mep-hierarchical-pricing .mep-foundation-potential-action:not(:disabled){
+  background:var(--mep-register-gold)!important;color:#241c10!important;border-color:#97743d!important;
+ }
+}
