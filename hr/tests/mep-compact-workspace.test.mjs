@@ -47,15 +47,21 @@ test('each residential service group folds independently with a keyboard-accessi
  assert.match(css,/\.mep-service-options\[hidden\]\{display:none!important\}/);
 });
 
-test('empty service has no separate panel; create, type selection and save remain in the navigator header',()=>{
+test('service tools appear only after selecting a pricing service, even with saved studies',()=>{
  assert.ok(!estimator.includes('className="mep-block mep-service-empty"'));
  assert.ok(!estimator.includes('لا توجد دراسات محفوظة لهذا القسم'));
  assert.ok(estimator.includes('!basketOpen&&activeService&&!serviceProjects.length?null'));
- const header=estimator.slice(estimator.indexOf('mep-service-header-actions'),estimator.indexOf('className="mep-service-grid"'));
- assert.ok(header.includes('activeService&&!serviceProjects.length'));
- assert.ok(header.includes('activeService.types.length>1'));
+ const header=estimator.slice(estimator.indexOf('className="mep-heading"><h3>حصر التكاليف وعروض الأسعار'),estimator.indexOf('className="mep-service-grid"'));
+ assert.ok(header.includes('{activeService&&<div className="mep-actions mep-service-header-actions"'));
+ assert.ok(!header.includes('activeService&&!serviceProjects.length'));
+ assert.ok(header.includes('activeService.types.map'));
  assert.ok(header.includes('onClick={addProject}'));
+ assert.ok(header.includes('onClick={openStudies}'));
  assert.ok(header.includes('onClick={save}'));
+ assert.ok(header.includes('جميع الدراسات والعروض السابقة'));
+ assert.ok(estimator.includes("function openService(service){setServiceKey(service.key);setShowStudies(true)"));
+ assert.ok(estimator.includes("function openStudies(){setServiceKey('');setShowStudies(true)"));
+ assert.ok(estimator.includes('{basketOpen&&<><label>نوع الوحدة<select'));
 });
 
 test('compact service pills fit content and detailed BOQ has separate trade tabs',()=>{
