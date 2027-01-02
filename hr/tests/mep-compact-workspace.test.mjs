@@ -403,3 +403,11 @@ test('manual item entry stays inside its pricing section and comparison column h
  assert.match(estimator,/mep-foundation-section-empty"><td colSpan=\{12\}/);
  assert.match(css,/col\.mep-col-reference\{width:120px!important\}/);
 });
+
+test('pricing group and phase headings are compact without shrinking item inputs or changing colors',()=>{
+ const theme=css.slice(css.lastIndexOf('/* Compact only the foldable heading rows'));
+ assert.match(theme,/tr\.mep-group:is\(\.mep-foundation-table-group,\.mep-foundation-table-section,\.mep-pricing-phase\) > td\{\s*box-sizing:border-box!important;height:24px!important;min-height:0!important;padding:1px 6px!important/);
+ assert.match(theme,/tr\.mep-group:is\([^\n]+\) button\{\s*box-sizing:border-box!important;min-height:20px!important/);
+ assert.match(theme,/\.mep-foundation-fold-sign\{\s*width:14px!important;height:14px!important/);
+ assert.doesNotMatch(theme,/background:|\bcolor:|tr:not\(\.mep-group\)/);
+});

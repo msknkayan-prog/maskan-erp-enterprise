@@ -749,3 +749,22 @@
  .app .workspace .mep .mep-new-pricing-line select{width:100%;font-size:10px;min-height:24px}
  .app .workspace .mep .mep-new-pricing-line input{border-color:#c7ae7a!important}
 }
+
+/* Compact only the foldable heading rows; preserve pricing cells and all colours. */
+@media screen {
+ .app .workspace .mep table.mep-hierarchical-pricing.mep-compact-items > tbody > tr.mep-group:is(.mep-foundation-table-group,.mep-foundation-table-section,.mep-pricing-phase){
+  height:24px!important;min-height:0!important;
+ }
+ .app .workspace .mep table.mep-hierarchical-pricing.mep-compact-items > tbody > tr.mep-group:is(.mep-foundation-table-group,.mep-foundation-table-section,.mep-pricing-phase) > td{
+  box-sizing:border-box!important;height:24px!important;min-height:0!important;padding:1px 6px!important;line-height:1.2!important;vertical-align:middle!important;
+ }
+ .app .workspace .mep table.mep-hierarchical-pricing.mep-compact-items > tbody > tr.mep-group:is(.mep-foundation-table-group,.mep-foundation-table-section,.mep-pricing-phase) button{
+  box-sizing:border-box!important;min-height:20px!important;height:auto!important;padding:1px 4px!important;line-height:1.15!important;margin:0!important;
+ }
+ .app .workspace .mep table.mep-hierarchical-pricing.mep-compact-items > tbody > tr.mep-group :is(.mep-foundation-group-label,.mep-foundation-section-label){
+  padding:0!important;gap:4px!important;min-height:20px!important;
+ }
+ .app .workspace .mep table.mep-hierarchical-pricing.mep-compact-items > tbody > tr.mep-group .mep-foundation-fold-sign{
+  width:14px!important;height:14px!important;font-size:10px!important;line-height:1!important;
+ }
+}
