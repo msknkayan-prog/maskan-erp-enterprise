@@ -300,3 +300,16 @@ test('customer and district filters combine and support legacy location without 
  assert.deepEqual(filterStudies(list,{district:'حي غير موجود'}),[]);assert.equal(studyLocation(actual),'الرياض / حي الصفا');assert.equal(studyProjectName(actual),'سديم 195');assert.equal(actual.district,undefined);
  assert.equal(studyLocation({...actual,district:'حي الصفا'}),'الرياض / حي الصفا');
 });
+
+test('project, client, district and city filters combine without crossing city and district',()=>{
+ const a={name:'دراسة سباكة',projectName:'مشروع الأندلس',client:'شركة زات الإعمار',location:'الرياض',district:'حي الياسمين'};
+ const b={name:'مشروع الأندلس',client:'شركة زات الإعمار',location:'جدة / حي الياسمين'};
+ const c={name:'مشروع ثالث',client:'شركة أخرى',location:'الرياض / حي الياسمين'};
+ const list=[a,b,c];
+ assert.deepEqual(filterStudies(list,{project:'الاندلس'}),[a,b]);
+ assert.deepEqual(filterStudies(list,{city:'الرياض'}),[a,c]);
+ assert.deepEqual(filterStudies(list,{project:'الاندلس',client:'زات الاعمار',district:'الياسمين',city:'الرياض'}),[a]);
+ assert.deepEqual(filterStudies(list,{city:'الياسمين'}),[]);
+ assert.deepEqual(filterStudies(list,{city:'جدة',project:'الاندلس'}),[b]);
+ assert.deepEqual(filterStudies(list,{}),list);
+});
