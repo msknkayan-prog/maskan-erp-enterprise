@@ -442,3 +442,20 @@ test('shared expenses persist and contribute once to cost and selected VAT; bask
  s.projectExpenses[0].qty='';assert.equal(projectExpenseTotals(s).incomplete,1);
  s.projectExpenses[0].rate=-100;assert.equal(workspaceOK({projects:[p]}),false);
 });
+
+import {validateCatalogEdit,applyCatalogOverrides,manualCatalogCode} from '../lib/mep-catalog-admin.mjs';
+import {sourceBasketCatalog} from '../lib/mep-price-basket.mjs';
+test('director-created price basket rows preserve reference prices, work phase, and original studies',()=>{
+ const code='CAT-123456ABCDEF',input={action:'create',code,revision:0,name:'إنارة موقع تجريبية',unit:'عدد',trade:'كهرباء',stage:'تركيب',basis:'مواصفة تجريبية',material:50,labor:20};
+ assert.ok(manualCatalogCode(code));const patch=validateCatalogEdit(input);assert.ok(patch);
+ assert.equal(patch.catalog_trade,'كهرباء');assert.equal(patch.catalog_stage,'تركيب');
+ assert.equal(validateCatalogEdit({...input,code:'P-001'}),null);assert.equal(validateCatalogEdit({...input,revision:1}),null);assert.equal(validateCatalogEdit({...input,trade:'invalid'}),null);assert.equal(validateCatalogEdit({...input,material:-1}),null);
+ const record={...patch,code,revision:1};
+ const rows=sourceBasketCatalog([],catalog,[record]);const newRow=rows.find(r=>r.code===code);
+ assert.equal(newRow.material,50);assert.equal(newRow.labor,20);assert.equal(newRow.catalogRevision,1);
+ const quote=addBasketRows([], [newRow]);assert.equal(quote.added[0],code);assert.equal(quote.rows[0].sourceCode,code);assert.equal(quote.rows[0].labor,20);
+ const changed=validateCatalogEdit({...input,action:'edit',revision:1,material:80});assert.ok(changed);
+ const edited=applyCatalogOverrides(catalog,[{...record,...changed,revision:2}]);assert.equal(edited.find(r=>r.code===code).material,80);
+ assert.equal(quote.rows[0].material,50);assert.ok(!applyCatalogOverrides(catalog,[{...record,deleted:true}]).some(r=>r.code===code));
+ assert.equal(catalog.length,3);
+});
