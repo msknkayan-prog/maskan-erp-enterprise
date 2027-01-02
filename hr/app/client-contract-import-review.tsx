@@ -376,7 +376,7 @@ function ReactFragment({group,index,selected,setSelected,permission,onEdit,onOpe
  const editControls=r=><><button type="button" className="cf-primary" disabled={ledgerBusy||batchBusy} aria-label={'تعديل بيانات العقد '+unifiedContractValues(r).contract_no} onClick={()=>r._financial?onEditLedger(r._financial):onEdit(r)}>تعديل البيانات</button>{r._financial&&<button type="button" disabled={ledgerBusy||batchBusy} aria-label={'التكلفة الفعلية للعقد '+unifiedContractValues(r).contract_no} onClick={()=>onEditCost(r._financial)}>{r._financial.actual_project_cost==null?'إضافة التكلفة':'تعديل التكلفة'}</button>}</>;
  const aliasCount=entries.reduce((n,r)=>n+(r.aliases||[]).length+(r._sources||[]).reduce((m,s)=>m+(s.aliases||[]).length,0),0);
  const detail=entries.find(r=>r.id===selected);
- const bg=index%2?'#f7f9f7':'#fff';
+ const bg=index%2?'#f5f6f7':'#fff';
  // Retain per-contract actions inside the pinned project cell, not in a separate column.
  const contractOptions=r=>{
   const financial=r._financial,pending=r.review_status==='pending',archived=r.review_status==='archived',number=unifiedContractValues(r).contract_no||'غير مسجل';
