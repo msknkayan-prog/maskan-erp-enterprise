@@ -1823,3 +1823,137 @@ body{line-height:1.55}
  .app .workspace .records.leave-compact-register tr[data-leave-state="closed"] .approval-stage-td{background:#fff0ef!important}
  .app .workspace .records.leave-compact-register tr[data-leave-state="returned"] .approval-stage-td{background:#fff5de!important}
 }
+
+/* Contracts and claims: one compact screen-only register theme matching the
+   platform's charcoal table headings, neutral rows and gold action controls. */
+@media screen {
+ .app .workspace .client-finance {
+  --cf-register-ink:#28282b;--cf-register-head:#303034;--cf-register-line:#ddd7cc;
+  --cf-register-alt:#f5f6f7;--cf-register-gold:#c49b5e;--cf-register-muted:#6b675f;
+  min-width:0;max-width:100%;
+ }
+ .app .workspace main:has(> .client-finance) > .page-heading {
+  min-height:0!important;margin:0 0 7px!important;padding:8px 14px!important;gap:10px!important;align-items:center!important;
+ }
+ .app .workspace main:has(> .client-finance) > .page-heading h1{font-size:clamp(18px,1.55vw,24px)!important;line-height:1.25!important}
+ .app .workspace .client-finance .cf-compact-topbar {
+  background:#fff!important;border:1px solid var(--cf-register-line)!important;border-radius:7px!important;
+  padding:4px 6px!important;margin:4px 0!important;gap:5px!important;
+ }
+ .app .workspace .client-finance .cf-compact-topbar .cf-compact-nav{flex:1 1 0;min-width:0;gap:5px!important}
+ .app .workspace .client-finance .cf-compact-topbar .cf-compact-nav button{
+  flex:1 0 auto;min-height:34px!important;background:var(--cf-register-head)!important;color:#fff!important;
+  border:1px solid #4c4a49!important;border-radius:5px!important;padding:5px 10px!important;text-align:center!important;
+ }
+ .app .workspace .client-finance .cf-compact-topbar .cf-compact-nav button[aria-expanded=true]{
+  background:#111112!important;color:#fff!important;border-color:var(--cf-register-gold)!important;
+  box-shadow:inset 0 -3px var(--cf-register-gold)!important;
+ }
+ .app .workspace .client-finance .cf-compact-topbar .cf-compact-nav button strong{font-size:13px!important;font-weight:750!important}
+ .app .workspace .client-finance .cf-compact-close{min-height:32px!important;padding:5px 9px!important;white-space:nowrap}
+ .app .workspace .client-finance :is(.cf-contract-quickbar,.cf-claims-summary){
+  margin:5px 0!important;gap:5px!important;
+ }
+ .app .workspace .client-finance :is(.cf-summary-compact,.cf-claims-summary)>div{
+  background:#fff!important;border:1px solid var(--cf-register-line)!important;border-inline-start:3px solid var(--cf-register-gold)!important;
+  border-radius:5px!important;min-height:36px;padding:6px 9px!important;
+ }
+ .app .workspace .client-finance :is(.cf-summary-compact,.cf-claims-summary)>div small{font-size:11px!important;color:var(--cf-register-muted)}
+ .app .workspace .client-finance :is(.cf-summary-compact,.cf-claims-summary)>div strong{font-size:13px!important;font-variant-numeric:tabular-nums}
+ .app .workspace .client-finance .cf-unified-register{border:1px solid var(--cf-register-line)!important;border-radius:7px!important;background:white!important;margin:5px 0!important}
+ .app .workspace .client-finance .cf-register-head{
+  background:var(--cf-register-head)!important;border-bottom:2px solid var(--cf-register-gold)!important;
+  border-radius:6px 6px 0 0!important;padding:6px 8px!important;gap:6px!important;min-height:36px!important;
+ }
+ .app .workspace .client-finance .cf-register-title h3{font-size:14px!important;color:white!important;font-weight:750!important}
+ .app .workspace .client-finance .cf-register-title h3 span{background:#ead1a1!important;color:#30271b!important;font-variant-numeric:tabular-nums}
+ .app .workspace .client-finance .cf-register-title small{color:#eee6d6!important}
+ .app .workspace .client-finance .cf-register-actions button{
+  background:#fff!important;color:#302b23!important;border:1px solid #cbb989!important;min-height:28px!important;
+  padding:4px 7px!important;border-radius:4px!important;
+ }
+ .app .workspace .client-finance .cf-register-actions button.cf-primary{
+  background:var(--cf-register-gold)!important;border-color:#97743d!important;color:#241c10!important;
+ }
+ .app .workspace .client-finance .cf-register-body{padding:5px 6px!important;min-width:0}
+ .app .workspace .client-finance .cf-register-states{gap:4px!important;margin-bottom:5px!important}
+ .app .workspace .client-finance .cf-register-states button{
+  min-height:29px!important;background:#fff!important;color:var(--cf-register-ink)!important;
+  border:1px solid var(--cf-register-line)!important;padding:3px 7px!important;border-radius:5px!important;
+ }
+ .app .workspace .client-finance .cf-register-states button[aria-pressed=true]{
+  background:var(--cf-register-head)!important;color:#fff!important;border-color:var(--cf-register-gold)!important;
+  box-shadow:inset 0 -2px var(--cf-register-gold)!important;
+ }
+ .app .workspace .client-finance .cf-register-states button strong{font-variant-numeric:tabular-nums}
+ .app .workspace .client-finance .cf-workspace-panel .cf-contract-toolbar{
+  background:#f7f7f8!important;border:1px solid var(--cf-register-line)!important;
+  padding:4px 5px!important;gap:4px!important;margin:4px 0!important;min-width:0!important;
+ }
+ .app .workspace .client-finance .cf-workspace-panel .cf-contract-toolbar :is(input,select){
+  background:#fff!important;border:1px solid #d6d3cd!important;border-radius:4px!important;
+ }
+ .app .workspace .client-finance .cf-workspace-panel .cf-contract-toolbar .cf-gold-toggle{
+  background:#f5e7c9!important;color:#57401e!important;border-color:#c8ad76!important;
+ }
+ .app .workspace .client-finance .cf-workspace-panel .cf-contract-toolbar .cf-gold-toggle[aria-pressed=true]{
+  background:var(--cf-register-gold)!important;color:#241c10!important;border-color:#97743d!important;
+ }
+ .app .workspace .client-finance .cf-workspace-panel .cf-table{
+  border:1px solid var(--cf-register-line)!important;border-radius:5px!important;max-width:100%;min-width:0;
+ }
+ .app .workspace .client-finance .cf-workspace-panel .cf-table > table > thead > tr > th,
+ .app .workspace .client-finance .cf-unified-register .cf-import-pinned > table.cf-register-table > thead > tr > th[data-heading-group]{
+  background:var(--cf-register-head)!important;color:#fff!important;border-color:#575456!important;
+  font-size:11.5px!important;font-weight:750!important;line-height:1.3!important;
+  padding:5px 7px!important;vertical-align:middle!important;white-space:nowrap!important;
+  text-align:center!important;height:30px!important;
+ }
+ .app .workspace .client-finance .cf-workspace-panel .cf-table > table > tbody > tr > td{
+  border-color:var(--cf-register-line)!important;vertical-align:middle!important;
+  padding:4px 6px!important;font-size:11.5px!important;line-height:1.35!important;
+ }
+ .app .workspace .client-finance .cf-workspace-panel .cf-table > table > tbody > tr > td[dir=ltr]{
+  font-variant-numeric:tabular-nums;white-space:nowrap!important;
+ }
+ /* Preserve semantic payment/status colors and explicit selection. Only neutral
+    table areas inherit the alternating row color. */
+ .app .workspace .client-finance .cf-workspace-panel .cf-table:not(.cf-import-pinned) > table > tbody > tr:nth-of-type(even):not([data-selected=true]) > td:not([style*="background"]):not([data-collection-state]):not(.cf-payment-covered):not(.cf-payment-due){
+  background:var(--cf-register-alt);
+ }
+ .app .workspace .client-finance .cf-unified-register .cf-import-pinned > table.cf-register-table > tbody > tr.cf-contract-summary-row > td{
+  height:31px!important;padding:3px 6px!important;border-color:var(--cf-register-line)!important;
+  font-size:11.5px!important;line-height:1.35!important;
+ }
+ .app .workspace .client-finance .cf-unified-register .cf-register-table .cf-contract-summary-row:has(> .cf-pin-select input:checked) > td:not(.cf-pin-project):not(.cf-pin-company){
+  background:#e8f3e9!important;
+ }
+ .app .workspace .client-finance .cf-unified-register .cf-register-table .cf-contract-summary-row:hover > td:not(.cf-pin-project):not(.cf-pin-company):not(.cf-pin-select){
+  background:#f4ecdb;
+ }
+ .app .workspace .client-finance .cf-unified-register .cf-register-table .cf-pin-project > .cf-register-project{gap:5px!important}
+ .app .workspace .client-finance .cf-unified-register .cf-register-table .cf-project-contract-options:not([open]){
+  width:auto!important;min-width:max-content;max-width:none!important;flex:0 0 auto!important;
+ }
+ .app .workspace .client-finance .cf-unified-register .cf-register-table .cf-project-contract-options[open]{
+  width:215px!important;max-width:215px!important;flex:0 0 215px!important;white-space:normal!important;
+ }
+ .app .workspace .client-finance .cf-unified-register .cf-register-table .cf-project-contract-options[open] .cf-contract-row-actions{
+  flex-wrap:wrap!important;width:100%!important;max-width:100%!important;white-space:normal!important;
+ }
+ .app .workspace .client-finance .cf-unified-register .cf-register-table .cf-contract-summary-row button {
+  min-height:24px!important;padding:3px 6px!important;font-size:11px!important;border-radius:4px!important;
+ }
+ .app .workspace .client-finance .cf-unified-register .cf-register-table .cf-contract-summary-row button.cf-primary{
+  background:var(--cf-register-gold)!important;border:1px solid #97743d!important;color:#241c10!important;
+ }
+ .app .workspace .client-finance .cf-workspace-panel :is(button,summary,input,select):focus-visible{
+  outline:2px solid #a17c36!important;outline-offset:2px!important;
+ }
+ @media(max-width:720px){
+  .app .workspace .client-finance .cf-compact-topbar .cf-compact-nav{overflow-x:auto!important;flex:1 1 100%}
+  .app .workspace .client-finance .cf-compact-topbar .cf-compact-nav button{min-width:max-content!important}
+  .app .workspace .client-finance .cf-register-head{align-items:flex-start!important}
+  .app .workspace .client-finance .cf-register-title small{display:none}
+ }
+}
