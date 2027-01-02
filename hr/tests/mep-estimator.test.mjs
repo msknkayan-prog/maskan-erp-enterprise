@@ -418,3 +418,27 @@ test('project register lookup searches codes and Arabic names, preserves duplica
  assert.deepEqual(pricingProjectManual(linked,'مشروع جديد'),{...linked,projectId:'',projectName:'مشروع جديد'});
  assert.deepEqual(pricingProjectManual(linked,linked.projectName),linked);
 });
+
+import {executionRows,isExecutionRow,projectExpenseRows,projectExpenseTotals,projectExpenseCost,validProjectExpenses} from '../lib/mep-estimator.mjs';
+test('optional execution lump sums replace only priced technician/helper day labor in their own trade',()=>{
+ const p=makeProject(0,false,catalog),s=p.scenarios[0],base=totals(s);
+ s.items=executionRows(s);assert.equal(s.items.filter(isExecutionRow).length,2);
+ assert.equal(totals(s).pre,base.pre);
+ const electric=s.items.find(r=>isExecutionRow(r)&&r.trade==='كهرباء');
+ electric.qty=[1,0,0];electric.labor=500;electric.reviewed=true;
+ assert.equal(totals(s).electric,500);assert.equal(totals(s).pre,base.pre-150+500);
+ const tech=s.items.find(r=>r.code==='E-001');assert.equal(rowCost(tech,costMap(s.items)).status,'مشمول بالتنفيذ المقطوعي');assert.equal(tech.qty[0],1);assert.equal(tech.labor,50);
+ electric.excluded=true;assert.equal(totals(s).pre,base.pre);assert.ok(workspaceOK({projects:[p]}));
+});
+test('shared expenses persist and contribute once to cost and selected VAT; basket-only quote ignores them',()=>{
+ const p=makeProject(0,false,catalog),s=p.scenarios[0],base=totals(s);
+ assert.equal(projectExpenseTotals(s).amount,0);
+ s.projectExpenses=projectExpenseRows(s);s.projectExpenses[0].qty=2;s.projectExpenses[0].rate=150;s.projectExpenses[0].taxable=true;
+ s.projectExpenses[1].rate=200;
+ assert.ok(validProjectExpenses(s.projectExpenses));assert.ok(workspaceOK({projects:[p]}));
+ assert.equal(projectExpenseCost(s.projectExpenses[0]),300);assert.equal(totals(s).projectServices,500);assert.equal(totals(s).pre,base.pre+500);assert.equal(totals(s).vat,base.vat+45);
+ assert.equal(totals({...s,fromPriceBasket:true}).pre,base.pre);
+ const html=buildMepQuotePrintHtml(quoteSnapshot(p,s));assert.ok(html.includes('مصروفات خدمات المشروع'));assert.ok(html.includes('كيبل التغذية المؤقتة'));
+ s.projectExpenses[0].qty='';assert.equal(projectExpenseTotals(s).incomplete,1);
+ s.projectExpenses[0].rate=-100;assert.equal(workspaceOK({projects:[p]}),false);
+});
