@@ -371,3 +371,14 @@ test('trade tabs and review filters share one non-wrapping horizontal control ro
  const styles=readFileSync(new URL('../app/mep-estimator.css',import.meta.url),'utf8');
  assert.match(styles,/\.mep-takeoff-inline-controls\{[^}]*flex-flow:row nowrap[^}]*overflow-x:auto/);
 });
+
+
+test('takeoff header keeps its main title and essential actions without redundant mode or execution strips',()=>{
+ const start=estimator.indexOf('className="mep-block mep-takeoff-panel"');
+ const end=estimator.indexOf('className="mep-takeoff-inline-controls"',start);
+ const header=estimator.slice(start,end);
+ assert.ok(header.includes('الحصر التفصيلي والأسعار'));
+ assert.ok(header.includes('حفظ التعديلات')&&header.includes('إضافة من سلة البنود والأسعار')&&header.includes('بند يدوي'));
+ assert.ok(!header.includes('mep-execution-shortcuts')&&!header.includes('mep-takeoff-mode'));
+ assert.ok(estimator.includes('executionRows(s)'));
+});
