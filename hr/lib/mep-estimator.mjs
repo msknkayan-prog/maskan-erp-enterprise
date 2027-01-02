@@ -1,6 +1,7 @@
-import {validFoundationShares,foundationSectionText} from './mep-foundation-sections.mjs';
+import {validFoundationShares,foundationSectionText,isFoundationRow,foundationSections,assignFoundation,setFoundationSectionQuantity} from './mep-foundation-sections.mjs';
 import {findMepService,serviceType,serviceCatalog,serviceDraftRows,serviceAllowsTrade} from './mep-service-navigation.mjs';
 import {basketSelectionOK,basketKindAccepts,basketConflict,catalogueQuoteRow,MAX_QUOTE_LINES} from './price-basket.mjs';
+import {applyStudyPricingEdits} from './mep-price-basket.mjs';
 import {RIAH_MEP_KIND,riahMepTotals,riahMepQuoteError,riahMepDraftOK,newRiahMepQuote} from './riah-mep-quote.mjs';
 import {RIAH_QUOTE_KIND,riahTotals,riahQuoteError,riahDraftOK,newRiahQuote,isRiahCompany} from './riah-structure-quote.mjs';
 import {HVAC_QUOTE_KIND,hvacTotals,hvacQuoteError,newHvacQuote} from './concealed-hvac-quote.mjs';
@@ -143,6 +144,31 @@ export function addFinishingPotential(s,row,quantity){
  return {...result,rows:result.rows.map(r=>result.added.includes(r.code)?{...r,qty:allocateTakeoffQuantity(r.qty,n),reviewed:false,...(typeof row.description==='string'?{description:row.description.slice(0,500)}:{})}:r)};
 }
 // Add the suggestion control after actual finishing lines, or create the phase header if it has no visible lines.
+// Save one candidate into the study, with price overrides and an optional quantity.
+export function commitPotentialStudyRow(s,candidate,section,quantity,edits={},laborOnly=false){
+ const rejected={rows:s.items,changed:false,added:[]};
+ if(!candidate||candidate.blocked||!candidate.row)return rejected;
+ const source=candidate.row,foundation=section!=='finishing',q=quantity===''?null:Number(quantity);
+ if(q!==null&&(!Number.isFinite(q)||q<0||q>1e8))return rejected;
+ if(foundation?(!isFoundationRow(source)||!foundationSections(source.trade).some(x=>x.id===section)):phaseOf(source)!==phases[1])return rejected;
+ if(q===null&&!Object.keys(edits).length)return rejected;
+ const patch=r=>{
+  let next=applyStudyPricingEdits(r,edits,laborOnly);
+  if(foundation){
+   if(!candidate.existing)next=assignFoundation(next,section);
+   if(q!==null)next=setFoundationSectionQuantity(next,section,q,allocateTakeoffQuantity);
+  }else if(q!==null)next={...next,qty:allocateTakeoffQuantity(next.qty,q),reviewed:false};
+  return next;
+ };
+ if(candidate.existing){
+  if(!s.items.some(r=>r.code===source.code))return rejected;
+  return {rows:s.items.map(r=>r.code===source.code?patch(r):r),changed:true,added:[]};
+ }
+ if(basketConflict(s.items,source))return rejected;
+ const result=addEstimateBasketRows(s,[source]);
+ if(!result.added.length)return rejected;
+ return {rows:result.rows.map(r=>result.added.includes(r.code)?patch(r):r),changed:true,added:result.added};
+}
 export function withFinishingPotentialRows(entries,candidates){
  if(!candidates.length)return entries;
  const last=entries.findLastIndex(e=>e.kind==='item'&&!e.section&&phaseOf(e.row)===phases[1]);
@@ -168,10 +194,17 @@ function validServiceScope(s){
  if(s.quoteKind===RIAH_MEP_KIND)return s.serviceKey.endsWith('-mep');
  return !s.quoteKind;
 }
-export function workspaceOK(doc){return doc&&Array.isArray(doc.projects)&&doc.projects.length>0&&doc.projects.length<=30&&doc.projects.every(p=>typeof p.id==='string'&&typeof p.name==='string'&&Array.isArray(p.scenarios)&&p.scenarios.length>0&&p.scenarios.length<=12&&p.scenarios.every(s=>typeof s.id==='string'&&typeof s.title==='string'&&Number.isInteger(s.type)&&templates[s.type]&&(s.takeoffMode===undefined||['template','manual'].includes(s.takeoffMode))&&validServiceScope(s)&&(s.quoteSource===undefined||s.quoteSource==='estimate'||s.quoteSource==='basket')&&(s.quoteItems===undefined||basketSelectionOK(s.quoteItems))&&(s.quoteScope===undefined||typeof s.quoteScope==='string'&&s.quoteScope.length<=2000)&&(s.quoteNotes===undefined||typeof s.quoteNotes==='string'&&s.quoteNotes.length<=2000)&&(s.quoteSource!=='basket'||Array.isArray(s.quoteItems))&&(s.riahDraft===undefined||riahDraftOK(s.riahDraft))&&(s.riahMepDraft===undefined||riahMepDraftOK(s.riahMepDraft))&&Array.isArray(s.items)&&(s.items.length>0||s.takeoffMode==='manual')&&s.items.length<=650&&new Set(s.items.map(r=>r.code)).size===s.items.length&&s.items.every(r=>typeof r.code==='string'&&(r.description===undefined||typeof r.description==='string'&&r.description.length<=500)&&(r.basketRateOverride===undefined||typeof r.basketRateOverride==='boolean')&&validFoundationShares(r)&&estimateTrades.includes(r.trade)&&(serviceAllowsTrade(s.serviceKey,r.trade)||estimateAllowsExtra(s,r))&&(!findMepService(s.serviceKey)?.laborOnly||r.material===0)&&Array.isArray(r.qty)&&r.qty.length===3&&(!r.componentOf||typeof r.componentOf==='string'&&r.componentOf!==r.code&&s.items.some(p=>p.code===r.componentOf&&!p.componentOf)))));}
+// Profit margin is a percentage of the proposed pre-tax selling price, not a second cost.
+export const validProfitMargin=v=>v===undefined||v===''||typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=99.99;
+export function profitPricing(s,cost=totals(s).pre){
+ const margin=validProfitMargin(s.profitMarginPercent)?Number(s.profitMarginPercent||0):0,base=Math.round((Number(cost)||0)*100)/100;
+ const selling=Math.round((base/(1-margin/100)+Number.EPSILON)*100)/100;
+ return {margin,cost:base,profit:Math.round((selling-base)*100)/100,selling};
+}
+export function workspaceOK(doc){return doc&&Array.isArray(doc.projects)&&doc.projects.length>0&&doc.projects.length<=30&&doc.projects.every(p=>typeof p.id==='string'&&typeof p.name==='string'&&Array.isArray(p.scenarios)&&p.scenarios.length>0&&p.scenarios.length<=12&&p.scenarios.every(s=>typeof s.id==='string'&&typeof s.title==='string'&&Number.isInteger(s.type)&&templates[s.type]&&(s.takeoffMode===undefined||['template','manual'].includes(s.takeoffMode))&&validServiceScope(s)&&validProfitMargin(s.profitMarginPercent)&&(s.quoteSource===undefined||s.quoteSource==='estimate'||s.quoteSource==='basket')&&(s.quoteItems===undefined||basketSelectionOK(s.quoteItems))&&(s.quoteScope===undefined||typeof s.quoteScope==='string'&&s.quoteScope.length<=2000)&&(s.quoteNotes===undefined||typeof s.quoteNotes==='string'&&s.quoteNotes.length<=2000)&&(s.quoteSource!=='basket'||Array.isArray(s.quoteItems))&&(s.riahDraft===undefined||riahDraftOK(s.riahDraft))&&(s.riahMepDraft===undefined||riahMepDraftOK(s.riahMepDraft))&&Array.isArray(s.items)&&(s.items.length>0||s.takeoffMode==='manual')&&s.items.length<=650&&new Set(s.items.map(r=>r.code)).size===s.items.length&&s.items.every(r=>typeof r.code==='string'&&(r.description===undefined||typeof r.description==='string'&&r.description.length<=500)&&(r.basketRateOverride===undefined||typeof r.basketRateOverride==='boolean')&&validFoundationShares(r)&&estimateTrades.includes(r.trade)&&(serviceAllowsTrade(s.serviceKey,r.trade)||estimateAllowsExtra(s,r))&&(!findMepService(s.serviceKey)?.laborOnly||r.material===0)&&Array.isArray(r.qty)&&r.qty.length===3&&(!r.componentOf||typeof r.componentOf==='string'&&r.componentOf!==r.code&&s.items.some(p=>p.code===r.componentOf&&!p.componentOf)))));}
 export function rescale(s,catalog=[]){const base=templates[s.type];if(base.manualQuantities||takeoffMode(s)==='manual')return s.items;const ratio=((number(s.area)||0)+(number(s.basement)||0))/(base.area+base.basement),bathRatio=(number(s.baths)||0)/base.baths;const bathItems=new Set(['P-015','P-027','P-028','P-029','P-030','P-031','P-032','P-034','P-042','P-043','P-046','E-080','E-085']);const byCode=new Map(catalog.map(r=>[r.code,r]));return s.items.map(r=>{const b=byCode.get(r.code);if(!b||r.addedFromBasket||r.trade==='تكييف'||r.componentOf||r.code.includes('-D'))return r;const old=b.qty[s.type];const q=old.map((v,i)=>{let f=bathItems.has(r.code)?bathRatio:s.type===2?(i===1?(number(s.basement)||0)/75:(number(s.area)||0)/150):ratio;return r.unit==='م.ط'?Math.round(v*f*10)/10:Math.round(v*f)});return {...r,qty:q,reviewed:false};});}
 export function exportRows(s){const zones=s.fromPriceBasket||s.quantityScope==='total'?[]:templates[s.type].zones,map=costMap(s.items);return [['الكود','التخصص','المرحلة','البند','الوصف / المواصفات','الوحدة',...zones,'إجمالي الكمية','مواد/وحدة','أجور/وحدة','سعر الوحدة','إجمالي المواد','إجمالي الأجور','الإجمالي','أساس السعر','الحالة','ملاحظات','قسم التأسيس'],...sortItems(s.items).map(r=>{const c=rowCost(r,map);return [r.code,r.trade,phaseOf(r),r.name,r.description||'',r.unit,...r.qty.slice(0,zones.length),c.qty,r.material,r.labor,c.unit,c.material,c.labor,c.total,(r.basketRateOverride?'سعر مخصص للدراسة — مرجع: ':'')+(r.basis||''),c.status,r.note,foundationSectionText(r)];})];}
-export function summaryRows(p){return [['البيان',...p.scenarios.map(s=>s.title)],['المساحة الإجمالية م²',...p.scenarios.map(s=>totals(s).area)],['عدد الحمامات',...p.scenarios.map(s=>Number(s.baths)||0)],...Object.entries({plumbing:'السباكة',electric:'الكهرباء',hvac:'التكييف',...(p.scenarios.some(s=>s.items.some(r=>r.trade==='عظم')||findMepService(s.serviceKey)?.trades.includes('عظم'))?{structure:'أعمال العظم'}:{}),...(p.scenarios.some(s=>s.items.some(r=>r.trade==='أخرى'))?{other:'مواد وأدوات عامة'}:{}),material:'إجمالي المواد',labor:'أجور الفنيين والمساعدين',engineer:'الإشراف الهندسي',pre:'قبل الضريبة',vat:'ضريبة المواد',post:'شامل ضريبة المواد',perMeter:'ريال/م² قبل الضريبة',incomplete:'غير مكتمل',review:'يحتاج مراجعة',covered:'مدرج في بنود مجمعة'}).map(([key,label])=>[label,...p.scenarios.map(s=>Math.round((totals(s)[key]||0)*100)/100)]),['نسبة الضريبة %',...p.scenarios.map(s=>Number(s.vat)||0)],['نطاق الأعمال',...p.scenarios.map(s=>s.scope)],['الملاحظات',...p.scenarios.map(s=>s.notes)]];}
+export function summaryRows(p,includeProfit=false){return [['البيان',...p.scenarios.map(s=>s.title)],['المساحة الإجمالية م²',...p.scenarios.map(s=>totals(s).area)],['عدد الحمامات',...p.scenarios.map(s=>Number(s.baths)||0)],...Object.entries({plumbing:'السباكة',electric:'الكهرباء',hvac:'التكييف',...(p.scenarios.some(s=>s.items.some(r=>r.trade==='عظم')||findMepService(s.serviceKey)?.trades.includes('عظم'))?{structure:'أعمال العظم'}:{}),...(p.scenarios.some(s=>s.items.some(r=>r.trade==='أخرى'))?{other:'مواد وأدوات عامة'}:{}),material:'إجمالي المواد',labor:'أجور الفنيين والمساعدين',engineer:'الإشراف الهندسي',pre:'قبل الضريبة',vat:'ضريبة المواد',post:'شامل ضريبة المواد',perMeter:'ريال/م² قبل الضريبة',incomplete:'غير مكتمل',review:'يحتاج مراجعة',covered:'مدرج في بنود مجمعة'}).map(([key,label])=>[label,...p.scenarios.map(s=>Math.round((totals(s)[key]||0)*100)/100)]),['نسبة الضريبة %',...p.scenarios.map(s=>Number(s.vat)||0)],...(includeProfit?[['هامش الربح من سعر البيع %',...p.scenarios.map(s=>profitPricing(s).margin)],['قيمة الربح المقترح قبل الضريبة',...p.scenarios.map(s=>profitPricing(s).profit)],['سعر البيع المقترح قبل الضريبة',...p.scenarios.map(s=>profitPricing(s).selling)]]:[]),['نطاق الأعمال',...p.scenarios.map(s=>s.scope)],['الملاحظات',...p.scenarios.map(s=>s.notes)]];}
 export function referenceNumber(row){return row?.quote_number&&row?.issued_on?'MEP-'+String(row.issued_on).slice(0,4)+'-'+String(row.quote_number).padStart(6,'0'):'مسودة غير مرقمة';}
 // Commercial summary is derived from the reviewed bill of quantities for ONE unit.
 export function reviewedTradePricing(s,trade){

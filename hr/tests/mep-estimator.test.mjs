@@ -263,3 +263,16 @@ test('finishing candidates are scoped, searched and never duplicate existing or 
  const empty=withFinishingPotentialRows([labor],candidates);assert.equal(empty[0].kind,'finishing-candidates');assert.equal(empty[0].showHeader,true);
  assert.equal(phaseOf(line),phases[1]);
 });
+
+test('profit margin is calculated from proposed selling price after cost, without changing priced quantities or VAT',async()=>{
+ const {profitPricing,validProfitMargin}=await import('../lib/mep-estimator.mjs');
+ const p=makeProject(0,false,catalog),s=p.scenarios[0],before=totals(s);
+ s.profitMarginPercent=20;
+ const actual=profitPricing(s,1000);assert.deepEqual(actual,{margin:20,cost:1000,profit:250,selling:1250});
+ assert.deepEqual(totals(s),before);assert.ok(workspaceOK({projects:[p]}));
+ assert.equal(profitPricing({...s,profitMarginPercent:0},1000).selling,1000);
+ assert.equal(validProfitMargin(100),false);assert.equal(validProfitMargin(-1),false);assert.equal(validProfitMargin(''),true);
+ assert.ok(summaryRows(p,true).some(r=>r[0]==='قيمة الربح المقترح قبل الضريبة'));
+ assert.ok(!summaryRows(p).some(r=>r[0]==='قيمة الربح المقترح قبل الضريبة'));
+ s.profitMarginPercent=100;assert.ok(!workspaceOK({projects:[p]}));
+});

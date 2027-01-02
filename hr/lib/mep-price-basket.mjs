@@ -1,4 +1,5 @@
 import {applySourceOverrides,applyCatalogOverrides,fetchCatalogOverrides,sourceCodeFor} from './mep-catalog-admin.mjs';
+import {isFoundationRow,foundationShares} from './mep-foundation-sections.mjs';
 // Prices are read from the protected database, never embedded in the public repository.
 const validUnits=n=>typeof n==='number'&&Number.isFinite(n)&&n>=.0001&&n<=1000000;
 const priceOf=r=>Number(r.price);
@@ -22,6 +23,22 @@ const validStudyRate=v=>v===''||typeof v==='number'&&Number.isFinite(v)&&v>=0&&v
 export function setStudyMaterialRate(row,value){
  if(!validStudyRate(value))return row;
  return {...row,material:value,...(row.basketId!==undefined?{basketRateOverride:true}:{basketManual:true}),reviewed:false};
+}
+// Edit study-specific descriptions and rates without editing the protected master basket.
+export function applyStudyPricingEdits(row,edits={},laborOnly=false){
+ let next={...row};
+ for(const [key,max] of [['name',500],['description',500],['unit',100],['note',500]]){
+  if(typeof edits[key]==='string')next[key]=edits[key].slice(0,max);
+ }
+ // Renaming a piece must not reclassify its saved installation section.
+ if(next.name!==row.name&&isFoundationRow(row))next.foundationShares=foundationShares(row);
+ if(validStudyRate(edits.labor))next.labor=edits.labor;
+ // A unit change requires a newly reviewed study rate and must not cause automatic price conversion.
+ if(!laborOnly&&validStudyRate(edits.material)&&edits.material!==row.material)next=setStudyMaterialRate(next,edits.material);
+ else if(!laborOnly&&next.unit!==row.unit&&next.basketId!==undefined&&validStudyRate(next.material))next=setStudyMaterialRate(next,next.material);
+ if(laborOnly)next.material=0;
+ if(Object.keys(edits).length)next.reviewed=false;
+ return next;
 }
 export function studyReferenceRate(row,basket){
  const b=basket.find(v=>v.id===row.basketId);

@@ -162,3 +162,26 @@ test('new potential piece commits entered quantity and linked unit price in one 
  const added=addEstimateBasketRows(s,[fresh]);const rows=added.rows.map(r=>r.code===fresh.code?setFoundationSectionQuantity(r,'ppr-grade',3,allocateTakeoffQuantity):r);
  const row=rows.find(r=>r.code===fresh.code);assert.equal(rowCost(row).qty,3);assert.equal(rowCost(row).total,30);assert.equal(row.basketId,8);assert.deepEqual(foundationParts(row),{'ppr-grade':3});assert.ok(workspaceOK({projects:[{...p,scenarios:[{...s,items:rows}]}]}));
 });
+
+test('editable potential rows save local name, specification, unit, rates and optional quantity while preserving basket identity',async()=>{
+ const {commitPotentialStudyRow}=await import('../lib/mep-estimator.mjs');
+ const {linkBasketRow,validBasketLinks,applyStudyPricingEdits,reconcileBasket}=await import('../lib/mep-price-basket.mjs');
+ const basketItem={id:800,name:'ماسورة PPR',price:10,trade:'سباكة',stage:'تأسيس',tax_basis:'قبل الضريبة'};
+ const source=linkBasketRow({...pipe,code:'P-EDIT-NEW',name:'ماسورة PPR',unit:'عدد',qty:[['',0,0],['',0,0],['',0,0]]},basketItem);
+ const p=makeProject(0,false,[{...pipe,qty:[[20,30,50],[10,0,0],[10,0,0]]}]),s=p.scenarios[0];
+ const edits={name:'ماسورة مختارة',description:'مواصفات خاصة',unit:'طقم',material:13,labor:3,note:'مراجعة'};
+ const fresh=commitPotentialStudyRow(s,{row:source,existing:false},'ppr-grade',2,edits);
+ assert.equal(fresh.changed,true);const line=fresh.rows.find(r=>r.code===source.code);
+ assert.equal(line.name,edits.name);assert.equal(line.description,edits.description);assert.equal(line.unit,edits.unit);assert.equal(line.material,13);assert.equal(line.labor,3);assert.equal(line.basketId,800);assert.equal(line.basketRateOverride,true);assert.equal(rowCost(line).total,32);
+ const next={...p,scenarios:[{...s,items:fresh.rows}]};assert.ok(workspaceOK({projects:[next]}));
+ const doc={projects:[next]};const testBasket=[basketItem,{id:7,name:'ماسورة',trade:'سباكة',price:8,tax_basis:'قبل الضريبة'}];
+ // Validate the edited row's exact price reference independently of unrelated fixtures.
+ const only={projects:[{...p,scenarios:[{...s,items:[line]}]}]};assert.ok(validBasketLinks(only,[basketItem]));
+ assert.equal(reconcileBasket(only,[{...basketItem,price:20}],[],[]).doc.projects[0].scenarios[0].items[0].material,13);
+ assert.equal(commitPotentialStudyRow(next.scenarios[0],{row:source,existing:false},'ppr-grade',2,edits).changed,false);
+ const unquantified=commitPotentialStudyRow(s,{row:source,existing:false},'ppr-grade','',{material:15});
+ const zero=unquantified.rows.find(r=>r.code===source.code);assert.equal(rowCost(zero).total,0);assert.deepEqual(zero.foundationShares,{'ppr-grade':1});
+ const existing=commitPotentialStudyRow(s,{row:s.items[0],existing:true},'ppr-riser','',{labor:4});assert.equal(existing.rows[0].labor,4);assert.deepEqual(existing.rows[0].qty,s.items[0].qty);
+ const direct=applyStudyPricingEdits(line,{name:'اسم جديد',material:8});assert.equal(direct.basketId,800);assert.equal(direct.material,8);
+ const renamed=applyStudyPricingEdits(pipe,{name:'اسم يدوي'});assert.deepEqual(foundationShares(renamed),foundationShares(pipe));
+});

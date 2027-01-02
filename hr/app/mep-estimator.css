@@ -441,3 +441,41 @@
 .mep .mep-finishing-potential-toggle td{padding:8px!important;text-align:center!important;background:#f7f9fb!important}
 .mep .mep-finishing-potential-toggle button{font-size:12px!important;font-weight:600!important;background:#fff!important;color:#303a45!important;border:1px solid #c9ced5!important;border-radius:4px!important}
 .mep .mep-finishing-potential-toggle small{display:inline-block;margin-inline-start:8px;color:#64707e;font-size:11px}
+
+/* Compact editable pricing grid: preserve the eleven columns and readable input targets. */
+.app .workspace .mep .mep-hierarchical-pricing tbody tr:not(.mep-group) td{padding:2px 4px!important;vertical-align:middle!important;line-height:1.2!important}
+.app .workspace .mep .mep-hierarchical-pricing th{padding:6px 5px!important;font-size:12px!important}
+.app .workspace .mep .mep-hierarchical-pricing :is(input:not([type=checkbox]),textarea){min-height:26px!important;height:26px!important;line-height:20px!important;padding:2px 4px!important;font-size:12px!important;border-radius:3px!important}
+.app .workspace .mep .mep-hierarchical-pricing :is(.mep-item-spec,.mep-inline-note){min-height:26px!important;height:26px!important;resize:vertical!important;overflow:hidden}
+.app .workspace .mep .mep-hierarchical-pricing .mep-item-name-edit{font-weight:600;text-align:right}
+.app .workspace .mep .mep-hierarchical-pricing .mep-foundation-potential-row :is(input,textarea){width:100%!important;min-width:0!important}
+.app .workspace .mep .mep-hierarchical-pricing .mep-foundation-potential-action{min-height:24px!important;padding:2px 5px!important;font-size:11px!important;border-radius:3px!important}
+.app .workspace .mep .mep-hierarchical-pricing .mep-foundation-table-section td,.app .workspace .mep .mep-hierarchical-pricing .mep-pricing-phase td{padding:5px 7px!important}
+.app .workspace .mep .mep-hierarchical-pricing .mep-foundation-section-actions button{min-height:22px!important;padding:2px 4px!important;font-size:10px!important}
+.app .workspace .mep .mep-hierarchical-pricing .mep-foundation-fold-sign{width:18px;height:18px;font-size:13px}
+.app .workspace .mep .mep-hierarchical-pricing .mep-price-source{font-size:10px!important;line-height:1.1!important;margin-top:1px!important}
+.app .workspace .mep .mep-hierarchical-pricing .mep-price-source .mep-manual-rate{min-height:18px!important;padding:1px 3px!important;font-size:10px!important}
+.app .workspace .mep .mep-hierarchical-pricing .mep-foundation-distribution{margin-top:1px!important}
+.app .workspace .mep .mep-hierarchical-pricing .mep-foundation-distribution summary{font-size:10px!important;line-height:1.2!important}
+.app .workspace .mep .mep-hierarchical-pricing .mep-row-checks{display:flex!important;flex-wrap:wrap;align-items:center;gap:2px 5px!important;margin:1px 0!important}
+.app .workspace .mep .mep-hierarchical-pricing .mep-check{font-size:10px!important;line-height:1.2!important;white-space:nowrap}
+.app .workspace .mep .mep-hierarchical-pricing .mep-tag{font-size:10px!important;padding:1px 4px!important}
+.app .workspace .mep .mep-hierarchical-pricing .mep-candidate-note{display:grid;gap:1px}
+.app .workspace .mep .mep-hierarchical-pricing .mep-foundation-potential-note{font-size:10px!important;line-height:1.1!important;white-space:normal}
+.app .workspace .mep .mep-hierarchical-pricing .mep-item-code .mep-mini-delete{min-height:17px!important;padding:1px 3px!important;font-size:10px!important}
+.mep .mep-pricing-savebar{display:flex;align-items:center;justify-content:flex-end;gap:12px;border:1px solid #d9dfe5;border-top:0;background:#f7f9fb;padding:6px 10px;border-radius:0 0 6px 6px;position:sticky;bottom:0;z-index:4}
+.mep .mep-pricing-savebar small{color:#4c5967;font-size:12px}
+.mep .mep-save-pricing{min-height:30px!important;font-size:12px!important;font-weight:700!important}
+
+/* Financial review follows all editable pricing lines. */
+.mep .mep-post-pricing-profit{border:1px solid #d5dbe1;background:#fff;padding:10px;border-radius:6px;display:grid;gap:8px}
+.mep .mep-profit-header{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+.mep .mep-profit-header h3{margin:0!important;font-size:15px!important;font-weight:800;color:#2f353d}
+.mep .mep-profit-header small,.mep .mep-post-pricing-profit>small{font-size:11px;color:#606b76}
+.mep .mep-profit-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.mep .mep-profit-grid>div,.mep .mep-profit-grid>label{display:grid;gap:5px;padding:8px;background:#f4f6f8;border:1px solid #dce1e6;border-radius:4px;min-width:0}
+.mep .mep-profit-grid>label input{width:100%;min-height:27px!important;height:27px!important;background:#fff}
+.mep .mep-profit-grid>div span,.mep .mep-profit-grid>label{font-size:12px;font-weight:600}
+.mep .mep-profit-grid strong{font-size:16px;font-weight:800;white-space:normal;overflow-wrap:anywhere}
+.mep .mep-profit-grid .mep-profit-selling{background:#303740;color:white}
+@media(max-width:760px){.mep .mep-profit-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}

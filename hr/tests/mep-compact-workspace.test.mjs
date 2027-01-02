@@ -103,7 +103,7 @@ test('unified study has one review and issue action, one scenario selector per w
  assert.ok(estimator.includes('<details className="mep-fold mep-scenario-settings">'));
  assert.ok(estimator.includes('<details className="mep-fold mep-breakdown-fold">'));
  assert.ok(estimator.includes('<details className="mep-fold mep-contract-templates">'));
- assert.ok(estimator.indexOf('aria-label="ملخص التكاليف"')<estimator.indexOf('<h3>الحصر التفصيلي والأسعار'));
+ assert.ok(estimator.indexOf('aria-label="ملخص التكاليف"')>estimator.indexOf('<h3>الحصر التفصيلي والأسعار'));
  assert.ok(estimator.includes("s.type===2&&<label>مساحة القبو"));
  assert.ok(estimator.includes("onClick={()=>addScenario(true)}"));
  assert.ok(estimator.includes("onClick={deleteScenario}"));
@@ -152,7 +152,8 @@ test('takeoff type is explicit on creation and alternate modes preserve the curr
  assert.ok(estimator.includes('addScenario(false,target,s.type)'));
  assert.ok(estimator.includes('سيظل الحصر الحالي محفوظًا'));
  assert.ok(estimator.includes('fixed=isFixedTakeoffRow(s,r)'));
- assert.ok(estimator.includes('fixed?<span className="mep-item-name"'));
+ assert.ok(estimator.includes('className="mep-item-name-edit"'));
+ assert.ok(estimator.includes("onChange={e=>updateRow(r.code,'name',e.target.value)}"));
  assert.ok(estimator.includes('onClick={()=>deleteTakeoffRow(r)}'));
  assert.ok(estimator.includes('الحصر اليدوي فارغ'));
  assert.ok(css.includes('mep-takeoff-mode button.selected'));
@@ -181,6 +182,16 @@ test('finishing potential items use their own expandable control and remain insi
  assert.match(estimator,/aria-expanded=\{finishingPotentialOpen\}/);
  assert.match(estimator,/finishingPotentialOpen&&finishingCandidates.slice/);
  assert.match(estimator,/onApply=\{applyFinishingPotential\}/);
- assert.match(estimator,/addFinishingPotential\(s,candidate.row,quantity\)/);
+ assert.match(estimator,/commitPotentialStudyRow\(s,candidate,target,quantity,edits/);
  assert.match(css,/mep-finishing-potential-toggle/);
+});
+
+test('pricing grid permits all row field edits and places cost summary, profit and save below the grid',()=>{
+ const table=estimator.indexOf('className="mep-block mep-takeoff-panel"');
+ assert.ok(estimator.indexOf('className="mep-cost-summary"')>table);
+ assert.ok(estimator.indexOf('className="mep-scenario-settings"')===-1||estimator.indexOf('mep-fold mep-scenario-settings')>table);
+ assert.ok(estimator.indexOf('mep-post-pricing-profit')>table);
+ assert.match(estimator,/حفظ التعديلات/);assert.match(estimator,/void saveStudy\(next\)/);
+ assert.match(estimator,/input\('name','الصنف'/);assert.match(estimator,/rateInput\('material','سعر المواد'/);
+ assert.match(estimator,/profitPricing\(s,t.pre\).selling/);
 });
