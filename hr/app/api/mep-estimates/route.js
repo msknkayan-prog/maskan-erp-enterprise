@@ -1,7 +1,7 @@
 import {cookies} from 'next/headers';
 import {workspaceOK} from '../../../lib/mep-estimator.mjs';
 import {fetchPriceBasket,validBasketLinks} from '../../../lib/mep-price-basket.mjs';
-import {fetchCatalogOverrides,validateCatalogEdit,catalogOverrideFields,sourceCodeFor} from '../../../lib/mep-catalog-admin.mjs';
+import {fetchCatalogOverrides,validateCatalogEdit,catalogOverrideFields,sourceCodeFor,manualCatalogCode} from '../../../lib/mep-catalog-admin.mjs';
 export const dynamic='force-dynamic';
 const reply=(doc,status=200)=>Response.json(doc,{status,headers:{'Cache-Control':'private, no-store'}});
 const companyKey=(req)=>{const company=new URL(req.url).searchParams.get('company')||'الكل';return company.length<=160?company:null};
@@ -23,9 +23,16 @@ export async function PATCH(req){try{
  const [catalogResponse,basket]=await Promise.all([fetch(catalogUrl,{headers,cache:'no-store'}),fetchPriceBasket(headers,overrides)]);
  if(!catalogResponse.ok)return reply({error:'تعذر قراءة دليل الأسعار'},403);
  const data=await catalogResponse.json(),catalog=data[0]?.payload;
- if(!Array.isArray(catalog)||!catalog.some(r=>r.code===input.code)&&!basket.some(b=>sourceCodeFor(b.id)===input.code))return reply({error:'الصنف غير موجود في الدليل'},404);
+ if(!Array.isArray(catalog))return reply({error:'دليل الأسعار غير متاح'},503);
+ const sourceExists=catalog.some(r=>r.code===input.code)||basket.some(b=>sourceCodeFor(b.id)===input.code);
  const prior=overrides.find(o=>o.code===input.code);
- if(prior?.deleted||(prior?.revision||0)!==input.revision)return reply({error:'تغير الصنف على جهاز آخر؛ حدّث الصفحة قبل التعديل'},409);
+ const customExists=manualCatalogCode(input.code)&&prior?.edited&&prior?.catalog_trade&&prior?.catalog_stage&&!prior.deleted;
+ if(input.action==='create'){
+  if(sourceExists||prior)return reply({error:'تم استخدام كود الصنف بالفعل؛ حدّث الدليل قبل إعادة المحاولة'},409);
+ }else{
+  if(!sourceExists&&!customExists)return reply({error:'الصنف غير موجود في الدليل'},404);
+  if(prior?.deleted||(prior?.revision||0)!==input.revision)return reply({error:'تغير الصنف على جهاز آخر؛ حدّث الصفحة قبل التعديل'},409);
+ }
  const url=new URL(process.env.SUPABASE_URL+'/rest/v1/maskan_mep_catalog_overrides');
  url.searchParams.set('select',catalogOverrideFields);
  if(prior){url.searchParams.set('code','eq.'+input.code);url.searchParams.set('revision','eq.'+input.revision);}
@@ -33,5 +40,5 @@ export async function PATCH(req){try{
  if(!result.ok)return reply({error:result.status===409?'تغير الصنف على جهاز آخر؛ حدّث الصفحة':result.status===401||result.status===403?'تعديل دليل الأسعار متاح للمدير العام فقط':'تعذر حفظ تعديل الصنف'},result.status===409?409:result.status===401||result.status===403?403:503);
  const rows=await result.json();if(!Array.isArray(rows)||rows.length!==1)return reply({error:'لا تملك صلاحية التعديل أو تغير الصنف؛ حدّث الصفحة'},409);
  const next=await fetchCatalogOverrides(headers);
- return reply({catalog,basket:await fetchPriceBasket(headers,next),overrides:next});
+ return reply({catalog,basket:await fetchPriceBasket(headers,next),overrides:next,...(input.action==='create'?{createdCode:input.code}:{})});
  }catch{return reply({error:'تعذر إتمام تعديل دليل الأسعار؛ تحقق من الاتصال وحدّث الصفحة قبل إعادة المحاولة'},503);}}
