@@ -293,3 +293,17 @@ test('customer selector searches scoped Projects & Cost Centers names in both ne
  assert.ok(!estimator.includes('فلتر اسم الحي'));assert.ok(!estimator.includes('فلتر اسم المشروع'));
  assert.match(css,/mep-customer-options\{display:grid;max-height:220px;overflow-y:auto/);
 });
+
+test('every priced and proposed BOQ item keeps its controls inline without changing allocation or saving',()=>{
+ const horizontal=css.slice(css.lastIndexOf('/* One horizontal line for every priced'));
+ assert.match(estimator,/className="mep-review-cell"><div className="mep-review-inline"><span/);
+ assert.match(estimator,/className="mep-item-description"><div className="mep-item-inline"/);
+ assert.match(estimator,/className="mep-material-cell"><div className="mep-cell-inline mep-material-inline"/);
+ assert.match(estimator,/className="mep-row-save"><button/);
+ assert.match(horizontal,/\.mep-review-inline,\.mep-row-checks,\.mep-row-save,\.mep-price-source,\.mep-candidate-note/);
+ assert.match(horizontal,/flex-flow:row nowrap!important/);
+ assert.match(horizontal,/col\.mep-col-review\{width:310px!important\}/);
+ assert.match(horizontal,/min-width:1940px!important/);
+ assert.match(horizontal,/\.mep-foundation-distribution\[open\]/);
+ assert.match(css,/\.mep-takeoff-scroll\{max-width:100%;overflow:auto\}/);
+});
