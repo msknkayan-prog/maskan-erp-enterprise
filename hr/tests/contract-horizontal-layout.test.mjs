@@ -306,3 +306,28 @@ test('unified register omits the actions column but keeps all authorized contrac
  assert.match(review,/cf-pin-project[\s\S]*?cf-project-contract-options[\s\S]*?contractOptions\(entry\)/);
  assert.doesNotMatch(review,/<td><div className="cf-contract-inline cf-contract-row-actions">/);
 });
+
+
+test('project print shows cost, maintenance, expected profit and weighted profit to cost on each contract, including provisional draft detail',async()=>{
+ const {projectPrintData,buildProjectPrintHtml}=await import('../lib/project-contract-print.mjs');
+ const {unifiedContractValues}=await import('../lib/unified-contract-register.mjs');
+ const {contractImportColumns}=await import('../lib/client-contract-import-review.mjs');
+ const {projectMetrics}=await import('../lib/contract-project-metrics.mjs');
+ const financial=(id,base,cost,status='approved')=>{
+  const c={id,company:'A',actual_project_cost:cost,maintenance_percent:.005,unit_count:2,contract_no:id};
+  const b={ex:base,all:base*1.15,paid:0,remaining:base*1.15};
+  return {id,company:'A',project_name:'مشروع',review_status:status,review_data:c,_financial:c,_summary:{...b,...projectMetrics(c,b)}};
+ };
+ const draft={id:'draft',company:'A',project_name:'مشروع',review_status:'pending',review_revision:1,review_data:{contract_no:'D-1',base_ex_vat:15000000,vat_rate:15,opening_received:0,actual_project_cost:14403734,unit_count:11,maintenance_percent:.005},source_values:{[contractImportColumns[25]]:999,[contractImportColumns[26]]:.9}};
+ const draftValues=unifiedContractValues(draft);
+ assert.equal(draftValues.maintenance,720.19);assert.equal(draftValues.profit,595545.81);assert.equal(draftValues.profitPercent,4.13);
+ const group={entries:[financial('A',200000,100000),financial('B',299975,400000),draft,financial('archived',900000,1,'archived')]};
+ const data=projectPrintData(group);
+ assert.equal(data.approvedCount,2);assert.equal(data.totals.actual_project_cost,500000);
+ assert.equal(data.totals.maintenance,25);assert.equal(data.totals.profit,-50);assert.equal(data.totals.profitPercent,-.01);
+ assert.equal(data.entries[2].values.profit,595545.81);assert.equal(data.entries[2].approved,false);
+ const html=buildProjectPrintHtml(group);assert.match(html,/الربح المتوقع قبل الضريبة/);assert.match(html,/نسبة الربح إلى التكلفة/);assert.match(html,/قيمة خصم الصيانة/);assert.match(html,/تكلفة الوحدة/);assert.match(html,/4\.13%/);assert.match(html,/-0\.01%/);
+ const unknown=projectPrintData({entries:[financial('A',1000,null)]});assert.equal(unknown.totals.profit,null);assert.equal(unknown.totals.profitPercent,null);
+ const zero=projectPrintData({entries:[financial('A',1000,0)]});assert.equal(zero.totals.profit,1000);assert.equal(zero.totals.profitPercent,null);
+ const missingBase=unifiedContractValues({...draft,review_data:{...draft.review_data,base_ex_vat:''}});assert.equal(missingBase.profit??null,null);
+});
