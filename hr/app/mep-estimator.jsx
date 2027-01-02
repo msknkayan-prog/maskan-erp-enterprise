@@ -453,7 +453,7 @@ async function issueQuote(){
 setPendingIssue(true);setQuoteBusy(true);setQuoteError('');try{const r=await fetch(quoteEndpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(pendingRequest.current)});const b=await r.json();if(!r.ok)throw Error(b.error||'تعذر إصدار العرض');setLastQuote(b.quote);setQuoteList(old=>[b.quote,...old.filter(q=>q.quote_number!==b.quote.quote_number)]);pendingRequest.current=null;setPendingIssue(false);setReviewedSnapshot('');setMessage('تم اعتماد وإصدار عرض السعر: '+referenceNumber(b.quote));await loadQuotes();}catch(e){setQuoteError(e.message+' — أعد تأكيد الإصدار السابق دون إنشاء رقم جديد.')}finally{setQuoteBusy(false)}}
 function writePrint(w,snapshot,issued=null){const issuer=companyPrintIdentity(company,profiles);const printedAt=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());w.document.open();w.document.write(buildMepQuotePrintHtml(snapshot,{issued,issuer,company,printedAt,includeAll:printAll}));w.document.close();
  if(!issued){w.document.querySelectorAll('button').forEach(b=>b.remove());const st=w.document.createElement('style');st.textContent='@media print{body>*{display:none!important}}';w.document.head.append(st);const msg=w.document.createElement('p');msg.textContent='معاينة للمراجعة فقط — الطباعة متاحة بعد الاعتماد والإصدار';msg.style.cssText='text-align:center;color:#8b1717;font-weight:bold';w.document.body.prepend(msg);}
- w.focus();void prepareBrandedPrintWindow(w,{logoCache:logoCache.current});}
+ w.focus();void prepareBrandedPrintWindow(w,{logoCache:logoCache.current,paperLayout:issuer.paperLayout});}
 function previewQuote(blank=false){if(!mayPrint)return setQuoteError('لا توجد صلاحية معاينة وطباعة العروض.');if((riah||riahMep)&&!isRiahCompany(company))return setQuoteError('اختر شركة رياح الإعمار لمعاينة النموذج.');if(!company){setQuoteError('اختر شركة محددة ليظهر شعارها وهويتها الصحيحة.');return;}const w=window.open('','_blank');if(!w)return setQuoteError('اسمح بالنوافذ المنبثقة لمعاينة العرض');writePrint(w,blank===true?blankQuoteSnapshot(p,s.serviceKey?makeServiceScenario(s.serviceKey,s.type,catalog,company):{...makeScenario(s.type,'',catalog),quoteKind:s.quoteKind}):currentQuote);}
 
 function printEstimate(){
@@ -462,7 +462,7 @@ function printEstimate(){
  const w=window.open('','_blank');if(!w)return setQuoteError('اسمح بالنوافذ المنبثقة لطباعة التسعيرة.');
  const issuer=companyPrintIdentity(company,profiles),printedAt=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  w.document.open();w.document.write(buildMepEstimatePrintHtml({...currentQuote.project,studyName:p.name},{...estimateScenario,quoteDate:quoteDateOrToday(estimateScenario.quoteDate)},{issuer,company,printedAt,dirty}));w.document.close();w.focus();
- void prepareBrandedPrintWindow(w,{logoCache:logoCache.current});
+ void prepareBrandedPrintWindow(w,{logoCache:logoCache.current,paperLayout:issuer.paperLayout});
 }
 async function printCurrentQuote(){
  if(!mayPrint)return setQuoteError('لا توجد صلاحية طباعة العرض.');

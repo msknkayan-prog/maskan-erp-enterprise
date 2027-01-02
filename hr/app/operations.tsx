@@ -2,7 +2,7 @@
 'use client';
 import {accountSignatureEligible,recordApprovalSlots} from '../lib/account-signatures.mjs';
 import {installSinglePagePrint,prepareRecordPrintImages} from '../lib/single-page-print.mjs';
-import {companyLogoPath,companyOfficialName} from '../lib/company-brand.mjs';
+import {companyLogoPath,companyOfficialName,companyPrintIdentity} from '../lib/company-brand.mjs';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';import {CloudUpload,MapPin,LogIn,LogOut,Pause,Play,Download,FileCheck,AlertCircle} from 'lucide-react';import {unzipSync,strFromU8} from 'fflate';import {fromTables} from '../lib/migration.mjs';
 async function request(url,body,options={}){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',...options.headers},body:typeof body==='string'||body instanceof Uint8Array?body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error||'تعذر الطلب');return d}
 export function ApprovalSignatureUpload({row,notify,onSaved}){
@@ -135,7 +135,9 @@ export function CompanyLetterhead({company,brand,profile,companyLogo}){
 }
 export function RecordPaper({row,spec,rows,display,financeDetails=null}){
  const paperRef=useRef(null);
- useLayoutEffect(()=>installSinglePagePrint(window,{record:paperRef.current}),[]);
+ const paperLayout=companyPrintIdentity(row.company,rows).paperLayout;
+ const paperLayoutKey=JSON.stringify(paperLayout||null);
+ useLayoutEffect(()=>installSinglePagePrint(window,{record:paperRef.current,paperLayout}),[paperLayoutKey]);
  const employee=rows.find(r=>r.id===row.data.employee_id)||(row.module==='employees'&&row);
  const recipientName=employee?.data?.name||row.data.employee_snapshot?.name||row.data.employee_snapshot?.employee_name||row.data.employee_name;
  const parentLeave=row.data?.leave_id?rows.find(r=>r.module==='leave'&&r.id===row.data.leave_id&&r.company===row.company):null;
@@ -194,6 +196,7 @@ export function RecordPaper({row,spec,rows,display,financeDetails=null}){
   <p className="paper-note">هذا النموذج صادر من منصة شؤون الموظفين. الاعتمادات الإلكترونية وسجل القرارات المعتمدة محفوظة في النظام، ولا يُعد هذا النموذج وحده إثباتًا للصرف.</p>
   <div className="paper-footer">{[profile?.data.phone,profile?.data.mobile,profile?.data.email,profile?.data.website,profile?.data.address].filter(Boolean).join(' · ')||brand+' | إدارة شؤون الموظفين'}</div>
   {row.module==='leave'&&financeDetails}
+  {paperLayout?.footer&&<div data-company-paper-footer style={{borderTop:'1px solid #b89756',padding:'6px 0',marginTop:10,textAlign:'center',fontSize:11,whiteSpace:'pre-wrap',overflowWrap:'anywhere',breakInside:'avoid'}}>{paperLayout.footer}</div>}
  </article>
 }
 export function RecordHistory({record}){const [rows,setRows]=useState([]);useEffect(()=>{fetch('/api/erp?module=record_history&id='+encodeURIComponent(record)).then(r=>r.json()).then(d=>setRows(d.rows||[]))},[record]);const label=r=>{let d={};try{d=JSON.parse(r.details)}catch{}return [d.from?'من '+({draft:'مسودة',project_manager:'مدير المشروع',projects_director:'إدارة المشاريع',hr:'شؤون الموظفين',finance:'المالية',approved:'معتمد'}[d.from]||d.from):'',d.to?'إلى '+({draft:'مسودة',project_manager:'مدير المشروع',projects_director:'إدارة المشاريع',hr:'شؤون الموظفين',finance:'المالية',approved:'معتمد',rejected:'مرفوض'}[d.to]||d.to):'',d.step?'المرحلة '+d.step:'',d.note||''].filter(Boolean).join(' · ')};return <section className="attachments no-print"><h3>سجل الاعتماد والتعديلات</h3>{rows.length?<div className="table-wrap"><table><thead><tr><th>المستخدم</th><th>العملية</th><th>التفاصيل</th><th>التاريخ</th><th>المصدر</th></tr></thead><tbody>{rows.map((r,i)=><tr key={i}><td>{r.actor}</td><td>{{create:'إضافة',update:'تعديل',transition:'قرار اعتماد',approve:'اعتماد',return:'إعادة للمراجعة',reject:'رفض',attachment:'مرفق',record_disbursement:'توثيق الصرف'}[r.action]||r.action}</td><td>{label(r)}</td><td>{new Date(r.at).toLocaleString('ar-SA')}</td><td>{r.source==='python'?'مرحّل من Python':'سحابي'}</td></tr>)}</tbody></table></div>:<p>لا توجد قرارات أو تعديلات مسجلة لهذا السجل.</p>}</section>}

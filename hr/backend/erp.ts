@@ -395,7 +395,7 @@ const sourceRows=snapshot.registerRead.results.map(parse);const suspensionRows=s
  if(assignedPayrollScopeRequired(u)&&r.module==='payroll_batches')return {...r,data:{month:r.data.month,employee_count:payrollScope.count(r)}};
  if(assignedPayrollOnly&&r.module==='payroll')return r;
  if(r.module==='payroll_batches'&&!permittedRead(u,'payroll'))return {id:r.id,module:r.module,company:r.company,status:r.status,updated_at:r.updated_at,data:{month:r.data?.month}};
-if(r.module==='company_profiles'&&basicManagerCompanyProfile(u)){const safe=['name','english_name','commercial_registration','vat_registration','phone','email','mobile','website','city','address'];return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([key])=>safe.includes(key))) };}
+if(r.module==='company_profiles'&&basicManagerCompanyProfile(u)){const safe=['name','english_name','commercial_registration','vat_registration','phone','email','mobile','website','city','address','print_margin_top','print_margin_right','print_margin_bottom','print_margin_left','print_footer'];return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([key])=>safe.includes(key))) };}
 if(!permission(u,'salary_data','view')){if(r.module==='scheduled_deductions'){
  const allowed=['employee_id','deduction_type','amount','date','installments','monthly_deduction','final_installment','first_month','notes','document_no','projects_approval_at','projects_approval_decision','finance_approval_at','remaining_installments','_archived'];
  return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.includes(k)))};

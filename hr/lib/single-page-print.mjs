@@ -1,3 +1,4 @@
+import {resolvePaperMargins,paperMarginCss,appendCompanyPaperFooter} from './company-paper-layout.mjs';
 // Paint the already-loaded brand into the print sheet. A fresh <img> can
 // still be waiting to decode when the browser captures its print snapshot.
 function copyRecordForPrint(node) {
@@ -41,7 +42,7 @@ export function adaptivePrintPlan(pageWidth,pageHeight,contentWidth,contentHeigh
 }
 
 // Measure at the final paper width before the browser paginates the document.
-export function installSinglePagePrint(target, {record, landscape = false, marginMm = 10, centerHorizontally = false, suppressBrowserHeaders = false, minScale = .82} = {}) {
+export function installSinglePagePrint(target, {record, landscape = false, marginMm = 10, centerHorizontally = false, suppressBrowserHeaders = false, minScale = .82, paperLayout = null} = {}) {
   const doc = target.document;
   let sheet, styles;
   function reset() {
@@ -54,8 +55,10 @@ export function installSinglePagePrint(target, {record, landscape = false, margi
     const source = record || doc.body;
     if (!source.isConnected) return;
     const margin = Number.isFinite(marginMm) ? Math.max(8, Math.min(20, marginMm)) : 10;
-    const width = (landscape ? 297 : 210) - 2 * margin - 2;
-    const height = (landscape ? 210 : 297) - 2 * margin - 2;
+    const edges=resolvePaperMargins(paperLayout,margin);
+    const hasCustomMargins=Object.keys(paperLayout?.margins||{}).length>0;
+    const width = (landscape ? 297 : 210) - edges.left - edges.right - 2;
+    const height = (landscape ? 210 : 297) - edges.top - edges.bottom - 2;
     sheet = doc.createElement('div');
     sheet.className = 'single-print-sheet';
     const content = doc.createElement('div');
@@ -72,6 +75,7 @@ export function installSinglePagePrint(target, {record, landscape = false, margi
       message.textContent = error.message;
       content.append(message);
     }
+    appendCompanyPaperFooter(doc,content,paperLayout);
     sheet.append(content);
     styles = doc.createElement('style');
     // Use the same print styles for measurement even in browsers that dispatch
@@ -86,10 +90,11 @@ export function installSinglePagePrint(target, {record, landscape = false, margi
     }
     // Chromium omits native URL/title/date headers when the page margins are zero.
     // Preserve the selected document margins inside the printable sheet instead.
-    const pageMargin = suppressBrowserHeaders ? 0 : margin;
-    const internalTop = suppressBrowserHeaders ? margin + 1 : 0;
+    const zeroPageMargins=suppressBrowserHeaders&&!hasCustomMargins;
+    const pageMargin = zeroPageMargins ? '0mm' : paperMarginCss(edges);
+    const internalTop = zeroPageMargins ? margin + 1 : 0;
     styles.textContent = printRules.join('\n') + `
-      @page { size: A4 ${landscape ? 'landscape' : 'portrait'}; margin: ${pageMargin}mm; }
+      @page { size: A4 ${landscape ? 'landscape' : 'portrait'}; margin: ${pageMargin}; }
       html.printing-one-form, html.printing-one-form body {display:block!important; margin:0!important; padding:0!important; min-height:0!important; height:auto!important; max-width:none!important; overflow:visible!important; background:white!important}
       html.printing-one-form body {padding-top:${internalTop}mm!important; box-sizing:border-box!important}
       .printing-one-form body > :not(.single-print-sheet) {display:none!important}
@@ -125,7 +130,7 @@ export function installSinglePagePrint(target, {record, landscape = false, margi
     if(plan.mode==='flow'){
       content.style.zoom=String(scale);
       // Multi-page output needs real margins on every page, not only the first.
-      if(suppressBrowserHeaders)styles.textContent += '\n@page { size: A4 '+(landscape?'landscape':'portrait')+'; margin: '+margin+'mm; } html.printing-one-form body {padding-top:0!important;}';
+      if(zeroPageMargins)styles.textContent += '\n@page { size: A4 '+(landscape?'landscape':'portrait')+'; margin: '+paperMarginCss(edges)+'; } html.printing-one-form body {padding-top:0!important;}';
     } else if (centerHorizontally) {
       // Absolute positioning with a centered transform keeps equal side margins even when scaled.
       content.style.left = '50%';
@@ -285,10 +290,21 @@ export async function prepareRecordPrintImages(paper, signal,{logoCache}={}) {
 // After the synchronously opened preview receives its HTML, never expose a
 // printable copy until company branding has been decoded. This also handles
 // the browser's native print shortcut while the network is still pending.
-export function prepareBrandedPrintWindow(target,{logoCache,fit=null,recordSelector=''}={}){
+export function prepareBrandedPrintWindow(target,{logoCache,fit=null,recordSelector='',paperLayout=null}={}){
  const doc=target.document,controller=new AbortController();
  let disposeFit=null;
  target.addEventListener('pagehide',()=>{controller.abort();disposeFit?.();},{once:true});
+ // Only the selected company's custom settings apply. Original template footer stays intact.
+ if(paperLayout){
+  appendCompanyPaperFooter(doc,(fit&&recordSelector?doc.querySelector(recordSelector):null)||doc.querySelector('body > .paper')||doc.body,paperLayout);
+  if(!fit&&(Object.keys(paperLayout.margins||{}).length||paperLayout.footer)){
+   const edges=resolvePaperMargins(paperLayout);
+   const marginStyle=doc.createElement('style');
+   const declarations=Object.keys(paperLayout.margins).filter(k=>['top','right','bottom','left'].includes(k)).map(k=>'margin-'+k+':'+edges[k]+'mm;').join('');
+   marginStyle.textContent='@media print{'+(declarations?'@page{'+declarations+'}':'')+'html,body{max-width:100%!important;}body>.paper{max-width:100%!important;min-height:0!important;break-inside:auto!important;}}';
+   doc.head.append(marginStyle);
+  }
+ }
  const buttons=Array.from(doc.querySelectorAll('button'));
  const buttonLabels=buttons.map(b=>b.textContent);
  let statuses=Array.from(doc.querySelectorAll('.print-brand-status'));
@@ -309,7 +325,7 @@ export function prepareBrandedPrintWindow(target,{logoCache,fit=null,recordSelec
    if(controller.signal.aborted||target.closed)return;
    if(fit){
     disposeFit?.();
-    disposeFit=installSinglePagePrint(target,{...fit,...(recordSelector?{record:doc.querySelector(recordSelector)}:{})});
+    disposeFit=installSinglePagePrint(target,{...fit,paperLayout,...(recordSelector?{record:doc.querySelector(recordSelector)}:{})});
    }
    setReady(true);
    statuses.forEach(s=>{s.hidden=true;});

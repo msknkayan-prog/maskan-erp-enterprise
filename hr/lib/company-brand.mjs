@@ -1,3 +1,4 @@
+import {companyPaperLayout} from './company-paper-layout.mjs';
 // Company identity is selected by the exact company key, never by a generic fallback.
 // Brand marks for other companies are intentionally blank until an authorized logo is uploaded.
 export function companyLogoPath(company,profiles){
@@ -14,7 +15,9 @@ export function companyOfficialName(company,profiles){
 /** Only the exact paying company's registered identity; never borrow another company's details. */
 export function companyPrintIdentity(company,profiles){
  const profile=profiles.find(r=>r.module==='company_profiles'&&r.company===company&&!r.data?._deleted&&!r.data?._archived)?.data||{};
+ const paperLayout=companyPaperLayout(profile);
  return {
+  ...(paperLayout?{paperLayout}:{}),
   officialName:companyOfficialName(company,profiles),
   englishName:profile.english_name||(company==='مسكن الكيان'?'MASKAN ALKAYAN CONTRACTING CO.':''),
   commercialRegistration:profile.commercial_registration||(company==='مسكن الكيان'?'7028881634':''),
