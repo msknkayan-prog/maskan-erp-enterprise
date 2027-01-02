@@ -61,7 +61,7 @@ test('new draft entry belongs to the opened BOQ, not the service navigator',()=>
  assert.ok(!estimator.includes('if(result.created){setDoc(result.doc)'));
  assert.ok(estimator.includes('onClick={addProject}'));
  assert.ok(estimator.includes('aria-label="فلاتر الدراسات"'));
- assert.ok(estimator.includes('filterStudies(activeService?serviceProjects:doc.projects,{client:clientFilter,district:districtFilter})'));
+ assert.ok(estimator.includes('filterStudies(activeService?serviceProjects:doc.projects,{project:projectFilter,client:clientFilter,district:districtFilter,city:cityFilter})'));
 });
 
 test('compact service pills fit content and detailed BOQ has separate trade tabs',()=>{
@@ -250,4 +250,11 @@ test('internal estimate print includes full totals and margin but not zero-quant
  assert.match(html,/التسعيرة الإجمالية للمقايسة/);assert.match(html,/أنبوب اختبار/);assert.doesNotMatch(html,/صنف بلا كمية/);
  assert.match(html,/60\.00/);assert.match(html,/75\.00/);assert.match(html,/مستند داخلي/);
  assert.doesNotMatch(buildMepQuotePrintHtml({project:p,scenario:s},{company:'مسكن الكيان'}),/ملخص هامش الربح والتسعير/);
+});
+
+test('study search exposes all four compact filters and clears them together',()=>{
+ for(const label of ['فلتر اسم المشروع','فلتر اسم العميل','فلتر اسم الحي','فلتر اسم المدينة'])assert.ok(estimator.includes('aria-label="'+label+'"'));
+ assert.match(estimator,/const clearStudyFilters=\(\)=>\{setProjectFilter\(''\);setClientFilter\(''\);setDistrictFilter\(''\);setCityFilter\(''\);\}/);
+ assert.match(estimator,/onClick=\{clearStudyFilters\} disabled=\{!filtersActive\}/);
+ assert.match(css,/mep-study-filters label\{flex:1 1 145px/);
 });
