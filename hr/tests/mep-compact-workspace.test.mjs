@@ -143,11 +143,12 @@ test('automatic source links update material price and keep quantities unchanged
 });
 
 
-test('takeoff mode is chosen before first save and cannot create hidden alternate scenarios',()=>{
+test('takeoff mode is chosen before first save and manual conversion preserves the same scenario',()=>{
  assert.ok(estimator.includes('aria-label="نوع الحصر للدراسة الجديدة"'));
  assert.ok(estimator.includes("draftField('mode',e.target.value)"));
  assert.ok(!estimator.includes("onClick={()=>changeTakeoffMode('template')}"));
- assert.ok(!estimator.includes("onClick={()=>changeTakeoffMode('manual')}"));
+ assert.ok(estimator.includes('onClick={changeTakeoffToManual}'));
+ assert.match(estimator,/convertTakeoffToManual\(s\)/);
  assert.ok(estimator.includes('fixed=isFixedTakeoffRow(s,r)'));
  assert.ok(estimator.includes('className="mep-item-name-edit"'));
  assert.ok(estimator.includes("onChange={e=>updateRow(r.code,'name',e.target.value)}"));

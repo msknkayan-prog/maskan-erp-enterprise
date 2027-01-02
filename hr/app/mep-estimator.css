@@ -793,3 +793,9 @@
   background:#fff!important;color:#303034!important;border:1px solid #bdb8ad!important;border-radius:3px!important;cursor:pointer;
  }
 }
+
+/* Switch the saved study to manual input in the existing horizontal toolbar. */
+.app .workspace .mep .mep-takeoff-inline-controls .mep-takeoff-mode-control{display:flex;align-items:center;flex:0 0 auto;border-inline-start:1px solid #ded8c9;padding-inline-start:9px;white-space:nowrap}
+.app .workspace .mep .mep-takeoff-inline-controls button.mep-switch-manual{background:#c49b5e!important;color:#241c10!important;border:1px solid #97743d!important;font-weight:750}
+.app .workspace .mep .mep-takeoff-inline-controls button.mep-switch-manual:disabled{opacity:.55}
+.app .workspace .mep .mep-takeoff-inline-controls .mep-manual-mode-label{color:#342b1a;background:#f3ead1;border:1px solid #cbb781;font-weight:750;padding:5px 10px;border-radius:5px;font-size:11.5px}

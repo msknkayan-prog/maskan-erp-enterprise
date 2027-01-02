@@ -584,3 +584,20 @@ test('unit-price comparison uses independent catalogue and basket values, while 
  assert.equal(pricingUnitKey('  متر   طولي  '),'متر طولي');
  assert.equal(studyUnitPriceReference(row,refs,[],true).value,30);
 });
+
+import {convertTakeoffToManual} from '../lib/mep-estimator.mjs';
+test('conversion unlocks the current takeoff without regenerating rows, totals, reference or project metadata',()=>{
+ const p=makeServiceProject('villa-mep',0,scopedTestCatalog),s=p.scenarios[0];
+ s.draftQuoteNumber='123';s.draftQuoteYear='2027';s.items[0].qty=[2,3,4];s.items[0].material=178;
+ const before=structuredClone(s),converted=convertTakeoffToManual(s);
+ assert.equal(takeoffMode(converted),'manual');assert.equal(converted.manualTakeoffConverted,true);
+ assert.equal(converted.id,before.id);assert.equal(converted.draftQuoteNumber,'123');assert.equal(converted.draftQuoteYear,'2027');
+ assert.deepEqual(converted.items,before.items);assert.equal(totals(converted).pre,totals(before).pre);assert.deepEqual(s,before);
+ assert.ok(converted.items.every(r=>!isFixedTakeoffRow(converted,r)));
+ assert.equal(convertTakeoffToManual(converted),converted);
+ assert.deepEqual(rescale({...converted,area:800},scopedTestCatalog),before.items);
+ assert.ok(workspaceOK({projects:[{...p,scenarios:[converted]}]}));
+ const complete=makeServiceProject('villa-mep-supply-install',0,scopedTestCatalog),manual=convertTakeoffToManual(complete.scenarios[0]);
+ const edited={...manual,items:manual.items.filter(r=>r.stage!=='تأسيس')};
+ assert.equal(reconcileCatalog({projects:[{...complete,scenarios:[edited]}]},scopedTestCatalog).changed,false);
+});
