@@ -54,9 +54,15 @@ export function studyLocation(p){
  return [location,district&&district!==location&&!location.split(/[/،,|—]/).some(x=>x.trim()===district)?district:''].filter(Boolean).join(' / ').slice(0,300);
 }
 const lookupText=v=>String(v||'').normalize('NFKC').replace(/[\u064B-\u065F\u0670\u0640]/g,'').replace(/[أإآ]/g,'ا').trim().toLowerCase();
-export function filterStudies(list,{client='',district=''}={}){
- const c=lookupText(client),d=lookupText(district);
- return list.filter(p=>(!c||lookupText(p.client).includes(c))&&(!d||lookupText(p.district||studyDistrict(p)||p.location).includes(d)));
+export function filterStudies(list,{project='',client='',district='',city=''}={}){
+ const name=lookupText(project),c=lookupText(client),d=lookupText(district),town=lookupText(city);
+ const matches=(value,query)=>!query||lookupText(value).includes(query);
+ return list.filter(p=>{
+  // Legacy studies may retain both city and district in one location string.
+  const knownDistrict=studyDistrict(p),districtKey=lookupText(knownDistrict);
+  const cityText=String(p.location||'').split(/[/،,|—]/).map(x=>x.trim()).filter(x=>x&&!/^حي(?:\s|$)/u.test(x)&&(!districtKey||lookupText(x)!==districtKey)).join(' / ');
+  return matches(studyProjectName(p),name)&&matches(p.client,c)&&matches(p.district||knownDistrict||p.location,d)&&matches(cityText,town);
+ });
 }
 export function newStudyMetadata(input={}){
  const trim=(key,max)=>String(input[key]??'').trim().slice(0,max);
