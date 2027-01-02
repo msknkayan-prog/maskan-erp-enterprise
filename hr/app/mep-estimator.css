@@ -149,3 +149,20 @@
 
 /* Compact reference catalogue administration */
 .mep-catalog-row-actions{display:flex;gap:4px;align-items:center;justify-content:flex-start;white-space:nowrap}.mep-catalog-row-actions button{padding:3px 7px;font-size:11px;line-height:1.3}.mep-catalog-row-actions .mep-catalog-edit{background:#e4ca92;border-color:#b79b5c;color:#3e3017}.mep-catalog-row-actions .mep-danger{background:#fff3f2;color:#ab2929;border-color:#dfb4b0}.mep-catalog-message{padding:4px 8px;color:#6e5b32}.mep-catalog-overlay{position:fixed;inset:0;z-index:1100;background:#26333180;display:flex;align-items:center;justify-content:center;padding:16px;direction:rtl}.mep-catalog-dialog{background:white;border:1px solid #d6c498;border-radius:10px;padding:16px;width:min(680px,100%);max-height:90vh;overflow:auto;display:grid;gap:12px;box-shadow:0 12px 40px #0003}.mep-catalog-dialog .mep-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.mep-catalog-dialog label{display:grid;gap:4px;color:#544522;font-size:13px}.mep-catalog-dialog input,.mep-catalog-dialog textarea{width:100%;border:1px solid #d5d0c3;border-radius:5px;padding:7px;background:#fff;min-width:0}.mep-catalog-total{background:#fbf6e8;border:1px solid #dac38a;border-radius:5px;padding:10px}.mep-catalog-error{color:#a52222;background:#fff1f0;padding:8px;border-radius:5px}.mep-catalog-dialog .mep-heading{border-bottom:1px solid #dacfaf;padding-bottom:6px}.mep-catalog-dialog h3{margin:0;font-size:16px}@media(max-width:520px){.mep-catalog-dialog .mep-fields{grid-template-columns:1fr}}
+
+/* Residential quotation hierarchy — follows RTL order on desktop and stacks on mobile. */
+.app .workspace .mep .mep-service-navigator{padding:12px!important}
+.app .workspace .mep .mep-service-navigator .mep-heading{align-items:center;gap:10px!important}
+.app .workspace .mep .mep-service-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;direction:rtl;align-items:start}
+.app .workspace .mep .mep-service-group{min-width:0;border:1px solid #d6c49f;border-radius:10px;overflow:hidden;background:#fff}
+.app .workspace .mep .mep-service-group h4{margin:0;padding:12px 10px;background:#27272a;color:#f0d59d;text-align:center;font-size:15px;font-weight:800;line-height:1.45;border-bottom:3px solid #c9a76a}
+.app .workspace .mep .mep-service-options{display:grid;gap:6px;padding:9px}
+.app .workspace .mep .mep-service-options button{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:41px!important;padding:8px 12px!important;background:#f6e9cb!important;border:1px solid #dec894!important;border-radius:24px!important;color:#392a12!important;text-align:right;font-size:13px!important;font-weight:750!important}
+.app .workspace .mep .mep-service-options button span{font-size:20px;line-height:1;color:#826333}
+.app .workspace .mep .mep-service-options button.selected,.app .workspace .mep .mep-service-options button[aria-pressed=true]{background:#c6a364!important;color:#1b1710!important;border-color:#a78448!important;box-shadow:inset 0 0 0 1px #a78448}
+.app .workspace .mep .mep-service-options button:hover:not(:disabled){background:#ead5a7!important}
+.app .workspace .mep .mep-service-options button:focus-visible{outline:2px solid #3b3630;outline-offset:2px}
+.app .workspace .mep .mep-service-empty{padding:14px!important}
+.app .workspace .mep .mep-service-empty .mep-fields{grid-template-columns:minmax(190px,280px) 1fr;align-items:end}
+@media(max-width:800px){.app .workspace .mep .mep-service-grid{grid-template-columns:1fr;gap:8px}.app .workspace .mep .mep-service-options{grid-template-columns:repeat(2,minmax(0,1fr))}.app .workspace .mep .mep-service-empty .mep-fields{grid-template-columns:1fr}}
+@media(max-width:480px){.app .workspace .mep .mep-service-options{grid-template-columns:1fr}.app .workspace .mep .mep-service-navigator .mep-heading{align-items:stretch;flex-direction:column}}

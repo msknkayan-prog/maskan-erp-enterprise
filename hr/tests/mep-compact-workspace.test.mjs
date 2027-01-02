@@ -23,3 +23,16 @@ test('price basket uses one compact study panel, top charcoal tabs and the uncha
  assert.match(css,/\.mep table th\s*\{[\s\S]*?background:#29292d!important/);
  assert.ok(css.includes('@media(max-width:680px)'));
 });
+
+test('residential service navigator is above the study panel with ordered scoped navigation and distinct legacy access',()=>{
+ const nav=estimator.indexOf('className="mep-block mep-service-navigator"');
+ const study=estimator.indexOf('className="mep-block mep-study-panel"');
+ assert.ok(nav>=0&&nav<study);
+ assert.ok(estimator.includes('serviceGroups.map(group=>'));
+ assert.ok(estimator.includes('onClick={()=>openService(service)}'));
+ assert.ok(estimator.includes('x.scenarios.some(v=>v.serviceKey===serviceKey)'));
+ assert.ok(estimator.includes('makeServiceProject(serviceKey,newType,catalog,company)'));
+ assert.ok(estimator.includes('جميع الدراسات والعروض السابقة'));
+ assert.ok(estimator.includes('allowedTrades={draftService?.trades}'));
+ assert.ok(css.includes('grid-template-columns:repeat(3,minmax(0,1fr))'));
+});

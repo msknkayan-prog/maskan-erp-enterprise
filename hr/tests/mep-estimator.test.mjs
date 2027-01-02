@@ -115,3 +115,41 @@ test('سلة الأسعار تحت التكاليف والأسعار في الق
  assert.ok(estimator.includes('if(workspacePane===undefined)setLocalBasketOpen(false)'));
  assert.ok(shell.includes("module==='mep_estimator'&&mepEstimatorAuthorized&&<MepEstimator"));
 });
+
+import {serviceGroups,findMepService,serviceAllowsBasket} from '../lib/mep-service-navigation.mjs';
+import {makeServiceProject,makeServiceScenario} from '../lib/mep-estimator.mjs';
+test('ordered residential service menu has separate villa, apartment and air-conditioning categories',()=>{
+ assert.deepEqual(serviceGroups.map(g=>g.label),['الفلل السكنية','الشقق السكنية','التكييف']);
+ assert.deepEqual(serviceGroups.slice(0,2).map(g=>g.services.map(s=>s.label)),Array(2).fill(['سباكة','كهرباء','سباكة وكهرباء','عظم بالمواد','عظم بدون مواد']));
+ assert.deepEqual(serviceGroups[2].services.map(s=>s.label),['عرض تكييف سبليت','عرض تكييف مخفي','عرض باكيج']);
+ assert.equal(new Set(serviceGroups.flatMap(g=>g.services.map(s=>s.key))).size,13);
+});
+test('new service drafts stay separate and catalog refresh preserves their specialization',()=>{
+ for(const group of serviceGroups)for(const service of group.services){
+  const p=makeServiceProject(service.key,service.types[0],catalog,'مسكن الكيان'),s=p.scenarios[0];
+  assert.equal(s.serviceKey,service.key);assert.equal(s.type,service.types[0]);assert.ok(workspaceOK({projects:[p]}),service.key);
+  assert.ok(s.items.every(r=>service.trades.includes(r.trade)),service.key);
+  const refreshed=reconcileCatalog({projects:[p]},catalog).doc.projects[0].scenarios[0];
+  assert.ok(refreshed.items.every(r=>service.trades.includes(r.trade)));
+  if(service.manual)assert.ok(s.items.every(r=>r.qty[0]===''&&r.labor===''&&(service.laborOnly?r.material===0:r.material==='')));
+ }
+ const legacy=makeProject(0,false,catalog);assert.ok(workspaceOK({projects:[legacy]}));assert.equal(legacy.scenarios[0].serviceKey,undefined);
+ const villa=makeServiceScenario('villa-plumbing',2,catalog);assert.equal(villa.type,0);
+ const basement=makeServiceScenario('apartment-electric',2,catalog);assert.equal(basement.type,2);
+ assert.equal(makeServiceScenario('villa-mep',0,catalog,'رياح الإعمار').riahMepDraft.unit,'فيلا');
+ assert.equal(makeServiceScenario('apartment-structure-labor',1,catalog,'رياح الإعمار').quoteKind,RIAH_QUOTE_KIND);
+ assert.equal(makeServiceScenario('hvac-concealed',0,catalog).quoteKind,HVAC_QUOTE_KIND);
+ assert.equal(serviceAllowsBasket('villa-structure-material'),false);
+});
+test('scoped quote rejects mixed trade and labor-only materials; structural totals and print stay scoped',()=>{
+ const p=makeServiceProject('villa-structure-material',0,catalog),s=p.scenarios[0];p.client='عميل';
+ for(const r of s.items){r.qty=[0,0,0];r.material=0;r.labor=0;}
+ Object.assign(s.items[0],{qty:[2,0,0],material:80,labor:20,reviewed:true});
+ assert.equal(totals(s).structure,200);
+ assert.equal(quoteIssueError(quoteSnapshot(p,s)),'');
+ const html=buildMepQuotePrintHtml(quoteSnapshot(p,s));assert.ok(html.includes('عظم بالمواد'));assert.ok(html.includes('أعمال العظم'));
+ const wrong={...s,items:[...s.items,{...catalog[0],code:'WRONG',qty:[1,0,0],trade:'سباكة'}]};
+ assert.equal(workspaceOK({projects:[{...p,scenarios:[wrong]}]}),false);
+ const labor=makeServiceScenario('villa-structure-labor',0,catalog);labor.items[0].material=50;
+ assert.equal(workspaceOK({projects:[{...p,scenarios:[labor]}]}),false);
+});
