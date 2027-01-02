@@ -436,3 +436,8 @@
 .app .workspace .mep .mep-hierarchical-pricing .mep-foundation-potential-action:not(:disabled){background:#36414d!important;color:#fff!important;border-color:#36414d!important}
 .app .workspace .mep .mep-hierarchical-pricing .mep-foundation-distribution summary{font-size:11px!important;margin-top:2px!important}
 .app .workspace .mep .mep-hierarchical-pricing .mep-foundation-potential-note{line-height:1.4!important;font-size:11px!important;margin:0!important}
+
+/* Finishing suggestions remain in the existing pricing columns, not a separate panel. */
+.mep .mep-finishing-potential-toggle td{padding:8px!important;text-align:center!important;background:#f7f9fb!important}
+.mep .mep-finishing-potential-toggle button{font-size:12px!important;font-weight:600!important;background:#fff!important;color:#303a45!important;border:1px solid #c9ced5!important;border-radius:4px!important}
+.mep .mep-finishing-potential-toggle small{display:inline-block;margin-inline-start:8px;color:#64707e;font-size:11px}

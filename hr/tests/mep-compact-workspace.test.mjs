@@ -171,3 +171,16 @@ test('compact takeoff displays one editable total quantity and clear item name w
  assert.ok(css.includes('mep-compact-items col.mep-col-description{width:13%}'));
 });
 
+
+test('finishing potential items use their own expandable control and remain inside the pricing table',()=>{
+ assert.match(estimator,/stage===phases\[1\]/);
+ assert.match(estimator,/finishingPotentialCandidates\(s,selectionCatalog,estimateMode,search\)/);
+ assert.match(estimator,/withFinishingPotentialRows\(basePricingTableRows,finishingCandidates\)/);
+ assert.match(estimator,/entry.kind==='finishing-candidates'/);
+ assert.match(estimator,/عرض أصناف محتملة إضافية/);
+ assert.match(estimator,/aria-expanded=\{finishingPotentialOpen\}/);
+ assert.match(estimator,/finishingPotentialOpen&&finishingCandidates.slice/);
+ assert.match(estimator,/onApply=\{applyFinishingPotential\}/);
+ assert.match(estimator,/addFinishingPotential\(s,candidate.row,quantity\)/);
+ assert.match(css,/mep-finishing-potential-toggle/);
+});

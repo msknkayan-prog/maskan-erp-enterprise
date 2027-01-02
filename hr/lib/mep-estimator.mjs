@@ -123,6 +123,33 @@ export function addEstimateBasketRows(s,candidates){
  }
  return {rows:sortItems(items),added,skipped};
 }
+// Additional finishing/supply lines are browsing suggestions only until a quantity is accepted.
+export function finishingPotentialCandidates(s,catalog,trade,search=''){
+ const query=String(search||'').trim().toLowerCase(),base=estimateBaseTrades(s),result=[],seen=[];
+ for(const row of catalog||[]){
+  if(row.trade!==trade||phaseOf(row)!==phases[1]||!basketKindAccepts(undefined,row))continue;
+  if(query&&![row.code,row.name,row.description,row.basis,row.unit].join(' ').toLowerCase().includes(query))continue;
+  if(!base.includes(trade)&&!estimateAllowsExtra(s,{...catalogueQuoteRow(row),addedFromBasket:true}))continue;
+  // A candidate already represented by the same code, basket ID or lump-sum parent is not additional.
+  if(basketConflict(s.items,row)||seen.some(v=>basketConflict([v],row)==='duplicate'))continue;
+  seen.push(row);result.push({row,existing:false,blocked:false});
+ }
+ return result.sort((a,b)=>String(a.row.name).localeCompare(String(b.row.name),'ar',{numeric:true})||String(a.row.code).localeCompare(String(b.row.code),'en',{numeric:true}));
+}
+export function addFinishingPotential(s,row,quantity){
+ const n=Number(quantity);
+ if(!row||phaseOf(row)!==phases[1]||quantity===''||!Number.isFinite(n)||n<=0||n>1e8||basketConflict(s.items,row))return {rows:s.items,added:[],skipped:[]};
+ const result=addEstimateBasketRows(s,[row]);
+ return {...result,rows:result.rows.map(r=>result.added.includes(r.code)?{...r,qty:allocateTakeoffQuantity(r.qty,n),reviewed:false,...(typeof row.description==='string'?{description:row.description.slice(0,500)}:{})}:r)};
+}
+// Add the suggestion control after actual finishing lines, or create the phase header if it has no visible lines.
+export function withFinishingPotentialRows(entries,candidates){
+ if(!candidates.length)return entries;
+ const last=entries.findLastIndex(e=>e.kind==='item'&&!e.section&&phaseOf(e.row)===phases[1]);
+ const later=entries.findIndex(e=>e.kind==='item'&&!e.section&&phases.indexOf(phaseOf(e.row))>1);
+ const at=last>=0?last+1:later>=0?later:entries.length;
+ return [...entries.slice(0,at),{kind:'finishing-candidates',showHeader:last<0},...entries.slice(at)];
+}
 export function quotePricingScenario(s){
  if(isBasketQuote(s))return {...s,items:(s.quoteItems||[]).filter(r=>s.quoteKind!==RIAH_MEP_KIND||['سباكة','كهرباء'].includes(r.trade))};
  const estimate=estimatePricingScenario(s);

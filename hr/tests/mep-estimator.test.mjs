@@ -233,3 +233,33 @@ test('single takeoff quantity preserves prior distribution and totals; hiding in
  assert.ok(takeoffDisplayRows(s.items).some(r=>r.code===child.code));
  assert.ok(s.items.some(r=>r.code===parent.code));
 });
+
+
+test('finishing candidates are scoped, searched and never duplicate existing or bundled basket items',async()=>{
+ const {finishingPotentialCandidates,addFinishingPotential,withFinishingPotentialRows,phaseOf,phases}=await import('../lib/mep-estimator.mjs');
+ const p=makeProject(0,false,catalog),s=p.scenarios[0];
+ const base={trade:'سباكة',stage:'تشطيب',name:'خلاط 40 مم',unit:'عدد',material:35,labor:5,qty:[['',0,0],['',0,0],['',0,0]]};
+ const fresh={...base,code:'P-FINISH',basketId:900,basketUnits:1,basketTaxBasis:'ex_vat'};
+ const duplicate={...fresh,code:'P-DUPLICATE'};
+ const foundation={...base,code:'P-FOUND',stage:'تأسيس'};
+ const otherTrade={...base,code:'E-FINISH',trade:'كهرباء'};
+ const covered={...base,code:'P-COMP',componentOf:'P-001'};
+ const supply={...base,code:'P-SUPPLY',name:'صنبور 20 مم',stage:'توريد'};
+ const items=[fresh,duplicate,foundation,otherTrade,covered,supply];
+ const candidates=finishingPotentialCandidates(s,items,'سباكة');
+ assert.deepEqual(new Set(candidates.map(c=>c.row.code)),new Set(['P-FINISH','P-SUPPLY']));
+ assert.equal(finishingPotentialCandidates(s,items,'سباكة','40').length,1);
+ const before=totals(s).pre,added=addFinishingPotential(s,fresh,3);
+ assert.deepEqual(added.added,['P-FINISH']);
+ const next={...s,items:added.rows},line=next.items.find(r=>r.code==='P-FINISH');
+ assert.equal(line.basketId,900);assert.equal(rowCost(line).qty,3);assert.equal(rowCost(line).total,120);
+ assert.equal(totals(next).pre-before,120);assert.equal(finishingPotentialCandidates(next,items,'سباكة').length,1);
+ assert.equal(addFinishingPotential(next,duplicate,2).added.length,0);
+ assert.equal(addFinishingPotential(s,foundation,2).added.length,0);
+ assert.equal(addFinishingPotential(s,fresh,0).added.length,0);
+ const labor={kind:'item',row:{...base,stage:'عمالة'},section:null},finishing={kind:'item',row:line,section:null};
+ const layout=withFinishingPotentialRows([finishing,labor],candidates);
+ assert.equal(layout[1].kind,'finishing-candidates');assert.equal(layout[1].showHeader,false);
+ const empty=withFinishingPotentialRows([labor],candidates);assert.equal(empty[0].kind,'finishing-candidates');assert.equal(empty[0].showHeader,true);
+ assert.equal(phaseOf(line),phases[1]);
+});
