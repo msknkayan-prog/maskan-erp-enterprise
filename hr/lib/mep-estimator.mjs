@@ -1,5 +1,5 @@
 import {validWastePercent,wastePercent,materialRateWithWaste} from './mep-waste.mjs';
-import {customerOptions,customerMatchesQuery} from './customer-names.mjs';
+import {customerOptions,customerMatchesQuery,canonicalCustomerName,customerNameKey} from './customer-names.mjs';
 import {validFoundationShares,foundationSectionText,isFoundationRow,foundationSections,assignFoundation,setFoundationSectionQuantity,foundationCandidateRelation} from './mep-foundation-sections.mjs';
 import {findMepService,serviceType,serviceCatalog,serviceDraftRows,serviceAllowsTrade,serviceAllowsRow} from './mep-service-navigation.mjs';
 import {basketSelectionOK,basketKindAccepts,basketConflict,catalogueQuoteRow,MAX_QUOTE_LINES} from './price-basket.mjs';
@@ -86,6 +86,18 @@ export function filterStudies(list,{project='',client='',district='',city=''}={}
 // Reuse the Projects & Cost Centers customer registry. The caller passes only its visible project records.
 export function pricingCustomerOptions(projects=[]){
  return customerOptions(projects.filter(p=>p&&p.in_manager_register!==false&&!p.data?._deleted&&!p.data?._archived&&(!p.module||p.module==='projects')).map(p=>p.data?.main_customer));
+}
+// A recipient is a customer name, not the company/permission scope of the quote issuer.
+export function pricingRecipientCompanies(customers=[],registered=[],profiles=[]){
+ const active=profiles.filter(p=>p?.module==='company_profiles'&&!p.data?._deleted&&!p.data?._archived);
+ const official=registered.map(name=>active.find(p=>p.company===name)?.data?.name||name);
+ const clientCompanies=customers.filter(name=>/^(?:شركة|شركه|مؤسسة|مؤسسه|مجموعة|مجموعه|مكتب|مصنع|جمعية|جمعيه)(?:\s|$)/u.test(String(name||'').trim()));
+ const names=new Map();
+ for(const name of [...official,...active.map(p=>p.data?.name||p.company),...clientCompanies]){
+  const value=canonicalCustomerName(name),key=customerNameKey(value);
+  if(key&&value!=='الكل'&&value.length<=300&&!names.has(key))names.set(key,value);
+ }
+ return [...names.values()].sort((a,b)=>a.localeCompare(b,'ar'));
 }
 export function filterPricingCustomers(options=[],query=''){
  return options.filter(name=>customerMatchesQuery(name,query));

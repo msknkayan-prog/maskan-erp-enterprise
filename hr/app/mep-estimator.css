@@ -822,3 +822,9 @@
 .mep .mep-pricing-access-note{padding:6px 10px;margin:5px 0 9px;border-inline-start:3px solid #b89b58;background:#faf6eb;color:#68532a;font-size:12px;line-height:1.6}
 .mep .mep-hierarchical-pricing :is(input,textarea,select):not(:disabled):not([readonly]){color:#242b2a;cursor:text}
 .mep .mep-hierarchical-pricing :is(input,textarea,select):disabled{cursor:not-allowed}
+
+/* Unit selectors: compact native controls, including touch screens. */
+.mep .mep-row-unit-select{display:block;width:100%;min-width:0;max-width:100%;font:inherit;text-overflow:ellipsis;cursor:pointer}
+.mep .mep-row-unit-select:disabled{cursor:default}
+.mep .mep-item-unit .mep-row-unit-select{padding-inline:4px 16px!important}
+@media(max-width:680px){.mep .mep-item-unit .mep-row-unit-select{font-size:12px!important}}

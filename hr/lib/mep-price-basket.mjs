@@ -54,6 +54,16 @@ export function studyReferenceRate(row,basket){
 }
 // Compare study rates with the independent, current catalogue rather than the edited row.
 export const pricingUnitKey=value=>String(value??'').normalize('NFKC').trim().replace(/\s+/g,' ');
+export const standardPricingUnits=['عدد','قطعة','م.ط','متر طولي','م²','م³','ماسورة 6 م','ماسورة 3 م','لفة','رول','كرتون','علبة','طقم','مجموعة','كجم','طن','لتر','نقطة','يوم-فرد','مقطوعية','وحدة شراء (تحقق)'];
+export function pricingUnitOptions(values=[]){
+ return [...new Set([...standardPricingUnits,...values].map(pricingUnitKey).filter(x=>x&&x.length<=100))].sort((a,b)=>a.localeCompare(b,'ar'));
+}
+// Match only the exact reference item shown in the basket. A purchasing-unit link
+// may point to a different unit (e.g. 6m purchase vs metre takeoff): never relabel it.
+export function catalogUnitEdit(row,unit,catalog){
+ const next=pricingUnitKey(unit),master=catalog.find(v=>v.code===(row.sourceCode||row.code)&&v.trade===row.trade);
+ return next&&next.length<=100&&master&&pricingUnitKey(master.unit)!==next?{action:'unit',code:master.code,revision:master.catalogRevision||0,unit:next}:null;
+}
 const referenceAmount=value=>value===undefined||value===null||String(value).trim()===''||!Number.isFinite(Number(value))||Number(value)<0?undefined:Number(value);
 export function studyUnitRate(row,laborOnly=false){
  const material=laborOnly?0:referenceAmount(row?.material),labor=referenceAmount(row?.labor);
@@ -81,7 +91,7 @@ export function catalogWithBasket(catalog,basket){
 }
 export function sourceBasketCatalog(basket,catalog,overrides=[]){
  const byCode=new Map(catalog.map(r=>[r.code,r]));
- const source=basket.filter(b=>!b.catalogOverride?.deleted&&!b.superseded_by).map(b=>{const match=byCode.get(b.auto_code||b.suggest_code);return linkBasketRow({code:sourceCodeFor(b.id),trade:b.trade,stage:b.stage,name:b.name,unit:b.catalogOverride?.edited?b.catalogOverride.unit:Number(b.auto_units)>1?'ماسورة '+b.auto_units+' م':b.unit_check?'وحدة شراء (تحقق)':'عدد',material:'',labor:b.catalogOverride?.edited?(b.catalogOverride.labor??''):0,...(match?.componentOf?{componentOf:match.componentOf}:{}),...(match?.name?{foundationMatchName:match.name}:{}),qty:[['','',''],['',0,0],['','',0]]},b,1);});
+ const source=basket.filter(b=>!b.catalogOverride?.deleted&&!b.superseded_by).map(b=>{const match=byCode.get(b.auto_code||b.suggest_code);return linkBasketRow({code:sourceCodeFor(b.id),trade:b.trade,stage:b.stage,name:b.name,unit:b.catalogOverride?.unit|| (Number(b.auto_units)>1?'ماسورة '+b.auto_units+' م':b.unit_check?'وحدة شراء (تحقق)':'عدد'),material:'',labor:b.catalogOverride?.edited?(b.catalogOverride.labor??''):0,...(match?.componentOf?{componentOf:match.componentOf}:{}),...(match?.name?{foundationMatchName:match.name}:{}),qty:[['','',''],['',0,0],['','',0]]},b,1);});
  return applyCatalogOverrides([...source,...catalog],overrides);
 }
 export function reconcileBasket(doc,basket,catalog,rawCatalog=[]){

@@ -6,8 +6,10 @@ export const catalogTrades=['سباكة','كهرباء','تكييف','عظم','�
 export const catalogStages=['تأسيس','تشطيب','توريد','تركيب','عمالة','اختبار','إشراف هندسي'];
 export const newCatalogCode=()=> 'CAT-'+globalThis.crypto.randomUUID().replaceAll('-','').slice(0,12).toUpperCase();
 export function validateCatalogEdit(input){
- if(!input||typeof input.code!=='string'||!input.code.trim()||input.code.length>160||!Number.isInteger(input.revision)||input.revision<0||!['create','edit','delete'].includes(input.action))return null;
+ if(!input||typeof input.code!=='string'||!input.code.trim()||input.code.length>160||!Number.isInteger(input.revision)||input.revision<0||!['create','edit','delete','unit'].includes(input.action))return null;
  if(input.action==='delete')return {deleted:true};
+ // Unit-only edits deliberately leave the original price, tax basis and name untouched.
+ if(input.action==='unit')return typeof input.unit==='string'&&input.unit.trim()&&input.unit.trim().length<=100?{unit:input.unit.trim()}:null;
  if(input.action==='create'&&(!manualCatalogCode(input.code)||input.revision!==0))return null;
  const custom=manualCatalogCode(input.code);
  if(custom&&(!catalogTrades.includes(input.trade)||!catalogStages.includes(input.stage)))return null;
@@ -20,7 +22,8 @@ export function validateCatalogEdit(input){
 export function applySourceOverrides(basket,overrides=[]){
  const map=new Map(overrides.map(x=>[x.code,x]));
  return basket.map(b=>{const o=map.get(sourceCodeFor(b.id));if(!o)return b;
-  return {...b,catalogOverride:o,...(o.edited?{name:o.name,price:Number(o.material),tax_basis:'قبل الضريبة',unit_hint:o.unit,unit_check:b.unit_check||o.unit!==(Number(b.auto_units)>1?'ماسورة '+b.auto_units+' م':b.unit_check?'وحدة شراء (تحقق)':'عدد')}:{} )};
+  const original=Number(b.auto_units)>1?'ماسورة '+b.auto_units+' م':b.unit_check?'وحدة شراء (تحقق)':'عدد';
+  return {...b,catalogOverride:o,...(o.edited?{name:o.name,price:Number(o.material),tax_basis:'قبل الضريبة'}:{}),...(o.unit?{unit_hint:o.unit,unit_check:b.unit_check||o.unit!==original}:{})};
  });
 }
 export function applyCatalogOverrides(rows,overrides=[]){
@@ -28,7 +31,7 @@ export function applyCatalogOverrides(rows,overrides=[]){
  const existing=new Set(rows.map(r=>r.code));
  const effective=rows.flatMap(row=>{
   const o=map.get(row.code);if(o?.deleted)return [];
-  if(!o?.edited)return [{...row,catalogRevision:o?.revision||0}];
+  if(!o?.edited)return [{...row,...(o?.unit?{unit:o.unit,reviewed:false}:{}),catalogRevision:o?.revision||0}];
   // Source links in newly selected items use the effective source price; base catalogue manual edits are independent.
   if(row.code.startsWith('SRC-'))return [{...row,catalogRevision:o.revision,catalogSpec:o.basis,name:o.name,unit:o.unit,labor:o.labor??''}];
   const {basketId,basketUnits,basketTaxBasis,...unlinked}=row;

@@ -221,8 +221,8 @@ test('each editable pricing row can save draft inputs, candidate fields reset on
  assert.match(estimator,/className="mep-foundation-potential-action mep-save-inputs"/);
  assert.match(estimator,/onClick=\{\(\)=>saveLine\(r.code,section\)\}/);
  assert.match(estimator,/const accepted=await onApply\(candidate,section.id,quantity,edits\);if\(accepted===true\)\{setEdits\(\{\}\);setQuantity\(''\)/);
- assert.match(estimator,/const saved=await saveStudy\(next,\{commitDocument:true/);
- assert.match(estimator,/if\(!saved\)return false/);
+ assert.match(estimator,/const prepared=synced.basket\?reconcileBasket\(next,synced.basket,synced.catalog,synced.rawCatalog\).doc:next/); assert.match(estimator,/const saved=await saveStudy\(prepared,\{commitDocument:true/);
+ assert.match(estimator,/if\(!saved\)\{[^\n]*return false;\}/);
  assert.match(estimator,/if\(!r.ok\)throw Error\(b.error\|\|'تعذر الحفظ'\);[\s\S]*?setDoc\(b.payload\)/);
  assert.match(estimator,/saveRequestRef.current=request/);
  assert.match(estimator,/await saveStudy\(doc,\{successMessage:'تم حفظ مدخلات الصنف/);

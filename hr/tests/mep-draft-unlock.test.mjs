@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {makeProject,commitPotentialStudyRow,rowCost,workspaceOK} from '../lib/mep-estimator.mjs';
+import {pricingUnitKey} from '../lib/mep-price-basket.mjs';
 import {pricingPermission} from '../lib/mep-pricing-permissions.mjs';
 const ui=readFileSync(new URL('../app/mep-estimator.jsx',import.meta.url),'utf8');
 const accessSrc=ui.slice(ui.indexOf('const canBrowse=ready'),ui.indexOf(';if(!ready)return <section',ui.indexOf('const canBrowse=ready')));
@@ -28,8 +29,8 @@ test('new proposed finishing line can be edited and saved from general draft wit
  const fn=ui.slice(ui.indexOf('async function persistPotential('),ui.indexOf('async function applyFoundationPotential('));
  for(const company of ['', 'الكل','مسكن الكيان']){
   const a=access(company,admin),saved=[],errors=[];
-  const run=new Function('canEdit','canAddDraftItems','estimateMode','commitPotentialStudyRow','s','draftService','doc','p','workspaceOK','saveStudy','setError','setReviewedSnapshot','company',fn+';return persistPotential')(
-   a.canEdit,a.canAddDraftItems,'سباكة',commitPotentialStudyRow,s,undefined,doc,p,workspaceOK,async next=>{saved.push(next);return true},e=>errors.push(e),()=>{},company);
+  const run=new Function('canEdit','canAddDraftItems','estimateMode','commitPotentialStudyRow','s','draftService','doc','p','workspaceOK','saveStudy','setError','setReviewedSnapshot','company','pricingUnitKey','syncUnitToBasket',fn+';return persistPotential')(
+   a.canEdit,a.canAddDraftItems,'سباكة',commitPotentialStudyRow,s,undefined,doc,p,workspaceOK,async next=>{saved.push(next);return true},e=>errors.push(e),()=>{},company,pricingUnitKey,async()=>({ok:true}));
   assert.equal(await run(candidate,'finishing','3',{description:'مواصفة جديدة',unit:'قطعة',material:75,labor:10,wastePercent:10,referenceUnitPriceOverride:90}),true);
   assert.equal(saved.length,1);assert.equal(errors.length,0);
   const line=saved[0].projects[0].scenarios[0].items.find(r=>r.code===code);
