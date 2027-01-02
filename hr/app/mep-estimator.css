@@ -810,3 +810,11 @@
 .app .workspace .mep .mep-reference-edit{display:flex;gap:2px;align-items:center;min-width:0}
 .app .workspace .mep .mep-reference-edit input{flex:1;min-width:0;width:100%;text-align:center;color:#342b1a;background:#fff}
 .app .workspace .mep .mep-reference-edit .mep-reference-reset{flex:0 0 auto;min-width:19px;padding-inline:3px!important;color:#66532e;font-weight:750}
+
+/* Percentage input aligns with every takeoff row and leaves the reference rate untouched. */
+.app .workspace .mep table.mep-hierarchical-pricing.mep-compact-items{min-width:2150px!important}
+.app .workspace .mep .mep-hierarchical-pricing col.mep-col-waste{width:90px!important}
+.mep .mep-waste-field{display:grid;gap:2px;justify-items:center;min-width:72px}
+.mep .mep-waste-field input{width:100%;text-align:center;direction:ltr;font-variant-numeric:tabular-nums}
+.mep .mep-waste-field small{font-size:10px;line-height:1.2;text-align:center;color:#85642b;white-space:nowrap}
+.mep .mep-profit-grid{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}

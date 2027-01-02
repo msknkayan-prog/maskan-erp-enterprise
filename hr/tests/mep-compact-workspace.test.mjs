@@ -157,7 +157,7 @@ test('takeoff mode is chosen before first save and manual conversion preserves t
 });
 
 test('compact takeoff displays one editable total quantity and clear item name without dismantling or floor columns',()=>{
- assert.ok(estimator.includes("['الكود','الصنف','الوصف / المواصفات','الوحدة','الكمية','مواد / وحدة','أجور / وحدة','سعر الوحدة المرجعي','سعر الوحدة (الدراسة)','الإجمالي','المراجعة','ملاحظة']"));
+ assert.ok(estimator.includes("['الكود','الصنف','الوصف / المواصفات','الوحدة','الكمية','مواد / وحدة','نسبة الهدر %','أجور / وحدة','سعر الوحدة المرجعي','سعر الوحدة (الدراسة)','الإجمالي','المراجعة','ملاحظة']"));
  assert.ok(estimator.includes('value={takeoffTotalQuantity(r.qty)}'));
  assert.ok(estimator.includes('qty:allocateTakeoffQuantity(r.qty,value)'));
  assert.ok(estimator.includes('editablePricingRows(estimateScenario.items)'));
@@ -400,8 +400,8 @@ test('manual item entry stays inside its pricing section and comparison column h
  assert.match(estimator,/سعر الوحدة المرجعي','سعر الوحدة \(الدراسة\)'/);
  assert.match(estimator,/PricingReferenceCell row=\{r\} catalogMap=\{masterPriceMap\}/);
  assert.match(estimator,/PricingReferenceCell row=\{shown\}/);
- assert.match(estimator,/mep-foundation-table-section"><td colSpan=\{9\}/);
- assert.match(estimator,/mep-foundation-section-empty"><td colSpan=\{12\}/);
+ assert.match(estimator,/mep-foundation-table-section"><td colSpan=\{10\}/);
+ assert.match(estimator,/mep-foundation-section-empty"><td colSpan=\{13\}/);
  assert.match(css,/col\.mep-col-reference\{width:120px!important\}/);
 });
 

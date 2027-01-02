@@ -1,3 +1,4 @@
+import {validWastePercent,materialRateWithWaste} from './mep-waste.mjs';
 import {applySourceOverrides,applyCatalogOverrides,fetchCatalogOverrides,sourceCodeFor} from './mep-catalog-admin.mjs';
 import {isFoundationRow,foundationShares} from './mep-foundation-sections.mjs';
 // Prices are read from the protected database, never embedded in the public repository.
@@ -34,6 +35,7 @@ export function applyStudyPricingEdits(row,edits={},laborOnly=false){
  // Renaming a piece must not reclassify its saved installation section.
  if(next.name!==row.name&&isFoundationRow(row))next.foundationShares=foundationShares(row);
  if(validStudyRate(edits.labor))next.labor=edits.labor;
+ if(!laborOnly&&Object.hasOwn(edits,'wastePercent')&&validWastePercent(edits.wastePercent))next.wastePercent=edits.wastePercent;
  // A comparison price is a local study override, independent of cost and the protected catalogue.
  if(Object.hasOwn(edits,'referenceUnitPriceOverride')&&validStudyReferenceOverride(edits.referenceUnitPriceOverride)){
   if(edits.referenceUnitPriceOverride===undefined)delete next.referenceUnitPriceOverride;
@@ -42,7 +44,7 @@ export function applyStudyPricingEdits(row,edits={},laborOnly=false){
  // A unit change requires a newly reviewed study rate and must not cause automatic price conversion.
  if(!laborOnly&&validStudyRate(edits.material)&&edits.material!==row.material)next=setStudyMaterialRate(next,edits.material);
  else if(!laborOnly&&next.unit!==row.unit&&next.basketId!==undefined&&validStudyRate(next.material))next=setStudyMaterialRate(next,next.material);
- if(laborOnly)next.material=0;
+ if(laborOnly){next.material=0;if(next.wastePercent!==undefined)next.wastePercent=0;}
  if(Object.keys(edits).length)next.reviewed=false;
  return next;
 }
@@ -55,7 +57,7 @@ export const pricingUnitKey=value=>String(value??'').normalize('NFKC').trim().re
 const referenceAmount=value=>value===undefined||value===null||String(value).trim()===''||!Number.isFinite(Number(value))||Number(value)<0?undefined:Number(value);
 export function studyUnitRate(row,laborOnly=false){
  const material=laborOnly?0:referenceAmount(row?.material),labor=referenceAmount(row?.labor);
- return material===undefined||labor===undefined?undefined:material+labor;
+ return material===undefined||labor===undefined?undefined:materialRateWithWaste(material,laborOnly?0:row?.wastePercent)+labor;
 }
 export function studyUnitPriceReference(row,catalog,basket=[],laborOnly=false){
  if(row.referenceUnitPriceOverride!==undefined&&validStudyReferenceOverride(row.referenceUnitPriceOverride))return {kind:'manual',value:referenceAmount(row.referenceUnitPriceOverride)};

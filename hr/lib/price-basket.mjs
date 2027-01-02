@@ -1,3 +1,4 @@
+import {validWastePercent} from './mep-waste.mjs';
 // Quotes copy pricing references without altering the protected master price catalogue.
 import {HVAC_QUOTE_KIND} from './concealed-hvac-quote.mjs';
 import {RIAH_QUOTE_KIND} from './riah-structure-quote.mjs';
@@ -11,7 +12,7 @@ export function catalogueUnitPrice(r){
 }
 export function catalogueQuoteRow(r){
  const {material:rounded,labor}=catalogueUnitPrice(r);const material=r.basketId!==undefined?r.material:rounded;
- return {code:r.code,sourceCode:r.code,sourceParent:r.componentOf||'',trade:r.trade,stage:r.stage,name:r.name,unit:r.unit,basis:r.basis||'',qty:['',0,0],material,labor,...(r.basketId!==undefined?{basketId:r.basketId,basketUnits:r.basketUnits,basketTaxBasis:r.basketTaxBasis}:{}),...(r.basketManual?{basketManual:true}:{}),excluded:false,reviewed:false,note:''};
+ return {code:r.code,sourceCode:r.code,sourceParent:r.componentOf||'',trade:r.trade,stage:r.stage,name:r.name,unit:r.unit,basis:r.basis||'',qty:['',0,0],material,labor,...(r.wastePercent!==undefined&&validWastePercent(r.wastePercent)?{wastePercent:r.wastePercent}:{}),...(r.basketId!==undefined?{basketId:r.basketId,basketUnits:r.basketUnits,basketTaxBasis:r.basketTaxBasis}:{}),...(r.basketManual?{basketManual:true}:{}),excluded:false,reviewed:false,note:''};
 }
 const key=r=>r.sourceCode||r.code;
 const parent=r=>r.sourceParent||r.componentOf||'';
@@ -52,7 +53,7 @@ export function basketSelectionOK(rows){
  if(!Array.isArray(rows)||rows.length>MAX_QUOTE_LINES)return false;
  const codes=new Set();
  for(const r of rows){
-  if(!r||typeof r.code!=='string'||!r.code||r.code.length>160||codes.has(r.code)||!basketKindAccepts(undefined,r)||typeof r.sourceCode!=='string'||r.sourceCode!==r.code||typeof r.sourceParent!=='string'||r.sourceParent===r.code||typeof r.name!=='string'||(r.description!==undefined&&(typeof r.description!=='string'||r.description.length>500))||(r.basketRateOverride!==undefined&&typeof r.basketRateOverride!=='boolean')||typeof r.unit!=='string'||!Array.isArray(r.qty)||r.qty.length!==3||r.componentOf||r.detailMode||![...r.qty,r.material,r.labor].every(v=>v===''||typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1e8))return false;
+  if(!r||typeof r.code!=='string'||!r.code||r.code.length>160||codes.has(r.code)||!basketKindAccepts(undefined,r)||typeof r.sourceCode!=='string'||r.sourceCode!==r.code||typeof r.sourceParent!=='string'||r.sourceParent===r.code||typeof r.name!=='string'||(r.description!==undefined&&(typeof r.description!=='string'||r.description.length>500))||(r.basketRateOverride!==undefined&&typeof r.basketRateOverride!=='boolean')||typeof r.unit!=='string'||!Array.isArray(r.qty)||r.qty.length!==3||r.componentOf||r.detailMode||!validWastePercent(r.wastePercent)||![...r.qty,r.material,r.labor].every(v=>v===''||typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1e8))return false;
   codes.add(r.code);
  }
  return rows.every(r=>!r.sourceParent||!codes.has(r.sourceParent));
