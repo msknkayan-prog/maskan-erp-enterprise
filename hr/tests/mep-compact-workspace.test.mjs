@@ -47,7 +47,7 @@ test('each residential service group folds independently with a keyboard-accessi
  assert.match(css,/\.mep-service-options\[hidden\]\{display:none!important\}/);
 });
 
-test('empty service has no separate panel; create, type selection and save remain in the navigator header',()=>{
+test('if service draft cannot be created the navigator retains its controls and error feedback',()=>{
  assert.ok(!estimator.includes('className="mep-block mep-service-empty"'));
  assert.ok(!estimator.includes('لا توجد دراسات محفوظة لهذا القسم'));
  assert.ok(estimator.includes('!basketOpen&&activeService&&!serviceProjects.length?null'));
@@ -65,4 +65,35 @@ test('compact service pills fit content and detailed BOQ has separate trade tabs
  assert.ok(estimator.includes('r.trade===estimateMode'));
  assert.ok(estimator.includes('onClick={browseEstimate}'));
  assert.ok(basket.includes("purpose==='estimate'"));
+});
+import {openServiceStudy,makeProject,makeServiceProject,estimateTradeOptions,workspaceOK} from '../lib/mep-estimator.mjs';
+import {serviceGroups} from '../lib/mep-service-navigation.mjs';
+const serviceCatalog=['سباكة','كهرباء','تكييف'].map((trade,i)=>({code:'SERVICE-'+i,trade,stage:'تأسيس',name:trade,unit:'عدد',material:10,labor:1,basis:'اختبار',qty:[[1,0,0],[1,0,0],[1,0,0]]}));
+test('every service pill opens a scoped new unsaved study on first click and reopens it without duplication',()=>{
+ const original={projects:[makeProject(0,false,serviceCatalog)]};
+ for(const group of serviceGroups)for(const service of group.services){
+  const opened=openServiceStudy(original,service.key,service.types[0],serviceCatalog,'مسكن الكيان');
+  assert.equal(opened.created,true,service.key);assert.equal(opened.scenario.serviceKey,service.key);
+  assert.equal(opened.scenario.type,service.types[0]);assert.equal(opened.doc.projects.length,2);
+  assert.deepEqual(estimateTradeOptions(opened.scenario),service.trades);assert.ok(workspaceOK(opened.doc));assert.equal(original.projects.length,1);
+  const again=openServiceStudy(opened.doc,service.key,service.types[0],serviceCatalog,'مسكن الكيان',opened.project.id,opened.scenario.id);
+  assert.equal(again.created,false);assert.strictEqual(again.doc,opened.doc);assert.equal(again.scenario.id,opened.scenario.id);
+ }
+});
+test('service navigation preserves the selected existing scenario, company-specific template, and draft cap',()=>{
+ const existing=makeServiceProject('villa-mep',0,serviceCatalog,'رياح الإعمار');
+ const other=makeServiceProject('villa-mep',3,serviceCatalog,'رياح الإعمار');
+ const doc={projects:[existing,other]};
+ const opened=openServiceStudy(doc,'villa-mep',3,serviceCatalog,'رياح الإعمار',existing.id,existing.scenarios[0].id);
+ assert.equal(opened.project.id,existing.id);assert.equal(opened.scenario.type,0);assert.equal(opened.created,false);assert.ok(opened.scenario.riahMepDraft);
+ const limit={projects:Array.from({length:30},()=>makeProject(0,false,serviceCatalog))};
+ const failed=openServiceStudy(limit,'villa-mep',3,serviceCatalog,'مسكن الكيان');
+ assert.ok(failed.error);assert.strictEqual(failed.doc,limit);
+});
+test('service click wires the successful result into selection, the unsaved document, and scrolls the actual panel',()=>{
+ assert.ok(estimator.includes('const result=openServiceStudy(doc,service.key'));
+ assert.ok(estimator.includes('setSelected(result.project.id);setScenario(result.scenario.id)'));
+ assert.ok(estimator.includes('if(result.created){setDoc(result.doc);setDirty(true)'));
+ assert.ok(estimator.includes('ref={studyPanelRef} className="mep-block mep-study-panel"'));
+ assert.ok(estimator.includes('studyPanelRef.current?.scrollIntoView'));
 });
