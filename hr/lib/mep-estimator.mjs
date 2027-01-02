@@ -134,8 +134,11 @@ export function validPricingQuoteDate(value){
  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
  const d=new Date(value+'T00:00:00Z');return !Number.isNaN(d.getTime())&&d.toISOString().slice(0,10)===value&&value>='1900-01-01'&&value<='9999-12-31';
 }
+export function quoteDateOrToday(value,now=new Date()){
+ return value===undefined||value===''?riyadhQuoteDate(now):value;
+}
 export function newPricingMetadata(input={}){
- const unitCount=input.unitCount===undefined?1:input.unitCount,quoteDate=input.quoteDate===undefined?riyadhQuoteDate():input.quoteDate;
+ const unitCount=input.unitCount===undefined?1:input.unitCount,quoteDate=quoteDateOrToday(input.quoteDate);
  return validPricingUnitCount(unitCount)&&unitCount!==''&&validPricingQuoteDate(quoteDate)&&quoteDate!==''?{unitCount,quoteDate}:null;
 }
 export function newStudyMetadata(input={}){
@@ -429,6 +432,7 @@ export function quoteSnapshot(p,s){
  const selected=quotePricingScenario(s);
  const {concealedDraft,riahDraft,riahMepDraft,quoteKind,quoteItems,quoteSource,quoteScope,quoteNotes,quoteProjectExpenses,quoteVat,requestQuoteNumber,...base}=selected;
  const concealed=quoteKind===HVAC_QUOTE_KIND,riah=quoteKind===RIAH_QUOTE_KIND,riahMep=quoteKind===RIAH_MEP_KIND;
+ if(draftReference(s)&&!base.quoteDate)base.quoteDate=quoteDateOrToday(base.quoteDate);
  // Keep the approved price snapshot independent of the live catalogue and the rest of the detailed estimate.
  if(isBasketQuote(s)){
   base.fromPriceBasket=true;

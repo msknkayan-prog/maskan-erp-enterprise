@@ -354,9 +354,9 @@ test('draft and saved pricing metadata include editable unit count and quote dat
  assert.match(estimator,/unitCount:1,quoteDate:riyadhQuoteDate\(\)/);
  assert.match(estimator,/pricingMeta=newPricingMetadata\(newDraft\)/);
  assert.match(estimator,/\.\.\.v,\.\.\.pricingMeta/);
- assert.match(estimator,/value=\{newDraft.quoteDate\} required/);
+ assert.match(estimator,/value=\{quoteDateOrToday\(newDraft.quoteDate\)\} required/);
  assert.match(estimator,/value=\{newDraft.unitCount\} required/);
- assert.match(estimator,/value=\{s.quoteDate\|\|''\}/);
+ assert.match(estimator,/value=\{quoteDateOrToday\(s.quoteDate\)\}/);
  assert.match(estimator,/updateScenario\('unitCount',count\)/);
  assert.match(estimator,/onClick=\{recoverFoundationItems\}>استعادة بنود التأسيس/);
  assert.match(estimator,/restoreFoundationCatalog\(s,catalog\)/);

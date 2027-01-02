@@ -601,3 +601,16 @@ test('conversion unlocks the current takeoff without regenerating rows, totals, 
  const edited={...manual,items:manual.items.filter(r=>r.stage!=='تأسيس')};
  assert.equal(reconcileCatalog({projects:[{...complete,scenarios:[edited]}]},scopedTestCatalog).changed,false);
 });
+
+import {quoteDateOrToday} from '../lib/mep-estimator.mjs';
+test('missing offer dates default to Riyadh calendar day but saved dates and blank templates stay unchanged',()=>{
+ const now=new Date('2027-01-02T21:15:00Z');
+ assert.equal(quoteDateOrToday('',now),'2027-01-03');assert.equal(quoteDateOrToday(undefined,now),'2027-01-03');
+ assert.equal(quoteDateOrToday('2026-12-31',now),'2026-12-31');
+ const p=makeServiceProject('villa-mep',0,scopedTestCatalog),s=p.scenarios[0];
+ s.draftQuoteNumber='4';s.draftQuoteYear='2027';
+ assert.equal(quoteSnapshot(p,s).scenario.quoteDate,riyadhQuoteDate());
+ assert.equal(quoteSnapshot(p,{...s,quoteDate:'2027-01-01'}).scenario.quoteDate,'2027-01-01');
+ assert.equal(blankQuoteSnapshot(p,s).scenario.quoteDate,undefined);
+ assert.equal(newPricingMetadata({unitCount:1,quoteDate:''}).quoteDate,riyadhQuoteDate());
+});
