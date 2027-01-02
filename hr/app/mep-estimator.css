@@ -717,3 +717,6 @@
 
 
 .mep .mep-execution-shortcuts{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0}.mep .mep-execution-shortcuts button{background:#f1e3c4;color:#31291c;border:1px solid #d2b77d;border-radius:16px;padding:4px 10px;font-weight:700}.mep .mep-execution-shortcuts small{color:#665e50;font-size:11px}
+
+/* Independent quote editor retains the compact register presentation. */
+.mep .mep-quote-item-name{width:100%;min-width:130px;font-weight:700;padding:4px 6px}.mep .mep-selected-lines .mep-line-table td{vertical-align:middle;padding:4px 6px}.mep .mep-quote-expenses{margin-top:9px}.mep .mep-edit-quote-btn{font-weight:700}.mep .mep-study-controls small{color:#69572f}
