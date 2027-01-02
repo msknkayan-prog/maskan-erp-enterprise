@@ -167,3 +167,18 @@ export function foundationSectionText(row){
  const sections=new Map(foundationSections(row.trade).map(s=>[s.id,s.label]));
  return Object.entries(foundationParts(row)).map(([k,q])=>sections.get(k)+(Object.keys(foundationShares(row)).length>1?' ('+q+')':'')).join('؛ ');
 }
+
+// Table-only layout: a split item has one allocation row per section but remains one stored price line.
+export function foundationTableLayout(rows,trade,active='all'){
+ const sections=foundationGroups(trade),result=[];
+ for(const group of sections){
+  const included=group.sections.filter(s=>active==='all'||(active===FOUNDATION_UNALLOCATED?isSharedFoundationSection(s.id):s.id===active));if(!included.length)continue;
+  result.push({kind:'group',group});
+  for(const section of included){
+   result.push({kind:'section',section,group});
+   for(const row of rows)if(isFoundationRow(row)&&Object.hasOwn(foundationShares(row),section.id))result.push({kind:'item',row,section:section.id});
+  }
+ }
+ for(const row of rows)if(!isFoundationRow(row))result.push({kind:'item',row,section:null});
+ return result;
+}

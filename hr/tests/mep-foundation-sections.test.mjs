@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {foundationGroups,foundationSections,foundationShares,foundationParts,assignFoundation,moveFoundationQuantity,foundationBreakdown,validFoundationShares,foundationSectionText,foundationRollup,foundationReport,foundationFilterShare,foundationFilterQuantity,foundationNeedsAllocation,FOUNDATION_UNALLOCATED} from '../lib/mep-foundation-sections.mjs';
+import {foundationGroups,foundationSections,foundationShares,foundationParts,assignFoundation,moveFoundationQuantity,foundationBreakdown,validFoundationShares,foundationSectionText,foundationRollup,foundationReport,foundationFilterShare,foundationFilterQuantity,foundationNeedsAllocation,FOUNDATION_UNALLOCATED,foundationTableLayout} from '../lib/mep-foundation-sections.mjs';
 import {rowCost,totals,makeProject,workspaceOK,exportRows} from '../lib/mep-estimator.mjs';
 const pipe={code:'P-001',trade:'سباكة',stage:'تأسيس',name:'ماسورة حراري PPR تحويل قطر 25 مم',qty:[20,30,50],material:8,labor:2,unit:'م.ط',reviewed:true,basketId:7,basketUnits:1,description:'تحويل'};
 test('ordered foundation groups match the civil-services breakdown and electrical proposal',()=>{
@@ -71,4 +71,26 @@ test('the internal foundation Excel report has one allocation line per section a
  assert.equal(lines.find(r=>r[2]==='P-MISSING')[6],'');
  assert.equal(result.summary.at(-1)[5],1000);assert.equal(result.summary.at(-1)[2],2);
  assert.equal(result.rollup.total,1000);
+});
+
+test('pricing table renders ordered group and section rows with each allocated item in its section and no stored duplicates',()=>{
+ const split=moveFoundationQuantity(assignFoundation(pipe,'ppr-hung-0'),'ppr-hung-0','ppr-riser',30);
+ const finish={...pipe,code:'F-1',stage:'تشطيب'};
+ const entries=foundationTableLayout([split,finish],'سباكة');
+ assert.deepEqual(entries.filter(e=>e.kind==='group').map(e=>e.group.id),['upvc','ppr','pl-other']);
+ const lines=entries.filter(e=>e.kind==='item'&&e.row===split);
+ assert.deepEqual(new Set(lines.map(e=>e.section)),new Set(['ppr-hung-0','ppr-riser']));
+ assert.equal(lines.reduce((sum,e)=>sum+rowCost(e.row).total*foundationShares(e.row)[e.section],0),rowCost(split).total);
+ assert.equal(entries.filter(e=>e.kind==='item'&&e.row===finish).length,1);
+ const focused=foundationTableLayout([split],'سباكة','ppr-riser');
+ assert.equal(focused.filter(e=>e.kind==='section').length,1);
+ assert.equal(focused.filter(e=>e.kind==='item').length,1);
+ assert.equal(foundationParts(split)['ppr-riser'],30);
+});
+
+test('unallocated filter only renders shared allocation rows in the pricing table',()=>{
+ const split=moveFoundationQuantity(pipe,'ppr-common','ppr-yard',30);
+ const rows=foundationTableLayout([split],'سباكة',FOUNDATION_UNALLOCATED).filter(e=>e.kind==='item');
+ assert.equal(rows.length,1);assert.equal(rows[0].section,'ppr-common');
+ assert.equal(rowCost(split).total*foundationShares(split)['ppr-common'],700);
 });

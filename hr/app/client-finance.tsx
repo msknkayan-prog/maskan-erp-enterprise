@@ -277,6 +277,7 @@ export default function ClientFinance({user,company,profiles,companyList,project
  const [tab,setTab]=useState('installments'),[installment,setInstallment]=useState(p0),[item,setItem]=useState(item0),[adjustment,setAdjustment]=useState(a0),[receipt,setReceipt]=useState(r0);
  const [workspaceOpen,setWorkspaceOpen]=useState(true);
  const [contractEditOpen,setContractEditOpen]=useState(false),[editContract,setEditContract]=useState(blank),[approvalEdit,setApprovalEdit]=useState(null);
+ const [costEdit,setCostEdit]=useState(null);
  const [search,setSearch]=useState(''),[showArchived,setShowArchived]=useState(false),[statusFilter,setStatusFilter]=useState(''),[registerOpen,setRegisterOpen]=useState(true);
  const [documentLink,setDocumentLink]=useState({document_type:'contract',adjustment_id:'',claim_id:'',receipt_id:''}),[initialContractFile,setInitialContractFile]=useState(null);
  const [pendingDocumentFile,setPendingDocumentFile]=useState(null),[replaceDocumentId,setReplaceDocumentId]=useState('');
@@ -584,10 +585,21 @@ const register=async e=>{e.preventDefault();if(busy)return;const result=await ex
 }};
  const openEditContract=(c)=>{
  if(!canEdit||!c||c.contract_status==='archived'||busy||loading)return;
- setError('');setNotice('');setSelected(c.id);
+ setError('');setNotice('');setShowArchived(false);setSelected(c.id);
  setEditContract({...c,signed_date:dateOnly(c.signed_date),start_date:dateOnly(c.start_date),end_date:dateOnly(c.end_date),closure_date:dateOnly(c.closure_date),opening_received_date:dateOnly(c.opening_received_date),vat_rate:String(n(c.vat_rate)*100)});
  setContractEditOpen(true);
 };
+ const openProjectCost=(c)=>{
+  if(!canEdit||!c||c.contract_status==='archived'||busy||loading)return;
+  setError('');setNotice('');setCostEdit({contract:c,value:c.actual_project_cost??''});
+ };
+ const saveProjectCost=async e=>{
+  e.preventDefault();if(!costEdit||busy||!canEdit)return;
+  const value=costEdit.value;
+  if(value===''||!Number.isFinite(Number(value))||Number(value)<0||Number(value)>1e12){setError('أدخل تكلفة فعلية صحيحة بالريال');return;}
+  const result=await execute({action:'update_project_cost',contract_id:costEdit.contract.id,actual_project_cost:value,expected_actual_project_cost:costEdit.contract.actual_project_cost??null},'تم حفظ التكلفة الفعلية وتحديث مؤشرات الربحية');
+  if(result)setCostEdit(null);
+ };
  const saveContract=async e=>{e.preventDefault();const currentRecord=canonicalContracts.find(x=>x.id===editContract.id);if(!currentRecord)return setError('العقد المطلوب تعديله غير موجود');
  const changed=editContract.company!==currentRecord.company||editContract.contract_no!==currentRecord.contract_no;
  let identity_change_reason='';if(changed){identity_change_reason=window.prompt('سبب تغيير الشركة المنفذة أو رقم العقد (إلزامي). لن تتغير تخصيصات الموظفين أو بيانات المرفق الأصلي.')||'';if(!identity_change_reason.trim())return setError('سبب تعديل هوية العقد مطلوب');if(!window.confirm('تأكيد تغيير هوية العقد؟ تحقق من المستند الموقع والشركة الصحيحة والرصيد الافتتاحي.'))return;}
@@ -895,7 +907,7 @@ const deleteAttachedContract=async(doc)=>{
      <details className="cf-gold-menu"><summary>أدوات العقود</summary><div className="cf-gold-menu-content"><button type="button" onClick={downloadTemplate}>تنزيل قالب Excel</button>{canEdit&&!showArchived&&<button type="button" onClick={()=>setImportOpen(true)}>Load Excel — استيراد العقود</button>}</div></details>
     </div>
    </div>
-  <ContractImportReview executingCompanies={userCompanies} rows={importedRows} loading={importedLoading} error={importedError} ledgerLoading={loading} ledgerError={ledgerLoadError} onReload={reloadImported} onRefresh={()=>Promise.all([reloadImported(),reload()])} onLedgerReload={reload} company={company} profiles={profiles} user={user} contracts={canonicalContracts} documents={data.documents} receipts={data.receipts} claims={data.claims} summary={summary} ledgerActions={ledgerContractActions} ledgerEditable={canEdit} ledgerBusy={busy||loading} canExport={canExport} canPrint={canPrint} onPrintProject={printProjectRegister} onApproved={reload} onOpenContract={id=>{setShowArchived(false);setSearch('');setStatusFilter('');setSelected(id);setTab('installments');requestAnimationFrame(()=>document.querySelector('.cf-layout .cf-detail')?.scrollIntoView({block:'start',behavior:'smooth'}))}}/>
+  <ContractImportReview executingCompanies={userCompanies} rows={importedRows} loading={importedLoading} error={importedError} ledgerLoading={loading} ledgerError={ledgerLoadError} onReload={reloadImported} onRefresh={()=>Promise.all([reloadImported(),reload()])} onLedgerReload={reload} company={company} profiles={profiles} user={user} contracts={canonicalContracts} documents={data.documents} receipts={data.receipts} claims={data.claims} summary={summary} ledgerActions={ledgerContractActions} onEditLedger={openEditContract} onEditCost={openProjectCost} ledgerEditable={canEdit} ledgerBusy={busy||loading} canExport={canExport} canPrint={canPrint} onPrintProject={printProjectRegister} onApproved={reload} onOpenContract={id=>{setShowArchived(false);setSearch('');setStatusFilter('');setSelected(id);setTab('installments');requestAnimationFrame(()=>document.querySelector('.cf-layout .cf-detail')?.scrollIntoView({block:'start',behavior:'smooth'}))}}/>
   <small className="cf-compact-footnote">الإجماليات للمعتمد ماليًا فقط؛ مبالغ المراجعة استرشادية.</small>
   </>:<>
    <div className="cf-brief cf-claims-summary" aria-label="إجماليات العقود المطابقة (شاملة الضريبة)"><div><small>إجمالي المطالبات الصادرة</small><strong>{loading?'—':money(totalIssuedClaims)+' ر.س'}</strong></div><div><small>المحصل من العقود</small><strong>{loading?'—':money(totalContractCollected)+' ر.س'}</strong></div><div><small>متبقي تحصيل المطالبات</small><strong style={{color:totalOutstandingClaims>0?'#a61b1b':undefined}}>{loading?'—':money(totalOutstandingClaims)+' ر.س'}</strong></div><div><small>المستحق الفعلي من الموقع</small><strong style={{color:totalSiteDue>0?'#a61b1b':undefined}}>{loading?'—':money(totalSiteDue)+' ر.س'}</strong><small style={{color:totalSiteOverdue>0?'#a61b1b':undefined,fontWeight:totalSiteOverdue>0?700:undefined}}>متأخر السداد: {money(totalSiteOverdue)} ر.س</small>{scheduledEstimated>0&&<small>تقديري غير معتمد: {money(scheduledEstimated)}</small>}</div></div>
@@ -1055,6 +1067,16 @@ const deleteAttachedContract=async(doc)=>{
  <button className="cf-primary" type="button" disabled={busy||!importPreview.rows.length||importPreview.errors.length>0} onClick={saveBulk}>اعتماد استيراد {importPreview.rows.length} عقد دفعة واحدة</button>
  </>}
  </div></div>}
+ {costEdit&&<div className="cf-overlay" role="presentation"><div className="cf-modal" role="dialog" aria-modal="true" aria-label="تعديل التكلفة الفعلية" style={{maxWidth:520}}>
+  <div className="cf-head"><div><h3>التكلفة الفعلية للمشروع</h3><small>{costEdit.contract.project_name} · عقد {costEdit.contract.contract_no}</small></div><button type="button" disabled={busy} onClick={()=>setCostEdit(null)}>إغلاق</button></div>
+  {error&&<div role="alert" className="cf-alert">{error}</div>}
+  <form className="cf-form" onSubmit={saveProjectCost}>
+   <label style={{gridColumn:'1/-1'}}>التكلفة الفعلية (ر.س)<input type="number" required min="0" max="1000000000000" step="0.01" autoFocus value={costEdit.value} disabled={busy} onChange={e=>setCostEdit(p=>({...p,value:e.target.value}))}/></label>
+   <div style={{gridColumn:'1/-1'}} className="cf-preview">يتم تحديث تكلفة الوحدة وخصم الصيانة والربح المتوقع حسب بيانات العقد المسجلة، دون تعديل الدفعات أو التحصيلات أو قيمة العقد.</div>
+   <button type="submit" className="cf-primary" disabled={busy||costEdit.value===''}>{busy?'جارٍ الحفظ…':'حفظ التكلفة الفعلية'}</button>
+   <button type="button" disabled={busy} onClick={()=>setCostEdit(null)}>إلغاء</button>
+  </form>
+ </div></div>}
  {contractEditOpen&&current&&<div className="cf-overlay" role="presentation"><div className="cf-modal" role="dialog" aria-modal="true" aria-label="مراجعة وتعديل العقد">
   <div className="cf-head"><div><h3>مراجعة وتعديل العقد — {current.contract_no}</h3><small>{current.company} · {current.project_name}</small></div><button type="button" disabled={busy} onClick={()=>setContractEditOpen(false)}>إغلاق</button></div>
   {laterReviewNote(current.notes)&&<div role="note" style={{padding:'8px 10px',margin:'8px 0',border:'1px solid #e2a6a6',background:'#fff1f1',color:'#a61b1b',borderRadius:6,overflowWrap:'anywhere'}}>{laterReviewNote(current.notes)}</div>}
@@ -1092,6 +1114,7 @@ const deleteAttachedContract=async(doc)=>{
 <label className="cf-full">إرفاق العقد الأصلي (PDF أو صورة)<small>بعد الحفظ، يستخرج الذكاء الاصطناعي نسب الدفعات وشروطها ويعرضها في بنود الدفعات للمراجعة.</small><input type="file" accept=".pdf,.png,.jpg,.jpeg" onChange={e=>setInitialContractFile(e.target.files?.[0]||null)}/></label><DraftField className="cf-full" label="ملاحظات العقد" value={contract.notes} onChange={value=>setContract(p=>({...p,notes:value}))}/><button className="cf-primary" disabled={busy}>حفظ العقد</button></form></div></div>}
  </section>;
 }
+
 
 
 

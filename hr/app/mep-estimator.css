@@ -363,3 +363,18 @@
 .mep-foundation-hint{background:#fff8e7;border-right:3px solid #b48d38;padding:8px;border-radius:5px}
 @media(max-width:850px){.mep-foundation-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.mep-foundation-kpis b{font-size:15px}}
 @media(max-width:420px){.mep-foundation-kpis b{font-size:13px}.mep-foundation-heading .mep-actions{justify-content:flex-start;flex-wrap:wrap}.mep-foundation-progress progress{width:80px}}
+
+/* Foundation divisions are rows within the same editable pricing table. */
+.app .workspace .mep .mep-compact-items .mep-foundation-table-group td{background:#29292d!important;color:#f3d381!important;font-size:13px;padding:8px 10px!important}
+.app .workspace .mep .mep-compact-items .mep-foundation-table-section td{background:#e9dab3!important;color:#30291b!important;font-weight:700;padding:6px 10px!important}
+.mep .mep-foundation-table-section button,.mep .mep-foundation-reset{background:transparent!important;border:0!important;color:inherit!important;font-weight:800;text-align:right;padding:3px 5px!important;white-space:normal!important}
+.mep .mep-foundation-table-section button:hover,.mep .mep-foundation-reset:hover{text-decoration:underline}
+.mep .mep-foundation-table-section small{font-weight:400;margin-inline-start:12px;color:#5b5037}
+.mep .mep-foundation-reset{margin-inline-start:12px;color:#fff!important}
+.mep .mep-foundation-quantity{display:block;padding:2px;color:#75551a;font-size:13px}
+.mep .mep-foundation-quantity small{display:block;font-size:10px;font-weight:500}
+
+.mep .mep-foundation-table-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.mep .mep-foundation-table-controls button{font-size:11px!important;padding:4px 8px!important;color:#2d251a!important;background:#f4e9c7!important;border:1px solid #b48d38!important;border-radius:4px!important}
+.mep .mep-foundation-table-controls button[aria-pressed=true]{background:#b48d38!important;color:#fff!important}
+.mep .mep-foundation-table-controls small{font-size:11px;color:#fff}

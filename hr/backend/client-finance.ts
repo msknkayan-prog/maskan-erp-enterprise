@@ -576,7 +576,7 @@ export async function POST(req){
  str(b.customer_phone,50),str(b.customer_email,200),str(b.customer_vat_no,40),str(b.site_location,400),str(b.contract_subject,1000),str(b.client_reference,120),retention,...projectMetrics(b,{},start),['active','completed','suspended'].includes(b.contract_status)?b.contract_status:'active',...openingValues(b,{},base*(1+vat)),str(b.project_record_id)||null,...contractExtra(b)).run();
  await addAudit(db,u,id,'client_contract_created',{contract_no:number,company});return json({ok:true,id});
  }
- const c=await row(db,str(b.contract_id),u,isDeleting||certifying||installmentProgress||action==='save_opening_allocation'||action==='issue_claim'||action==='update_contract'||action==='add_receipt');
+ const c=await row(db,str(b.contract_id),u,isDeleting||certifying||installmentProgress||action==='save_opening_allocation'||action==='issue_claim'||action==='update_project_cost'||action==='update_contract'||action==='add_receipt');
  if(String(c.notes||'').split('\n').some(line=>line.trim().startsWith('مراجعة إلزامية قبل المطالبة:'))&&['approve_due_installment','approve_ai_schedule','add_installment','add_installment_item','save_opening_allocation','issue_claim','record_claim_client_approval','add_receipt','add_adjustment','approve_adjustment'].includes(action))throw Error('العقد معتمد إدارياً؛ استكمل المراجعة الموثقة وأزل تنبيه المراجعة الإلزامية من بيانات العقد قبل تنفيذ حركة مالية.');
  if(action==='save_opening_allocation'){
   if(!(u.role==='admin'||u.role==='finance'||perms['client_finance:approve']===true))throw Error('ليس لديك صلاحية تسوية الرصيد الافتتاحي');
@@ -636,6 +636,19 @@ export async function POST(req){
   if(!Array.isArray(b.draft?.installments)||b.draft.installments.length>30)throw Error('نتيجة استخراج غير صالحة');
   await db.prepare('UPDATE client_documents SET ai_draft=?::jsonb WHERE id=? AND contract_id=?').bind(JSON.stringify(b.draft),doc.id,c.id).run();
   return json({ok:true});
+ }
+ if(action==='update_project_cost'){
+  if(c.contract_status==='archived')throw Error('استعد العقد من الأرشيف قبل تعديله');
+  if(!allowed(u,'edit'))throw Error('ليس لديك صلاحية تعديل التكلفة');
+  const raw=b.actual_project_cost;
+  if(!['number','string'].includes(typeof raw)||String(raw).trim()==='')throw Error('أدخل التكلفة الفعلية للمشروع');
+  const cost=amt(raw);
+  const currentCost=c.actual_project_cost==null?null:Number(c.actual_project_cost);
+  const expected=b.expected_actual_project_cost==null?null:Number(b.expected_actual_project_cost);
+  if(!Object.prototype.hasOwnProperty.call(b,'expected_actual_project_cost')||expected!==currentCost)throw Error('تغيرت التكلفة منذ فتح النافذة؛ حدّث السجل وأعد المحاولة');
+  await db.prepare('UPDATE client_contracts SET actual_project_cost=?,updated_at=now() WHERE id=?').bind(cost,c.id).run();
+  await addAudit(db,u,c.id,'client_project_cost_updated',{previous:currentCost,actual_project_cost:cost});
+  return json({ok:true,actual_project_cost:cost});
  }
  if(action==='update_project_progress'){
   if(c.contract_status==='archived')throw Error('العقد مؤرشف');
@@ -915,5 +928,6 @@ export async function POST(req){
  });
  }catch(e){return fail(e)}
 }
+
 
 

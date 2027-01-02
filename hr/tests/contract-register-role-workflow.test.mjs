@@ -30,6 +30,7 @@ function fixture(actor){
  readFirst:async()=>first(sql,args),first:async()=>first(sql,args),
  all:async()=>({results:all(sql,args)}),
  run:async()=>{writes.push({sql,args});if(sql.startsWith('UPDATE client_contracts SET project_progress_percent=')){const c=contracts.find(c=>c.id===args[1]);assert.ok(c);c.project_progress_percent=args[0];}
+ else if(sql.startsWith('UPDATE client_contracts SET actual_project_cost=')){const c=contracts.find(c=>c.id===args[1]);assert.ok(c);c.actual_project_cost=args[0];}
  else if(sql.startsWith('UPDATE client_contracts SET')){const c=contracts.find(c=>c.id===args.at(-1));assert.ok(c);c.notes=args[18];c.contract_no=args[1];c.base_ex_vat=args[9];c.vat_rate=args[10];c.retention_percent=args[17];c.opening_received=args[26];c.opening_received_date=args[27];}
  else if(sql.startsWith('UPDATE client_installments SET site_due_confirmed_at=?')){const i=installments.find(i=>i.id===args[4]&&i.contract_id===args[5]);assert.ok(i);Object.assign(i,{site_due_confirmed_at:args[0],site_due_confirmed_by:args[1],site_due_confirmed_name:args[2],site_due_date:args[3],progress_percent:100});}
  else if(sql.startsWith('UPDATE client_installments SET site_due_confirmed_at=NULL')){const i=installments.find(i=>i.id===args[3]&&i.contract_id===args[4]);assert.ok(i);Object.assign(i,{site_due_confirmed_at:null,site_due_confirmed_by:null,site_due_confirmed_name:null,site_due_date:null,site_due_revoked_at:args[0],site_due_revoked_by:args[1],site_due_revoked_reason:args[2]});}
@@ -323,4 +324,24 @@ test('admin site approval reload reconciles actual and overdue totals across con
  f.receipts.push({id:'rec-fixture2',contract_id:a.id,claim_id:null,installment_id:part.id,amount_inc_vat:20000});
  summary=await readLedger('2026-12-28');assert.equal(summary.due,34500);assert.equal(summary.overdue,34500);assert.equal(summary.rows[0].siteDue,0);assert.equal(summary.rows[0].siteApprovedCount,2);
  assert.ok(summary.d.installments.find(i=>i.id===part.id).site_due_confirmed_at);assert.equal(summary.d.claims.length,0);
+});
+
+
+test('project cost-only edits respect role, scope, archived status and concurrent edits without modifying financial history',async()=>{
+ for(const actor of actors){
+  const f=fixture(actor),c=f.contracts[0];c.opening_received=23000;c.unit_count=3;c.maintenance_percent=.005;
+  const saved={...c};const action={action:'update_project_cost',contract_id:c.id,actual_project_cost:65000.25,expected_actual_project_cost:null};
+  const r=await f.post(action);assert.equal(r.status,200,(await r.clone().json()).error);
+  assert.deepEqual(c,{...saved,actual_project_cost:65000.25});
+  assert.equal(f.audit.filter(x=>x.includes('client_project_cost_updated')).length,1);
+  assert.equal(f.writes.filter(x=>x.sql.startsWith('UPDATE')).length,1);
+  assert.equal((await f.post(action)).status,400);
+  assert.equal((await f.post({...action,actual_project_cost:-1,expected_actual_project_cost:65000.25})).status,400);
+  assert.equal((await f.post({...action,actual_project_cost:'',expected_actual_project_cost:65000.25})).status,400);
+  assert.equal((await f.post({...action,contract_id:'c95'})).status,400);
+  assert.equal((await f.post({...action,actual_project_cost:0,expected_actual_project_cost:65000.25})).status,200);
+  assert.equal(c.actual_project_cost,0);assert.equal(f.installments.length,0);assert.equal(f.claims.length,0);assert.equal(f.receipts.length,0);
+ }
+ const scoped=fixture({...actors[1],companies:'["B"]'});assert.equal((await scoped.post({action:'update_project_cost',contract_id:'c0',actual_project_cost:1,expected_actual_project_cost:null})).status,403);
+ const manager=fixture({...actors[0],role:'project_manager'});assert.equal((await manager.post({action:'update_project_cost',contract_id:'c0',actual_project_cost:1,expected_actual_project_cost:null})).status,403);
 });
