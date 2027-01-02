@@ -46,3 +46,11 @@ test('UI and backend use same restricted generation gate and finance working-com
  assert.ok(backend.includes("if(month!==monthKsa())"));
  assert.ok(erp.includes("if(mod==='payroll_batches'&&!body.id)throw Error("));
 });
+
+test('current Saudi month is initialized before the authorized payroll generation check',()=>{
+ const ui=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ const month=ui.match(/^const ksaMonth=.*$/m);
+ const availability=ui.match(/^const generationAvailable=.*$/m);
+ assert.ok(month&&availability,'payroll generation declarations must exist');
+ assert.ok(month.index<availability.index,'ksaMonth must be initialized before generationAvailable (authorized users previously entered the temporal dead zone)');
+});

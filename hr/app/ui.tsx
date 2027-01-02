@@ -2068,6 +2068,7 @@ const projectRegisterFields=module==='projects'?projectRegisterBaseFields.filter
 const tableFields=module==='employees'?[...employeeRegisterFields.filter(f=>f.key!=='project_manager_name').sort((a,b)=>{const order=['working_company','code','name','hire_date','entitled_leave','used_leave','current_leave','first_year_leave_policy'];order.push('ticket_entitled','ticket_used','ticket_remaining');const rank=k=>order.includes(k)?order.indexOf(k):order.length;return rank(a.key)-rank(b.key)}),...spec.fields.filter(f=>['iqama_expiry','health_insurance_expiry','contract_expiry','notes'].includes(f.key))].filter(f=>(!employeeFinanceKeys.includes(f.key)||employeeFinanceVisible)&&(!managerEmployeeRole||managerEmployeeFieldVisible(f.key))):module==='office_rents'?projectRegisterFields.filter(f=>['name','contract_no','lessor','start','end','due_date','annual_amount','paid_amount','remaining_amount','payment_date'].includes(f.key)):module==='leave_dues'?[{key:'salary_basis',label:'راتب الاحتساب',type:'number'},{key:'days',label:'أيام الاستحقاق',type:'number'},{key:'travel_amount',label:'قيمة التذكرة',type:'number'},{key:'net',label:'صافي المستحق',type:'number'}].filter(f=>f.key==='days'||permission(user||{},'salary_data','view')):projectRegisterFields.slice(0,module==='projects'?11:7);
 // Payroll previews use the imported employee source of truth. A preview is not a paid or approved payroll.
 const financeSponsorDisplay=financeWorkspaceAccess(user,permission);
+const ksaMonth=new Date(Date.now()+3*3600000).toISOString().slice(0,7);
 const canGeneratePayroll=canGenerateMonthlyPayroll(user,permission);
 const generationCompanies=canGeneratePayroll?payrollGenerationCompanies(user):[];
 const generationCompany=financeSponsorDisplay?payrollGenerationCompany:payrollCompany;
@@ -2133,7 +2134,6 @@ function exportPayrollPreview(){
  const bytes=workbookBytes([headers,...data]);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));a.download='مسير-الرواتب-'+(payrollCompany==='__all__'?'جميع-الشركات':payrollCompany)+'-'+payrollMonth+'.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 const payrollSyncVersion=useMemo(()=>rows.filter(r=>['employees','payroll','payroll_batches'].includes(r.module)).map(r=>r.id+'@'+(r.revision??r.updated_at)).join('|'),[rows]);
-const ksaMonth=new Date(Date.now()+3*3600000).toISOString().slice(0,7);
 const cycleBatches=useMemo(()=>rows.filter(r=>r.module==='payroll_batches'&&r.data?.month===payrollMonth&&(financeSponsorDisplay||payrollCompany==='__all__'||r.company===payrollCompany)).sort((a,b)=>a.company.localeCompare(b.company,'ar')),[rows,payrollMonth,payrollCompany,financeSponsorDisplay]);
 const visibleCycleBatches=cycleBatches.filter(b=>financeWorkspaceAccess(user,permission)||payrollStage==='__all__'||b.status===payrollStage);
 const visibleCycleIds=new Set(visibleCycleBatches.map(b=>b.id));
