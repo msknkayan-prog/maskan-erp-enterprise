@@ -116,7 +116,7 @@ test('سلة الأسعار تحت التكاليف والأسعار في الق
  assert.ok(shell.includes("module==='mep_estimator'&&mepEstimatorAuthorized&&<MepEstimator"));
 });
 
-import {serviceGroups,findMepService,serviceAllowsBasket} from '../lib/mep-service-navigation.mjs';
+import {serviceGroups,findMepService,serviceAllowsBasket,serviceScopeOptions,serviceAllowsRow} from '../lib/mep-service-navigation.mjs';
 import {makeServiceProject,makeServiceScenario} from '../lib/mep-estimator.mjs';
 test('ordered residential service menu has separate villa, apartment and air-conditioning categories',()=>{
  assert.deepEqual(serviceGroups.map(g=>g.label),['الفلل السكنية','الشقق السكنية','التكييف']);
@@ -312,4 +312,59 @@ test('project, client, district and city filters combine without crossing city a
  assert.deepEqual(filterStudies(list,{city:'الياسمين'}),[]);
  assert.deepEqual(filterStudies(list,{city:'جدة',project:'الاندلس'}),[b]);
  assert.deepEqual(filterStudies(list,{}),list);
+});
+
+import {finishingPotentialCandidates} from '../lib/mep-estimator.mjs';
+const scopedTestCatalog=[...catalog,{...catalog[0],code:'P-TEST-FINISH',stage:'تشطيب',name:'توريد وتركيب صنبور'},{...catalog[1],code:'E-TEST-FOUND',stage:'تأسيس',name:'مواسير الكهرباء'},{...catalog[2],code:'H-TEST-FOUND',stage:'تأسيس',name:'مسارات النحاس'}];
+test('plumbing, combined MEP and HVAC expose independent foundation and supply-install studies with legacy full scope intact',()=>{
+ for(const parent of ['villa-plumbing','apartment-plumbing','villa-mep','apartment-mep','hvac-split','hvac-concealed','hvac-package']){
+  const options=serviceScopeOptions(parent);
+  assert.deepEqual(options.map(o=>o.label),['تأسيس فقط','توريد وتركيب']);
+  for(const option of options){
+   const p=makeServiceProject(option.key,option.types[0],scopedTestCatalog,'مسكن الكيان'),s=p.scenarios[0];
+   assert.equal(s.serviceKey,option.key);
+   assert.ok(workspaceOK({projects:[p]}),option.key);
+   assert.ok(s.items.every(r=>serviceAllowsRow(option.key,r)),option.key);
+   assert.equal(findMepService(option.key).baseKey,parent);
+   assert.equal(reconcileCatalog({projects:[p]},scopedTestCatalog).doc.projects[0].scenarios[0].items.length,s.items.length);
+  }
+  assert.ok(findMepService(parent));
+ }
+ assert.deepEqual(serviceScopeOptions('villa-electric'),[]);
+ assert.deepEqual(serviceScopeOptions('villa-structure-material'),[]);
+ const foundations=makeServiceScenario('villa-plumbing-foundation',0,scopedTestCatalog);
+ const supply=makeServiceScenario('villa-plumbing-supply-install',0,scopedTestCatalog);
+ const expected=scopedTestCatalog.filter(r=>r.trade==='سباكة');
+ assert.ok(foundations.items.every(r=>r.stage==='تأسيس'));assert.ok(supply.items.every(r=>r.stage!=='تأسيس'));
+ assert.equal(foundations.items.length+supply.items.length,expected.length);
+ const pre=makeServiceScenario('hvac-concealed-foundation',0,scopedTestCatalog),install=makeServiceScenario('hvac-concealed-supply-install',0,scopedTestCatalog);
+ assert.equal(pre.quoteKind,undefined);assert.equal(install.quoteKind,HVAC_QUOTE_KIND);
+ assert.ok(install.concealedDraft.rows.every(r=>r.group!==4));
+ assert.match(install.concealedDraft.sections[7],/مقايسة مستقلة/);
+});
+test('scope validation prevents accidental cross-stage basket additions and preserves old records',()=>{
+ const foundation=makeServiceScenario('villa-plumbing-foundation',0,[],'مسكن الكيان','manual');
+ const supply=makeServiceScenario('villa-plumbing-supply-install',0,[],'مسكن الكيان','manual');
+ const f=scopedTestCatalog.find(r=>r.trade==='سباكة'&&r.stage==='تأسيس'),q=scopedTestCatalog.find(r=>r.trade==='سباكة'&&r.stage!=='تأسيس');
+ assert.ok(f&&q);
+ assert.deepEqual(addEstimateBasketRows(foundation,[q]).added,[]);
+ assert.deepEqual(addEstimateBasketRows(supply,[f]).added,[]);
+ assert.equal(addEstimateBasketRows(foundation,[f]).added.length,1);
+ assert.equal(addEstimateBasketRows(supply,[q]).added.length,1);
+ assert.deepEqual(finishingPotentialCandidates(foundation,[q],'سباكة'),[]);
+ const legacy=makeServiceScenario('villa-plumbing',0,scopedTestCatalog);
+ assert.ok(legacy.items.some(r=>r.stage==='تأسيس')&&legacy.items.some(r=>r.stage!=='تأسيس'));
+});
+
+test('a cross-stage component is independently priceable without an invalid missing parent link',()=>{
+ const part={...scopedTestCatalog[0],code:'P-CROSS-PART',componentOf:'P-001',stage:'تشطيب',name:'غطاء صفاية'};
+ const p=makeServiceProject('villa-plumbing-supply-install',0,[...scopedTestCatalog,part]);
+ const separated=p.scenarios[0].items.find(r=>r.code===part.code);
+ assert.equal(separated.componentOf,undefined);
+ assert.equal(separated.sourceParent,'P-001');
+ assert.match(separated.basis,/راجع عدم تضمين/);
+ assert.ok(workspaceOK({projects:[p]}));
+ const f=makeServiceProject('villa-plumbing-foundation',0,[...scopedTestCatalog,part]);
+ assert.match(f.scenarios[0].items.find(r=>r.code==='P-001').basis,/راجع استبعاد/);
+ assert.ok(workspaceOK({projects:[f]}));
 });
