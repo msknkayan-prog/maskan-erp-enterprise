@@ -818,3 +818,7 @@
 .mep .mep-waste-field input{width:100%;text-align:center;direction:ltr;font-variant-numeric:tabular-nums}
 .mep .mep-waste-field small{font-size:10px;line-height:1.2;text-align:center;color:#85642b;white-space:nowrap}
 .mep .mep-profit-grid{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+
+.mep .mep-pricing-access-note{padding:6px 10px;margin:5px 0 9px;border-inline-start:3px solid #b89b58;background:#faf6eb;color:#68532a;font-size:12px;line-height:1.6}
+.mep .mep-hierarchical-pricing :is(input,textarea,select):not(:disabled):not([readonly]){color:#242b2a;cursor:text}
+.mep .mep-hierarchical-pricing :is(input,textarea,select):disabled{cursor:not-allowed}
