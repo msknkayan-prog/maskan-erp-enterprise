@@ -36,3 +36,13 @@ test('residential service navigator is above the study panel with ordered scoped
  assert.ok(estimator.includes('allowedTrades={draftService?.trades}'));
  assert.ok(css.includes('grid-template-columns:repeat(3,minmax(0,1fr))'));
 });
+
+test('each residential service group folds independently with a keyboard-accessible white heading',()=>{
+ assert.ok(estimator.includes('useState({})'));
+ assert.ok(estimator.includes('setFoldedServiceGroups(prev=>({...prev,[key]:!prev[key]}))'));
+ assert.ok(estimator.includes('aria-expanded={expanded} aria-controls={panelId}'));
+ assert.ok(estimator.includes('onClick={()=>toggleServiceGroup(group.key)}'));
+ assert.ok(estimator.includes('hidden={!expanded}'));
+ assert.match(css,/\.mep-service-group h4 \.mep-service-toggle\{[^}]*color:#fff!important/);
+ assert.match(css,/\.mep-service-options\[hidden\]\{display:none!important\}/);
+});
