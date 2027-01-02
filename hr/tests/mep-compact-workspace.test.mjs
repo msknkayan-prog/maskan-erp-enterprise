@@ -195,3 +195,16 @@ test('pricing grid permits all row field edits and places cost summary, profit a
  assert.match(estimator,/input\('name','الصنف'/);assert.match(estimator,/rateInput\('material','سعر المواد'/);
  assert.match(estimator,/profitPricing\(s,t.pre\).selling/);
 });
+
+test('pricing row display matches the compact charcoal and alternating finance register theme',()=>{
+ const theme=css.slice(css.lastIndexOf('/* Pricing rows — same compact contract and claims register theme'));
+ assert.match(theme,/^\/\* Pricing rows[\s\S]*@media screen\s*\{/);
+ assert.match(theme,/--mep-register-head:#303034/);
+ assert.match(theme,/--mep-register-line:#ddd7cc/);
+ assert.match(theme,/--mep-register-alt:#f5f6f7/);
+ assert.match(theme,/> thead > tr > th\s*\{[\s\S]*?color:#fff!important/);
+ assert.match(theme,/> td\s*\{\s*height:31px!important;padding:3px 6px!important/);
+ assert.match(theme,/:nth-child\(even\) > td\{background:var\(--mep-register-alt\)!important\}/);
+ assert.match(theme,/mep-foundation-table-section > td\{\s*background:#e9ebee!important/);
+ assert.match(theme,/mep-foundation-potential-action:not\(:disabled\)/);
+});
