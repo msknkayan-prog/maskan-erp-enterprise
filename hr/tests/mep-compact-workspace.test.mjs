@@ -91,3 +91,26 @@ test('technical estimation permissions are independent of project costs and fina
  assert.ok(shell.includes("k==='projects'?[k,pricingPermissionKey]"));
  assert.ok(shell.includes('pricingPermissionChoice(memberRole,memberPermissions,action)'));
 });
+
+test('unified study has one review and issue action, one scenario selector per workflow, and expandable optional sections',()=>{
+ assert.equal((estimator.match(/onClick=\{issueQuote\}/g)||[]).length,1);
+ assert.equal((estimator.match(/onClick=\{reviewQuote\}/g)||[]).length,1);
+ assert.ok(estimator.includes('mep-top mep-compact-toolbar'));
+ assert.ok(estimator.includes('mep-project-compact'));
+ assert.ok(estimator.includes('mep-study-controls'));
+ assert.ok(!estimator.includes('className="mep-block mep-quote-panel"'));
+ assert.ok(estimator.includes('<details className="mep-fold mep-quote-options">'));
+ assert.ok(estimator.includes('<details className="mep-fold mep-scenario-settings">'));
+ assert.ok(estimator.includes('<details className="mep-fold mep-breakdown-fold">'));
+ assert.ok(estimator.includes('<details className="mep-fold mep-contract-templates">'));
+ assert.ok(estimator.indexOf('aria-label="ملخص التكاليف"')<estimator.indexOf('<h3>الحصر التفصيلي والأسعار'));
+ assert.ok(estimator.includes("s.type===2&&<label>مساحة القبو"));
+ assert.ok(estimator.includes("onClick={()=>addScenario(true)}"));
+ assert.ok(estimator.includes("onClick={deleteScenario}"));
+ assert.ok(estimator.includes("onClick={()=>previewQuote(true)}"));
+ assert.ok(estimator.includes("onClick={showQuotes}"));
+ assert.ok(estimator.includes('onClick={browseEstimate}'));
+ assert.ok(estimator.includes('onClick={browseQuote}'));
+ assert.ok(css.includes("grid-template-columns:repeat(auto-fit,minmax(130px,1fr))"));
+ assert.match(css,/\.mep-fold\[open\]>summary::after\{content:'−'\}/);
+});
