@@ -102,6 +102,22 @@ export function pricingProjectSelection(study,options,value){
 export function pricingProjectManual(study,name){
  return {...study,projectName:name,projectId:name===studyProjectName(study)?study.projectId||'':''};
 }
+// Group linked studies by their actual project reference. Independent studies retain
+// their own identities, even when different clients use identical project names.
+export function pricingStudyRegister(projects=[],filters={}){
+ const groups=new Map();
+ for(const project of filterStudies(projects,filters)){
+  const key=project.projectId?'linked:'+project.projectId:'study:'+project.id;
+  if(!groups.has(key))groups.set(key,{key,name:studyProjectName(project)||'مشروع دون اسم',studies:[]});
+  const group=groups.get(key);
+  for(const variant of project.scenarios||[])group.studies.push({project,variant});
+ }
+ return [...groups.values()].filter(group=>group.studies.length);
+}
+export function filterIssuedPricingQuotes(quotes=[],query=''){
+ const words=lookupText(query).split(/\s+/).filter(Boolean);
+ return quotes.filter(q=>words.every(word=>lookupText([referenceNumber(q),q.study_name,q.client_name,q.scenario_name,q.issued_on].join(' ')).includes(word)));
+}
 export function newStudyMetadata(input={}){
  const trim=(key,max)=>String(input[key]??'').trim().slice(0,max);
  const projectName=trim('projectName',300),client=trim('client',300),district=trim('district',150),location=trim('location',150),name=trim('name',300);
@@ -151,6 +167,8 @@ export function takeoffDisplayRows(items){
 // Optional execution lump sums. A priced lump sum replaces only the technician/helper day-rate rows for its own trade.
 const executionCodes={'سباكة':'CUSTOM-EXEC-PLUMBING','كهرباء':'CUSTOM-EXEC-ELECTRIC'};
 export function isExecutionRow(row){return executionCodes[row?.trade]===row?.code&&Boolean(row?.code);}
+// Keep the original BOQ untouched; optional execution is displayed separately.
+export function originalPricingRows(items){return takeoffDisplayRows(items).filter(r=>!isExecutionRow(r));}
 export function executionRows(s){
  const items=[...s.items];if(s.fromPriceBasket)return items;
  for(const trade of estimateBaseTrades(s).filter(t=>executionCodes[t])){

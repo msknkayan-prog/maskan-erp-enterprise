@@ -111,8 +111,8 @@ test('سلة الأسعار تحت التكاليف والأسعار في الق
  assert.ok(shell.includes("active:module==='mep_estimator'&&mepWorkspacePane==='basket'"));
  assert.ok(shell.includes("setMepWorkspacePane('basket');setModule('mep_estimator')"));
  assert.ok(shell.includes("key={user.email+'|'+company} user={user} company={company} workspacePane={mepWorkspacePane} onWorkspacePaneChange={setMepWorkspacePane}"));
- assert.ok(estimator.includes("onWorkspacePaneChange(open?'basket':'estimate')"));
- assert.ok(estimator.includes('if(workspacePane===undefined)setLocalBasketOpen(false)'));
+ assert.ok(estimator.includes("onWorkspacePaneChange(next)"));assert.ok(estimator.includes("setPane(open?'basket':'estimate')"));
+ assert.ok(estimator.includes("if(workspacePane===undefined)setLocalWorkspacePane('estimate')"));
  assert.ok(shell.includes("module==='mep_estimator'&&mepEstimatorAuthorized&&<MepEstimator"));
 });
 
@@ -419,6 +419,25 @@ test('project register lookup searches codes and Arabic names, preserves duplica
  assert.deepEqual(pricingProjectManual(linked,linked.projectName),linked);
 });
 
+import {pricingStudyRegister,filterIssuedPricingQuotes} from '../lib/mep-estimator.mjs';
+test('pricing register groups linked project studies, preserves unrelated independent projects and filters by client and district',()=>{
+ const projects=[
+  {id:'s1',projectId:'p1',projectName:'سديم 195',client:'شركة زات',district:'حي الصفا',location:'الرياض',scenarios:[{id:'v1'},{id:'v2'}]},
+  {id:'s2',projectId:'p1',projectName:'سديم 195',client:'شركة زات',district:'حي الصفا',location:'الرياض',scenarios:[{id:'v3'}]},
+  {id:'s3',projectName:'سديم 195',client:'شركة أخرى',district:'حي الملز',location:'الرياض',scenarios:[{id:'v4'}]},
+ ];
+ const groups=pricingStudyRegister(projects);
+ assert.equal(groups.length,2);
+ assert.deepEqual(groups[0].studies.map(x=>x.variant.id),['v1','v2','v3']);
+ assert.equal(groups[1].key,'study:s3');
+ assert.equal(pricingStudyRegister(projects,{client:'زات',district:'الصفا'}).length,1);
+ assert.equal(pricingStudyRegister(projects,{city:'جدة'}).length,0);
+ assert.equal(pricingStudyRegister([]).length,0);
+ const quotes=[{quote_number:10,study_name:'سديم 195',client_name:'زات الإعمار',scenario_name:'سباكة'},{quote_number:11,study_name:'فلل أخرى',client_name:'شركة أخرى',scenario_name:'كهرباء'}];
+ assert.deepEqual(filterIssuedPricingQuotes(quotes,'سديم الاعمار').map(x=>x.quote_number),[10]);
+ assert.equal(filterIssuedPricingQuotes(quotes,'كهرباء').length,1);
+});
+
 import {executionRows,isExecutionRow,projectExpenseRows,projectExpenseTotals,projectExpenseCost,validProjectExpenses} from '../lib/mep-estimator.mjs';
 test('optional execution lump sums replace only priced technician/helper day labor in their own trade',()=>{
  const p=makeProject(0,false,catalog),s=p.scenarios[0],base=totals(s);
@@ -441,6 +460,20 @@ test('shared expenses persist and contribute once to cost and selected VAT; bask
  const html=buildMepQuotePrintHtml(quoteSnapshot(p,s));assert.ok(html.includes('مصروفات خدمات المشروع'));assert.ok(html.includes('كيبل التغذية المؤقتة'));
  s.projectExpenses[0].qty='';assert.equal(projectExpenseTotals(s).incomplete,1);
  s.projectExpenses[0].rate=-100;assert.equal(workspaceOK({projects:[p]}),false);
+});
+
+import {originalPricingRows} from '../lib/mep-estimator.mjs';
+test('optional execution rows never replace or reorder previous plumbing and electric takeoff rows',()=>{
+ const p=makeProject(0,false,catalog),s=p.scenarios[0];
+ const before=originalPricingRows(s.items);
+ const after=originalPricingRows(executionRows(s));
+ assert.deepEqual(after,before);
+ const execution=executionRows(s).find(r=>r.trade==='كهرباء'&&isExecutionRow(r));
+ execution.qty=[1,0,0];execution.labor=500;
+ const augmented={...s,items:[...s.items,execution]};
+ assert.deepEqual(originalPricingRows(augmented.items),before);
+ assert.equal(originalPricingRows(augmented.items).some(isExecutionRow),false);
+ assert.equal(totals({...augmented,items:augmented.items.map(r=>isExecutionRow(r)?{...r,excluded:true}:r)}).pre,totals(s).pre);
 });
 
 import {validateCatalogEdit,applyCatalogOverrides,manualCatalogCode} from '../lib/mep-catalog-admin.mjs';

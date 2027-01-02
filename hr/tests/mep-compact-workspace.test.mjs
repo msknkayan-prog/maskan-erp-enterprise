@@ -159,7 +159,7 @@ test('compact takeoff displays one editable total quantity and clear item name w
  assert.ok(estimator.includes("['الكود','الصنف','الوصف / المواصفات','الوحدة','الكمية','مواد / وحدة','أجور / وحدة','سعر الوحدة','الإجمالي','المراجعة','ملاحظة']"));
  assert.ok(estimator.includes('value={takeoffTotalQuantity(r.qty)}'));
  assert.ok(estimator.includes('qty:allocateTakeoffQuantity(r.qty,value)'));
- assert.ok(estimator.includes('takeoffDisplayRows(estimateScenario.items)'));
+ assert.ok(estimator.includes('originalPricingRows(estimateScenario.items)'));
  assert.ok(!estimator.includes('onClick={()=>toggleDetail(r)}'));
  assert.ok(!estimator.includes("...zones,'الكمية'"));
  assert.ok(!estimator.includes('فصل السعر عن السلة'));
@@ -320,4 +320,31 @@ test('project name picker links visible register IDs in new and saved pricing st
  assert.match(estimator,/pricingProjectManual\(d,name\)/);
  assert.match(estimator,/pricingProjectManual\(x,name\)/);
  assert.match(estimator,/عرض قائمة المشاريع والتكاليف/);
+});
+
+test('top pricing tabs open distinct project and issued quote registers with collapsible project groups',()=>{
+ assert.match(estimator,/projectsOpen=pane==='projects',quotesOpen=pane==='quotes'/);
+ assert.match(estimator,/aria-pressed=\{projectsOpen\} onClick=\{openStudies\}>المشاريع تحت التسعير/);
+ assert.match(estimator,/aria-pressed=\{quotesOpen\} onClick=\{showQuotes\}>العروض السابقة/);
+ assert.match(estimator,/registerGroups=useMemo\(\(\)=>pricingStudyRegister\(revision>0\?doc.projects:\[\]/);
+ assert.match(estimator,/aria-expanded=\{projectRegisterExpanded\}/);
+ assert.match(estimator,/hidden=\{!projectRegisterExpanded\}/);
+ assert.match(estimator,/aria-expanded=\{expanded\} onClick=\{\(\)=>setExpandedProjects/);
+ assert.match(estimator,/expanded&&group.studies.map/);
+ assert.match(estimator,/onClick=\{\(\)=>openRegisteredStudy\(project,variant\)\}/);
+ assert.match(estimator,/setSelected\(project.id\);setScenario\(variant.id\)/);
+ assert.match(estimator,/quotesOpen&&company&&company!=='الكل'\)void loadQuotes\(\)/);
+ assert.match(estimator,/filterIssuedPricingQuotes\(quoteList,quoteSearch\)/);
+ assert.match(estimator,/onClick=\{\(\)=>openQuote\(q\)\}/);
+ assert.match(estimator,/onClick=\{\(\)=>shareApproved\(q\)\}/);
+ assert.match(css,/\.mep-register-panel \[hidden\]\{display:none!important\}/);
+});
+
+test('original plumbing and electric BOQ is preserved while optional execution and site services live in separate folded panels',()=>{
+ assert.match(estimator,/displayRows=useMemo\(\(\)=>originalPricingRows\(estimateScenario.items\)/);
+ assert.match(estimator,/onClick=\{showOriginalPricingItems\}>عرض جميع البنود/);
+ assert.match(estimator,/function showOriginalPricingItems\(\)\{setStage\('all'\);setReview\('all'\);setSearch\(''\);setFoundationFilter\('all'\)/);
+ assert.match(estimator,/className="mep-fold mep-project-services mep-execution-extras"/);
+ assert.match(estimator,/estimateScenario.items.filter\(isExecutionRow\).map/);
+ assert.match(estimator,/className="mep-fold mep-project-services">/);
 });
