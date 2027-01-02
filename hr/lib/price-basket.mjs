@@ -11,7 +11,7 @@ export function catalogueUnitPrice(r){
 }
 export function catalogueQuoteRow(r){
  const {material:rounded,labor}=catalogueUnitPrice(r);const material=r.basketId!==undefined?r.material:rounded;
- return {code:r.code,sourceCode:r.code,sourceParent:r.componentOf||'',trade:r.trade,stage:r.stage,name:r.name,unit:r.unit,basis:r.basis||'',qty:['',0,0],material,labor,...(r.basketId!==undefined?{basketId:r.basketId,basketUnits:r.basketUnits,basketTaxBasis:r.basketTaxBasis}:{}),excluded:false,reviewed:false,note:''};
+ return {code:r.code,sourceCode:r.code,sourceParent:r.componentOf||'',trade:r.trade,stage:r.stage,name:r.name,unit:r.unit,basis:r.basis||'',qty:['',0,0],material,labor,...(r.basketId!==undefined?{basketId:r.basketId,basketUnits:r.basketUnits,basketTaxBasis:r.basketTaxBasis}:{}),...(r.basketManual?{basketManual:true}:{}),excluded:false,reviewed:false,note:''};
 }
 const key=r=>r.sourceCode||r.code;
 const parent=r=>r.sourceParent||r.componentOf||'';

@@ -16,3 +16,23 @@ test('confirmed six-meter pipe price updates all existing untouched templates an
 import {sourceBasketCatalog} from '../lib/mep-price-basket.mjs';
 import {addBasketRows} from '../lib/price-basket.mjs';
 test('source purchasing unit and converted estimate link cannot duplicate; selected quote follows changed source',()=>{const ref={...item,auto_code:'P-D1'};const c=catalogWithBasket(master,[ref]);const selection=sourceBasketCatalog([ref],c);const source=selection[0];const result=addBasketRows([], [source,row({items:c},'P-D1')]);assert.equal(result.rows.length,1);assert.equal(result.rows[0].basketId,1);const p=makeProject(0,false,c);p.scenarios[0].quoteItems=result.rows;p.scenarios[0].quoteSource='basket';const synced=reconcileBasket({projects:[p]},[{...ref,price:11}],c);assert.equal(synced.doc.projects[0].scenarios[0].quoteItems[0].material,11);assert.equal(validBasketLinks(synced.doc,[{...ref,price:11}]),true);});
+
+import {applySourceOverrides,validateCatalogEdit,applyCatalogOverrides} from '../lib/mep-catalog-admin.mjs';
+test('master edits are validated and displayed before tax; archived source stays available to existing links',()=>{
+ const edit={code:'SRC-001',revision:0,action:'edit',name:'Edited fitting',unit:'عدد',basis:'Reference',material:125,labor:15};
+ const patch=validateCatalogEdit(edit);assert.ok(patch);assert.equal(validateCatalogEdit({...edit,material:-1}),null);assert.equal(validateCatalogEdit({...edit,material:''}),null);
+ const o={...patch,code:edit.code,revision:1};const raw={...item,price:115,tax_basis:'شامل الضريبة'};
+ const effective=applySourceOverrides([raw],[o]);assert.equal(basketRate(effective[0]),125);assert.equal(raw.price,115);
+ const priced=catalogWithBasket(master,effective),selection=sourceBasketCatalog(effective,priced,[o]);const source=selection.find(r=>r.code===o.code);assert.equal(source.name,edit.name);assert.equal(source.labor,15);assert.equal(source.material,125);assert.equal(source.catalogRevision,1);
+ const result=addBasketRows([], [source]);const p=makeProject(0,false,priced);p.scenarios[0].quoteItems=result.rows;p.scenarios[0].quoteSource='basket';const saved=JSON.stringify(p);
+ assert.ok(validBasketLinks({projects:[p]},effective));
+ const archived={...o,deleted:true,revision:2};const after=applySourceOverrides([raw],[archived]);assert.equal(sourceBasketCatalog(after,catalogWithBasket(master,after),[archived]).some(r=>r.code===o.code),false);
+ assert.ok(validBasketLinks({projects:[p]},after));assert.equal(JSON.stringify(p),saved);
+});
+test('manual base catalogue edits and deletion affect selectable rows without altering original master',()=>{
+ const o={code:'P-1',revision:1,edited:true,deleted:false,name:'New name',unit:'م.ط',basis:'New spec',material:45,labor:3};
+ const rows=applyCatalogOverrides(master,[o]);assert.equal(rows[0].material,45);assert.equal(rows[0].labor,3);assert.equal(rows[0].name,'New name');assert.equal(master[0].material,20);
+ const result=addBasketRows([], [rows[0]]);assert.equal(result.rows[0].basketManual,true);
+ assert.equal(applyCatalogOverrides(master,[{...o,deleted:true}]).some(r=>r.code==='P-1'),false);
+ assert.equal(validateCatalogEdit({...o,action:'edit',material:0,labor:''}).material,0);
+});

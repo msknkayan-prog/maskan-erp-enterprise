@@ -1,3 +1,4 @@
+import {applySourceOverrides,applyCatalogOverrides,fetchCatalogOverrides,sourceCodeFor} from './mep-catalog-admin.mjs';
 // Prices are read from the protected database, never embedded in the public repository.
 const validUnits=n=>typeof n==='number'&&Number.isFinite(n)&&n>=.0001&&n<=1000000;
 const priceOf=r=>Number(r.price);
@@ -6,7 +7,7 @@ export function basketRate(item,units=1){
  const raw=priceOf(item)/(item.tax_basis==='شامل الضريبة'?1.15:1)/units;
  return Math.round((raw+Number.EPSILON)*10000)/10000;
 }
-export const basketBasis=(item,units)=>'سلة الأسعار #'+item.id+' — '+item.name+' | '+units+' وحدة حصر/سعر مصدر | الضريبة: '+item.tax_basis+(item.conflict?' | سعر متكرر يحتاج مراجعة':'');
+export const basketBasis=(item,units)=>'سلة الأسعار #'+item.id+' — '+item.name+' | '+units+' وحدة حصر/سعر مصدر | الضريبة: '+item.tax_basis+(item.conflict?' | سعر متكرر يحتاج مراجعة':'')+(item.catalogOverride?.edited?' | تعديل الدليل: '+item.catalogOverride.unit+(item.catalogOverride.basis?' | '+item.catalogOverride.basis:''):'');
 export function linkBasketRow(row,item,units=1){
  if(row.trade!==item.trade)throw Error('الصنف لا ينتمي لنفس التخصص');
  return {...row,basketId:item.id,basketUnits:units,basketTaxBasis:item.tax_basis,material:basketRate(item,units),basis:basketBasis(item,units),reviewed:false};
@@ -16,13 +17,13 @@ export function unlinkBasketRow(row){
  return {...rest,basketManual:true,basis:'سعر يدوي — تم فصله عن السلة',reviewed:false};
 }
 export function catalogWithBasket(catalog,basket){
- const map=new Map(basket.filter(b=>b.auto_code&&!b.conflict&&!b.unit_check).map(b=>[b.auto_code,b]));
+ const map=new Map(basket.filter(b=>!b.catalogOverride?.deleted&&b.auto_code&&!b.conflict&&!b.unit_check).map(b=>[b.auto_code,b]));
  return catalog.map(row=>{const b=map.get(row.code);const units=Number(b?.auto_units??1);return b&&((row.unit==='عدد'&&units===1)||(row.unit==='م.ط'&&units>1))?linkBasketRow(row,b,units):row;});
 }
-export function sourceBasketCatalog(basket,catalog){
+export function sourceBasketCatalog(basket,catalog,overrides=[]){
  const byCode=new Map(catalog.map(r=>[r.code,r]));
- const source=basket.map(b=>{const match=byCode.get(b.auto_code);return linkBasketRow({code:'SRC-'+String(b.id).padStart(3,'0'),trade:b.trade,stage:b.stage,name:b.name,unit:Number(b.auto_units)>1?'ماسورة '+b.auto_units+' م':b.unit_check?'وحدة شراء (تحقق)':'عدد',material:'',labor:0,...(match?.componentOf?{componentOf:match.componentOf}:{}),qty:[['','',''],['',0,0],['','',0]]},b,1);});
- return [...source,...catalog];
+ const source=basket.filter(b=>!b.catalogOverride?.deleted).map(b=>{const match=byCode.get(b.auto_code);return linkBasketRow({code:sourceCodeFor(b.id),trade:b.trade,stage:b.stage,name:b.name,unit:b.catalogOverride?.edited?b.catalogOverride.unit:Number(b.auto_units)>1?'ماسورة '+b.auto_units+' م':b.unit_check?'وحدة شراء (تحقق)':'عدد',material:'',labor:b.catalogOverride?.edited?(b.catalogOverride.labor??''):0,...(match?.componentOf?{componentOf:match.componentOf}:{}),qty:[['','',''],['',0,0],['','',0]]},b,1);});
+ return applyCatalogOverrides([...source,...catalog],overrides);
 }
 export function reconcileBasket(doc,basket,catalog,rawCatalog=[]){
  const byId=new Map(basket.map(b=>[b.id,b])),defaults=new Map(catalog.filter(r=>r.basketId).map(r=>[r.code,r])),prior=new Map(rawCatalog.map(r=>[r.code,r]));let changed=false;
@@ -48,11 +49,11 @@ export function validBasketLinks(doc,basket){
   return r.material===basketRate(b,r.basketUnits)&&r.basketTaxBasis===b.tax_basis&&r.basis===basketBasis(b,r.basketUnits);
  })));
 }
-export async function fetchPriceBasket(headers){
+export async function fetchPriceBasket(headers,overrides){
  const url=new URL(process.env.SUPABASE_URL+'/rest/v1/maskan_mep_price_basket');
  url.searchParams.set('select','id,name,price,trade,stage,unit_hint,unit_check,conflict,auto_code,suggest_code,tax_basis,auto_units');
  url.searchParams.set('order','id.asc');url.searchParams.set('limit','1000');
  const r=await fetch(url,{headers,cache:'no-store'});if(!r.ok)throw Error('تعذر تحميل سلة الأسعار المحمية');
  const b=await r.json();if(!Array.isArray(b)||!b.length)throw Error('سلة الأسعار غير متاحة');
- return b;
+ return applySourceOverrides(b,overrides??await fetchCatalogOverrides(headers));
 }
