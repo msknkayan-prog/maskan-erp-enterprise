@@ -45,6 +45,13 @@ const pinnedColumnsCss=`
  white-space:normal!important; overflow-wrap:anywhere!important; max-width:100%!important;
 }
 .client-finance .cf-import-pinned > table > thead > tr > .cf-pin-select > label {font-size:11px;line-height:1.2}
+.client-finance .cf-import-pinned .cf-project-contract-options {width:100%;max-width:100%;font-size:11px;white-space:normal;text-align:start}
+.client-finance .cf-import-pinned .cf-project-contract-options > summary {cursor:pointer;color:#6c5325;font-weight:700;line-height:1.4;padding:3px 4px}
+.client-finance .cf-import-pinned .cf-project-contract-option {display:flex;flex-wrap:wrap;gap:4px;padding:5px 0;border-top:1px solid #e5decf}
+.client-finance .cf-import-pinned .cf-project-contract-option > small {display:block;width:100%;white-space:normal;overflow-wrap:anywhere}
+.client-finance .cf-unified-register .cf-import-pinned .cf-project-contract-option .cf-contract-row-actions {min-width:0!important;max-width:100%!important;width:100%;white-space:normal!important}
+.client-finance .cf-import-pinned .cf-project-contract-option button {font-size:11px!important;padding:3px 5px!important;white-space:normal!important}
+
 `;
 
 const field=(row,index)=>row.source_values?.[contractImportColumns[index]];
@@ -74,7 +81,7 @@ const noteStyle={color:'#a61b1b',fontWeight:600,whiteSpace:'normal',overflowWrap
 const baseHeaders=[
  ['المشروع','المشروع المعتمد','identity'],['الشركة','الشركة المنفذة','identity'],['العميل','اسم العميل','identity'],['رقم العقد','رقم العقد','identity'],
  ['العقود','ملفات العقد الأساسي','documents'],['ملحق العقد','ملفات ملحقات العقد','documents'],['تصنيف العقد','تصنيف العقد','identity'],['مدير المشروع','مدير المشروع','identity'],
- ['المراجعة','حالة مراجعة العقد','review'],['الملاحظات','ملاحظات المراجعة','review'],['الإجراءات','إجراءات العقد','review'],
+ ['المراجعة','حالة مراجعة العقد','review'],['الملاحظات','ملاحظات المراجعة','review'],
  ['قبل الضريبة (ر.س)','قيمة العقد قبل الضريبة (ر.س)','money'],['شامل الضريبة (ر.س)','إجمالي العقد شامل الضريبة (ر.س)','money'],['المحصّل (ر.س)','إجمالي المبلغ المحصّل (ر.س)','money'],['المتبقي (ر.س)','المتبقي من العقد (ر.س)','money'],['الإنجاز %','نسبة الإنجاز الفعلية %','money']
 ];
 const extraColumns=[
@@ -191,7 +198,7 @@ export default function ContractImportReview({rows,loading=false,error='',onRelo
  const [open,setOpen]=useState(true),[query,setQuery]=useState(''),[filter,setFilter]=useState(''),[companyFilter,setCompanyFilter]=useState(''),[stateFilter,setStateFilter]=useState('all'),[managerFilter,setManagerFilter]=useState(''),[projectStatusFilter,setProjectStatusFilter]=useState(''),[limit,setLimit]=useState(50),[pageSize,setPageSize]=useState(50),[selected,setSelected]=useState(''),[editing,setEditing]=useState(null);
  const [expanded,setExpanded]=useState(false),[filtersOpen,setFiltersOpen]=useState(false),[bulkOpen,setBulkOpen]=useState(false),[datesVisible,setDatesVisible]=useState(false);
  const visibleExtraColumns=extraColumns.filter(([key])=>datesVisible||!hiddenDateColumns.has(key));
- const totalColumns=17+visibleExtraColumns.length;
+ const totalColumns=1+baseHeaders.length+visibleExtraColumns.length;
  const [notice,setNotice]=useState('');
  const [statementQuery,setStatementQuery]=useState(''),[statementKey,setStatementKey]=useState(''),[statementDetails,setStatementDetails]=useState(false);
  const [checked,setChecked]=useState([]),[batchNote,setBatchNote]=useState(''),[batchBusy,setBatchBusy]=useState(false),[batchResults,setBatchResults]=useState([]);
@@ -370,6 +377,17 @@ function ReactFragment({group,index,selected,setSelected,permission,onEdit,onOpe
  const aliasCount=entries.reduce((n,r)=>n+(r.aliases||[]).length+(r._sources||[]).reduce((m,s)=>m+(s.aliases||[]).length,0),0);
  const detail=entries.find(r=>r.id===selected);
  const bg=index%2?'#f7f9f7':'#fff';
+ // Retain per-contract actions inside the pinned project cell, not in a separate column.
+ const contractOptions=r=>{
+  const financial=r._financial,pending=r.review_status==='pending',archived=r.review_status==='archived',number=unifiedContractValues(r).contract_no||'غير مسجل';
+  return ( <div className="cf-contract-inline cf-contract-row-actions">
+ {financial?ledgerActions(financial):['approved','linked'].includes(r.review_status)?(r.approved_contract_id&&<button type="button" onClick={()=>onOpenContract(r.approved_contract_id)}>فتح العقد المالي</button>):pending&&(permission.edit||permission.approve)&&<button type="button" className="cf-primary" disabled={batchBusy} onClick={()=>onEdit(r)}>{entries.length>1?'مراجعة الصف '+r.source_row:'تعديل واعتماد'}</button>}
+ {!financial&&canArchive&&pending&&<button type="button" className="cf-delete-action" disabled={batchBusy} onClick={()=>onArchive(r,false)} aria-label={'حذف العقد '+number+' صف '+r.source_row}>{archiveBusy===r.id?'جارٍ التنفيذ…':'حذف العقد'}</button>}
+ {!financial&&canArchive&&archived&&<button type="button" disabled={batchBusy} onClick={()=>onArchive(r,true)}>{archiveBusy===r.id?'جارٍ التنفيذ…':'استعادة العقد'}</button>}
+ {(!financial||r._sources?.length>0)&&<button type="button" onClick={()=>setSelected(detail?.id===r.id?'':r.id)}>{detail?.id===r.id?'إغلاق التفاصيل':'عرض جميع الحقول'}</button>}
+ </div>);
+ };
+
  return <>{entries.map((r,i)=>{
  const financial=r._financial,pending=r.review_status==='pending',archived=r.review_status==='archived',ready=readiness.get(r.id)?.ready;
  const v=unifiedContractValues(r),number=v.contract_no||'غير مسجل',notes=contractReviewNotes(r,readiness.get(r.id));
@@ -377,19 +395,14 @@ function ReactFragment({group,index,selected,setSelected,permission,onEdit,onOpe
  const docEdit=financial?ledgerEditable&&!archived:permission.edit&&pending;
  return <tr className="cf-contract-summary-row" key={r.id||sourceRowKey(r)} style={{background:checked.includes(r.id)?'#edf6ed':bg}}>
  <td className="cf-pin-select" style={{textAlign:'center',verticalAlign:'middle',background:checked.includes(r.id)?'#edf6ed':bg}}>{permission.approve&&pending?<input type="checkbox" aria-label={'تحديد العقد '+number+' صف '+r.source_row} checked={checked.includes(r.id)} disabled={batchBusy} onChange={e=>setChecked(prev=>e.target.checked?[...new Set([...prev,r.id])]:prev.filter(id=>id!==r.id))} style={{width:18,height:18,accentColor:'#285143',cursor:'pointer'}}/>:'—'}</td>
- {i===0&&<><td className="cf-pin-project" rowSpan={entries.length} style={{padding:6,background:bg}}><div className="cf-contract-inline cf-register-project" title={group.name+' — '+(group.codes.join(' · ')||'معرّف المشروع غير مسجل')+(entries.length>1?' · عدة عقود للمشروع':'')+(aliasCount?' · '+aliasCount+' اسم بديل':'')}><strong title={group.name}>{group.name}</strong>{group.codes.length>0&&<small title={group.codes.join(' · ')}>{group.codes.join(' · ')}</small>}{canPrint&&<button type="button" aria-label={'طباعة المشروع '+group.name} disabled={printDisabled} onClick={()=>onPrintProject(group)} style={{fontSize:11,padding:'3px 6px',whiteSpace:'nowrap',color:'#73591f'}}>طباعة المشروع</button>}{editableEntries.length===1&&editControls(editableEntries[0])}{editableEntries.length>1&&<details className="cf-project-edit-choices" style={{width:'100%'}}><summary style={{cursor:'pointer',color:'#73591f',fontWeight:700}}>تعديل بيانات العقود / التكلفة</summary>{editableEntries.map(entry=><div key={entry.id} style={{display:'flex',flexWrap:'wrap',gap:4,borderTop:'1px solid #e5decf',padding:'4px 0'}}><small style={{width:'100%'}}>{unifiedContractValues(entry).contract_no||'صف '+entry.source_row} — {unifiedContractValues(entry).customer}</small>{editControls(entry)}</div>)}</details>}</div></td><td className="cf-pin-company" rowSpan={entries.length} style={{background:bg}}><RowText value={group.company}/></td></>}
+ {i===0&&<><td className="cf-pin-project" rowSpan={entries.length} style={{padding:6,background:bg}}><div className="cf-contract-inline cf-register-project" title={group.name+' — '+(group.codes.join(' · ')||'معرّف المشروع غير مسجل')+(entries.length>1?' · عدة عقود للمشروع':'')+(aliasCount?' · '+aliasCount+' اسم بديل':'')}><strong title={group.name}>{group.name}</strong>{group.codes.length>0&&<small title={group.codes.join(' · ')}>{group.codes.join(' · ')}</small>}{canPrint&&<button type="button" aria-label={'طباعة المشروع '+group.name} disabled={printDisabled} onClick={()=>onPrintProject(group)} style={{fontSize:11,padding:'3px 6px',whiteSpace:'nowrap',color:'#73591f'}}>طباعة المشروع</button>}{editableEntries.length===1&&editControls(editableEntries[0])}{<details className="cf-project-contract-options"><summary aria-label={'خيارات عقود '+group.name}>خيارات العقد{entries.length>1?' ('+entries.length+')':''}</summary>{entries.map(entry=><div key={entry.id} className="cf-project-contract-option">{entries.length>1&&<small>{unifiedContractValues(entry).contract_no||'صف '+entry.source_row} — {unifiedContractValues(entry).customer}</small>}{editableEntries.length>1&&editableEntries.includes(entry)&&editControls(entry)}{contractOptions(entry)}</div>)}</details>}</div></td><td className="cf-pin-company" rowSpan={entries.length} style={{background:bg}}><RowText value={group.company}/></td></>}
  <td><RowText value={v.customer||'غير مسجل'}/></td><td dir="ltr" style={amountStyle}><span className="cf-contract-inline">{number}</span></td>
  <td style={{minWidth:108,verticalAlign:'middle'}}><ContractAppendixCell key={target+'-primary'} targetId={target} review={!financial} documentType="contract" documents={docs} editable={docEdit} disabled={disabled} onReload={financial?onLedgerReload:onReload} onDeleteReload={financial?onAttachmentRefresh:onReload} subject={number}/></td>
  <td style={{minWidth:108,verticalAlign:'middle'}}><ContractAppendixCell key={target} targetId={target} review={!financial} documents={docs} editable={docEdit} disabled={disabled} onReload={financial?onLedgerReload:onReload} onDeleteReload={financial?onAttachmentRefresh:onReload} subject={number}/></td>
  <td><RowText value={v.contract_type||'غير مسجل'}/></td><td><RowText value={v.project_manager||'غير مسجل'}/></td>
  <td><div className="cf-contract-inline cf-contract-row-status">{statusBadge(r,ready)}{!financial&&['approved','linked'].includes(r.review_status)&&<small style={noteStyle}>بيانات المصدر فقط — حدّث السجل المالي</small>}{archived&&r.archived_at&&<small>تاريخ الحذف: {String(r.archived_at).slice(0,10)}</small>}<small>{docs.length} مرفق محفوظ</small></div></td>
  <td><NotesCell notes={notes}/></td>
- <td><div className="cf-contract-inline cf-contract-row-actions">
- {financial?ledgerActions(financial):['approved','linked'].includes(r.review_status)?(r.approved_contract_id&&<button type="button" onClick={()=>onOpenContract(r.approved_contract_id)}>فتح العقد المالي</button>):pending&&(permission.edit||permission.approve)&&<button type="button" className="cf-primary" disabled={batchBusy} onClick={()=>onEdit(r)}>{entries.length>1?'مراجعة الصف '+r.source_row:'تعديل واعتماد'}</button>}
- {!financial&&canArchive&&pending&&<button type="button" className="cf-delete-action" disabled={batchBusy} onClick={()=>onArchive(r,false)} aria-label={'حذف العقد '+number+' صف '+r.source_row}>{archiveBusy===r.id?'جارٍ التنفيذ…':'حذف العقد'}</button>}
- {!financial&&canArchive&&archived&&<button type="button" disabled={batchBusy} onClick={()=>onArchive(r,true)}>{archiveBusy===r.id?'جارٍ التنفيذ…':'استعادة العقد'}</button>}
- {(!financial||r._sources?.length>0)&&<button type="button" onClick={()=>setSelected(detail?.id===r.id?'':r.id)}>{detail?.id===r.id?'إغلاق التفاصيل':'عرض جميع الحقول'}</button>}
- </div></td>
+
  {['base_ex_vat','total_inc_vat','amount_paid','amount_remaining'].map(key=><td key={key} dir="ltr" style={{...amountStyle,...(key==='amount_remaining'&&Number(v[key])<-.005?noteStyle:{})}}>{money(v[key])}</td>)}
  <td dir="ltr" style={amountStyle}>{v.project_progress_percent!==''&&v.project_progress_percent!=null?percentText(v.project_progress_percent):'غير مسجل'}</td>
  {visibleExtraColumns.map(([key,,format])=><td key={key} dir={format==='money'||format==='percent'?'ltr':undefined} style={format==='money'||format==='percent'?amountStyle:undefined}>{format==='money'?money(v[key]):format==='percent'?(key==='profitPercent'?percentText(v[key],true):v[key]===null||v[key]===undefined||v[key]===''?'—':v[key]+'%'):<RowText value={v[key]}/>} {key==='actual_project_cost'&&financial&&docEdit&&<button type="button" dir="rtl" disabled={disabled} aria-label={'تعديل التكلفة الفعلية '+number} onClick={()=>onEditCost(financial)} style={{display:'block',margin:'4px auto 0',fontSize:11,padding:'3px 6px'}}>{financial.actual_project_cost==null?'إضافة':'تعديل'}</button>}</td>)}

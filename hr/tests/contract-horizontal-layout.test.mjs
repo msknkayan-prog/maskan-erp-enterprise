@@ -41,14 +41,15 @@ test('four contract date columns are hidden by default, but the synchronized hea
  const dates=['signed_date','start_date','end_date','closure_date'];
  const base=Function('return '+review.match(/const baseHeaders=(\[[\s\S]*?\]);/)[1])();
  const extras=Function('return '+review.match(/const extraColumns=(\[[\s\S]*?\]);/)[1])();
- assert.equal(base.length,16);
+ assert.equal(base.length,15);
+ assert.ok(!base.some(([label])=>label==='الإجراءات'));
  for(const k of dates)assert.ok(extras.some(x=>x[0]===k));
  assert.match(review,/hiddenDateColumns=new Set\(\['signed_date','start_date','end_date','closure_date'\]\)/);
  assert.match(review,/\[datesVisible,setDatesVisible\]=useState\(false\)/);
  assert.match(review,/visibleExtraColumns=extraColumns.filter\(\(\[key\]\)=>datesVisible\|\|!hiddenDateColumns.has\(key\)\)/);
  assert.match(review,/\.\.\.baseHeaders,\.\.\.visibleExtraColumns.map/);
  assert.match(review,/visibleExtraColumns.map\(\(\[key,,format\]\)/);
- assert.match(review,/totalColumns=17\+visibleExtraColumns.length/);
+ assert.match(review,/totalColumns=1\+baseHeaders.length\+visibleExtraColumns.length/);
  assert.match(review,/visibleExtraColumns=\{visibleExtraColumns\} totalColumns=\{totalColumns\}/);
  assert.match(review,/colSpan=\{totalColumns\}/);
  assert.match(review,/contractColumns.map\(\(\[key\]\)=>values\[key\]/);
@@ -292,3 +293,16 @@ test('site approval is an independently persisted checkbox and exposes actual an
 test('payment grid centers all values, stacks cash percentage, removes only the payment status column and provides in-app site confirmation',()=>{const schedule=ledger.slice(ledger.indexOf('role="region" aria-label="جدول الدفعات"'),ledger.indexOf('aria-label="المطالبات والمستخلصات المسجلة"'));assert.doesNotMatch(schedule,/<th>الحالة<\/th>/);assert.match(schedule,/className="cf-collection-stack"/);assert.match(schedule,/formatCollectionRatio\(cash.amount,row\?\.gross\)/);assert.match(ledger,/cf-claim-payment-table table :is\(th,td\)\{text-align:center!important;vertical-align:middle!important/);assert.match(ledger,/إنجاز المشروع الفعلي/);assert.match(ledger,/نسبة التحصيل الكلي/);assert.match(ledger,/تأكيد وحفظ الاعتماد/);assert.match(ledger,/saved.installment/);});
 
 test('project claims grid places new collection immediately after project and distributed collection beside it',()=>{const start=ledger.indexOf('<th>المشروع / العقد</th><th>التحصيل الجديد (ر.س)</th>');assert.ok(start>0);const block=ledger.slice(start,ledger.indexOf('</tbody></table>',start));assert.match(block,/<th>المشروع \/ العقد<\/th><th>التحصيل الجديد \(ر.س\)<\/th><th>المحصل الموزع \(ر.س\)<\/th><th>نافذة المطالبات<\/th>/);const a=block.indexOf('{c.project_name}'),b=block.indexOf('openContractReceipt(c)'),d=block.indexOf('formatCollectionRatio(cash.amount,b.all)'),e=block.indexOf('فتح المطالبات');assert.ok(a<b&&b<d&&d<e);assert.match(block,/colSpan=\{8\}/);});
+
+
+test('unified register omits the actions column but keeps all authorized contract operations in the pinned project menu',()=>{
+ const headers=Function('return '+review.match(/const baseHeaders=(\[[\s\S]*?\]);/)[1])();
+ assert.ok(!headers.some(h=>h[0]==='الإجراءات'));
+ assert.match(review,/const contractOptions=r=>/);
+ assert.match(review,/ledgerActions\(financial\)/);
+ assert.match(review,/onArchive\(r,false\)/);
+ assert.match(review,/onArchive\(r,true\)/);
+ assert.match(review,/عرض جميع الحقول/);
+ assert.match(review,/cf-pin-project[\s\S]*?cf-project-contract-options[\s\S]*?contractOptions\(entry\)/);
+ assert.doesNotMatch(review,/<td><div className="cf-contract-inline cf-contract-row-actions">/);
+});
