@@ -175,3 +175,15 @@
 .app .workspace .mep .mep-service-header-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px!important;justify-content:flex-end}
 .app .workspace .mep .mep-service-header-actions select{width:auto!important;min-width:130px;max-width:240px;min-height:30px!important;padding-inline:6px!important}
 @media(max-width:480px){.app .workspace .mep .mep-service-header-actions{justify-content:flex-start}}
+
+/* Compact service navigation: the oval actions fit their labels, rather than spanning the page. */
+.app .workspace .mep .mep-service-grid{max-width:1080px;margin-inline-end:auto;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px!important}
+.app .workspace .mep .mep-service-options{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:5px!important;padding:7px!important}
+.app .workspace .mep .mep-service-options button{width:auto!important;flex:0 1 auto!important;min-width:92px;max-width:100%;min-height:29px!important;padding:4px 10px!important;font-size:12px!important;gap:12px}
+.app .workspace .mep .mep-service-options button span{font-size:15px}
+.app .workspace .mep .mep-estimate-trade-tabs{justify-content:flex-start;gap:6px!important;margin:5px 0 8px}
+.app .workspace .mep .mep-estimate-trade-tabs button{flex:0 1 auto!important;min-width:112px;background:#f4e5c5!important;color:#372a13!important;border:1px solid #d6ba80!important;border-radius:18px!important;padding:5px 12px!important;font-weight:700!important}
+.app .workspace .mep .mep-estimate-trade-tabs button.selected{background:#302e30!important;color:white!important;border-color:#b99656!important}
+.app .workspace .mep .mep-estimate-trade-tabs button small{font-size:10px;opacity:.85;margin-inline-start:4px}
+@media(max-width:800px){.app .workspace .mep .mep-service-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.app .workspace .mep .mep-service-grid{grid-template-columns:1fr}}

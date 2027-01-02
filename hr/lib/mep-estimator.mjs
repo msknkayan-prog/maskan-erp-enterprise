@@ -1,5 +1,5 @@
 import {findMepService,serviceType,serviceCatalog,serviceDraftRows,serviceAllowsTrade} from './mep-service-navigation.mjs';
-import {basketSelectionOK} from './price-basket.mjs';
+import {basketSelectionOK,basketKindAccepts,basketConflict,catalogueQuoteRow,MAX_QUOTE_LINES} from './price-basket.mjs';
 import {RIAH_MEP_KIND,riahMepTotals,riahMepQuoteError,riahMepDraftOK,newRiahMepQuote} from './riah-mep-quote.mjs';
 import {RIAH_QUOTE_KIND,riahTotals,riahQuoteError,riahDraftOK,newRiahQuote,isRiahCompany} from './riah-structure-quote.mjs';
 import {HVAC_QUOTE_KIND,hvacTotals,hvacQuoteError,newHvacQuote} from './concealed-hvac-quote.mjs';
@@ -41,7 +41,50 @@ export function coveredBy(row,items){if(!row.componentOf)return null;const p=ite
 export function rowCost(row,items){const parent=coveredBy(row,items);if(parent)return emptyCost(parent.excluded?'غير منطبق':'ضمن البند المجمع');if(row.excluded)return emptyCost('غير منطبق');if(row.detailMode)return emptyCost('مفصل إلى قطع');const qty=(row.qty||[]).reduce((s,v)=>s+(number(v)||0),0),qMissing=!row.qty?.length||row.qty.some(v=>number(v)===null),material=qty*(number(row.material)||0),labor=qty*(number(row.labor)||0),incomplete=!String(row.name||'').trim()||!String(row.unit||'').trim()||qMissing||qty>0&&(number(row.material)===null||number(row.labor)===null||material+labor===0);return {qty,material,labor,total:material+labor,unit:(number(row.material)||0)+(number(row.labor)||0),status:incomplete?'غير مكتمل':qty===0?'غير منطبق':row.reviewed?'تمت المراجعة':'يحتاج مراجعة'};}
 export function totals(s){let material=0,labor=0,engineer=0,plumbing=0,electric=0,hvac=0,structure=0,incomplete=0,review=0,covered=0;const map=costMap(s.items);for(const r of s.items){const c=rowCost(r,map);material+=c.material;if(r.stage==='إشراف هندسي')engineer+=c.labor;else labor+=c.labor;if(r.trade==='سباكة')plumbing+=c.total;else if(r.trade==='كهرباء')electric+=c.total;else if(r.trade==='تكييف')hvac+=c.total;else if(r.trade==='عظم')structure+=c.total;if(c.status==='غير مكتمل')incomplete++;if(c.status==='يحتاج مراجعة')review++;if(c.status==='ضمن البند المجمع')covered++;}const pre=material+labor+engineer,vat=material*(number(s.vat)||0)/100,area=(number(s.area)||0)+(number(s.basement)||0);return {material,labor,engineer,plumbing,electric,hvac,...(s.serviceKey&&findMepService(s.serviceKey)?.trades.includes('عظم')?{structure}:{}),pre,vat,post:pre+vat,incomplete,review,covered,area,perMeter:area?pre/area:0};}
 export function isBasketQuote(s){return s.quoteSource==='basket'&&(!s.quoteKind||s.quoteKind===RIAH_MEP_KIND);}
-export function quotePricingScenario(s){return isBasketQuote(s)?{...s,items:(s.quoteItems||[]).filter(r=>s.quoteKind!==RIAH_MEP_KIND||r.trade!=='تكييف')}:s;}
+// The default residential BOQ contains plumbing/electrical only. Other catalogue items stay intact
+// and become chargeable only when explicitly added from the basket. Issued snapshots are not rewritten.
+export function estimateBaseTrades(s){
+ const service=findMepService(s.serviceKey);
+ if(service)return service.trades;
+ if(s.quoteKind===HVAC_QUOTE_KIND)return ['تكييف'];
+ if(s.quoteKind===RIAH_QUOTE_KIND)return trades;
+ return ['سباكة','كهرباء'];
+}
+export function estimateAllowsExtra(s,r){
+ if(!trades.includes(r.trade)||s.quoteKind===HVAC_QUOTE_KIND||s.quoteKind===RIAH_QUOTE_KIND||!estimateBaseTrades(s).some(t=>t==='سباكة'||t==='كهرباء'))return false;
+ return r.addedFromBasket===true&&typeof r.sourceCode==='string'&&r.sourceCode.length>0||r.code.startsWith('CUSTOM-')&&r.basketId!==undefined;
+}
+export function estimatePricingScenario(s){
+ if(s.fromPriceBasket)return s;
+ const base=estimateBaseTrades(s),items=s.items.filter(r=>base.includes(r.trade)||estimateAllowsExtra(s,r));
+ if(items.length===s.items.length)return s;
+ const active=new Set(items.map(r=>r.code));
+ return {...s,items:items.map(r=>{if(!r.componentOf||active.has(r.componentOf))return r;const {componentOf,...rest}=r;return {...rest,sourceParent:componentOf};})};
+}
+export function estimateTradeOptions(s){
+ const base=estimateBaseTrades(s),active=estimatePricingScenario(s).items;
+ return estimateTrades.filter(t=>base.includes(t)||active.some(r=>r.trade===t));
+}
+export function addEstimateBasketRows(s,candidates){
+ let items=[...s.items];const added=[],skipped=[],base=estimateBaseTrades(s);
+ for(const r of candidates){
+  const current={...s,items},active=estimatePricingScenario(current).items,prior=items.find(v=>v.code===r.code);
+  const selected={...catalogueQuoteRow(r),addedFromBasket:true};
+  const reason=!basketKindAccepts(undefined,r)||!base.includes(r.trade)&&!estimateAllowsExtra(s,selected)?'unsupported':basketConflict(active,r)||(!prior&&items.length>=MAX_QUOTE_LINES?'limit':'');
+  if(reason){skipped.push({code:r.code,reason});continue;}
+  // Preserve prior hidden quantities and prices if the same item is restored; all new lines start without quantities.
+  if(prior)items=items.map(v=>v.code===r.code?{...v,sourceCode:r.code,addedFromBasket:true,reviewed:false,...(v.detailMode?{detailMode:false}:{})}:v);
+  else items.push(selected);
+  added.push(r.code);
+ }
+ return {rows:sortItems(items),added,skipped};
+}
+export function quotePricingScenario(s){
+ if(isBasketQuote(s))return {...s,items:(s.quoteItems||[]).filter(r=>s.quoteKind!==RIAH_MEP_KIND||r.trade!=='تكييف')};
+ const estimate=estimatePricingScenario(s);
+ // The fixed Riah quotation has only two priced lines; optional non-MEP extras remain in the internal BOQ.
+ return s.quoteKind===RIAH_MEP_KIND?{...estimate,items:estimate.items.filter(r=>['سباكة','كهرباء'].includes(r.trade))}:estimate;
+}
 export function enableBlankBasket(s){return {...s,quoteSource:'basket',quoteItems:[]};}
 export function groupedItems(items){const groups=[];const map=costMap(items);for(const trade of estimateTrades)for(const phase of phases){const rows=sortItems(items.filter(r=>r.trade===trade&&phaseOf(r)===phase));if(rows.length)groups.push({trade,phase,rows,total:rows.reduce((n,r)=>n+rowCost(r,map).total,0)});}return groups;}
 function validServiceScope(s){
@@ -54,8 +97,8 @@ function validServiceScope(s){
  if(s.quoteKind===RIAH_MEP_KIND)return s.serviceKey.endsWith('-mep');
  return !s.quoteKind;
 }
-export function workspaceOK(doc){return doc&&Array.isArray(doc.projects)&&doc.projects.length>0&&doc.projects.length<=30&&doc.projects.every(p=>typeof p.id==='string'&&typeof p.name==='string'&&Array.isArray(p.scenarios)&&p.scenarios.length>0&&p.scenarios.length<=12&&p.scenarios.every(s=>typeof s.id==='string'&&typeof s.title==='string'&&Number.isInteger(s.type)&&templates[s.type]&&validServiceScope(s)&&(s.quoteSource===undefined||s.quoteSource==='estimate'||s.quoteSource==='basket')&&(s.quoteItems===undefined||basketSelectionOK(s.quoteItems))&&(s.quoteScope===undefined||typeof s.quoteScope==='string'&&s.quoteScope.length<=2000)&&(s.quoteNotes===undefined||typeof s.quoteNotes==='string'&&s.quoteNotes.length<=2000)&&(s.quoteSource!=='basket'||Array.isArray(s.quoteItems))&&(s.riahDraft===undefined||riahDraftOK(s.riahDraft))&&(s.riahMepDraft===undefined||riahMepDraftOK(s.riahMepDraft))&&Array.isArray(s.items)&&s.items.length>0&&s.items.length<=650&&new Set(s.items.map(r=>r.code)).size===s.items.length&&s.items.every(r=>typeof r.code==='string'&&(s.serviceKey?estimateTrades:trades).includes(r.trade)&&serviceAllowsTrade(s.serviceKey,r.trade)&&(!findMepService(s.serviceKey)?.laborOnly||r.material===0)&&Array.isArray(r.qty)&&r.qty.length===3&&(!r.componentOf||typeof r.componentOf==='string'&&r.componentOf!==r.code&&s.items.some(p=>p.code===r.componentOf&&!p.componentOf)))));}
-export function rescale(s,catalog=[]){const base=templates[s.type];if(base.manualQuantities)return s.items;const ratio=((number(s.area)||0)+(number(s.basement)||0))/(base.area+base.basement),bathRatio=(number(s.baths)||0)/base.baths;const bathItems=new Set(['P-015','P-027','P-028','P-029','P-030','P-031','P-032','P-034','P-042','P-043','P-046','E-080','E-085']);const byCode=new Map(catalog.map(r=>[r.code,r]));return s.items.map(r=>{const b=byCode.get(r.code);if(!b||r.trade==='تكييف'||r.componentOf||r.code.includes('-D'))return r;const old=b.qty[s.type];const q=old.map((v,i)=>{let f=bathItems.has(r.code)?bathRatio:s.type===2?(i===1?(number(s.basement)||0)/75:(number(s.area)||0)/150):ratio;return r.unit==='م.ط'?Math.round(v*f*10)/10:Math.round(v*f)});return {...r,qty:q,reviewed:false};});}
+export function workspaceOK(doc){return doc&&Array.isArray(doc.projects)&&doc.projects.length>0&&doc.projects.length<=30&&doc.projects.every(p=>typeof p.id==='string'&&typeof p.name==='string'&&Array.isArray(p.scenarios)&&p.scenarios.length>0&&p.scenarios.length<=12&&p.scenarios.every(s=>typeof s.id==='string'&&typeof s.title==='string'&&Number.isInteger(s.type)&&templates[s.type]&&validServiceScope(s)&&(s.quoteSource===undefined||s.quoteSource==='estimate'||s.quoteSource==='basket')&&(s.quoteItems===undefined||basketSelectionOK(s.quoteItems))&&(s.quoteScope===undefined||typeof s.quoteScope==='string'&&s.quoteScope.length<=2000)&&(s.quoteNotes===undefined||typeof s.quoteNotes==='string'&&s.quoteNotes.length<=2000)&&(s.quoteSource!=='basket'||Array.isArray(s.quoteItems))&&(s.riahDraft===undefined||riahDraftOK(s.riahDraft))&&(s.riahMepDraft===undefined||riahMepDraftOK(s.riahMepDraft))&&Array.isArray(s.items)&&s.items.length>0&&s.items.length<=650&&new Set(s.items.map(r=>r.code)).size===s.items.length&&s.items.every(r=>typeof r.code==='string'&&(s.serviceKey?estimateTrades:trades).includes(r.trade)&&(serviceAllowsTrade(s.serviceKey,r.trade)||estimateAllowsExtra(s,r))&&(!findMepService(s.serviceKey)?.laborOnly||r.material===0)&&Array.isArray(r.qty)&&r.qty.length===3&&(!r.componentOf||typeof r.componentOf==='string'&&r.componentOf!==r.code&&s.items.some(p=>p.code===r.componentOf&&!p.componentOf)))));}
+export function rescale(s,catalog=[]){const base=templates[s.type];if(base.manualQuantities)return s.items;const ratio=((number(s.area)||0)+(number(s.basement)||0))/(base.area+base.basement),bathRatio=(number(s.baths)||0)/base.baths;const bathItems=new Set(['P-015','P-027','P-028','P-029','P-030','P-031','P-032','P-034','P-042','P-043','P-046','E-080','E-085']);const byCode=new Map(catalog.map(r=>[r.code,r]));return s.items.map(r=>{const b=byCode.get(r.code);if(!b||r.addedFromBasket||r.trade==='تكييف'||r.componentOf||r.code.includes('-D'))return r;const old=b.qty[s.type];const q=old.map((v,i)=>{let f=bathItems.has(r.code)?bathRatio:s.type===2?(i===1?(number(s.basement)||0)/75:(number(s.area)||0)/150):ratio;return r.unit==='م.ط'?Math.round(v*f*10)/10:Math.round(v*f)});return {...r,qty:q,reviewed:false};});}
 export function exportRows(s){const zones=s.fromPriceBasket?[]:templates[s.type].zones,map=costMap(s.items);return [['الكود','التخصص','المرحلة','البند','الوحدة',...zones,'إجمالي الكمية','مواد/وحدة','أجور/وحدة','سعر الوحدة','إجمالي المواد','إجمالي الأجور','الإجمالي','أساس السعر','الحالة','ملاحظات'],...sortItems(s.items).map(r=>{const c=rowCost(r,map);return [r.code,r.trade,phaseOf(r),r.name,r.unit,...r.qty.slice(0,zones.length),c.qty,r.material,r.labor,c.unit,c.material,c.labor,c.total,r.basis,c.status,r.note];})];}
 export function summaryRows(p){return [['البيان',...p.scenarios.map(s=>s.title)],['المساحة الإجمالية م²',...p.scenarios.map(s=>totals(s).area)],['عدد الحمامات',...p.scenarios.map(s=>Number(s.baths)||0)],...Object.entries({plumbing:'السباكة',electric:'الكهرباء',hvac:'التكييف',...(p.scenarios.some(s=>findMepService(s.serviceKey)?.trades.includes('عظم'))?{structure:'أعمال العظم'}:{}),material:'إجمالي المواد',labor:'أجور الفنيين والمساعدين',engineer:'الإشراف الهندسي',pre:'قبل الضريبة',vat:'ضريبة المواد',post:'شامل ضريبة المواد',perMeter:'ريال/م² قبل الضريبة',incomplete:'غير مكتمل',review:'يحتاج مراجعة',covered:'مدرج في بنود مجمعة'}).map(([key,label])=>[label,...p.scenarios.map(s=>Math.round((totals(s)[key]||0)*100)/100)]),['نسبة الضريبة %',...p.scenarios.map(s=>Number(s.vat)||0)],['نطاق الأعمال',...p.scenarios.map(s=>s.scope)],['الملاحظات',...p.scenarios.map(s=>s.notes)]];}
 export function referenceNumber(row){return row?.quote_number&&row?.issued_on?'MEP-'+String(row.issued_on).slice(0,4)+'-'+String(row.quote_number).padStart(6,'0'):'مسودة غير مرقمة';}

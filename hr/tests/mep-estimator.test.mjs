@@ -167,3 +167,25 @@ test('villa unit selector distinguishes a whole villa and a single residential f
  const q=makeServiceScenario('villa-mep',3,catalog,'رياح الإعمار');assert.equal(q.riahMepDraft.unit,'فيلا سكنية (دور)');assert.ok(workspaceOK({projects:[{...floor,scenarios:[q]}]}));
  assert.equal(makeProject(0,true,catalog).scenarios.length,3);
 });
+
+import {estimatePricingScenario,estimateTradeOptions,addEstimateBasketRows} from '../lib/mep-estimator.mjs';
+test('residential BOQ excludes unrelated existing items but restores explicitly chosen basket extras without duplicate charging',()=>{
+ const p=makeProject(0,false,catalog),s=p.scenarios[0];const old=s.items.find(r=>r.trade==='تكييف');old.qty=[2,0,0];old.material=1000;
+ assert.deepEqual(estimateTradeOptions(s),['سباكة','كهرباء']);
+ assert.equal(estimatePricingScenario(s).items.length,2);assert.equal(totals(estimatePricingScenario(s)).pre,1050);
+ assert.equal(quoteSnapshot(p,s).scenario.items.some(r=>r.trade==='تكييف'),false);
+ const before=JSON.stringify(s);
+ const extra=addEstimateBasketRows(s,[{...catalog[2],material:1000,labor:0}]);assert.equal(extra.added.length,1);assert.equal(JSON.stringify(s),before);
+ const restored={...s,items:extra.rows};assert.ok(estimateTradeOptions(restored).includes('تكييف'));assert.equal(totals(estimatePricingScenario(restored)).hvac,2000);
+ assert.equal(addEstimateBasketRows(restored,[catalog[2]]).added.length,0);assert.ok(workspaceOK({projects:[{...p,scenarios:[restored]}]}));
+ const scoped=makeServiceScenario('villa-mep',0,catalog,'مسكن الكيان');
+ const result=addEstimateBasketRows(scoped,[{...catalog[2],material:1000,labor:0}]);assert.equal(result.added.length,1);
+ const withExtra={...scoped,items:result.rows};assert.ok(workspaceOK({projects:[{...p,scenarios:[withExtra]}]}));
+ assert.deepEqual(result.rows.find(r=>r.trade==='تكييف').qty,['',0,0]);
+ assert.equal(quotePricingScenario(withExtra).items.some(r=>r.trade==='تكييف'),true);
+ const riah=makeServiceScenario('villa-mep',0,catalog,'رياح الإعمار');
+ const riahExtra={...riah,items:addEstimateBasketRows(riah,[catalog[2]]).rows};
+ assert.equal(estimatePricingScenario(riahExtra).items.some(r=>r.trade==='تكييف'),true);
+ assert.equal(quotePricingScenario(riahExtra).items.some(r=>r.trade==='تكييف'),false);
+ assert.ok(workspaceOK({projects:[{...p,scenarios:[riahExtra]}]}));
+});

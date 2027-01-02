@@ -33,7 +33,7 @@ test('residential service navigator is above the study panel with ordered scoped
  assert.ok(estimator.includes('x.scenarios.some(v=>v.serviceKey===serviceKey)'));
  assert.ok(estimator.includes('makeServiceProject(serviceKey,newType,catalog,company)'));
  assert.ok(estimator.includes('جميع الدراسات والعروض السابقة'));
- assert.ok(estimator.includes('allowedTrades={draftService?.trades}'));
+ assert.ok(estimator.includes('allowedTrades={estimateDestination?'));
  assert.ok(css.includes('grid-template-columns:repeat(3,minmax(0,1fr))'));
 });
 
@@ -56,4 +56,13 @@ test('empty service has no separate panel; create, type selection and save remai
  assert.ok(header.includes('activeService.types.length>1'));
  assert.ok(header.includes('onClick={addProject}'));
  assert.ok(header.includes('onClick={save}'));
+});
+
+test('compact service pills fit content and detailed BOQ has separate trade tabs',()=>{
+ assert.match(css,/\.mep-service-grid\{max-width:1080px/);
+ assert.match(css,/\.mep-service-options button\{width:auto!important;flex:0 1 auto!important/);
+ assert.ok(estimator.includes('mep-estimate-trade-tabs'));
+ assert.ok(estimator.includes('r.trade===estimateMode'));
+ assert.ok(estimator.includes('onClick={browseEstimate}'));
+ assert.ok(basket.includes("purpose==='estimate'"));
 });
