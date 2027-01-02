@@ -331,3 +331,18 @@ test('project print shows cost, maintenance, expected profit and weighted profit
  const zero=projectPrintData({entries:[financial('A',1000,0)]});assert.equal(zero.totals.profit,1000);assert.equal(zero.totals.profitPercent,null);
  const missingBase=unifiedContractValues({...draft,review_data:{...draft.review_data,base_ex_vat:''}});assert.equal(missingBase.profit??null,null);
 });
+
+test('contracts and claims use a single compact charcoal and gold screen theme without changing column structure',()=>{
+ const theme=css.slice(css.indexOf('/* Contracts and claims: one compact screen-only register theme'));
+ assert.ok(theme.startsWith('/* Contracts and claims'));
+ assert.match(theme,/@media screen/);
+ assert.match(theme,/--cf-register-head:#303034/);
+ assert.match(theme,/\.cf-workspace-panel \.cf-table > table > thead > tr > th,[\s\S]*?background:var\(--cf-register-head\)!important;color:#fff!important/);
+ assert.match(theme,/\.cf-register-title h3\{[^}]*color:white!important/);
+ assert.match(theme,/\.cf-register-table > tbody > tr.cf-contract-summary-row > td\{[\s\S]*?height:31px!important/);
+ assert.match(theme,/\.cf-project-contract-options:not\(\[open\]\)\{[\s\S]*?width:auto!important/);
+ assert.match(theme,/\.cf-project-contract-options\[open\]\{[\s\S]*?width:215px!important/);
+ assert.match(theme,/not\(\[data-collection-state\]\):not\(\.cf-payment-covered\):not\(\.cf-payment-due\)/);
+ assert.match(review,/const bg=index%2\?'#f5f6f7':'#fff'/);
+ assert.match(review,/cf-contract-inline cf-register-project/);
+});
