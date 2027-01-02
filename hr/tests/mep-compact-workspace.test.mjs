@@ -361,3 +361,13 @@ test('draft and saved pricing metadata include editable unit count and quote dat
  assert.match(estimator,/restoreFoundationCatalog\(s,catalog\)/);
  assert.match(estimator,/choice.workScope==='foundation'/);
 });
+
+
+test('trade tabs and review filters share one non-wrapping horizontal control row',()=>{
+ const start=estimator.indexOf('className="mep-takeoff-inline-controls"');
+ const filters=estimator.indexOf('className="mep-filters"',start);
+ const controls=estimator.slice(start,filters);
+ assert.ok(start>=0&&controls.includes('className="mep-tabs mep-estimate-trade-tabs"')&&controls.includes('className="mep-reviews"'));
+ const styles=readFileSync(new URL('../app/mep-estimator.css',import.meta.url),'utf8');
+ assert.match(styles,/\.mep-takeoff-inline-controls\{[^}]*flex-flow:row nowrap[^}]*overflow-x:auto/);
+});
