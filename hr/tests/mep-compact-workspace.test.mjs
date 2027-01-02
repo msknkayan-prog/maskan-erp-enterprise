@@ -187,7 +187,7 @@ test('pricing grid permits all row field edits and places cost summary, profit a
  assert.ok(estimator.indexOf('className="mep-cost-summary"')>table);
  assert.ok(estimator.indexOf('className="mep-scenario-settings"')===-1||estimator.indexOf('mep-fold mep-scenario-settings')>table);
  assert.ok(estimator.indexOf('mep-post-pricing-profit')>table);
- assert.match(estimator,/حفظ التعديلات/);assert.match(estimator,/void saveStudy\(next\)/);
+ assert.match(estimator,/حفظ التعديلات/);assert.match(estimator,/await saveStudy\(next,\{commitDocument:true/);
  assert.match(estimator,/input\('name','الصنف'/);assert.match(estimator,/rateInput\('material','سعر المواد'/);
  assert.match(estimator,/profitPricing\(s,t.pre\).selling/);
 });
@@ -214,4 +214,40 @@ test('folded and opened hierarchy headings use the same 31px contract row sizing
  assert.match(theme,/mep-foundation-group-label,\.mep-foundation-section-label\) b\{\s*font-size:11.5px!important/);
  assert.match(estimator,/mep-foundation-section-label" aria-expanded=\{entry.open\}/);
  assert.match(estimator,/mep-foundation-group-label" aria-expanded=\{entry.open\}/);
+});
+
+test('each editable pricing row can save draft inputs, candidate fields reset only after server success',()=>{
+ assert.match(estimator,/className="mep-foundation-potential-action mep-save-inputs"/);
+ assert.match(estimator,/onClick=\{\(\)=>saveLine\(r.code,section\)\}/);
+ assert.match(estimator,/const accepted=await onApply\(candidate,section.id,quantity,edits\);if\(accepted===true\)\{setEdits\(\{\}\);setQuantity\(''\)/);
+ assert.match(estimator,/const saved=await saveStudy\(next,\{commitDocument:true/);
+ assert.match(estimator,/if\(!saved\)return false/);
+ assert.match(estimator,/if\(!r.ok\)throw Error\(b.error\|\|'تعذر الحفظ'\);[\s\S]*?if\(commitDocument\)setDoc\(nextDoc\)/);
+ assert.match(estimator,/saveRequestRef.current=request/);
+ assert.match(estimator,/await saveStudy\(doc,\{successMessage:'تم حفظ مدخلات الصنف/);
+ assert.match(css,/button\.mep-save-inputs:not\(:disabled\)/);
+});
+
+test('pricing print actions keep internal cost and approved customer quote separate',()=>{
+ const start=estimator.indexOf('className="mep-top mep-compact-toolbar"',estimator.indexOf('aria-label="بيانات الدراسة والعرض الحالي"'));
+ assert.ok(start>=0&&estimator.slice(start,start+2400).includes('onClick={printCurrentQuote}'));
+ assert.match(estimator,/onClick=\{printEstimate\}[^>]*>طباعة التسعيرة الإجمالية/);
+ assert.match(estimator,/latestScenario='\+encodeURIComponent\(s.id\)/);
+ assert.match(estimator,/issued\?\.snapshot\?\.approval\?\.approved/);
+ assert.match(estimator,/writePrint\(w,issued.snapshot,issued\)/);
+ const route=readFileSync(new URL('../app/api/mep-quotes/route.js',import.meta.url),'utf8');
+ assert.match(route,/url.searchParams.set\('scenario_id','eq.'\+latestScenario\)/);
+ assert.match(route,/snapshot\?\.approval\?\.approved===true/);
+});
+
+
+test('internal estimate print includes full totals and margin but not zero-quantity items',async()=>{
+ const {buildMepEstimatePrintHtml,buildMepQuotePrintHtml}=await import('../lib/mep-quote-print.mjs');
+ const p=makeProject(0,false,[]);p.name='مشروع اختبار';p.client='عميل اختبار';
+ const row={code:'TEST1',name:'أنبوب اختبار',trade:'سباكة',stage:'مواد التأسيس',unit:'م',qty:[2,0,0],material:25,labor:5,reviewed:true};
+ const s={...p.scenarios[0],items:[row,{...row,code:'TEST2',name:'صنف بلا كمية',qty:[0,0,0]}],profitMarginPercent:20};
+ const html=buildMepEstimatePrintHtml(p,s,{company:'مسكن الكيان',printedAt:'2027-01-02'});
+ assert.match(html,/التسعيرة الإجمالية للمقايسة/);assert.match(html,/أنبوب اختبار/);assert.doesNotMatch(html,/صنف بلا كمية/);
+ assert.match(html,/60\.00/);assert.match(html,/75\.00/);assert.match(html,/مستند داخلي/);
+ assert.doesNotMatch(buildMepQuotePrintHtml({project:p,scenario:s},{company:'مسكن الكيان'}),/ملخص هامش الربح والتسعير/);
 });
