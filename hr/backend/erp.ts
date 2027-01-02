@@ -1,4 +1,5 @@
 import {employeeStatusAt,projectEmployeeInactive,deferredEmployeeInactive,deferredInactivePatch} from '../lib/employee-inactive-cutoff.mjs';
+import {terminationFileProjection} from '../lib/termination-file.mjs';
 import {hrProfileKeys,validateHrProfilePatch,employeeHireDateReviewFlags,hrEmployeeFinanceViewGranted,hrEmployeeFinanceProjection} from '../lib/hr-profile-fields.mjs';
 import {leaveDuesSaveRoute,leaveDuesReceipt,leaveDuesAdministrativeApproval,leaveDuesPaymentReference,isFinanceReturnedLeaveDues,isEditableLeaveDues} from '../lib/leave-dues-payment.mjs';
 import {entitlementRounding,validateEntitlementRounding} from '../lib/financial-entitlement-rounding.mjs';
@@ -404,7 +405,9 @@ if(!permission(u,'salary_data','view')){if(r.module==='scheduled_deductions'){
 } if(r.module==='leave_dues'&&permittedWrite(u,'leave_dues')){
  const fields=['leave_id','days','unpaid_leave_days','ticket_count','travel_amount','ticket_description','other_amount','other_description','deductions','deduction_reason','payment_note','notes','awaiting_leave_approval'];
  return {...r,data:Object.fromEntries(Object.entries(r.data||{}).filter(([key])=>fields.includes(key)))};
-} if(['leave','resignations'].includes(r.module)&&permittedRead(u,r.module)){
+} if(r.module==='terminations'&&permittedRead(u,r.module)){
+  return {...r,data:terminationFileProjection(r.data)};
+ } if(['leave','resignations'].includes(r.module)&&permittedRead(u,r.module)){
  const fields=(modules as any)[r.module].fields.map((f:any)=>f.key);
  const allowed=new Set([...fields,'document_no','project_id','direct_manager','manager_approved_at','projects_approved_at','hr_approved_at','balance_deducted','annual_balance_pending','return_review','rejection_reason']);
  const safe=Object.fromEntries(Object.entries(r.data||{}).filter(([k])=>allowed.has(k)));
