@@ -692,3 +692,9 @@
 /* Shared searchable project register uses the same compact input treatment as customers. */
 .app .workspace .mep .mep-project-picker .mep-customer-options button{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .app .workspace .mep .mep-project-picker .mep-customer-options button small{flex-shrink:0;color:#675535;font-size:10px;font-weight:700}
+
+/* Compact project services register and optional execution line. */
+.mep .mep-project-services{margin:8px 0;border:1px solid #d8d3c5;border-radius:7px;overflow:hidden}.mep .mep-project-services>summary{background:#282829;color:#fff;padding:7px 10px;display:flex;justify-content:space-between;align-items:center;font-weight:700;cursor:pointer}.mep .mep-project-services>summary b{color:#f4d99a;font-variant-numeric:tabular-nums}.mep .mep-service-expense-header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px}.mep .mep-expense-table table{width:100%;min-width:720px;table-layout:fixed}.mep .mep-expense-table th{background:#303034;color:#fff;padding:5px 7px;font-size:12px}.mep .mep-expense-table th:first-child{width:38%}.mep .mep-expense-table td{padding:3px 6px;border:1px solid #d9d9d9;vertical-align:middle}.mep .mep-expense-table tbody tr:nth-child(even){background:#f5f6f6}.mep .mep-expense-table input:not([type=checkbox]){width:100%;min-width:0;padding:3px 5px;height:26px;font-size:12px}.mep .mep-expense-table td:nth-child(5),.mep .mep-expense-table td:last-child{text-align:center}.mep .mep-execution-hint{display:block;color:#83662f;font-size:10px;line-height:1.2;white-space:normal}
+
+
+.mep .mep-execution-shortcuts{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0}.mep .mep-execution-shortcuts button{background:#f1e3c4;color:#31291c;border:1px solid #d2b77d;border-radius:16px;padding:4px 10px;font-weight:700}.mep .mep-execution-shortcuts small{color:#665e50;font-size:11px}
