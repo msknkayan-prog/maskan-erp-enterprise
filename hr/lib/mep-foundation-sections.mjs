@@ -206,18 +206,24 @@ export function compareFoundationPieces(a,b,section){
  const x=foundationPieceOrder(a,section),y=foundationPieceOrder(b,section);
  return x.priority-y.priority||(x.size===y.size?0:x.size<y.size?-1:1)||x.type-y.type||x.name.localeCompare(y.name,'ar')||String(a.code).localeCompare(String(b.code));
 }
-export function foundationCandidateLists(rows,catalog,allItems,trade,search=''){
+// Resolve a genuine parent/child relationship before permitting edits to covered pieces.
+export function foundationCandidateRelation(row,items){
+ const key=r=>r.sourceCode||r.code, parentKey=row.componentOf||row.sourceParent;
+ const parent=parentKey?items.find(r=>r.code!==row.code&&(r.code===parentKey||key(r)===parentKey)):null;
+ const children=items.filter(r=>r.code!==row.code&&(r.componentOf===row.code||r.sourceParent===key(row)));
+ return {parent,children,blocked:Boolean(row.detailMode||parent&&(!parent.detailMode||parent.excluded)||children.length&&!parent)};
+}
+export function foundationCandidateLists(rows,catalog,allItems,trade,search='',filterRow=()=>true){
  const groups=foundationGroups(trade),out=Object.fromEntries(groups.flatMap(g=>g.sections.map(x=>[x.id,[]]))),query=String(search||'').trim().toLowerCase();
- const matches=r=>isFoundationRow(r)&&r.trade===trade&&(!query||[r.code,r.name,r.description,r.basis,r.unit,r.foundationMatchName].join(' ').toLowerCase().includes(query));
+ const matches=r=>filterRow(r)&&isFoundationRow(r)&&r.trade===trade&&(!query||[r.code,r.name,r.description,r.basis,r.unit,r.foundationMatchName].join(' ').toLowerCase().includes(query));
  const seen=[],visibleCodes=new Set(rows.map(r=>r.code));
  const candidates=[...rows.filter(r=>matches(r)&&!r.excluded&&!r.detailMode).map(row=>({row,existing:true})),
+ ...allItems.filter(r=>matches(r)&&!visibleCodes.has(r.code)&&(r.detailMode||r.componentOf&&allItems.some(p=>p.code===r.componentOf&&(!p.detailMode||p.excluded)))).map(row=>({row,existing:true,blocked:true})),
  ...catalog.filter(matches).flatMap(row=>{
   const conflict=basketConflict(allItems,row);
-  if(conflict==='duplicate'){
-   const hidden=allItems.find(v=>v.code===row.code&&!visibleCodes.has(v.code)&&v.componentOf&&allItems.some(p=>p.code===v.componentOf&&!p.detailMode));
-   return hidden?[{row,existing:false,blocked:true}]:[];
-  }
-  return [{row,existing:false,blocked:conflict==='overlap'}];
+  if(conflict==='duplicate')return [];
+  const relation=foundationCandidateRelation(row,allItems);
+  return [{row,existing:false,blocked:relation.blocked||conflict==='overlap'&&!relation.parent}];
  })];
  for(const c of candidates){
   const r=c.row;
@@ -228,7 +234,7 @@ export function foundationCandidateLists(rows,catalog,allItems,trade,search=''){
   // Generic materials may be needed in sibling installation locations. Specific items stay in their own section.
   const targets=isSharedFoundationSection(suggested)?group.sections:group.sections.filter(x=>x.id===suggested);
   const shares=c.existing?foundationShares(r):{};
-  for(const target of targets){if(!Object.hasOwn(shares,target.id))out[target.id].push(c);}
+  for(const target of targets){if(c.blocked||!Object.hasOwn(shares,target.id))out[target.id].push(c);}
  }
  for(const [section,candidates] of Object.entries(out))candidates.sort((a,b)=>compareFoundationPieces(a.row,b.row,section));
  return out;
