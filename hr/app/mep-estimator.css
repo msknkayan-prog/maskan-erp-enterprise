@@ -732,3 +732,8 @@
 /* A single compact takeoff heading; supporting controls remain in the filter row. */
 .app .workspace .mep .mep-takeoff-panel>.mep-heading{align-items:center;gap:7px;margin-bottom:5px!important;padding-block:2px}
 .app .workspace .mep .mep-takeoff-panel>.mep-heading h3{margin:0!important;line-height:1.35}
+
+/* Separate only the title from the operational controls below the takeoff grid. */
+.app .workspace .mep .mep-takeoff-title{display:block!important;padding-block:3px!important;margin-block:0 6px!important}
+.app .workspace .mep .mep-takeoff-footer-actions{display:flex!important;justify-content:flex-start;gap:6px!important;align-items:center;flex-wrap:wrap;margin-top:8px;padding-top:7px;border-top:1px solid #e3dfd5}
+.app .workspace .mep .mep-takeoff-footer-actions button{min-height:30px!important;padding:4px 9px!important;white-space:nowrap}
