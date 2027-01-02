@@ -1,6 +1,7 @@
 // A presentation-only join. Financial contracts are authoritative once linked.
 // Never merge by project name or contract number: distinct contracts can share a project.
 import {sourceRowKey,contractImportColumns,importedDraft,importedStatuses} from './client-contract-import-review.mjs';
+import {projectMetrics} from './contract-project-metrics.mjs';
 const sourceField=(r,i)=>r.source_values?.[contractImportColumns[i]];
 export const displayCompany=r=>r._financial?.company||r.review_data?.executing_company||r.company;
 export function unifiedContractRows(imported=[],contracts=[],documents=[],summary=()=>({})){
@@ -76,17 +77,27 @@ export function contractReviewNotes(row,readiness){
  return uniqueNotes(notes);
 }
 export function unifiedContractValues(row){
- const c=row._financial,b=row._summary||{},d=c?row.review_data:importedDraft(row),read=(key,index)=>d[key]??sourceField(row,index)??'';
- const edited=Number(row.review_revision)>0&&row.review_data?.base_ex_vat!==undefined;
- const has=v=>v!==''&&v!=null&&Number.isFinite(Number(v));
- const gross=edited?(has(d.base_ex_vat)&&has(d.vat_rate)?Math.round(Number(d.base_ex_vat)*(1+Number(d.vat_rate)/100)*100)/100:null):sourceField(row,11);
- const received=edited?d.opening_received:sourceField(row,12);
- const remaining=edited?(has(gross)&&has(received)?Math.round((Number(gross)-Number(received))*100)/100:null):sourceField(row,13);
- const progress=c?b.progress:read('project_progress_percent',14);
+ const c=row._financial,b=row._summary||{},d=c?row.review_data:importedDraft(row);
+ // Draft amounts are recalculated from the reviewed inputs, never stale spreadsheet formulas.
+ const number=v=>v!==''&&v!=null&&Number.isFinite(Number(v))?Number(v):null;
+ const round=v=>Math.round((v+Number.EPSILON)*100)/100;
+ const ex=number(d.base_ex_vat),rate=number(d.vat_rate),opening=number(d.opening_received);
+ const exCents=ex===null?null:Math.round(ex*100);
+ const vatCents=exCents!==null&&rate!==null?Math.round(exCents*rate/100):null;
+ const vat=vatCents===null?null:vatCents/100;
+ const gross=exCents!==null&&vatCents!==null?(exCents+vatCents)/100:null;
+ const remaining=gross!==null&&opening!==null?round(gross-opening):null;
+ const draftMetrics=ex!==null?projectMetrics(d,{ex,all:gross,paid:opening}):{};
+ // Missing VAT or cash does not imply a zero value.
+ if(!c){
+  if(gross===null)draftMetrics.earned=null;
+  if(gross===null||opening===null)draftMetrics.due=null;
+ }
+ const progress=c?b.progress:draftMetrics.progress??(number(d.project_progress_percent));
  const status=importedStatuses[d.contract_status]||({archived:'مؤرشف'}[d.contract_status])||d.contract_status||sourceField(row,6)||'';
  return {...d,company:displayCompany(row),project_name:row.project_name,customer:d.customer||row.customer,contract_no:d.contract_no||row.source_contract_no,
-  contract_status:status,base_ex_vat:c?b.ex:edited?d.base_ex_vat:sourceField(row,10),total_inc_vat:c?b.all:gross,
-  vat_amount:c?b.vat:sourceField(row,40),amount_paid:c?b.paid:received,amount_remaining:c?b.remaining:remaining,project_progress_percent:progress,
-  earned:c?b.earned:sourceField(row,15),due:c?b.due:sourceField(row,16),unitCost:c?b.unitCost:sourceField(row,22),maintenance:c?b.maintenance:sourceField(row,24),profit:c?b.profit:sourceField(row,25),profitPercent:c?b.profitPercent:typeof sourceField(row,26)==='number'?sourceField(row,26)*100:sourceField(row,26),
-  opening_received:c?b.opening:read('opening_received',43),new_received:c?b.newPaid:sourceField(row,45),contract_attachment_count:(row.import_documents||[]).filter(x=>x.document_type==='contract').length};
+  contract_status:status,base_ex_vat:c?b.ex:ex,total_inc_vat:c?b.all:gross,
+  vat_amount:c?b.vat:vat,amount_paid:c?b.paid:opening,amount_remaining:c?b.remaining:remaining,project_progress_percent:progress,
+  earned:c?b.earned:draftMetrics.earned,due:c?b.due:draftMetrics.due,unitCost:c?b.unitCost:draftMetrics.unitCost,maintenance:c?b.maintenance:draftMetrics.maintenance,profit:c?b.profit:draftMetrics.profit,profitPercent:c?b.profitPercent:draftMetrics.profitPercent,
+  opening_received:c?b.opening:opening,new_received:c?b.newPaid:null,contract_attachment_count:(row.import_documents||[]).filter(x=>x.document_type==='contract').length};
 }
