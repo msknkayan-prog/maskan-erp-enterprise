@@ -32,6 +32,19 @@ export function makeServiceScenario(key,index,catalog=[],company=''){
  return s;
 }
 export function makeServiceProject(key,index,catalog=[],company=''){const s=makeServiceScenario(key,index,catalog,company);return {id:id(),name:s.title,projectId:'',client:'',location:'',validity:'',scenarios:[s]};}
+// Opening an existing service must never create a duplicate or replace a different draft.
+// If none exists, stage a scoped draft in memory; the explicit Save action remains the only persistence path.
+export function openServiceStudy(doc,serviceKey,preferredType,catalog,company,selected='',scenario=''){
+ const service=findMepService(serviceKey);if(!service)throw Error('نوع عرض غير صالح');
+ const matching=doc.projects.filter(p=>p.scenarios.some(s=>s.serviceKey===serviceKey));
+ const existing=matching.find(p=>p.id===selected)||matching[0];
+ if(existing){const s=existing.scenarios.find(v=>v.id===scenario&&v.serviceKey===serviceKey)||existing.scenarios.find(v=>v.serviceKey===serviceKey);return {doc,project:existing,scenario:s,created:false};}
+ if(doc.projects.length>=30)return {doc,error:'الحد الحالي 30 دراسة لكل شركة؛ افتح دراسة موجودة أو احذف دراسة غير لازمة قبل إنشاء أخرى.'};
+ const project=makeServiceProject(serviceKey,preferredType,catalog,company);
+ const next={...doc,projects:[...doc.projects,project]};
+ if(!workspaceOK(next))return {doc,error:'تعذر تجهيز مسودة لهذا القسم؛ يرجى التحقق من دليل البنود.'};
+ return {doc:next,project,scenario:project.scenarios[0],created:true};
+}
 export function makeProject(index=0,compare=false,catalog=[]){return {id:id(),name:compare?'دراسة مقارنة للنماذج السكنية':templates[index].title,projectId:'',client:'',location:'',validity:'',scenarios:compare?templates.flatMap((t,i)=>t.manualQuantities?[]:[makeScenario(i,'',catalog)]):[makeScenario(index,'',catalog)]};}
 // Append newly introduced catalogue materials without changing existing quantities/rates or user-added items.
 export function reconcileCatalog(doc,catalog){let changed=false;const projects=doc.projects.map(p=>({...p,scenarios:p.scenarios.map(s=>{const existing=new Set(s.items.map(r=>r.code));const additions=serviceCatalog(s.serviceKey,catalog).filter(r=>!existing.has(r.code)).map(r=>catalogRow(r,s.type));if(!additions.length)return s;changed=true;return {...s,items:sortItems([...s.items,...additions])};})}));return {doc:changed?{...doc,projects}:doc,changed};}
