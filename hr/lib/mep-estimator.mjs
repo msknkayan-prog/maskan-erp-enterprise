@@ -1,5 +1,5 @@
 import {customerOptions,customerMatchesQuery} from './customer-names.mjs';
-import {validFoundationShares,foundationSectionText,isFoundationRow,foundationSections,assignFoundation,setFoundationSectionQuantity} from './mep-foundation-sections.mjs';
+import {validFoundationShares,foundationSectionText,isFoundationRow,foundationSections,assignFoundation,setFoundationSectionQuantity,foundationCandidateRelation} from './mep-foundation-sections.mjs';
 import {findMepService,serviceType,serviceCatalog,serviceDraftRows,serviceAllowsTrade,serviceAllowsRow} from './mep-service-navigation.mjs';
 import {basketSelectionOK,basketKindAccepts,basketConflict,catalogueQuoteRow,MAX_QUOTE_LINES} from './price-basket.mjs';
 import {applyStudyPricingEdits} from './mep-price-basket.mjs';
@@ -313,7 +313,7 @@ export function createManualStudyRow(s,input){
 }
 export function commitPotentialStudyRow(s,candidate,section,quantity,edits={},laborOnly=false){
  const rejected={rows:s.items,changed:false,added:[]};
- if(!candidate||candidate.blocked||!candidate.row||findMepService(s.serviceKey)?.workScope&&!serviceAllowsRow(s.serviceKey,candidate.row))return rejected;
+ if(!candidate||!candidate.row||findMepService(s.serviceKey)?.workScope&&!serviceAllowsRow(s.serviceKey,candidate.row))return rejected;
  const source=candidate.row,foundation=section!=='finishing',q=quantity===''?null:Number(quantity);
  if(q!==null&&(!Number.isFinite(q)||q<0||q>1e8))return rejected;
  if(foundation?(!isFoundationRow(source)||!foundationSections(source.trade).some(x=>x.id===section)):phaseOf(source)!==phases[1])return rejected;
@@ -330,7 +330,17 @@ export function commitPotentialStudyRow(s,candidate,section,quantity,edits={},la
   if(!s.items.some(r=>r.code===source.code))return rejected;
   return {rows:s.items.map(r=>r.code===source.code?patch(r):r),changed:true,added:[]};
  }
- if(basketConflict(s.items,source))return rejected;
+ const conflict=basketConflict(s.items,source);
+ if(conflict==='duplicate')return rejected;
+ if(conflict==='overlap'||candidate.blocked){
+  // Store an actual covered component, or a noncharging group header over already included pieces.
+  // Do not promote a covered row to an independent cost or alter the existing group's prices.
+  if(!foundation||!basketKindAccepts(undefined,source)||!estimateBaseTrades(s).includes(source.trade)||s.items.length>=MAX_QUOTE_LINES)return rejected;
+  const {parent,children}=foundationCandidateRelation(source,s.items);
+  if(parent?.componentOf||(!parent&&!children.length))return rejected;
+  const line={...catalogueQuoteRow(source),description:source.description||'',addedFromBasket:true,...(parent?{componentOf:parent.code}:{detailMode:true})};
+  return {rows:sortItems([...s.items,patch(line)]),changed:true,added:[source.code]};
+ }
  const result=addEstimateBasketRows(s,[source]);
  if(!result.added.length)return rejected;
  return {rows:result.rows.map(r=>result.added.includes(r.code)?patch(r):r),changed:true,added:result.added};
