@@ -56,12 +56,12 @@ test('new draft entry belongs to the opened BOQ, not the service navigator',()=>
  assert.ok(estimator.includes('!basketOpen&&newDraft?'));
  assert.ok(estimator.includes('onSubmit={saveNewDraft}'));
  assert.ok(estimator.includes('حفظ كمسودة وبدء التسعير'));
- assert.ok(estimator.includes('if(await saveStudy(next)){setDoc(next)'));
+ assert.ok(estimator.includes('if(await saveStudy(next,{commitDocument:true})){'));
  assert.ok(estimator.includes('if(result.created){setNewDraft('));
  assert.ok(!estimator.includes('if(result.created){setDoc(result.doc)'));
  assert.ok(estimator.includes('onClick={addProject}'));
  assert.ok(estimator.includes('aria-label="فلاتر الدراسات"'));
- assert.ok(estimator.includes('filterStudies(activeService?serviceProjects:doc.projects,{project:projectFilter,client:clientFilter,district:districtFilter,city:cityFilter})'));
+ assert.ok(estimator.includes('filterStudies(activeService?serviceProjects:doc.projects,{client:clientFilter,city:cityFilter})'));
 });
 
 test('compact service pills fit content and detailed BOQ has separate trade tabs',()=>{
@@ -222,7 +222,7 @@ test('each editable pricing row can save draft inputs, candidate fields reset on
  assert.match(estimator,/const accepted=await onApply\(candidate,section.id,quantity,edits\);if\(accepted===true\)\{setEdits\(\{\}\);setQuantity\(''\)/);
  assert.match(estimator,/const saved=await saveStudy\(next,\{commitDocument:true/);
  assert.match(estimator,/if\(!saved\)return false/);
- assert.match(estimator,/if\(!r.ok\)throw Error\(b.error\|\|'تعذر الحفظ'\);[\s\S]*?if\(commitDocument\)setDoc\(nextDoc\)/);
+ assert.match(estimator,/if\(!r.ok\)throw Error\(b.error\|\|'تعذر الحفظ'\);[\s\S]*?setDoc\(b.payload\)/);
  assert.match(estimator,/saveRequestRef.current=request/);
  assert.match(estimator,/await saveStudy\(doc,\{successMessage:'تم حفظ مدخلات الصنف/);
  assert.match(css,/button\.mep-save-inputs:not\(:disabled\)/);
@@ -252,9 +252,9 @@ test('internal estimate print includes full totals and margin but not zero-quant
  assert.doesNotMatch(buildMepQuotePrintHtml({project:p,scenario:s},{company:'مسكن الكيان'}),/ملخص هامش الربح والتسعير/);
 });
 
-test('study search exposes all four compact filters and clears them together',()=>{
- for(const label of ['فلتر اسم المشروع','فلتر اسم العميل','فلتر اسم الحي','فلتر اسم المدينة'])assert.ok(estimator.includes('aria-label="'+label+'"'));
- assert.match(estimator,/const clearStudyFilters=\(\)=>\{setProjectFilter\(''\);setClientFilter\(''\);setDistrictFilter\(''\);setCityFilter\(''\);\}/);
+test('study search retains only client and city filters and clears them together',()=>{
+ for(const label of ['فلتر اسم العميل','فلتر اسم المدينة'])assert.ok(estimator.includes('aria-label="'+label+'"'));
+ assert.match(estimator,/const clearStudyFilters=\(\)=>\{setClientFilter\(''\);setCityFilter\(''\);\}/);
  assert.match(estimator,/onClick=\{clearStudyFilters\} disabled=\{!filtersActive\}/);
  assert.match(css,/mep-study-filters label\{flex:1 1 145px/);
 });
@@ -267,4 +267,17 @@ test('applicable services independently fold two pricing scopes without opening 
  assert.match(estimator,/draftService\?\.workScope==='supply-install'\?\[\]:foundationGroups/);
  assert.match(estimator,/const scopedSelectionCatalog=useMemo/);
  assert.match(css,/mep-scope-options\[hidden\]\{display:none!important\}/);
+});
+test('quote reference is read-only; project and district are manual without a district filter',()=>{
+ assert.ok(estimator.includes('aria-label="رقم العرض (تلقائي)"'));
+ assert.ok(estimator.includes('يولد تلقائيًا عند الحفظ'));
+ assert.ok(estimator.includes('requestQuoteNumber:true'));
+ assert.ok(estimator.includes('setDoc(b.payload)'));
+ assert.ok(estimator.includes('value={draftReference(s)'));
+ assert.ok(estimator.includes('value={newDraft.projectName}'));
+ assert.ok(estimator.includes('value={newDraft.district}'));
+ assert.ok(!estimator.includes('فلتر اسم الحي'));
+ assert.ok(!estimator.includes('districtFilter'));
+ const link=estimator.slice(estimator.indexOf('function linkStudyProject('),estimator.indexOf('async function saveNewDraft'));
+ assert.ok(link.includes("updateProject('projectId',value)"));assert.ok(!link.includes('projectName'));assert.ok(!link.includes('district'));
 });

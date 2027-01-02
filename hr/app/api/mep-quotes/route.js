@@ -5,7 +5,7 @@ import {validQuoteSnapshot,quoteSnapshot,quoteIssueError} from '../../../lib/mep
 import {fetchPriceBasket,validBasketLinks} from '../../../lib/mep-price-basket.mjs';
 export const dynamic='force-dynamic';
 const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
-const metadata='quote_number,issued_on,company,study_name,scenario_name,client_name,scenario_id';
+const metadata='quote_number,issued_on,company,study_name,scenario_name,client_name,scenario_id,draft_quote_number:snapshot->scenario->>draftQuoteNumber,draft_quote_year:snapshot->scenario->>draftQuoteYear';
 const complete=metadata+',snapshot';
 const canonical=value=>JSON.stringify(value,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
 

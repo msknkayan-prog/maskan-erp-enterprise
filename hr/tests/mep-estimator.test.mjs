@@ -368,3 +368,16 @@ test('a cross-stage component is independently priceable without an invalid miss
  assert.match(f.scenarios[0].items.find(r=>r.code==='P-001').basis,/راجع استبعاد/);
  assert.ok(workspaceOK({projects:[f]}));
 });
+import {draftReference} from '../lib/mep-estimator.mjs';
+test('reserved quotation number is consistent in draft, official first issue and reissue across calendar years',()=>{
+ const p=makeProject(0,false,catalog),s=p.scenarios[0];s.draftQuoteNumber='125';s.draftQuoteYear='2027';p.client='شركة تجريبية';
+ assert.equal(draftReference(s),'MEP-2027-000125');
+ const snap=quoteSnapshot(p,s);assert.equal(referenceNumber(null,snap),'MEP-2027-000125');assert.ok(validQuoteSnapshot(snap));
+ assert.ok(buildMepQuotePrintHtml(snap).includes('MEP-2027-000125'));
+ assert.equal(referenceNumber({quote_number:125,issued_on:'2028-01-02',snapshot:snap}),'MEP-2027-000125');
+ assert.equal(referenceNumber({quote_number:129,issued_on:'2028-01-02',snapshot:snap}),'MEP-2028-000129');
+ assert.equal(referenceNumber({quote_number:125,issued_on:'2028-01-02',draft_quote_number:'125',draft_quote_year:'2027'}),'MEP-2027-000125');
+ assert.equal(referenceNumber(null,blankQuoteSnapshot(p,s)),'مسودة غير مرقمة');
+ assert.equal(draftReference({draftQuoteNumber:'bad',draftQuoteYear:'2027'}),'');
+ assert.ok(!workspaceOK({projects:[{...p,scenarios:[{...s,draftQuoteNumber:'bad'}]}]}));
+});

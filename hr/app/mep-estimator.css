@@ -626,3 +626,6 @@
  .app .workspace .mep .mep-scope-options button[aria-pressed=true]{background:#c49b5e!important;border-color:#97743d!important;color:#241c10!important}
  .app .workspace .mep .mep-scope-options button.mep-scope-full:not([aria-pressed=true]){background:#fff!important;color:#675838!important;border-color:#d5c6a7!important;font-weight:600!important}
 }
+
+/* Read-only quotation identity; editable project and district remain normal text fields. */
+.app .workspace .mep input.mep-quote-reference{background:#f4f1e8!important;color:#54442b!important;font-weight:750!important;text-align:center!important;font-variant-numeric:tabular-nums}
