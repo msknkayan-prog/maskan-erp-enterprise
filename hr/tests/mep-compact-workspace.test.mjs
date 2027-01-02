@@ -208,3 +208,14 @@ test('pricing row display matches the compact charcoal and alternating finance r
  assert.match(theme,/mep-foundation-table-section > td\{\s*background:#e9ebee!important/);
  assert.match(theme,/mep-foundation-potential-action:not\(:disabled\)/);
 });
+
+test('folded and opened hierarchy headings use the same 31px contract row sizing',()=>{
+ const theme=css.slice(css.lastIndexOf('/* Foldable pricing hierarchy'));
+ assert.match(theme,/tr:is\(\.mep-group,\.mep-total-row,[^\n]+> td\{\s*box-sizing:border-box!important;height:31px!important;padding:3px 6px!important/);
+ assert.match(theme,/tr:is\(\.mep-group,\.mep-foundation-potential-more,\.mep-foundation-section-empty\) button\{\s*box-sizing:border-box!important;min-height:24px!important;height:auto!important/);
+ assert.match(theme,/mep-foundation-table-section:nth-child\(even\) > td\{\s*background:var\(--mep-register-alt,#f5f6f7\)!important/);
+ assert.match(theme,/mep-foundation-fold-sign\{\s*width:16px!important;height:16px!important/);
+ assert.match(theme,/mep-foundation-group-label,\.mep-foundation-section-label\) b\{\s*font-size:11.5px!important/);
+ assert.match(estimator,/mep-foundation-section-label" aria-expanded=\{entry.open\}/);
+ assert.match(estimator,/mep-foundation-group-label" aria-expanded=\{entry.open\}/);
+});
