@@ -606,3 +606,12 @@
  .app .workspace .mep .mep-hierarchical-pricing .mep-row-save small{font-size:10px!important;line-height:1.2!important;white-space:normal!important}
 }
 
+
+/* Four study filters share one compact horizontal row at normal desktop widths. */
+@media screen {
+ .app .workspace .mep .mep-study-filters{align-items:flex-end;gap:5px;padding:5px 4px}
+ .app .workspace .mep .mep-study-filters label{flex:1 1 145px;min-width:125px;max-width:100%;gap:2px}
+ .app .workspace .mep .mep-study-filters input{width:100%;min-width:0;min-height:29px!important;height:29px!important;padding:3px 6px!important;font-size:11.5px!important}
+ .app .workspace .mep .mep-study-filters button{min-height:29px!important;padding:3px 7px!important;font-size:11px!important}
+ .app .workspace .mep .mep-study-filters small{max-width:100%;flex:0 1 auto}
+}
