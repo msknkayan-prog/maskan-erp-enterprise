@@ -134,7 +134,7 @@ test('new service drafts stay separate and catalog refresh preserves their speci
   if(service.manual)assert.ok(s.items.every(r=>r.qty[0]===''&&r.labor===''&&(service.laborOnly?r.material===0:r.material==='')));
  }
  const legacy=makeProject(0,false,catalog);assert.ok(workspaceOK({projects:[legacy]}));assert.equal(legacy.scenarios[0].serviceKey,undefined);
- const villa=makeServiceScenario('villa-plumbing',2,catalog);assert.equal(villa.type,0);
+ const villa=makeServiceScenario('villa-plumbing',2,catalog);assert.equal(villa.type,3);
  const basement=makeServiceScenario('apartment-electric',2,catalog);assert.equal(basement.type,2);
  assert.equal(makeServiceScenario('villa-mep',0,catalog,'رياح الإعمار').riahMepDraft.unit,'فيلا');
  assert.equal(makeServiceScenario('apartment-structure-labor',1,catalog,'رياح الإعمار').quoteKind,RIAH_QUOTE_KIND);
@@ -152,4 +152,18 @@ test('scoped quote rejects mixed trade and labor-only materials; structural tota
  assert.equal(workspaceOK({projects:[{...p,scenarios:[wrong]}]}),false);
  const labor=makeServiceScenario('villa-structure-labor',0,catalog);labor.items[0].material=50;
  assert.equal(workspaceOK({projects:[{...p,scenarios:[labor]}]}),false);
+});
+
+import {templates,rescale} from '../lib/mep-estimator.mjs';
+test('villa unit selector distinguishes a whole villa and a single residential floor without hypothetical quantities',()=>{
+ const group=serviceGroups.find(g=>g.key==='villa');
+ for(const service of group.services)assert.deepEqual(service.types.map(i=>templates[i].title),['فيلا سكنية (دور)','فيلا سكنية']);
+ const floor=makeServiceProject('villa-plumbing',3,catalog),s=floor.scenarios[0];
+ assert.equal(s.area,'');assert.equal(s.baths,'');assert.deepEqual(templates[s.type].zones,['الدور']);
+ assert.ok(s.items.every(r=>r.qty[0]===''&&r.qty[1]===0&&r.qty[2]===0));assert.ok(workspaceOK({projects:[floor]}));
+ assert.equal(totals(s).pre,0);assert.ok(totals(s).incomplete>0);
+ s.items[0].qty[0]=7;assert.equal(rescale(s,catalog)[0].qty[0],7);
+ const whole=makeServiceScenario('villa-plumbing',0,catalog);assert.equal(whole.area,500);assert.deepEqual(whole.items[0].qty,[2,3,4]);
+ const q=makeServiceScenario('villa-mep',3,catalog,'رياح الإعمار');assert.equal(q.riahMepDraft.unit,'فيلا سكنية (دور)');assert.ok(workspaceOK({projects:[{...floor,scenarios:[q]}]}));
+ assert.equal(makeProject(0,true,catalog).scenarios.length,3);
 });
