@@ -66,3 +66,22 @@ test('compact service pills fit content and detailed BOQ has separate trade tabs
  assert.ok(estimator.includes('onClick={browseEstimate}'));
  assert.ok(basket.includes("purpose==='estimate'"));
 });
+
+import {pricingPermission,pricingPermissionChoice,pricingPermissionKey} from '../lib/mep-pricing-permissions.mjs';
+test('technical estimation permissions are independent of project costs and financial records',()=>{
+ const grants={'projects:view':false,'technical_estimation:view':true,'technical_estimation:create':true,'technical_estimation:edit':true,'technical_estimation:print':true,'technical_estimation:export':true};
+ const assistant={role:'administrative_assistant',is_active:true,permissions:JSON.stringify(grants)};
+ for(const action of ['view','create','edit','print','export']) assert.equal(pricingPermission(assistant,action),true);
+ for(const action of ['delete','approve']) assert.equal(pricingPermission(assistant,action),false);
+ assert.equal(pricingPermission({...assistant,is_active:false},'view'),false);
+ assert.equal(pricingPermissionChoice('hr',{},'view'),false);
+ assert.equal(pricingPermissionChoice('project_manager',{},'view'),true);
+ assert.equal(pricingPermissionChoice('projects_director',{'technical_estimation:view':false},'edit'),false);
+ assert.equal(pricingPermissionChoice('finance',{},'view'),true);
+ assert.equal(pricingPermissionChoice('admin',{},'approve'),true);
+ const shell=readFileSync(new URL('../app/ui.tsx',import.meta.url),'utf8');
+ assert.equal(pricingPermissionKey,'technical_estimation');
+ assert.ok(shell.includes("pricingPermission(user,'view')"));
+ assert.ok(shell.includes("k==='projects'?[k,pricingPermissionKey]"));
+ assert.ok(shell.includes('pricingPermissionChoice(memberRole,memberPermissions,action)'));
+});
