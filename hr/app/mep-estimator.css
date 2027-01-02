@@ -688,3 +688,7 @@
  .app .workspace .mep .mep-hierarchical-pricing .mep-item-inline:has(>.mep-foundation-distribution[open])>input,
  .app .workspace .mep .mep-hierarchical-pricing .mep-item-inline>.mep-foundation-distribution[open]{flex:1 1 100%;width:100%!important;white-space:normal!important}
 }
+
+/* Shared searchable project register uses the same compact input treatment as customers. */
+.app .workspace .mep .mep-project-picker .mep-customer-options button{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.app .workspace .mep .mep-project-picker .mep-customer-options button small{flex-shrink:0;color:#675535;font-size:10px;font-weight:700}

@@ -79,6 +79,29 @@ export function pricingCustomerOptions(projects=[]){
 export function filterPricingCustomers(options=[],query=''){
  return options.filter(name=>customerMatchesQuery(name,query));
 }
+// Project options use the same visible Projects & Cost Centers register as customer options.
+export function pricingProjectOptions(projects=[]){
+ const seen=new Set();
+ return projects.filter(p=>p&&p.in_manager_register!==false&&!p.data?._deleted&&!p.data?._archived&&(!p.module||p.module==='projects')).flatMap(p=>{
+  const id=String(p.id??'').trim(),name=String(p.data?.name||p.data?.project_name||'').trim(),code=String(p.data?.code||p.data?.project_code||'').trim();
+  if(!id||!name||seen.has(id))return [];
+  seen.add(id);return [{id,name,code}];
+ }).sort((a,b)=>a.name.localeCompare(b.name,'ar')||a.code.localeCompare(b.code,'ar'));
+}
+export function filterPricingProjects(options=[],query=''){
+ const words=lookupText(query).split(/\s+/).filter(Boolean);
+ return options.filter(p=>words.every(word=>lookupText(p.name+' '+p.code).includes(word)));
+}
+export function pricingProjectSelection(study,options,value){
+ // Explicit selection stores the real project reference and its registered name.
+ // Unlinking never erases the manually entered project name.
+ if(!value)return {...study,projectId:''};
+ const option=options.find(p=>p.id===String(value));
+ return option?{...study,projectId:option.id,projectName:option.name}:study;
+}
+export function pricingProjectManual(study,name){
+ return {...study,projectName:name,projectId:name===studyProjectName(study)?study.projectId||'':''};
+}
 export function newStudyMetadata(input={}){
  const trim=(key,max)=>String(input[key]??'').trim().slice(0,max);
  const projectName=trim('projectName',300),client=trim('client',300),district=trim('district',150),location=trim('location',150),name=trim('name',300);

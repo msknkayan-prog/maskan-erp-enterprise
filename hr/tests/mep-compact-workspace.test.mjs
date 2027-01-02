@@ -268,7 +268,7 @@ test('applicable services independently fold two pricing scopes without opening 
  assert.match(estimator,/const scopedSelectionCatalog=useMemo/);
  assert.match(css,/mep-scope-options\[hidden\]\{display:none!important\}/);
 });
-test('quote reference is read-only; project and district are manual without a district filter',()=>{
+test('quote reference is read-only; project lookup supports manual entries and district remains manual',()=>{
  assert.ok(estimator.includes('aria-label="رقم العرض (تلقائي)"'));
  assert.ok(estimator.includes('يولد تلقائيًا عند الحفظ'));
  assert.ok(estimator.includes('requestQuoteNumber:true'));
@@ -279,7 +279,7 @@ test('quote reference is read-only; project and district are manual without a di
  assert.ok(!estimator.includes('فلتر اسم الحي'));
  assert.ok(!estimator.includes('districtFilter'));
  const link=estimator.slice(estimator.indexOf('function linkStudyProject('),estimator.indexOf('async function saveNewDraft'));
- assert.ok(link.includes("updateProject('projectId',value)"));assert.ok(!link.includes('projectName'));assert.ok(!link.includes('district'));
+ assert.ok(link.includes("pricingProjectSelection"));assert.ok(link.includes("pricingProjectManual"));assert.ok(!link.includes('district'));
 });
 
 test('customer selector searches scoped Projects & Cost Centers names in both new and saved studies while preserving manual typing',()=>{
@@ -306,4 +306,18 @@ test('every priced and proposed BOQ item keeps its controls inline without chang
  assert.match(horizontal,/min-width:1940px!important/);
  assert.match(horizontal,/\.mep-foundation-distribution\[open\]/);
  assert.match(css,/\.mep-takeoff-scroll\{max-width:100%;overflow:auto\}/);
+});
+
+test('project name picker links visible register IDs in new and saved pricing studies',()=>{
+ assert.match(estimator,/const projectChoices=useMemo\(\(\)=>pricingProjectOptions\(projects\),\[projects\]\)/);
+ assert.match(estimator,/PricingProjectPicker key="new-draft-project" value=\{newDraft.projectName\} projectId=\{newDraft.projectId\} options=\{projectChoices\}/);
+ assert.match(estimator,/PricingProjectPicker key=\{p.id\+'-saved-project'\} value=\{p.projectName\?\?p.name\}/);
+ assert.match(estimator,/filterPricingProjects\(options,query\)/);
+ assert.match(estimator,/onSelect\(option.id\)/);
+ assert.match(estimator,/projectChoices.map\(x=><option value=\{x.id\}/);
+ assert.match(estimator,/pricingProjectSelection\(d,projectChoices,value\)/);
+ assert.match(estimator,/pricingProjectSelection\(x,projectChoices,value\)/);
+ assert.match(estimator,/pricingProjectManual\(d,name\)/);
+ assert.match(estimator,/pricingProjectManual\(x,name\)/);
+ assert.match(estimator,/عرض قائمة المشاريع والتكاليف/);
 });

@@ -394,3 +394,27 @@ test('pricing customer choices reuse approved project names, deduplicate aliases
  assert.deepEqual(filterPricingCustomers(list,'عميل جديد غير مسجل'),[]);
  assert.equal(newStudyMetadata({projectName:'مشروع اختبار',client:'عميل جديد غير مسجل'}).client,'عميل جديد غير مسجل');
 });
+
+import {pricingProjectOptions,filterPricingProjects,pricingProjectSelection,pricingProjectManual} from '../lib/mep-estimator.mjs';
+test('project register lookup searches codes and Arabic names, preserves duplicate names by ID and respects register visibility',()=>{
+ const projects=[
+  {id:'101',module:'projects',data:{name:'مشروع أدوار الربيع',code:'MK-495'}},
+  {id:'102',module:'projects',data:{project_name:'مشروع أدوار الربيع',project_code:'MK-496'}},
+  {id:'103',module:'projects',data:{name:'محذوف',_deleted:true}},
+  {id:'104',module:'projects',data:{name:'مؤرشف',_archived:true}},
+  {id:'105',module:'projects',in_manager_register:false,data:{name:'خاص'}},
+  {id:'106',module:'employees',data:{name:'موظف'}},
+  {id:'101',module:'projects',data:{name:'مكرر'}}
+ ];
+ const choices=pricingProjectOptions(projects);
+ assert.equal(choices.length,2);
+ assert.deepEqual(filterPricingProjects(choices,'ادوار 496').map(x=>x.id),['102']);
+ assert.deepEqual(filterPricingProjects(choices,'MK-495').map(x=>x.id),['101']);
+ const original={projectId:'',projectName:'مسودة',client:'العميل',district:'حي الصفا',name:'دراسة سباكة'};
+ const linked=pricingProjectSelection(original,choices,'102');
+ assert.deepEqual(linked,{...original,projectId:'102',projectName:'مشروع أدوار الربيع'});
+ assert.deepEqual(pricingProjectSelection(linked,choices,'999'),linked);
+ assert.deepEqual(pricingProjectSelection(linked,choices,''),{...linked,projectId:''});
+ assert.deepEqual(pricingProjectManual(linked,'مشروع جديد'),{...linked,projectId:'',projectName:'مشروع جديد'});
+ assert.deepEqual(pricingProjectManual(linked,linked.projectName),linked);
+});
