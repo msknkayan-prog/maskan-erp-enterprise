@@ -59,7 +59,7 @@ test('service tools appear only after selecting a pricing service, even with sav
  assert.ok(header.includes('onClick={openStudies}'));
  assert.ok(header.includes('onClick={save}'));
  assert.ok(header.includes('جميع الدراسات والعروض السابقة'));
- assert.ok(estimator.includes("function openService(service){setServiceKey(service.key);setShowStudies(true)"));
+ assert.ok(estimator.includes("setServiceKey(service.key);setShowStudies(true)"));
  assert.ok(estimator.includes("function openStudies(){setServiceKey('');setShowStudies(true)"));
  assert.ok(estimator.includes('{basketOpen&&<><label>نوع الوحدة<select'));
 });
@@ -114,3 +114,33 @@ test('unified study has one review and issue action, one scenario selector per w
  assert.ok(css.includes("grid-template-columns:repeat(auto-fit,minmax(130px,1fr))"));
  assert.match(css,/\.mep-fold\[open\]>summary::after\{content:'−'\}/);
 });
+
+import {openServiceStudy,makeProject,makeServiceProject,estimateTradeOptions,workspaceOK,addEstimateBasketRows,estimatePricingScenario,quotePricingScenario,totals} from '../lib/mep-estimator.mjs';
+import {serviceGroups} from '../lib/mep-service-navigation.mjs';
+import {sourceBasketCatalog,catalogWithBasket,reconcileBasket} from '../lib/mep-price-basket.mjs';
+const sampleCatalog=['سباكة','كهرباء','تكييف'].map((trade,i)=>({code:'S-'+i,trade,stage:'تأسيس',name:trade,unit:'عدد',material:10,labor:1,basis:'test',qty:[[1,0,0],[1,0,0],[1,0,0]]}));
+test('selecting every service opens a draft only with create permission, and reopening does not duplicate',()=>{
+ const doc={projects:[makeProject(0,false,sampleCatalog)]};
+ for(const group of serviceGroups)for(const service of group.services){
+  const denied=openServiceStudy(doc,service.key,service.types[0],sampleCatalog,'مسكن الكيان','','',false);assert.ok(denied.error);assert.strictEqual(denied.doc,doc);
+  const opened=openServiceStudy(doc,service.key,service.types[0],sampleCatalog,'مسكن الكيان');assert.ok(opened.created,service.key);assert.ok(workspaceOK(opened.doc));assert.equal(opened.scenario.serviceKey,service.key);
+  const again=openServiceStudy(opened.doc,service.key,service.types[0],sampleCatalog,'مسكن الكيان',opened.project.id,opened.scenario.id,false);assert.equal(again.created,false);assert.strictEqual(again.doc,opened.doc);assert.equal(again.scenario.id,opened.scenario.id);
+ }
+ assert.ok(estimator.includes('openServiceStudy(doc,service.key,service.types[0],catalog,company,selected,scenario,canCreate)'));
+ assert.ok(estimator.includes('ref={studyPanelRef} className="mep-block mep-study-panel"'));
+});
+test('expanded source basket offers other and structure independently, never in default residential BOQ or fixed Riah MEP quote',()=>{
+ const source=[{id:1,name:'General',price:25,trade:'أخرى',stage:'توريد',unit_check:false,tax_basis:'قبل الضريبة',auto_units:1},{id:2,name:'Steel',price:15,trade:'عظم',stage:'تأسيس',unit_check:false,tax_basis:'قبل الضريبة',auto_units:1},{id:3,name:'Legacy duplicate',price:25,trade:'أخرى',stage:'توريد',tax_basis:'قبل الضريبة',superseded_by:1,auto_units:1}];
+ const items=sourceBasketCatalog(source,sampleCatalog);assert.ok(items.some(r=>r.code==='SRC-001'));assert.ok(!items.some(r=>r.code==='SRC-003'));
+ const p=makeServiceProject('villa-mep',0,sampleCatalog,'رياح الإعمار'),s=p.scenarios[0];assert.deepEqual(estimateTradeOptions(s),['سباكة','كهرباء']);
+ const result=addEstimateBasketRows(s,items.filter(r=>r.code.startsWith('SRC-')));assert.equal(result.added.length,2);const next={...s,items:result.rows};assert.ok(workspaceOK({projects:[{...p,scenarios:[next]}]}));
+ assert.deepEqual(estimateTradeOptions(next),['سباكة','كهرباء','عظم','أخرى']);assert.ok(next.items.filter(r=>r.addedFromBasket).every(r=>r.qty[0]===''));assert.ok(!quotePricingScenario(next).items.some(r=>['عظم','أخرى'].includes(r.trade)));
+ const structure=makeServiceProject('villa-structure-material',0,sampleCatalog).scenarios[0];assert.equal(addEstimateBasketRows(structure,items.filter(r=>r.code.startsWith('SRC-'))).added.length,2);
+});
+test('automatic source links update material price and keep quantities unchanged; suggested links and retired IDs never auto-link',()=>{
+ const base=sampleCatalog[0],row={id:7,name:'New P',price:20,trade:base.trade,stage:base.stage,tax_basis:'قبل الضريبة',auto_code:base.code,auto_units:1,unit_check:false};
+ const next=catalogWithBasket(sampleCatalog,[row]);assert.equal(next[0].material,20);
+ const doc={projects:[makeProject(0,false,sampleCatalog)]};const refreshed=reconcileBasket(doc,[row],next,sampleCatalog);assert.equal(refreshed.doc.projects[0].scenarios[0].items[0].material,20);assert.deepEqual(refreshed.doc.projects[0].scenarios[0].items[0].qty,doc.projects[0].scenarios[0].items[0].qty);
+ assert.equal(catalogWithBasket(sampleCatalog,[{...row,superseded_by:99}])[0].material,10);
+});
+
