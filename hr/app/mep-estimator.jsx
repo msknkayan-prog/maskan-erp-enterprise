@@ -138,7 +138,7 @@ function FoundationPotentialRow({candidate,section,canEdit,canCreate,laborOnly=f
  const [quantity,setQuantity]=useState(''),[edits,setEdits]=useState({}),[submitting,setSubmitting]=useState(false),[saveFeedback,setSaveFeedback]=useState('');
  const shown={...r,...edits},q=quantity===''?null:Number(quantity);
  const allowedRate=v=>v===''||v==null||Number.isFinite(Number(v))&&Number(v)>=0&&Number(v)<=1e8;
- const enabled=!blocked&&canEdit&&(existing||canCreate),valid=Boolean(String(shown.name||'').trim()&&String(shown.unit||'').trim())&&(q===null||Number.isFinite(q)&&q>=0&&q<=1e8)&&allowedRate(shown.material)&&allowedRate(shown.labor)&&(quantity!==''||Object.keys(edits).length>0);
+ const enabled=canEdit&&(existing||canCreate),valid=Boolean(String(shown.name||'').trim()&&String(shown.unit||'').trim())&&(q===null||Number.isFinite(q)&&q>=0&&q<=1e8)&&allowedRate(shown.material)&&allowedRate(shown.labor)&&(quantity!==''||Object.keys(edits).length>0);
  const change=(key,value)=>{setSaveFeedback('');setEdits(old=>{const next={...old};if((r[key]??'')===value)delete next[key];else next[key]=value;return next;});};
  const commit=async()=>{if(!enabled||!valid||submitting)return;setSubmitting(true);setSaveFeedback('');try{const accepted=await onApply(candidate,section.id,quantity,edits);if(accepted===true){setEdits({});setQuantity('');setSaveFeedback('تم الحفظ');}else setSaveFeedback('لم يتم الحفظ — حاول مجددًا');}catch{setSaveFeedback('لم يتم الحفظ — حاول مجددًا');}finally{setSubmitting(false);}};
  const priced=shown.material!==''&&shown.material!=null&&shown.labor!==''&&shown.labor!=null&&allowedRate(shown.material)&&allowedRate(shown.labor),rate=priced?Number(shown.material)+Number(shown.labor):0;
@@ -148,11 +148,11 @@ function FoundationPotentialRow({candidate,section,canEdit,canCreate,laborOnly=f
   <td className="mep-item-code"><b dir="ltr">{r.code}</b></td>
   <td className="mep-item-description">{input('name','الصنف',500)}</td>
   <td className="mep-spec-cell">{input('description','الوصف / المواصفات',500)}</td><td className="mep-item-unit">{input('unit','الوحدة',100)}</td>
-  <td><input type="number" min="0" max="100000000" step="any" value={quantity} disabled={!enabled} aria-label={'كمية '+r.code+' '+section.id} placeholder="الكمية" onChange={e=>{setQuantity(e.target.value);setSaveFeedback('');}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();commit();}}}/></td>
+  <td><input type="number" min="0" max="100000000" step="any" value={quantity} disabled={!enabled} aria-label={'كمية '+r.code+' '+section.id} placeholder={blocked&&existing&&parts[section.id]!==undefined?String(parts[section.id]):'الكمية'} onChange={e=>{setQuantity(e.target.value);setSaveFeedback('');}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();commit();}}}/></td>
   <td className="mep-num">{rateInput('material','سعر المواد')}</td><td className="mep-num">{rateInput('labor','سعر الأجور')}</td>
   <PricingReferenceCell row={shown} catalogMap={catalogMap} basket={basket} laborOnly={laborOnly}/><td className="mep-num">{priced?money(rate):'—'}</td>
-  <td className="mep-num" title="إجمالي تقديري قبل حفظ البند">{priced&&q!==null&&q>=0?money(rate*q):'—'}</td>
-  <td>{blocked?<span className="mep-tag gray" title="لا يحتسب منفردا مع البند المجمع منعًا لتكرار التكلفة">ضمن بند مجمع</span>:<div className="mep-row-save"><button type="button" className="mep-foundation-potential-action mep-save-inputs" aria-label={'حفظ مدخلات '+r.code} title={!enabled?'تحتاج صلاحية التعديل والإضافة وشركة محددة للأصناف الجديدة':!valid?'أدخل الكمية أو عدّل بيانات الصنف أولًا':'حفظ المدخلات في مسودة الدراسة دون اعتماد العرض'} disabled={!enabled||!valid||submitting} onClick={commit}>{submitting?'جارٍ الحفظ…':'حفظ المدخلات'}</button>{saveFeedback&&<small role="status">{saveFeedback}</small>}</div>}</td>
+  <td className="mep-num" title="إجمالي تقديري قبل حفظ البند">{blocked?'—':priced&&q!==null&&q>=0?money(rate*q):'—'}</td>
+  <td><div className="mep-row-save">{blocked&&<span className="mep-tag gray" title="يمكن تعديل وحفظ بيانات البند دون احتسابه مرة أخرى">ضمن بند مجمع</span>}<button type="button" className="mep-foundation-potential-action mep-save-inputs" aria-label={'حفظ مدخلات '+r.code} title={!enabled?'تحتاج صلاحية التعديل والإضافة وشركة محددة للأصناف الجديدة':!valid?'أدخل الكمية أو عدّل بيانات الصنف أولًا':'حفظ المدخلات في مسودة الدراسة دون اعتماد العرض'} disabled={!enabled||!valid||submitting} onClick={commit}>{submitting?'جارٍ الحفظ…':'حفظ المدخلات'}</button>{saveFeedback&&<small role="status">{saveFeedback}</small>}</div></td>
   <td><div className="mep-candidate-note">{input('note','ملاحظة',500)}<small className="mep-foundation-potential-note" title={existing?'التعديلات على بيانات الصنف تطبق على الصنف نفسه داخل الدراسة':undefined}>{blocked?'غير محتسب منفردًا':existing?(sharedQty>0?'مشترك: '+sharedQty:'موجود بالحصر'):'غير مدرج'}</small></div></td>
  </tr>;
 }
@@ -329,14 +329,14 @@ function foldFoundation(open){setFoundationOpenGroups(Object.fromEntries(foundat
 function showOriginalPricingItems(){setStage('all');setReview('all');setSearch('');setFoundationFilter('all');setUnitFilter('');setLimit(650);foldFoundation(true);setPriceOpenPhases({});}
 function recoverFoundationItems(){if(!canCreate)return;const restored=restoreFoundationCatalog(s,catalog);if(restored===s){setMessage('جميع بنود التأسيس الأصلية متاحة في هذه المقايسة.');showOriginalPricingItems();return;}editScenario(()=>restored);setMessage('أعيدت بنود التأسيس الناقصة بكميات فارغة؛ احفظ الدراسة بعد المراجعة.');showOriginalPricingItems();}
 async function persistPotential(candidate,target,quantity,edits={}){
- if(!canEdit||candidate.blocked||candidate.row.trade!==estimateMode)return false;
+ if(!canEdit||candidate.row.trade!==estimateMode)return false;
  if(!candidate.existing&&(!canCreate||!company||company==='الكل'||!scopedBasket)){setError('اختر شركة محددة وتأكد من صلاحية إضافة الأصناف.');return false;}
  const result=commitPotentialStudyRow(s,candidate,target,quantity,edits,Boolean(draftService?.laborOnly));
  if(!result.changed){setError('تعذر حفظ الصنف؛ تحقق من الكمية أو التكرار أو تعارض البند المجمع.');return false;}
  const next={...doc,projects:doc.projects.map(project=>project.id!==p.id?project:{...project,scenarios:project.scenarios.map(v=>v.id!==s.id?v:{...v,items:result.rows,quoteSource:'estimate'})})};
  if(!workspaceOK(next)){setError('تحقق من بيانات الصنف قبل الحفظ.');return false;}
  // Persist the exact candidate document before clearing input drafts or changing the row layout.
- const saved=await saveStudy(next,{commitDocument:true,successMessage:'تم حفظ مدخلات الصنف '+candidate.row.code+' في مسودة الدراسة'});
+ const saved=await saveStudy(next,{commitDocument:true,successMessage:'تم حفظ مدخلات الصنف '+candidate.row.code+' في مسودة الدراسة'+(candidate.blocked?' دون احتساب تكلفة مكررة':'')});
  if(!saved)return false;
  setReviewedSnapshot('');
  return true;
@@ -359,7 +359,7 @@ const groupedFoundation=foundationNavigation.length>0&&(stage==='all'||stage==='
 // Grouped foundation rows are not globally truncated before section grouping.
 const visible=groupedFoundation?[...filtered.filter(isFoundationRow),...filtered.filter(r=>!isFoundationRow(r)).slice(0,limit)]:filtered.slice(0,limit);
 const sectionTotals=useMemo(()=>foundationBreakdown(filtered,r=>rowCost(r,itemMap)),[filtered,itemMap]);
-const potentialBySection=useMemo(()=>groupedFoundation&&review==='all'&&activeFoundation!==FOUNDATION_UNALLOCATED?foundationCandidateLists(tradeRows.filter(unitMatches),scopedSelectionCatalog.filter(unitMatches),s.items,estimateMode,search):{},[groupedFoundation,review,activeFoundation,tradeRows,scopedSelectionCatalog,s.items,estimateMode,search,unitFilter]);
+const potentialBySection=useMemo(()=>groupedFoundation&&review==='all'&&activeFoundation!==FOUNDATION_UNALLOCATED?foundationCandidateLists(tradeRows.filter(unitMatches),scopedSelectionCatalog.filter(unitMatches),s.items,estimateMode,search,unitMatches):{},[groupedFoundation,review,activeFoundation,tradeRows,scopedSelectionCatalog,s.items,estimateMode,search,unitFilter]);
 const finishingCandidates=useMemo(()=>scopedBasket&&(stage==='all'||stage===phases[1])&&review==='all'&&activeFoundation==='all'?finishingPotentialCandidates(s,scopedSelectionCatalog.filter(unitMatches),estimateMode,search):[],[scopedBasket,stage,review,activeFoundation,s,scopedSelectionCatalog,estimateMode,search,unitFilter]);
 const basePricingTableRows=groupedFoundation?foundationTableLayout(visible,estimateMode,activeFoundation,{groups:foundationOpenGroups,sections:foundationOpenSections,candidates:potentialBySection,limits:foundationCandidateLimits,autoOpen:Boolean(search||unitFilter||review!=='all'||activeFoundation===FOUNDATION_UNALLOCATED)}):visible.map(row=>({kind:'item',row,section:null}));
 const pricingTableRows=withFinishingPotentialRows(basePricingTableRows,finishingCandidates);
