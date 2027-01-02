@@ -373,12 +373,14 @@ test('trade tabs and review filters share one non-wrapping horizontal control ro
 });
 
 
-test('takeoff header keeps its main title and essential actions without redundant mode or execution strips',()=>{
+test('takeoff header is title only; operational controls remain below the table',()=>{
  const start=estimator.indexOf('className="mep-block mep-takeoff-panel"');
  const end=estimator.indexOf('className="mep-takeoff-inline-controls"',start);
  const header=estimator.slice(start,end);
  assert.ok(header.includes('الحصر التفصيلي والأسعار'));
- assert.ok(header.includes('حفظ التعديلات')&&header.includes('إضافة من سلة البنود والأسعار')&&header.includes('بند يدوي'));
+ assert.ok(!header.includes('<button')&&!header.includes('mep-actions'));
+ const footer=estimator.slice(estimator.indexOf('className="mep-actions mep-takeoff-footer-actions"'),estimator.indexOf('mep-execution-extras'));
+ assert.ok(footer.includes('حفظ التعديلات')&&footer.includes('إضافة من سلة البنود والأسعار')&&footer.includes('بند يدوي'));
  assert.ok(!header.includes('mep-execution-shortcuts')&&!header.includes('mep-takeoff-mode'));
  assert.ok(estimator.includes('executionRows(s)'));
 });
