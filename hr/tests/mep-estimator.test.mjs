@@ -548,3 +548,39 @@ test('new pricing metadata validates Riyadh offer dates, persists count in draft
  assert.ok(summaryRows(p).some(x=>x[0]==='عدد الوحدات'&&x[1]===5));assert.ok(summaryRows(p).some(x=>x[0]==='تاريخ العرض'&&x[1]==='2027-01-02'));
  const html=buildMepQuotePrintHtml(snap);assert.match(html,/تاريخ العرض:<\/b> 2027-01-02/);assert.match(html,/عدد الوحدات:<\/b> 5/);
 });
+
+import {createManualStudyRow} from '../lib/mep-estimator.mjs';
+import {foundationSections} from '../lib/mep-foundation-sections.mjs';
+import {pricingUnitKey,studyUnitRate,studyUnitPriceReference} from '../lib/mep-price-basket.mjs';
+test('manual line creation is local to the estimate, respects section, scope and validates manual rates',()=>{
+ const p=makeServiceProject('villa-plumbing-foundation',0,scopedTestCatalog),s=p.scenarios[0],original=s.items.slice();
+ const section=foundationSections('سباكة')[0].id;
+ const input={code:'CUSTOM-test-1',trade:'سباكة',stage:'تأسيس',section,name:'صنف يدوي',description:'مواصفة',unit:'عدد',qty:2,material:80,labor:20,note:'تجريبي'};
+ const row=createManualStudyRow(s,input);
+ assert.ok(row);assert.equal(row.basketId,undefined);assert.equal(row.basketManual,true);
+ assert.deepEqual(row.foundationShares,{[section]:1});assert.deepEqual(row.qty,[2,0,0]);
+ assert.equal(rowCost(row).total,200);assert.deepEqual(s.items,original);
+ assert.ok(workspaceOK({projects:[{...p,scenarios:[{...s,items:[...s.items,row]}]}]}));
+ assert.equal(createManualStudyRow(s,{...input,unit:''}),null);
+ assert.equal(createManualStudyRow(s,{...input,material:-1}),null);
+ assert.equal(createManualStudyRow(s,{...input,trade:'كهرباء'}),null);
+ assert.equal(createManualStudyRow(s,{...input,stage:'تشطيب',section:''}),null);
+ assert.equal(createManualStudyRow(s,{...input,section:'wrong'}),null);
+});
+test('unit-price comparison uses independent catalogue and basket values, while local edits never mutate master prices',()=>{
+ const reference={code:'P-COMPARE',trade:'سباكة',unit:'عدد',material:100,labor:30};
+ const refs=new Map([[reference.code,reference]]);
+ const row={...reference,material:155,labor:45,basketManual:true};
+ assert.equal(studyUnitRate(row),200);
+ assert.deepEqual(studyUnitPriceReference(row,refs,[]),{kind:'full',value:130});
+ assert.equal(reference.material,100);assert.equal(reference.labor,30);
+ assert.deepEqual(studyUnitPriceReference({...row,unit:'م.ط'},refs,[]),{kind:'different-unit'});
+ assert.deepEqual(studyUnitPriceReference({...row,code:'CUSTOM-no-master'},refs,[]),{kind:'none'});
+ const basket=[{id:77,trade:'سباكة',price:230,tax_basis:'شامل الضريبة'}];
+ const linked={...row,basketId:77,basketUnits:2,basketRateOverride:true};
+ assert.deepEqual(studyUnitPriceReference(linked,refs,basket),{kind:'full',value:130});
+ assert.deepEqual(studyUnitPriceReference({...linked,code:'CUSTOM-linked'},refs,basket),{kind:'material',value:100});
+ assert.equal(studyUnitRate({...row,material:''}),undefined);
+ assert.equal(pricingUnitKey('  متر   طولي  '),'متر طولي');
+ assert.equal(studyUnitPriceReference(row,refs,[],true).value,30);
+});

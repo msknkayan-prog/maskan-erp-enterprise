@@ -44,6 +44,24 @@ export function studyReferenceRate(row,basket){
  const b=basket.find(v=>v.id===row.basketId);
  return b&&validUnits(row.basketUnits)&&b.trade===row.trade?basketRate(b,row.basketUnits):undefined;
 }
+// Compare study rates with the independent, current catalogue rather than the edited row.
+export const pricingUnitKey=value=>String(value??'').normalize('NFKC').trim().replace(/\s+/g,' ');
+const referenceAmount=value=>value===undefined||value===null||String(value).trim()===''||!Number.isFinite(Number(value))||Number(value)<0?undefined:Number(value);
+export function studyUnitRate(row,laborOnly=false){
+ const material=laborOnly?0:referenceAmount(row?.material),labor=referenceAmount(row?.labor);
+ return material===undefined||labor===undefined?undefined:material+labor;
+}
+export function studyUnitPriceReference(row,catalog,basket=[],laborOnly=false){
+ const master=catalog instanceof Map?(catalog.get(row.sourceCode||row.code)||catalog.get(row.code)):catalog.find(v=>v.code===(row.sourceCode||row.code))||catalog.find(v=>v.code===row.code);
+ // Do not imply comparability after a unit change.
+ if(master&&pricingUnitKey(master.unit)!==pricingUnitKey(row.unit))return {kind:'different-unit'};
+ const material=laborOnly?0:row.basketId!==undefined?studyReferenceRate(row,basket):referenceAmount(master?.material);
+ const labor=referenceAmount(master?.labor);
+ if(material!==undefined&&labor!==undefined)return {kind:'full',value:material+labor};
+ if(!laborOnly&&material!==undefined)return {kind:'material',value:material};
+ if(laborOnly&&labor!==undefined)return {kind:'full',value:labor};
+ return {kind:'none'};
+}
 export function restoreStudyMaterialRate(row,basket){
  const b=basket.find(v=>v.id===row.basketId);
  return b&&validUnits(row.basketUnits)&&b.trade===row.trade?linkBasketRow(row,b,row.basketUnits):row;

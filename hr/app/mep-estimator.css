@@ -737,3 +737,15 @@
 .app .workspace .mep .mep-takeoff-title{display:block!important;padding-block:3px!important;margin-block:0 6px!important}
 .app .workspace .mep .mep-takeoff-footer-actions{display:flex!important;justify-content:flex-start;gap:6px!important;align-items:center;flex-wrap:wrap;margin-top:8px;padding-top:7px;border-top:1px solid #e3dfd5}
 .app .workspace .mep .mep-takeoff-footer-actions button{min-height:30px!important;padding:4px 9px!important;white-space:nowrap}
+/* Unit-price comparison and the in-table manual line preserve the compact row layout. */
+@media screen {
+ .app .workspace .mep table.mep-hierarchical-pricing.mep-compact-items{min-width:2060px!important}
+ .app .workspace .mep .mep-hierarchical-pricing col.mep-col-reference{width:120px!important}
+ .app .workspace .mep .mep-hierarchical-pricing .mep-reference-price{background:#f4f2eb!important;color:#66532e!important;font-weight:650;white-space:nowrap}
+ .app .workspace .mep .mep-reference-price small{display:inline-block;margin-inline-start:3px;font-size:9px;color:#6e6047}
+ .app .workspace .mep .mep-study-unit-price{font-weight:750;color:#252529}
+ .app .workspace .mep .mep-hierarchical-pricing .mep-new-pricing-line td{background:#f9f4e8!important}
+ .app .workspace .mep .mep-new-pricing-line td:first-child{font-size:10px!important}
+ .app .workspace .mep .mep-new-pricing-line select{width:100%;font-size:10px;min-height:24px}
+ .app .workspace .mep .mep-new-pricing-line input{border-color:#c7ae7a!important}
+}

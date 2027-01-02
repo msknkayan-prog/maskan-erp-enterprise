@@ -293,6 +293,16 @@ export function addFinishingPotential(s,row,quantity){
 }
 // Add the suggestion control after actual finishing lines, or create the phase header if it has no visible lines.
 // Save one candidate into the study, with price overrides and an optional quantity.
+// A new manual line belongs only to the current estimate, never to the master catalogue.
+export function createManualStudyRow(s,input){
+ const service=findMepService(s.serviceKey),trade=String(input.trade||''),section=String(input.section||''),stage=String(input.stage||''),
+  name=String(input.name||'').trim().slice(0,500),unit=String(input.unit||'').trim().slice(0,100),code=String(input.code||'');
+ const validRate=v=>v===''||typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1e8;
+ if(!name||!unit||!/^CUSTOM-[A-Za-z0-9-]{1,60}$/.test(code)||s.items.length>=650||s.items.some(r=>r.code===code)||!estimateBaseTrades(s).includes(trade)||!['تأسيس','تشطيب','تركيب','اختبار'].includes(stage)||!validRate(input.qty)||!validRate(input.material)||!validRate(input.labor))return null;
+ if(section&&(stage!=='تأسيس'||!foundationSections(trade).some(v=>v.id===section)))return null;
+ const row={code,trade,stage,name,unit,description:String(input.description||'').slice(0,500),material:service?.laborOnly?0:input.material,labor:input.labor,qty:[input.qty,0,0],basis:'إدخال يدوي خاص بالدراسة',basketManual:true,reviewed:false,excluded:false,note:String(input.note||'').slice(0,500),...(section?{foundationShares:{[section]:1}}:{})};
+ return serviceAllowsRow(s.serviceKey,row)?row:null;
+}
 export function commitPotentialStudyRow(s,candidate,section,quantity,edits={},laborOnly=false){
  const rejected={rows:s.items,changed:false,added:[]};
  if(!candidate||candidate.blocked||!candidate.row||findMepService(s.serviceKey)?.workScope&&!serviceAllowsRow(s.serviceKey,candidate.row))return rejected;

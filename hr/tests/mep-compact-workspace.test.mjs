@@ -156,7 +156,7 @@ test('takeoff mode is chosen before first save and cannot create hidden alternat
 });
 
 test('compact takeoff displays one editable total quantity and clear item name without dismantling or floor columns',()=>{
- assert.ok(estimator.includes("['الكود','الصنف','الوصف / المواصفات','الوحدة','الكمية','مواد / وحدة','أجور / وحدة','سعر الوحدة','الإجمالي','المراجعة','ملاحظة']"));
+ assert.ok(estimator.includes("['الكود','الصنف','الوصف / المواصفات','الوحدة','الكمية','مواد / وحدة','أجور / وحدة','سعر الوحدة المرجعي','سعر الوحدة (الدراسة)','الإجمالي','المراجعة','ملاحظة']"));
  assert.ok(estimator.includes('value={takeoffTotalQuantity(r.qty)}'));
  assert.ok(estimator.includes('qty:allocateTakeoffQuantity(r.qty,value)'));
  assert.ok(estimator.includes('originalPricingRows(estimateScenario.items)'));
@@ -171,7 +171,7 @@ test('compact takeoff displays one editable total quantity and clear item name w
 
 test('finishing potential items use their own expandable control and remain inside the pricing table',()=>{
  assert.match(estimator,/stage===phases\[1\]/);
- assert.match(estimator,/finishingPotentialCandidates\(s,scopedSelectionCatalog,estimateMode,search\)/);
+ assert.match(estimator,/finishingPotentialCandidates\(s,scopedSelectionCatalog\.filter\(unitMatches\),estimateMode,search\)/);
  assert.match(estimator,/withFinishingPotentialRows\(basePricingTableRows,finishingCandidates\)/);
  assert.match(estimator,/entry.kind==='finishing-candidates'/);
  assert.match(estimator,/عرض أصناف محتملة إضافية/);
@@ -380,7 +380,26 @@ test('takeoff header is title only; operational controls remain below the table'
  assert.ok(header.includes('الحصر التفصيلي والأسعار'));
  assert.ok(!header.includes('<button')&&!header.includes('mep-actions'));
  const footer=estimator.slice(estimator.indexOf('className="mep-actions mep-takeoff-footer-actions"'),estimator.indexOf('mep-execution-extras'));
- assert.ok(footer.includes('حفظ التعديلات')&&footer.includes('إضافة من سلة البنود والأسعار')&&footer.includes('بند يدوي'));
+ assert.ok(footer.includes('حفظ التعديلات')&&footer.includes('إضافة من سلة البنود والأسعار')&&footer.includes('إضافة بند جديد'));
  assert.ok(!header.includes('mep-execution-shortcuts')&&!header.includes('mep-takeoff-mode'));
  assert.ok(estimator.includes('executionRows(s)'));
+});
+
+test('manual item entry stays inside its pricing section and comparison column has correct table alignment',()=>{
+ assert.match(estimator,/onClick=\{\(\)=>addRow\(x.id\)\}>\+ إضافة بند جديد/);
+ assert.match(estimator,/entry.open&&manualEntry\?\.section===x.id/);
+ assert.match(estimator,/ManualPricingRow key=\{manualEntry.code\}/);
+ assert.match(estimator,/createManualStudyRow\(scenario,\{\.\.\.entry,\.\.\.fields\}\)/);
+ assert.match(estimator,/saveStudy\(next,\{commitDocument:true,successMessage:'تم حفظ البند الجديد في المقايسة فقط'/);
+ assert.match(estimator,/aria-label="فلتر وحدة الصنف"/);
+ assert.match(estimator,/unitMatches\(r\)&&\(stage/);
+ assert.match(estimator,/foundationCandidateLists\(tradeRows\.filter\(unitMatches\),scopedSelectionCatalog\.filter\(unitMatches\)/);
+ assert.match(estimator,/finishingPotentialCandidates\(s,scopedSelectionCatalog\.filter\(unitMatches\)/);
+ assert.match(estimator,/mep-col-reference/);
+ assert.match(estimator,/سعر الوحدة المرجعي','سعر الوحدة \(الدراسة\)'/);
+ assert.match(estimator,/PricingReferenceCell row=\{r\} catalogMap=\{masterPriceMap\}/);
+ assert.match(estimator,/PricingReferenceCell row=\{shown\}/);
+ assert.match(estimator,/mep-foundation-table-section"><td colSpan=\{9\}/);
+ assert.match(estimator,/mep-foundation-section-empty"><td colSpan=\{12\}/);
+ assert.match(css,/col\.mep-col-reference\{width:120px!important\}/);
 });
