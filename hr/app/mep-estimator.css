@@ -525,3 +525,54 @@
   background:var(--mep-register-gold)!important;color:#241c10!important;border-color:#97743d!important;
  }
 }
+
+/* Foldable pricing hierarchy — use the actual contract register row density.
+   Earlier item-row styling excluded .mep-group; its buttons retained 40px minimums. */
+@media screen {
+ .app .workspace .mep .mep-hierarchical-pricing > tbody > tr:is(.mep-group,.mep-total-row,.mep-foundation-potential-more,.mep-foundation-section-empty) > td{
+  box-sizing:border-box!important;height:31px!important;padding:3px 6px!important;
+  font-size:11.5px!important;line-height:1.35!important;vertical-align:middle!important;
+  border:1px solid var(--mep-register-line,#ddd7cc)!important;
+ }
+ .app .workspace .mep .mep-hierarchical-pricing > tbody > tr:is(.mep-foundation-table-group,.mep-pricing-phase) > td{
+  background:var(--mep-register-head,#303034)!important;color:#fff!important;border-color:#575456!important;
+ }
+ .app .workspace .mep .mep-hierarchical-pricing > tbody > tr.mep-foundation-table-section > td{
+  background:#fff!important;color:#28282b!important;
+ }
+ .app .workspace .mep .mep-hierarchical-pricing > tbody > tr.mep-foundation-table-section:nth-child(even) > td{
+  background:var(--mep-register-alt,#f5f6f7)!important;
+ }
+ .app .workspace .mep .mep-hierarchical-pricing > tbody > tr.mep-foundation-table-section:hover > td{
+  background:#f4ecdb!important;
+ }
+ .app .workspace .mep .mep-hierarchical-pricing > tbody > tr.mep-foundation-table-overview > td{
+  background:#f5f6f7!important;color:#28282b!important;
+ }
+ .app .workspace .mep .mep-hierarchical-pricing > tbody > tr:is(.mep-group,.mep-foundation-potential-more,.mep-foundation-section-empty) button{
+  box-sizing:border-box!important;min-height:24px!important;height:auto!important;
+  padding:2px 5px!important;font-size:10.5px!important;line-height:1.15!important;
+  border-radius:4px!important;margin:0!important;gap:4px!important;
+ }
+ .app .workspace .mep .mep-hierarchical-pricing :is(.mep-foundation-group-label,.mep-foundation-section-label){
+  display:inline-flex!important;align-items:center!important;min-height:24px!important;
+  padding:0!important;font-size:11.5px!important;line-height:1.25!important;gap:5px!important;
+  flex-wrap:wrap;margin:0!important;
+ }
+ .app .workspace .mep .mep-hierarchical-pricing :is(.mep-foundation-group-label,.mep-foundation-section-label) b{
+  font-size:11.5px!important;line-height:1.25!important;font-weight:750!important;
+ }
+ .app .workspace .mep .mep-hierarchical-pricing :is(.mep-foundation-group-label,.mep-foundation-section-label,.mep-foundation-table-controls) small{
+  font-size:10.5px!important;line-height:1.2!important;margin:0!important;
+ }
+ .app .workspace .mep .mep-hierarchical-pricing .mep-foundation-fold-sign{
+  width:16px!important;height:16px!important;font-size:11px!important;line-height:1!important;border-radius:3px!important;
+ }
+ .app .workspace .mep .mep-hierarchical-pricing :is(.mep-foundation-section-line,.mep-foundation-section-actions,.mep-foundation-table-controls){
+  gap:4px!important;padding:0!important;margin:0!important;align-items:center!important;
+ }
+ .app .workspace .mep .mep-hierarchical-pricing .mep-foundation-section-label:focus-visible,
+ .app .workspace .mep .mep-hierarchical-pricing .mep-foundation-group-label:focus-visible{
+  outline:2px solid #b48d38!important;outline-offset:1px!important;
+ }
+}
