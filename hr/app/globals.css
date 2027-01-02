@@ -1957,3 +1957,22 @@ body{line-height:1.55}
   .app .workspace .client-finance .cf-register-title small{display:none}
  }
 }
+
+/* Restore the original approval sequence beside the leave status; keep every action in its existing cell. */
+@media screen{
+ .app .workspace .records.leave-compact-register .leave-register-scroll>.leave-register-horizontal{min-width:1720px!important}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal th:nth-child(1){width:12%!important}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal th:nth-child(2){width:11%!important}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal th:nth-child(3){width:10%!important}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal th:nth-child(4){width:11%!important}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal th:nth-child(5){width:8%!important}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal th:nth-child(6){width:22%!important}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal th:nth-child(7){width:8%!important}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal th:nth-child(8){width:18%!important}
+ .app .workspace .records.leave-compact-register .leave-register-horizontal .leave-approval-sequence-col{vertical-align:middle!important;text-align:center}
+ .app .workspace .records.leave-compact-register .leave-approval-sequence{max-width:100%;overflow-x:auto;scrollbar-width:thin}
+ .app .workspace .records.leave-compact-register .leave-approval-sequence>div{padding:1px 0!important;gap:4px!important}
+ .app .workspace .records.leave-compact-register .leave-approval-sequence>div>div{flex:1 0 106px;min-width:106px!important;max-width:none!important;padding:3px 4px!important;gap:1px!important;border-radius:5px!important}
+ .app .workspace .records.leave-compact-register .leave-approval-sequence .leave-approval-stage-date{font-size:9px!important;white-space:nowrap;line-height:1.25!important}
+ .app .workspace .records.leave-compact-register .leave-approval-no-record{color:#6f6f6f}
+}
